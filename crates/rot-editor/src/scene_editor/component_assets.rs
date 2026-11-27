@@ -983,7 +983,7 @@ impl Browser {
                 }
             });
             // In a narrow dock the slider starts a new row instead of clipping.
-            if ui.available_width() < 240.0 {
+            if ui.available_size_before_wrap().x < 240.0 {
                 ui.end_row();
             }
             ui.add(
