@@ -51,6 +51,10 @@ mod component_spot;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
 
+#[path = "component_dock.rs"]
+mod component_dock;
+use component_dock::{LayoutKind, Pane};
+
 #[path = "component_hud.rs"]
 mod component_hud;
 
@@ -407,7 +411,16 @@ pub(super) struct ComponentWorkspace {
     inspector_error: Option<String>,
     error: Option<String>,
     console: crate::console::Console,
-    console_open: bool,
+    dock: Option<egui_tiles::Tree<Pane>>,
+    other_dock: Option<egui_tiles::Tree<Pane>>,
+    active_layout: LayoutKind,
+    layout_loaded: bool,
+    layout_band: Option<bool>,
+    dock_dirty: bool,
+    dock_dragging: bool,
+    closing_tabs: Vec<egui_tiles::TileId>,
+    pane_focus: Option<(Pane, Option<u64>)>,
+    painted_viewport: Option<PaintedViewport>,
     last_script_log_commit: Option<(crate::behavior_worker::RunKey, u64)>,
     open_path: Option<String>,
     new_scene: Option<component_new_scene::NewScene>,
@@ -622,7 +635,16 @@ impl ComponentWorkspace {
             inspector_error: None,
             error: None,
             console: crate::console::Console::default(),
-            console_open: false,
+            dock: None,
+            other_dock: None,
+            active_layout: LayoutKind::Default,
+            layout_loaded: false,
+            layout_band: None,
+            dock_dirty: false,
+            dock_dragging: false,
+            closing_tabs: Vec::new(),
+            pane_focus: None,
+            painted_viewport: None,
             last_script_log_commit: None,
             open_path: None,
             new_scene: None,
@@ -903,6 +925,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn adopt_workspace(&mut self, mut workspace: Workspace) {
+        // The layout file sits beside the adopted preferences file.
+        self.dock = None;
+        self.other_dock = None;
         workspace.remember(&self.path);
         workspace.flush();
         match workspace.scene_view(&self.path) {
@@ -2052,8 +2077,10 @@ impl ComponentWorkspace {
         if self.viewport_edit_active() || self.surface_edit_pending() {
             return;
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = ctx;
+        if matches!(action, Action::NextPanel | Action::PreviousPanel) {
+            self.cycle_panel(ctx, action == Action::NextPanel);
+            return;
+        }
         #[cfg(target_os = "linux")]
         if action == Action::ImportAsset {
             if self.asset_picker.is_none()
@@ -2142,16 +2169,36 @@ impl ComponentWorkspace {
                     .open(&self.path, &self.session.scene().id, startup);
                 return;
             }
+            Action::ToggleHierarchy => {
+                self.toggle_pane(Pane::Hierarchy);
+                return;
+            }
+            Action::ToggleInspector => {
+                self.toggle_pane(Pane::Inspector);
+                return;
+            }
             Action::ToggleAssets => {
-                self.asset_browser.open = !self.asset_browser.open;
+                self.toggle_pane(Pane::Assets);
                 return;
             }
             Action::ToggleConsole => {
-                self.console_open = !self.console_open;
+                self.toggle_pane(Pane::Console);
+                return;
+            }
+            Action::LayoutDefault => {
+                self.switch_layout(LayoutKind::Default);
+                return;
+            }
+            Action::LayoutSideBySide => {
+                self.switch_layout(LayoutKind::SideBySide);
+                return;
+            }
+            Action::ResetLayout => {
+                self.reset_layout();
                 return;
             }
             Action::FindContent => {
-                self.asset_browser.open = true;
+                self.show_pane(Pane::Assets, false);
                 self.asset_browser.focus_search = true;
                 return;
             }
@@ -3130,6 +3177,7 @@ impl ComponentWorkspace {
 
     fn show_workspace(&mut self, ui: &mut egui::Ui, draw_viewport: bool) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
+        crate::focus::track_focus(&ctx);
         let popup_was_open = egui::Popup::is_any_open(&ctx);
         if self.hierarchy_rename.as_ref().is_some_and(|draft| {
             draft.focus
@@ -3364,8 +3412,8 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::FindContent);
                 });
                 editor_theme::text_menu(ui, "Window", |ui| {
-                    self.menu_action(ui, Action::ToggleAssets);
-                    self.menu_action(ui, Action::ToggleConsole);
+                    self.window_panel_items(ui);
+                    ui.separator();
                     self.menu_action(ui, Action::PlayChecks);
                     if ui
                         .add_enabled(
@@ -3513,14 +3561,6 @@ impl ComponentWorkspace {
                 }
             });
         }
-        if self.console_open {
-            egui::Panel::bottom("component_console")
-                .resizable(true)
-                .default_size(180.0)
-                .show(ui, |ui| {
-                    let _ = self.console.ui(ui);
-                });
-        }
         #[cfg(target_os = "linux")]
         if let Some(error) = reveal_error {
             self.error = Some(error);
@@ -3607,772 +3647,17 @@ impl ComponentWorkspace {
                 self.command_from_ui(&ctx, action);
             }
         }
-        self.show_assets(ui, blocked || transform_active);
-        let hierarchy_limit = ui.available_width() * 0.26;
-        let inspector_limit = ui.available_width() * 0.34;
-        egui::Panel::left("component_hierarchy")
-            .default_size(self.workspace.prefs.hierarchy_width.min(hierarchy_limit))
-            .max_size(hierarchy_limit)
-            .show(ui, |ui| {
-                if transform_active {
-                    ui.disable();
-                }
-                ui.set_min_width(ui.available_width());
-                ui.heading(Text::ComponentHierarchy.plain());
-                editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| {
-                    self.create_menu(ui)
-                });
-                // egui tracks click counts across widgets. Require both clicks on
-                // this name button, including when a disclosure is nearby.
-                let prior_name_click = ui
-                    .input(|input| input.pointer.any_released())
-                    .then(|| self.hierarchy_name_click.take())
-                    .flatten();
-                if self.show_hierarchy_search(ui, blocked || transform_active, popup_was_open) {
-                    self.hierarchy_rename = None;
-                    return;
-                }
-                let can_rename = !blocked && !transform_active && !self.runtime.in_play_mode();
-                let mut rename_draft = self.hierarchy_rename.take().filter(|draft| {
-                    can_rename
-                        && self.hierarchy_rename_available()
-                        && draft.revision == self.session.revision()
-                });
-                let mut rename_step = RenameStep::FocusLost;
-                let mut rename = None;
-                let root = ui
-                    .selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain());
-                if self.rows.is_empty() {
-                    ui.weak(crate::strings::tr(ui.ctx(), Text::EmptyHierarchy));
-                }
-                let mut selected = root.clicked().then_some(None);
-                let mut placed = AssetDrag::released(ui, &root).map(|asset| (asset, None));
-                let mut deleted = None;
-                let mut child = None;
-                let mut framed = None;
-                let mut select_and_frame = None;
-                let mut name_click = None;
-                let mut grouped = None;
-                let mut grounded = None;
-                let mut duplicated = None;
-                let mut prefab = None;
-                let mut view_change = None;
-                let mut toggle = None;
-                let mut selection_focus = None;
-                let revision = self.session.revision();
-                let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection);
-                let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
-                let reveal = self
-                    .hierarchy_search_reveal
-                    .take()
-                    .and_then(|id| {
-                        self.session
-                            .scene()
-                            .objects
-                            .iter()
-                            .position(|object| object.id == id)
-                    })
-                    .or_else(|| self.asset_use_reveal.as_ref().map(|(index, _)| *index));
-                if let Some(index) = reveal {
-                    self.reveal_hierarchy_ancestors(index);
-                    self.hierarchy_focus = Some((index, true));
-                }
-                let focus = self.hierarchy_focus.take();
-                if let Some(row) = focus
-                    .filter(|&(_, scroll)| scroll)
-                    .and_then(|(index, _)| self.visible_row_of(index))
-                {
-                    scroll = scroll.vertical_scroll_offset(
-                        row as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y),
-                    );
-                }
-                scroll.show_rows(ui, ROW_HEIGHT, self.visible_row_count(), |ui, range| {
-                    for row in range.clone() {
-                        let full_row = self.full_row_at(row);
-                        let (index, depth) = self.rows[full_row];
-                        let has_children = self
-                            .rows
-                            .get(full_row + 1)
-                            .is_some_and(|&(_, next_depth)| next_depth > depth);
-                        let object = &self.session.scene().objects[index];
-                        ui.push_id(&object.id, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = SPACE_XS;
-                                let value = self.view_flags.get(index).copied().unwrap_or_default();
-                                let inherited = self.parents[index]
-                                    .and_then(|parent| self.view_flags.get(parent).copied())
-                                    .unwrap_or_default();
-                                for (flag, set, inherited) in [
-                                    (Flag::Hidden, value.hidden, inherited.hidden),
-                                    (Flag::Locked, value.locked, inherited.locked),
-                                ] {
-                                    if flag.button(ui, &object.name, set, inherited) {
-                                        view_change = Some((flag, !set, object.id.clone()));
-                                    }
-                                }
-                                ui.add_space(SPACE_XS * depth.min(12) as f32);
-                                let collapsed =
-                                    has_children && self.collapsed_objects.contains(&object.id);
-                                let disclosure_focused = if has_children {
-                                    let disclosure =
-                                        hierarchy_disclosure(ui, &object.name, collapsed);
-                                    if disclosure.clicked() {
-                                        disclosure.request_focus();
-                                        toggle = Some(index);
-                                    }
-                                    disclosure.has_focus().then_some(disclosure.id)
-                                } else {
-                                    ui.add_space(crate::ui_kit::tokens::CONTROL_HEIGHT);
-                                    None
-                                };
-                                if let Some(draft) = rename_draft
-                                    .as_mut()
-                                    .filter(|draft| draft.index == index && draft.id == object.id)
-                                {
-                                    rename_step = draft.show(ui);
-                                    return;
-                                }
-                                let active = self.selection.contains(&object.id);
-                                let response = ui
-                                    .add(
-                                        egui::Button::selectable(active, &object.name)
-                                            .truncate()
-                                            .sense(egui::Sense::click_and_drag()),
-                                    )
-                                    .on_hover_text(&object.name);
-                                if focus.is_some_and(|(target, _)| index == target) {
-                                    response.request_focus();
-                                }
-                                let focused = if response.has_focus() {
-                                    Some(response.id)
-                                } else {
-                                    disclosure_focused
-                                };
-                                if focused.is_some()
-                                    && can_rename
-                                    && !egui::Popup::is_any_open(ui.ctx())
-                                    && self.workspace.consume_hierarchy_rename(ui.ctx())
-                                {
-                                    rename = Some(index);
-                                }
-                                let tree_key = focused
-                                    .filter(|_| {
-                                        focus.is_none_or(|(target, _)| index == target)
-                                            && !transform_active
-                                            && !egui::Popup::is_any_open(ui.ctx())
-                                    })
-                                    .and_then(|id| hierarchy_key(ui, id));
-                                if let Some((key, modifiers)) = tree_key {
-                                    let target = match key {
-                                        egui::Key::ArrowLeft if has_children && !collapsed => {
-                                            toggle = Some(index);
-                                            None
-                                        }
-                                        egui::Key::ArrowRight if collapsed => {
-                                            toggle = Some(index);
-                                            None
-                                        }
-                                        egui::Key::ArrowLeft => self.parents[index]
-                                            .and_then(|parent| self.visible_row_of(parent)),
-                                        egui::Key::ArrowRight if has_children => Some(row + 1),
-                                        egui::Key::ArrowUp => row.checked_sub(1),
-                                        egui::Key::ArrowDown
-                                            if row + 1 < self.visible_row_count() =>
-                                        {
-                                            Some(row + 1)
-                                        }
-                                        _ => None,
-                                    };
-                                    if let Some(target) = target {
-                                        selection_focus =
-                                            Some((self.row_at(target).0, !range.contains(&target)));
-                                        selected = Some(Some((target, modifiers)));
-                                    }
-                                }
-                                if response.drag_started() {
-                                    response.dnd_set_drag_payload(HierarchyDrag {
-                                        revision,
-                                        object_id: object.id.clone(),
-                                    });
-                                }
-                                if let Some(asset) = AssetDrag::released(ui, &response) {
-                                    placed = Some((asset, Some(object.id.clone())));
-                                }
-                                if let Some(drop) = hierarchy_drop(
-                                    ui,
-                                    &response,
-                                    Some(&object.id),
-                                    revision,
-                                    &self.selection,
-                                ) {
-                                    moved = Some(drop);
-                                }
-                                if response.clicked() {
-                                    response.request_focus();
-                                    selection_focus = Some((index, false));
-                                    let (pointer_modifiers, modifiers) = ui.input(|input| {
-                                        let pointer_modifiers = input.events.iter().rev().find_map(
-                                            |event| match event {
-                                                egui::Event::PointerButton {
-                                                    button: egui::PointerButton::Primary,
-                                                    pressed: false,
-                                                    modifiers,
-                                                    ..
-                                                } => Some(*modifiers),
-                                                _ => None,
-                                            },
-                                        );
-                                        (
-                                            pointer_modifiers,
-                                            pointer_modifiers.unwrap_or(input.modifiers),
-                                        )
-                                    });
-                                    if !blocked && pointer_modifiers == Some(egui::Modifiers::NONE)
-                                    {
-                                        name_click = Some(response.id);
-                                        if prior_name_click == Some(response.id)
-                                            && response.double_clicked()
-                                        {
-                                            select_and_frame = Some(index);
-                                        }
-                                    }
-                                    selected = Some(Some((row, modifiers)));
-                                }
-                                response.context_menu(|ui| {
-                                    if action_menu_item(
-                                        ui,
-                                        &self.workspace,
-                                        Action::Rename,
-                                        can_rename && self.hierarchy_rename_available(),
-                                    ) {
-                                        rename = Some(index);
-                                    }
-                                    if ui
-                                        .add_enabled(
-                                            !blocked && !self.runtime.in_play_mode(),
-                                            egui::Button::new(Text::SaveAsPrefab.plain()),
-                                        )
-                                        .clicked()
-                                    {
-                                        prefab = Some(object.id.clone());
-                                        ui.close();
-                                    }
-                                    ui.menu_button(Text::ComponentCreateChild.plain(), |ui| {
-                                        for action in [
-                                            Action::CreateEmpty,
-                                            Action::CreateCube,
-                                            Action::CreateSphere,
-                                            Action::CreateCapsule,
-                                            Action::CreateTriangularPrism,
-                                            Action::CreateCylinder,
-                                            Action::CreatePlane,
-                                            Action::CreateLight,
-                                            Action::CreateDirectionalLight,
-                                            Action::CreateSpotLight,
-                                        ] {
-                                            if action_menu_item(
-                                                ui,
-                                                &self.workspace,
-                                                action,
-                                                !blocked,
-                                            ) {
-                                                child = Some((action, object.id.clone()));
-                                            }
-                                        }
-                                    });
-                                    if action_menu_item(
-                                        ui,
-                                        &self.workspace,
-                                        Action::GroupSelection,
-                                        !blocked,
-                                    ) {
-                                        grouped = Some(object.id.clone());
-                                    }
-                                    if action_menu_item(
-                                        ui,
-                                        &self.workspace,
-                                        Action::PlaceSelectionOnGround,
-                                        !blocked && !self.runtime.in_play_mode(),
-                                    ) {
-                                        grounded = Some(object.id.clone());
-                                    }
-                                    if action_menu_item(
-                                        ui,
-                                        &self.workspace,
-                                        Action::Duplicate,
-                                        !blocked,
-                                    ) {
-                                        duplicated = Some(object.id.clone());
-                                    }
-                                    if ui
-                                        .add(
-                                            egui::Button::new(Action::Frame.label()).shortcut_text(
-                                                self.workspace.shortcut_hint(Action::Frame),
-                                            ),
-                                        )
-                                        .clicked()
-                                    {
-                                        framed = Some(object.id.clone());
-                                        ui.close();
-                                    }
-                                    if ui
-                                        .add(
-                                            egui::Button::new(Action::Delete.label())
-                                                .shortcut_text(
-                                                    self.workspace.shortcut_text(Action::Delete),
-                                                ),
-                                        )
-                                        .clicked()
-                                    {
-                                        deleted = Some(object.id.clone());
-                                        ui.close();
-                                    }
-                                    if let Some(destination) = sibling_move_items(
-                                        ui,
-                                        &self.session.scene().objects,
-                                        index,
-                                        &self.selection,
-                                    ) {
-                                        moved = Some((object.id.clone(), destination));
-                                    }
-                                });
-                            })
-                        });
-                    }
-                });
-                if name_click.is_some() {
-                    self.hierarchy_name_click = name_click;
-                }
-                if let Some(mut draft) = rename_draft {
-                    match rename_step {
-                        RenameStep::Keep => self.hierarchy_rename = Some(draft),
-                        RenameStep::Commit => {
-                            match self.commit_hierarchy_rename(&draft) {
-                                Ok(()) => {
-                                    self.hierarchy_focus = Some((draft.index, false));
-                                }
-                                Err(error) => {
-                                    draft.error = Some(if draft.name.trim().is_empty() {
-                                        Text::HierarchyRenameNameRequired.plain().into()
-                                    } else {
-                                        error.to_string()
-                                    });
-                                    self.hierarchy_rename = Some(draft);
-                                }
-                            }
-                            ui.ctx().request_repaint();
-                        }
-                        RenameStep::FocusLost => {}
-                    }
-                }
-                if let Some(index) = rename {
-                    self.begin_hierarchy_rename(index, false);
-                    ui.ctx().request_repaint();
-                } else if let Some(index) = toggle {
-                    self.toggle_disclosure(index);
-                    ui.ctx().request_repaint();
-                } else if let Some((asset, parent)) = placed.filter(|_| !blocked) {
-                    self.place_asset(&asset, parent);
-                } else if let Some((flag, set, id)) = view_change {
-                    self.set_view_flag(flag, set, vec![id]);
-                } else if let Some((id, destination)) = moved {
-                    self.move_in_hierarchy(Some(&id), destination);
-                } else if let Some((action, parent)) = child {
-                    self.create(action, Some(parent));
-                } else if let Some(id) = grouped {
-                    self.group_selection_from_ui(Some(&id));
-                } else if let Some(id) = grounded {
-                    self.ground_from_ui(Some(&id));
-                } else if let Some(id) = duplicated {
-                    self.duplicate_from_ui(Some(&id));
-                } else if let Some(index) = select_and_frame {
-                    self.select_and_frame_hierarchy_name(index);
-                } else if let Some(id) = framed {
-                    self.error = self.frame_objects(Some(&id), None).err().map(str::to_owned);
-                } else if let Some(id) = prefab.filter(|_| self.apply()) {
-                    let result = self.save_prefab(&id, None);
-                    self.report_prefab_result(Text::PrefabSave, result);
-                } else if let Some(id) = deleted {
-                    self.delete(Some(&id));
-                } else if let Some(selected) = selected.filter(|_| self.apply()) {
-                    match selected {
-                        Some((row, modifiers)) => {
-                            self.select_row(row, modifiers);
-                            if let Some(target) = selection_focus {
-                                self.hierarchy_focus = Some(target);
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                        None => self.select(None),
-                    }
-                }
-            });
-        egui::Panel::right("component_inspector")
-            .default_size(self.workspace.prefs.inspector_width.min(inspector_limit))
-            .max_size(inspector_limit)
-            .show(ui, |ui| {
-                if transform_active {
-                    ui.disable();
-                }
-                ui.set_min_width(ui.available_width());
-                ui.heading(Text::ComponentInspector.plain());
-                if self.asset_browser.selected.is_some() {
-                    let can_place = !blocked && !self.runtime.in_play_mode();
-                    if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
-                        if ui
-                            .add_enabled(
-                                !blocked && !self.authored_edit_pending(),
-                                egui::Button::new(Text::TextureFindUses.plain()),
-                            )
-                            .clicked()
-                        {
-                            self.begin_asset_uses(id.to_owned(), kind);
-                        }
-                    }
-                    self.update_sound_audition();
-                    if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, can_place) {
-                        self.place_asset(&asset, None);
-                    }
-                    self.sound_audition_controls(ui, blocked);
-                    return;
-                }
-                if self.runtime.in_play_mode() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.selectable_value(
-                            &mut self.edit_scene_during_play,
-                            false,
-                            Text::ComponentPlayValues.plain(),
-                        );
-                        ui.selectable_value(
-                            &mut self.edit_scene_during_play,
-                            true,
-                            Text::ComponentSceneValues.plain(),
-                        );
-                    });
-                    if !self.edit_scene_during_play {
-                        let frame = self.live_inspector_frame().cloned();
-                        let selected_index = self.selected_index;
-                        let authored = selected_index
-                            .and_then(|index| self.session.scene().objects.get(index));
-                        let outcome = egui::ScrollArea::both()
-                            .id_salt("play_values")
-                            .show(ui, |ui| {
-                                component_live::show(
-                                    ui,
-                                    frame.as_ref(),
-                                    &self.selection,
-                                    selected_index,
-                                    authored,
-                                    &mut self.live_inspector,
-                                )
-                            })
-                            .inner;
-                        if let Some(patch) = outcome.patch {
-                            if self.runtime.submit_live_patch(patch) {
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                        if let Some(updated_object) = outcome.apply_to_scene {
-                            let revision = self.session.revision();
-                            match self.session.put_object(revision, updated_object) {
-                                Ok(next) if next != revision => {
-                                    self.refresh();
-                                    ui.ctx().request_repaint();
-                                }
-                                Ok(_) => {}
-                                Err(error) => self.error = Some(error.to_string()),
-                            }
-                        }
-                        return;
-                    }
-                } else {
-                    self.edit_scene_during_play = false;
-                    self.live_inspector.reset();
-                }
-                if self.multi_draft.is_some() {
-                    let (focused, down, pressed, released) = ui.input(|input| {
-                        (
-                            input.focused,
-                            input.pointer.button_down(egui::PointerButton::Primary),
-                            input.pointer.button_pressed(egui::PointerButton::Primary),
-                            input.pointer.button_released(egui::PointerButton::Primary),
-                        )
-                    });
-                    let scrub_suppressed = self.inspector_scrub_release
-                        != viewport_transform::PointerRelease::Idle
-                        && self.inspector_scrub_release.suppress(
-                            ui.ctx().cumulative_frame_nr(),
-                            down,
-                            pressed,
-                            released,
-                        );
-                    let body_height = ui.available_height()
-                        - crate::ui_kit::tokens::CONTROL_HEIGHT
-                        - ui.spacing().item_spacing.y;
-                    egui::ScrollArea::both()
-                        .max_height(body_height.max(0.0))
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            self.multi_inspector(
-                                ui,
-                                blocked,
-                                scrub_suppressed,
-                                focused,
-                                escape_pressed,
-                            )
-                        });
-                    if ui
-                        .add_enabled(
-                            self.inspector_apply_enabled(ui.ctx()),
-                            egui::Button::new(Text::ComponentApply.plain()),
-                        )
-                        .clicked()
-                    {
-                        self.inspector_scrub = None;
-                        self.apply();
-                    }
-                } else {
-                    let (focused, down, pressed, released) = ui.input(|input| {
-                        (
-                            input.focused,
-                            input.pointer.button_down(egui::PointerButton::Primary),
-                            input.pointer.button_pressed(egui::PointerButton::Primary),
-                            input.pointer.button_released(egui::PointerButton::Primary),
-                        )
-                    });
-                    let scrub_suppressed = self.inspector_scrub_release
-                        != viewport_transform::PointerRelease::Idle
-                        && self.inspector_scrub_release.suppress(
-                            ui.ctx().cumulative_frame_nr(),
-                            down,
-                            pressed,
-                            released,
-                        );
-                    // Wide fields scroll within the Inspector.
-                    egui::ScrollArea::both()
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            let mut submit = false;
-                            let mut transform_edit = component_inspector::TransformEdit::default();
-                            let mut transform_before = None;
-                            if let Some(draft) = &mut self.draft {
-                                ui.label(Text::ComponentName.plain());
-                                let response = ui.add(
-                                    egui::TextEdit::singleline(&mut draft.name)
-                                        .desired_width(ui.available_width()),
-                                );
-                                submit |= response.lost_focus()
-                                    && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                                ui.checkbox(&mut draft.enabled, Text::ComponentEnabled.plain());
-                                ui.separator();
-                                transform_before = Some(draft.transform.clone());
-                                transform_edit = component_inspector::transform(ui, draft);
-                                submit |= transform_edit.submit;
-                            }
-                            if scrub_suppressed {
-                                if let (Some(draft), Some(before)) =
-                                    (&mut self.draft, transform_before)
-                                {
-                                    draft.transform = before;
-                                }
-                            } else if self.inspector_scrub.is_some()
-                                && (escape_pressed
-                                    || !focused
-                                    || blocked
-                                    || self.inspector_scrub.as_ref().is_some_and(|scrub| {
-                                        scrub.revision() != self.session.revision()
-                                    }))
-                            {
-                                let mut restored = None;
-                                if let (Some(scrub), Some(draft)) =
-                                    (self.inspector_scrub.take(), &mut self.draft)
-                                {
-                                    if let Some(&(idx, ref original)) = scrub.originals().first() {
-                                        draft.transform = original.clone();
-                                        restored = Some((idx, original.clone()));
-                                    }
-                                }
-                                if let Some((idx, original)) = restored {
-                                    self.submit_live_transforms([(idx, original)]);
-                                }
-                                self.inspector_scrub_release =
-                                    viewport_transform::PointerRelease::Pending;
-                                if escape_pressed {
-                                    ui.input_mut(|input| {
-                                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                                    });
-                                }
-                                ui.ctx().request_repaint();
-                            } else if transform_edit.dragging {
-                                if self.inspector_scrub.is_none() {
-                                    if let Some(index) = self.selected_index {
-                                        self.inspector_scrub =
-                                            self.begin_inspector_scrub(vec![index]);
-                                    }
-                                }
-                                let mut staged = None;
-                                if let (Some(scrub), Some(draft)) =
-                                    (&mut self.inspector_scrub, &self.draft)
-                                {
-                                    if scrub.stage(std::slice::from_ref(&draft.transform)) {
-                                        if let Some(idx) = self.selected_index {
-                                            staged = Some((idx, draft.transform.clone()));
-                                        }
-                                    }
-                                    ui.ctx().request_repaint();
-                                }
-                                if let Some((idx, transform)) = staged {
-                                    self.submit_live_transforms([(idx, transform)]);
-                                }
-                            } else if transform_edit.released {
-                                self.inspector_scrub = None;
-                                if self.draft_dirty() {
-                                    submit = true;
-                                }
-                                ui.ctx().request_repaint();
-                            } else if self.inspector_scrub.is_some() {
-                                self.inspector_scrub = None;
-                                ui.ctx().request_repaint();
-                            }
-                            if self.selected_index.is_some() {
-                                self.local_transform_menu(ui);
-                                self.parent_ui(ui);
-                                self.prefab_inspector(ui, blocked);
-                                ui.separator();
-                                if self.draft.is_some() {
-                                    let allow_new = self.material_controls();
-                                    let collider_edit = self.collider_inspector_state();
-                                    let allow_mesh_reveal = !self.authored_edit_pending();
-                                    let allow_inspector_actions =
-                                        allow_mesh_reveal && !self.runtime.in_play_mode();
-                                    let animation_preview = self.animation_preview.as_ref().map(
-                                        component_animation_preview::AnimationPreview::controls,
-                                    );
-                                    let edits = component_inspector::components(
-                                        ui,
-                                        self.draft.as_mut().expect("selected draft"),
-                                        &self.meshes,
-                                        self.assets.as_ref(),
-                                        &self.session.scene().materials,
-                                        &self.material_files,
-                                        component_inspector::ComponentControls {
-                                            actions: &self.session.scene().actions,
-                                            scene_objects: &self.session.scene().objects,
-                                            allow_new_material: allow_new,
-                                            allow_light_aim: allow_inspector_actions,
-                                            allow_sound_cues: allow_inspector_actions,
-                                            allow_script_properties: allow_mesh_reveal && !blocked,
-                                            diagnostic: self.runtime.diagnostic.as_ref(),
-                                            collider_edit: &collider_edit,
-                                            allow_collider_fit: allow_inspector_actions && !blocked,
-                                            allow_mesh_reveal: allow_mesh_reveal && !blocked,
-                                            collider_fit_feedback: self
-                                                .collider_fit_feedback
-                                                .as_ref()
-                                                .filter(|(revision, _, _)| {
-                                                    *revision == self.session.revision()
-                                                })
-                                                .map(|(_, id, hint)| (id.as_str(), *hint)),
-                                            animation_preview,
-                                            allow_animation_preview: allow_inspector_actions
-                                                && !blocked,
-
-                                            reveal: self
-                                                .asset_use_reveal
-                                                .as_ref()
-                                                .map(|(_, id)| id.as_str()),
-                                        },
-                                    );
-                                    submit |= edits.submit;
-                                    if let Some(id) = edits.mesh_reveal {
-                                        self.reveal_mesh_in_assets(&id);
-                                        ui.ctx().request_repaint();
-                                    }
-                                    if let Some(id) = edits.collider.filter(|_| !self.draft_dirty())
-                                    {
-                                        self.toggle_collider_mode(id);
-                                    }
-                                    if let Some(edit) = edits.animation_preview {
-                                        let owner =
-                                            self.draft.as_ref().expect("selected draft").id.clone();
-                                        self.apply_animation_preview_ui(&owner, edit);
-                                    }
-                                    if let Some((id, revision)) = edits.animator_revision {
-                                        self.animator_draft_revisions.insert(id, revision);
-                                    }
-                                    if let Some(id) = edits.collider_fit {
-                                        self.begin_collider_fit(id);
-                                    }
-                                    if let Some(id) = edits.light_aim {
-                                        self.begin_light_aim(id);
-                                    }
-                                    self.camera_controls(ui);
-                                    if let Some(request) = edits.sensor_binding {
-                                        self.begin_sensor_binding(request);
-                                    }
-                                    if let Some(request) = edits.script_property {
-                                        self.begin_script_property(request);
-                                    }
-                                    if let Some(request) = edits.sound_cue {
-                                        self.begin_sound_cue(request);
-                                    }
-                                    if let Some(request) = edits.material {
-                                        self.begin_material(request);
-                                    }
-                                }
-                                if ui
-                                    .add_enabled(
-                                        self.inspector_apply_enabled(ui.ctx()),
-                                        egui::Button::new(Text::ComponentApply.plain()),
-                                    )
-                                    .clicked()
-                                    || submit
-                                {
-                                    self.apply();
-                                }
-                                if let Some(kind) = self.draft.as_ref().and_then(|draft| {
-                                    self.component_picker.show(ui, draft, self.assets.as_ref())
-                                }) {
-                                    self.add_component(kind);
-                                }
-                            }
-                        });
-                }
-                if !build_open
-                    && !asset_dialog
-                    && !self.play_checks.open
-                    && !self.close_pending
-                    && self.open_path.is_none()
-                    && self.scene_picker.is_none()
-                    && self.new_scene.is_none()
-                    && !self.surface_edit_pending()
-                    && self.project_settings.is_none()
-                    && (self.collider_tool.mode().is_none()
-                        || escape_pressed && !self.collider_tool.active() && self.draft_dirty())
-                    && !popup_was_open
-                    && !egui::Popup::is_any_open(&ctx)
-                    && ui.input_mut(|input| {
-                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                    })
-                {
-                    self.rebuild_draft();
-                }
-            });
+        let env = component_dock::PaneEnv {
+            blocked,
+            transform_active,
+            popup_was_open,
+            build_open,
+            asset_dialog,
+            escape_pressed,
+        };
         #[cfg(target_os = "linux")]
         self.asset_context_frame(&ctx, blocked || transform_active);
-        let viewport = egui::CentralPanel::default()
-            .show(ui, |ui| {
-                draw_viewport
-                    .then(|| {
-                        self.viewport(
-                            ui,
-                            blocked || asset_dialog || self.project_settings.is_some(),
-                        )
-                    })
-                    .flatten()
-            })
-            .inner;
-        #[cfg(target_os = "linux")]
+        let viewport = self.dock_ui(ui, env, draw_viewport);
         {
             let draft_dirty = self.draft_dirty();
             self.build
@@ -6736,9 +6021,9 @@ mod tests {
         assert_eq!(entries[0].source, "Script");
         assert_eq!(entries[0].text, format!("[{owner_id}] hello console"));
         assert_eq!(entries[1].text, format!("[{owner_id}] careful now"));
-        assert!(!editor.console_open);
+        assert!(editor.pane_visible(Pane::Console));
         editor.command(Action::ToggleConsole);
-        assert!(editor.console_open);
+        assert!(!editor.pane_visible(Pane::Console));
         run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
     }
 

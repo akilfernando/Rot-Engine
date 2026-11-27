@@ -1041,6 +1041,10 @@ impl SettingsPage {
 }
 
 impl Workspace {
+    /// The preferences file; `layout.json` sits beside it.
+    pub fn state_path(&self) -> Option<&Path> {
+        self.storage.path.as_deref()
+    }
     pub fn detached() -> Self {
         Self::at(None)
     }

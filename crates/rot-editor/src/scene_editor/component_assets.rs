@@ -230,7 +230,7 @@ pub(super) struct Browser {
 impl Default for Browser {
     fn default() -> Self {
         Self {
-            open: true,
+            open: false,
             focus_search: false,
             selected: None,
             reveal_focus: None,
@@ -892,7 +892,7 @@ impl Browser {
         true
     }
 
-    fn show(
+    pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
@@ -982,6 +982,10 @@ impl Browser {
                     preserve_selection = false;
                 }
             });
+            // In a narrow dock the slider starts a new row instead of clipping.
+            if ui.available_width() < 240.0 {
+                ui.end_row();
+            }
             ui.add(
                 egui::Slider::new(&mut self.size, 40.0..=112.0)
                     .show_value(false)
@@ -1542,37 +1546,6 @@ impl ComponentWorkspace {
             })
             .is_some_and(|id| self.asset_browser.reveal(id));
         self.error = (!revealed).then(|| Text::AssetRevealMeshUnavailable.plain().into());
-    }
-
-    pub(super) fn show_assets(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        if !self.asset_browser.open {
-            return;
-        }
-        let loading = self.assets_loading();
-        let can_place = !blocked && !self.runtime.in_play_mode();
-        let (selected, place) = egui::Panel::bottom("component_assets")
-            .default_size(200.0)
-            .size_range(138.0..=360.0)
-            .show(ui, |ui| {
-                self.asset_browser.show(
-                    ui,
-                    &self.meshes,
-                    &self.textures,
-                    loading,
-                    self.asset_error.is_some(),
-                    can_place,
-                )
-            })
-            .inner;
-        if let Some(id) = selected.filter(|_| !blocked && self.apply()) {
-            self.asset_browser.selected = Some(id);
-        }
-        if let Some(place) = place {
-            self.place_asset(&place, None);
-        }
-        if let Some(id) = self.asset_browser.take_edit_material() {
-            self.begin_material_asset(&id);
-        }
     }
 
     #[cfg(target_os = "linux")]

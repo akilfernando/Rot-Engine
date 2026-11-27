@@ -54,7 +54,7 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 1 | Menus, one toolbar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Docking, tabs and saved layouts (removed by `e106408`); Help and Component menus; status bar; 31 of 87 commands do nothing; AI indicator not drawn | U-01 to U-03 |
+| Editor shell | 1 | Menus, one toolbar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Help and Component menus; status bar; 24 of 87 commands do nothing; AI indicator not drawn | U-02, U-03 |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock | Copy, cut, paste, select all; type icons; names are cut off at the default width | U-02, U-03 |
 | Inspector | 2 | Add, remove and enable components; scrub with live preview; math in fields; multi-edit for three components | Edits need an Apply button; no copy, paste, reset or reorder of components; no object or asset reference fields for scripts | U-04, P4-12b |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats | Icons for lights, cameras and sounds; camera preview; surface snap; collider outlines | P4-11, 5A |

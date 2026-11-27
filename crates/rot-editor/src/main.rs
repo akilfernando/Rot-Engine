@@ -14,7 +14,6 @@ use rot_support::{connection, discovery, trust};
 mod console;
 mod directory_grant;
 mod editor_theme;
-#[cfg(test)]
 mod focus;
 mod input_ui;
 mod manipulation;

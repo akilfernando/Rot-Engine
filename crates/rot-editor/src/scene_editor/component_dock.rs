@@ -1,0 +1,1862 @@
+//! Docked panels (U-01): Hierarchy, Scene, Game, Inspector, Assets and
+//! Console are tabs in one `egui_tiles` tree. Ported from the Phase 1 dock
+//! (`git show e106408^:crates/rot-editor/src/panels/mod.rs`) onto
+//! `ComponentWorkspace`. This module is a child of `component_workspace` so
+//! it can reach the editor's private state.
+use super::*;
+use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Pane {
+    Hierarchy,
+    Scene,
+    Game,
+    Inspector,
+    Assets,
+    Console,
+}
+
+impl Pane {
+    pub(super) const ALL: [Self; 6] = [
+        Self::Hierarchy,
+        Self::Scene,
+        Self::Game,
+        Self::Inspector,
+        Self::Assets,
+        Self::Console,
+    ];
+
+    /// Scene and Game never close: they are the one render surface.
+    pub(super) fn closable(self) -> bool {
+        !matches!(self, Self::Scene | Self::Game)
+    }
+
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Hierarchy => Text::ComponentHierarchy.plain(),
+            Self::Scene => "Scene",
+            Self::Game => "Game",
+            Self::Inspector => Text::ComponentInspector.plain(),
+            Self::Assets => Text::ComponentAssets.plain(),
+            Self::Console => "Console",
+        }
+    }
+}
+
+/// Unity's default arrangement: Hierarchy | Scene, Game | Inspector over
+/// Assets, Console (UX-STANDARDS section 3).
+pub(super) fn default_tree() -> Tree<Pane> {
+    let mut tiles = Tiles::default();
+    let hierarchy = tiles.insert_pane(Pane::Hierarchy);
+    let scene = tiles.insert_pane(Pane::Scene);
+    let game = tiles.insert_pane(Pane::Game);
+    let inspector = tiles.insert_pane(Pane::Inspector);
+    let assets = tiles.insert_pane(Pane::Assets);
+    let console = tiles.insert_pane(Pane::Console);
+    let left = tiles.insert_tab_tile(vec![hierarchy]);
+    let views = tiles.insert_tab_tile(vec![scene, game]);
+    let right = tiles.insert_tab_tile(vec![inspector]);
+    let bottom = tiles.insert_tab_tile(vec![assets, console]);
+    let mut top = Linear::new(LinearDir::Horizontal, vec![left, views, right]);
+    top.shares.set_share(left, 0.14);
+    top.shares.set_share(views, 0.59);
+    top.shares.set_share(right, 0.27);
+    let top = tiles.insert_new(Tile::Container(Container::Linear(top)));
+    let mut root = Linear::new(LinearDir::Vertical, vec![top, bottom]);
+    root.shares.set_share(top, 0.78);
+    root.shares.set_share(bottom, 0.22);
+    let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
+    Tree::new(egui::Id::unique("rot_dock"), root, tiles)
+}
+
+/// The two layouts. Each keeps its own arrangement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LayoutKind {
+    Default,
+    SideBySide,
+}
+
+impl LayoutKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::SideBySide => "side_by_side",
+        }
+    }
+    fn tree(self) -> Tree<Pane> {
+        match self {
+            Self::Default => default_tree(),
+            Self::SideBySide => side_by_side_tree(),
+        }
+    }
+    fn other(self) -> Self {
+        match self {
+            Self::Default => Self::SideBySide,
+            Self::SideBySide => Self::Default,
+        }
+    }
+}
+
+/// Below about 1100 px: the views over Assets on the left, Inspector and
+/// Hierarchy sharing one dock on the right.
+pub(super) fn side_by_side_tree() -> Tree<Pane> {
+    let mut tiles = Tiles::default();
+    let scene = tiles.insert_pane(Pane::Scene);
+    let game = tiles.insert_pane(Pane::Game);
+    let assets = tiles.insert_pane(Pane::Assets);
+    let console = tiles.insert_pane(Pane::Console);
+    let inspector = tiles.insert_pane(Pane::Inspector);
+    let hierarchy = tiles.insert_pane(Pane::Hierarchy);
+    let views = tiles.insert_tab_tile(vec![scene, game]);
+    let bottom = tiles.insert_tab_tile(vec![assets, console]);
+    let right = tiles.insert_tab_tile(vec![inspector, hierarchy]);
+    let mut left = Linear::new(LinearDir::Vertical, vec![views, bottom]);
+    left.shares.set_share(views, 0.62);
+    left.shares.set_share(bottom, 0.38);
+    let left = tiles.insert_new(Tile::Container(Container::Linear(left)));
+    let mut root = Linear::new(LinearDir::Horizontal, vec![left, right]);
+    root.shares.set_share(left, 0.64);
+    root.shares.set_share(right, 0.36);
+    let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
+    Tree::new(egui::Id::unique("rot_dock_side_by_side"), root, tiles)
+}
+
+/// What layout.json holds.
+pub(super) struct SavedLayouts {
+    pub(super) active: LayoutKind,
+    pub(super) default: Tree<Pane>,
+    pub(super) side_by_side: Tree<Pane>,
+    /// The file existed and was read.
+    pub(super) loaded: bool,
+}
+
+/// `layout.json` sits beside the preferences file.
+pub(super) fn layout_path(state: Option<&Path>) -> Option<PathBuf> {
+    Some(state?.parent()?.join("layout.json"))
+}
+
+/// Each pane exactly once, as panes.
+fn complete(tree: &Tree<Pane>) -> bool {
+    Pane::ALL.iter().all(|pane| {
+        tree.tiles
+            .iter()
+            .filter(|(_, tile)| matches!(tile, Tile::Pane(found) if found == pane))
+            .count()
+            == 1
+    })
+}
+
+/// The saved layouts, or the defaults with a warning when the file is
+/// unreadable or damaged. A missing file is not a problem.
+pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>) {
+    let fresh = |loaded| SavedLayouts {
+        active: LayoutKind::Default,
+        default: default_tree(),
+        side_by_side: side_by_side_tree(),
+        loaded,
+    };
+    let Some(path) = path else {
+        return (fresh(false), None);
+    };
+    let bytes = match rot_assets::read_regular_file(path, 1024 * 1024) {
+        Ok(bytes) => bytes,
+        Err(_) if path.symlink_metadata().is_err() => return (fresh(false), None),
+        Err(error) => {
+            return (
+                fresh(false),
+                Some(format!(
+                    "Couldn't read the panel layout; using the default. {error}"
+                )),
+            )
+        }
+    };
+    let value = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .filter(|value| value["format"] == "rot-editor-layout" && value["version"] == 1);
+    let tree = |kind: LayoutKind| {
+        value.as_ref().and_then(|value| {
+            serde_json::from_value::<Tree<Pane>>(value["layouts"][kind.key()].clone())
+                .ok()
+                .filter(complete)
+        })
+    };
+    let Some(default) = tree(LayoutKind::Default) else {
+        return (
+            fresh(false),
+            Some("The saved panel layout is damaged; using the default layout.".into()),
+        );
+    };
+    let active = match value.as_ref().map(|value| value["active"].clone()) {
+        Some(serde_json::Value::String(name)) if name == "side_by_side" => LayoutKind::SideBySide,
+        _ => LayoutKind::Default,
+    };
+    (
+        SavedLayouts {
+            active,
+            default,
+            side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
+            loaded: true,
+        },
+        None,
+    )
+}
+
+/// Write both layouts by temporary file and rename.
+fn save_layouts(
+    path: &Path,
+    active: LayoutKind,
+    default: &Tree<Pane>,
+    side_by_side: &Tree<Pane>,
+) -> std::io::Result<()> {
+    let value = serde_json::json!({
+        "format": "rot-editor-layout",
+        "version": 1,
+        "active": active.key(),
+        "layouts": { "default": default, "side_by_side": side_by_side },
+    });
+    let bytes = serde_json::to_vec_pretty(&value)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(&temp, path)
+}
+
+fn tile_of(tree: &Tree<Pane>, pane: Pane) -> Option<TileId> {
+    tree.tiles.find_pane(&pane)
+}
+
+/// Frame-wide state the panels need, gathered at the top of `show_workspace`.
+#[derive(Clone, Copy)]
+pub(super) struct PaneEnv {
+    pub(super) blocked: bool,
+    pub(super) transform_active: bool,
+    pub(super) popup_was_open: bool,
+    pub(super) build_open: bool,
+    pub(super) asset_dialog: bool,
+    pub(super) escape_pressed: bool,
+}
+
+struct Dock<'a> {
+    editor: &'a mut ComponentWorkspace,
+    env: PaneEnv,
+    draw_viewport: bool,
+}
+
+impl egui_tiles::Behavior<Pane> for Dock<'_> {
+    fn pane_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        _tile_id: TileId,
+        pane: &mut Pane,
+    ) -> egui_tiles::UiResponse {
+        let editor = &mut *self.editor;
+        let env = self.env;
+        let margin = crate::ui_kit::tokens::SPACE_S as i8;
+        // Window, Find and F6 focus a pane's first control: an anchor takes
+        // focus for one frame, then Tab order moves on to the next widget.
+        if let Some((target, armed)) = editor.pane_focus {
+            if target == *pane {
+                // Stages follow frames, not passes: egui may lay a frame out twice.
+                let frame = ui.ctx().cumulative_frame_nr();
+                // An explicit id: allocating would shift the pane's auto ids
+                // and the focused control would lose focus next frame.
+                let anchor = ui.interact(
+                    egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO),
+                    ui.scope_id().with("rot_pane_focus_anchor"),
+                    egui::Sense::FOCUSABLE,
+                );
+                match armed {
+                    None => {
+                        anchor.request_focus();
+                        editor.pane_focus = Some((target, Some(frame)));
+                        crate::focus::move_on_next_frame(ui.ctx());
+                    }
+                    Some(armed_frame) if frame > armed_frame => editor.pane_focus = None,
+                    Some(_) => {}
+                }
+            }
+        }
+        match pane {
+            Pane::Scene | Pane::Game => {
+                if self.draw_viewport {
+                    // One render surface: both tabs show it.
+                    editor.painted_viewport = editor.viewport(
+                        ui,
+                        env.blocked
+                            || env.asset_dialog
+                            || editor.project_settings.is_some()
+                            || editor.dock_dragging,
+                    );
+                }
+            }
+            Pane::Hierarchy => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.hierarchy_panel(ui, env);
+                });
+            }
+            Pane::Inspector => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.inspector_panel(ui, env);
+                });
+            }
+            Pane::Assets => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.assets_panel(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::Console => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    let _ = editor.console.ui(ui);
+                });
+            }
+        }
+        egui_tiles::UiResponse::None
+    }
+
+    fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
+        let title = pane.title();
+        let errors = self.editor.console.count(crate::console::Level::Error);
+        if *pane == Pane::Console && errors > 0 {
+            format!("{title} ({errors})").into()
+        } else {
+            title.into()
+        }
+    }
+
+    fn is_tab_closable(&self, tiles: &Tiles<Pane>, tile_id: TileId) -> bool {
+        matches!(tiles.get(tile_id), Some(Tile::Pane(pane)) if pane.closable())
+    }
+
+    /// Closing hides the tab in place, so Window brings it back there. The
+    /// hide waits for the start of the next frame: egui_tiles asserts every
+    /// tile it laid out this frame still has a rectangle.
+    fn on_tab_close(&mut self, _tiles: &mut Tiles<Pane>, tile_id: TileId) -> bool {
+        self.editor.closing_tabs.push(tile_id);
+        self.editor.dock_dirty = true;
+        false
+    }
+
+    fn on_edit(&mut self, _edit_action: egui_tiles::EditAction) {
+        self.editor.dock_dirty = true;
+    }
+
+    fn tab_bar_height(&self, _style: &egui::Style) -> f32 {
+        crate::ui_kit::tokens::PANEL_TAB
+    }
+
+    fn gap_width(&self, _style: &egui::Style) -> f32 {
+        2.0
+    }
+
+    fn min_size(&self) -> f32 {
+        96.0
+    }
+
+    fn simplification_options(&self) -> SimplificationOptions {
+        SimplificationOptions {
+            all_panes_must_have_tabs: true,
+            ..Default::default()
+        }
+    }
+
+    /// Scene and Game share the one render surface, so they stay together.
+    fn is_tile_draggable(&self, tiles: &Tiles<Pane>, tile_id: TileId) -> bool {
+        !matches!(
+            tiles.get(tile_id),
+            Some(Tile::Pane(Pane::Scene | Pane::Game))
+        )
+    }
+
+    fn tab_outline_stroke(
+        &self,
+        visuals: &egui::Visuals,
+        _tiles: &Tiles<Pane>,
+        _tile_id: TileId,
+        state: &egui_tiles::TabState,
+    ) -> egui::Stroke {
+        if state.active {
+            egui::Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
+        } else {
+            egui::Stroke::NONE
+        }
+    }
+
+    fn tab_bar_color(&self, visuals: &egui::Visuals) -> egui::Color32 {
+        visuals.faint_bg_color
+    }
+
+    fn tab_bg_color(
+        &self,
+        visuals: &egui::Visuals,
+        _tiles: &Tiles<Pane>,
+        _tile_id: TileId,
+        state: &egui_tiles::TabState,
+    ) -> egui::Color32 {
+        if state.active {
+            visuals.panel_fill
+        } else {
+            visuals.faint_bg_color
+        }
+    }
+}
+
+impl ComponentWorkspace {
+    /// The dock below the toolbar: every panel in a tab. Returns what the
+    /// viewport painted this frame.
+    pub(super) fn dock_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: PaneEnv,
+        draw_viewport: bool,
+    ) -> Option<PaintedViewport> {
+        self.ensure_dock();
+        self.follow_window_width(ui.ctx().content_rect().width());
+        // Commands that need Assets ask for its tab here.
+        if std::mem::take(&mut self.asset_browser.open) {
+            self.show_pane(Pane::Assets, false);
+        }
+        let mut tree = self.dock.take().unwrap_or_else(default_tree);
+        for tile in std::mem::take(&mut self.closing_tabs) {
+            tree.set_visible(tile, false);
+        }
+        self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
+        self.painted_viewport = None;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new())
+            .show(ui, |ui| {
+                tree.ui(
+                    &mut Dock {
+                        editor: self,
+                        env,
+                        draw_viewport,
+                    },
+                    ui,
+                );
+            });
+        self.dock = Some(tree);
+        if !self.closing_tabs.is_empty() {
+            ui.ctx().request_repaint();
+        }
+        if !ui.input(|input| input.pointer.any_down()) {
+            self.flush_layout();
+        }
+        self.painted_viewport.take()
+    }
+
+    /// Load the saved layouts once.
+    pub(super) fn ensure_dock(&mut self) {
+        if self.dock.is_some() {
+            return;
+        }
+        let path = layout_path(self.workspace.state_path());
+        let (saved, warning) = load_layouts(path.as_deref());
+        if let Some(warning) = warning {
+            self.console
+                .push(crate::console::Level::Warning, "Layout", warning);
+        }
+        self.layout_loaded = saved.loaded;
+        self.active_layout = saved.active;
+        let (active, other) = match saved.active {
+            LayoutKind::Default => (saved.default, saved.side_by_side),
+            LayoutKind::SideBySide => (saved.side_by_side, saved.default),
+        };
+        self.dock = Some(active);
+        self.other_dock = Some(other);
+    }
+
+    /// Show the other layout; each keeps its own arrangement.
+    pub(super) fn switch_layout(&mut self, kind: LayoutKind) {
+        self.ensure_dock();
+        if kind == self.active_layout {
+            return;
+        }
+        std::mem::swap(&mut self.dock, &mut self.other_dock);
+        if self.dock.is_none() {
+            self.dock = Some(kind.tree());
+        }
+        self.active_layout = kind;
+        self.dock_dirty = true;
+    }
+
+    /// Crossing 1100 px of window width picks Side by Side below and
+    /// Default above. A manual choice holds until the next crossing.
+    fn follow_window_width(&mut self, width: f32) {
+        let wide = width >= 1100.0;
+        let first = self.layout_band.is_none();
+        if self.layout_band != Some(wide) {
+            self.layout_band = Some(wide);
+            // At startup a saved layout keeps its own choice.
+            if !(first && self.layout_loaded) {
+                self.switch_layout(if wide {
+                    LayoutKind::Default
+                } else {
+                    LayoutKind::SideBySide
+                });
+            }
+        }
+    }
+
+    pub(super) fn pane_visible(&mut self, pane: Pane) -> bool {
+        self.ensure_dock();
+        self.dock
+            .as_ref()
+            .is_none_or(|tree| tile_of(tree, pane).is_some_and(|tile| tree.is_visible(tile)))
+    }
+
+    /// Whether the Inspector is drawn this frame: shown, and the front tab
+    /// of its dock.
+    pub(super) fn inspector_shown(&self) -> bool {
+        self.dock.as_ref().is_none_or(|tree| {
+            tile_of(tree, Pane::Inspector).is_some_and(|tile| tree.active_tiles().contains(&tile))
+        })
+    }
+
+    /// Show `pane`'s tab, bring it to the front, and optionally focus its
+    /// first control.
+    pub(super) fn show_pane(&mut self, pane: Pane, focus: bool) {
+        self.ensure_dock();
+        let tree = self.dock.as_mut().unwrap();
+        if let Some(tile) = tile_of(tree, pane) {
+            tree.set_visible(tile, true);
+            tree.make_active(|id, _| id == tile);
+            self.dock_dirty = true;
+            if focus {
+                self.pane_focus = Some((pane, None));
+            }
+        }
+    }
+
+    pub(super) fn hide_pane(&mut self, pane: Pane) {
+        if !pane.closable() {
+            return;
+        }
+        self.ensure_dock();
+        let tree = self.dock.as_mut().unwrap();
+        if let Some(tile) = tile_of(tree, pane) {
+            tree.set_visible(tile, false);
+            self.dock_dirty = true;
+        }
+    }
+
+    /// Window's check marks: show a hidden panel, hide a shown one.
+    pub(super) fn toggle_pane(&mut self, pane: Pane) {
+        if self.pane_visible(pane) {
+            self.hide_pane(pane);
+        } else {
+            self.show_pane(pane, true);
+        }
+    }
+
+    pub(super) fn reset_layout(&mut self) {
+        self.ensure_dock();
+        self.dock = Some(self.active_layout.tree());
+        self.dock_dirty = true;
+    }
+
+    /// Write layout.json if the layout changed.
+    pub(super) fn flush_layout(&mut self) {
+        if !self.dock_dirty {
+            return;
+        }
+        self.dock_dirty = false;
+        let (Some(active), Some(path)) = (&self.dock, layout_path(self.workspace.state_path()))
+        else {
+            return;
+        };
+        let other = self
+            .other_dock
+            .clone()
+            .unwrap_or_else(|| self.active_layout.other().tree());
+        let (default, side_by_side) = match self.active_layout {
+            LayoutKind::Default => (active, &other),
+            LayoutKind::SideBySide => (&other, active),
+        };
+        if let Err(error) = save_layouts(&path, self.active_layout, default, side_by_side) {
+            self.console.push(
+                crate::console::Level::Warning,
+                "Layout",
+                format!("Couldn't save the panel layout: {error}"),
+            );
+        }
+    }
+
+    /// F6 / Shift+F6: the next visible dock in reading order, focusing the
+    /// first control of its active tab.
+    pub(super) fn cycle_panel(&mut self, ctx: &egui::Context, forward: bool) {
+        let Some(tree) = &self.dock else {
+            return;
+        };
+        let mut docks: Vec<(egui::Rect, Pane)> = tree
+            .tiles
+            .iter()
+            .filter(|(id, _)| tree.is_visible(**id))
+            .filter_map(|(id, tile)| match tile {
+                Tile::Container(Container::Tabs(tabs)) => {
+                    let active = tabs.active.filter(|active| tree.is_visible(*active))?;
+                    match tree.tiles.get(active) {
+                        Some(Tile::Pane(pane)) => Some((tree.tiles.rect(*id)?, *pane)),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .collect();
+        if docks.is_empty() {
+            return;
+        }
+        docks.sort_by(|a, b| {
+            (a.0.top().round(), a.0.left().round())
+                .partial_cmp(&(b.0.top().round(), b.0.left().round()))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let focused = ctx
+            .memory(|memory| memory.focused())
+            .and_then(|id| ctx.read_response(id))
+            .map(|response| response.rect.center());
+        let current =
+            focused.and_then(|point| docks.iter().position(|(rect, _)| rect.contains(point)));
+        let count = docks.len();
+        let next = match (current, forward) {
+            (Some(index), true) => (index + 1) % count,
+            (Some(index), false) => (index + count - 1) % count,
+            (None, true) => 0,
+            (None, false) => count - 1,
+        };
+        self.pane_focus = Some((docks[next].1, None));
+    }
+
+    /// Window menu: one check item per panel, then Layouts.
+    pub(super) fn window_panel_items(&mut self, ui: &mut egui::Ui) {
+        for (action, pane) in [
+            (Action::ToggleHierarchy, Pane::Hierarchy),
+            (Action::ToggleInspector, Pane::Inspector),
+            (Action::ToggleAssets, Pane::Assets),
+            (Action::ToggleConsole, Pane::Console),
+        ] {
+            let mut shown = self.pane_visible(pane);
+            let before = shown;
+            ui.checkbox(&mut shown, action.label());
+            if shown != before {
+                self.toggle_pane(pane);
+                ui.close();
+            }
+        }
+        ui.separator();
+        ui.menu_button("Layouts", |ui| {
+            for (action, kind) in [
+                (Action::LayoutDefault, LayoutKind::Default),
+                (Action::LayoutSideBySide, LayoutKind::SideBySide),
+            ] {
+                if ui
+                    .add(egui::RadioButton::new(
+                        self.active_layout == kind,
+                        action.label(),
+                    ))
+                    .clicked()
+                {
+                    self.switch_layout(kind);
+                    ui.close();
+                }
+            }
+            ui.separator();
+            self.menu_action(ui, Action::ResetLayout);
+        });
+    }
+
+    pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let loading = self.assets_loading();
+        let can_place = !blocked && !self.runtime.in_play_mode();
+        let (selected, place) = self.asset_browser.show(
+            ui,
+            &self.meshes,
+            &self.textures,
+            loading,
+            self.asset_error.is_some(),
+            can_place,
+        );
+        if let Some(id) = selected.filter(|_| !blocked && self.apply()) {
+            self.asset_browser.selected = Some(id);
+        }
+        if let Some(place) = place {
+            self.place_asset(&place, None);
+        }
+        if let Some(id) = self.asset_browser.take_edit_material() {
+            self.begin_material_asset(&id);
+        }
+    }
+
+    pub(super) fn hierarchy_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
+        let PaneEnv {
+            blocked,
+            transform_active,
+            popup_was_open,
+            ..
+        } = env;
+        if transform_active {
+            ui.disable();
+        }
+        editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui));
+        // egui tracks click counts across widgets. Require both clicks on
+        // this name button, including when a disclosure is nearby.
+        let prior_name_click = ui
+            .input(|input| input.pointer.any_released())
+            .then(|| self.hierarchy_name_click.take())
+            .flatten();
+        if self.show_hierarchy_search(ui, blocked || transform_active, popup_was_open) {
+            self.hierarchy_rename = None;
+            return;
+        }
+        let can_rename = !blocked && !transform_active && !self.runtime.in_play_mode();
+        let mut rename_draft = self.hierarchy_rename.take().filter(|draft| {
+            can_rename
+                && self.hierarchy_rename_available()
+                && draft.revision == self.session.revision()
+        });
+        let mut rename_step = RenameStep::FocusLost;
+        let mut rename = None;
+        let root = ui.selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain());
+        if self.rows.is_empty() {
+            ui.weak(crate::strings::tr(ui.ctx(), Text::EmptyHierarchy));
+        }
+        let mut selected = root.clicked().then_some(None);
+        let mut placed = AssetDrag::released(ui, &root).map(|asset| (asset, None));
+        let mut deleted = None;
+        let mut child = None;
+        let mut framed = None;
+        let mut select_and_frame = None;
+        let mut name_click = None;
+        let mut grouped = None;
+        let mut grounded = None;
+        let mut duplicated = None;
+        let mut prefab = None;
+        let mut view_change = None;
+        let mut toggle = None;
+        let mut selection_focus = None;
+        let revision = self.session.revision();
+        let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection);
+        let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
+        let reveal = self
+            .hierarchy_search_reveal
+            .take()
+            .and_then(|id| {
+                self.session
+                    .scene()
+                    .objects
+                    .iter()
+                    .position(|object| object.id == id)
+            })
+            .or_else(|| self.asset_use_reveal.as_ref().map(|(index, _)| *index));
+        if let Some(index) = reveal {
+            self.reveal_hierarchy_ancestors(index);
+            self.hierarchy_focus = Some((index, true));
+        }
+        let focus = self.hierarchy_focus.take();
+        if let Some(row) = focus
+            .filter(|&(_, scroll)| scroll)
+            .and_then(|(index, _)| self.visible_row_of(index))
+        {
+            scroll = scroll
+                .vertical_scroll_offset(row as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y));
+        }
+        scroll.show_rows(ui, ROW_HEIGHT, self.visible_row_count(), |ui, range| {
+            for row in range.clone() {
+                let full_row = self.full_row_at(row);
+                let (index, depth) = self.rows[full_row];
+                let has_children = self
+                    .rows
+                    .get(full_row + 1)
+                    .is_some_and(|&(_, next_depth)| next_depth > depth);
+                let object = &self.session.scene().objects[index];
+                ui.push_id(&object.id, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_XS;
+                        let value = self.view_flags.get(index).copied().unwrap_or_default();
+                        let inherited = self.parents[index]
+                            .and_then(|parent| self.view_flags.get(parent).copied())
+                            .unwrap_or_default();
+                        for (flag, set, inherited) in [
+                            (Flag::Hidden, value.hidden, inherited.hidden),
+                            (Flag::Locked, value.locked, inherited.locked),
+                        ] {
+                            if flag.button(ui, &object.name, set, inherited) {
+                                view_change = Some((flag, !set, object.id.clone()));
+                            }
+                        }
+                        ui.add_space(SPACE_XS * depth.min(12) as f32);
+                        let collapsed = has_children && self.collapsed_objects.contains(&object.id);
+                        let disclosure_focused = if has_children {
+                            let disclosure = hierarchy_disclosure(ui, &object.name, collapsed);
+                            if disclosure.clicked() {
+                                disclosure.request_focus();
+                                toggle = Some(index);
+                            }
+                            disclosure.has_focus().then_some(disclosure.id)
+                        } else {
+                            ui.add_space(crate::ui_kit::tokens::CONTROL_HEIGHT);
+                            None
+                        };
+                        if let Some(draft) = rename_draft
+                            .as_mut()
+                            .filter(|draft| draft.index == index && draft.id == object.id)
+                        {
+                            rename_step = draft.show(ui);
+                            return;
+                        }
+                        let active = self.selection.contains(&object.id);
+                        let response = ui
+                            .add(
+                                egui::Button::selectable(active, &object.name)
+                                    .truncate()
+                                    .sense(egui::Sense::click_and_drag()),
+                            )
+                            .on_hover_text(&object.name);
+                        if focus.is_some_and(|(target, _)| index == target) {
+                            response.request_focus();
+                        }
+                        let focused = if response.has_focus() {
+                            Some(response.id)
+                        } else {
+                            disclosure_focused
+                        };
+                        if focused.is_some()
+                            && can_rename
+                            && !egui::Popup::is_any_open(ui.ctx())
+                            && self.workspace.consume_hierarchy_rename(ui.ctx())
+                        {
+                            rename = Some(index);
+                        }
+                        let tree_key = focused
+                            .filter(|_| {
+                                focus.is_none_or(|(target, _)| index == target)
+                                    && !transform_active
+                                    && !egui::Popup::is_any_open(ui.ctx())
+                            })
+                            .and_then(|id| hierarchy_key(ui, id));
+                        if let Some((key, modifiers)) = tree_key {
+                            let target = match key {
+                                egui::Key::ArrowLeft if has_children && !collapsed => {
+                                    toggle = Some(index);
+                                    None
+                                }
+                                egui::Key::ArrowRight if collapsed => {
+                                    toggle = Some(index);
+                                    None
+                                }
+                                egui::Key::ArrowLeft => self.parents[index]
+                                    .and_then(|parent| self.visible_row_of(parent)),
+                                egui::Key::ArrowRight if has_children => Some(row + 1),
+                                egui::Key::ArrowUp => row.checked_sub(1),
+                                egui::Key::ArrowDown if row + 1 < self.visible_row_count() => {
+                                    Some(row + 1)
+                                }
+                                _ => None,
+                            };
+                            if let Some(target) = target {
+                                selection_focus =
+                                    Some((self.row_at(target).0, !range.contains(&target)));
+                                selected = Some(Some((target, modifiers)));
+                            }
+                        }
+                        if response.drag_started() {
+                            response.dnd_set_drag_payload(HierarchyDrag {
+                                revision,
+                                object_id: object.id.clone(),
+                            });
+                        }
+                        if let Some(asset) = AssetDrag::released(ui, &response) {
+                            placed = Some((asset, Some(object.id.clone())));
+                        }
+                        if let Some(drop) = hierarchy_drop(
+                            ui,
+                            &response,
+                            Some(&object.id),
+                            revision,
+                            &self.selection,
+                        ) {
+                            moved = Some(drop);
+                        }
+                        if response.clicked() {
+                            response.request_focus();
+                            selection_focus = Some((index, false));
+                            let (pointer_modifiers, modifiers) = ui.input(|input| {
+                                let pointer_modifiers =
+                                    input.events.iter().rev().find_map(|event| match event {
+                                        egui::Event::PointerButton {
+                                            button: egui::PointerButton::Primary,
+                                            pressed: false,
+                                            modifiers,
+                                            ..
+                                        } => Some(*modifiers),
+                                        _ => None,
+                                    });
+                                (
+                                    pointer_modifiers,
+                                    pointer_modifiers.unwrap_or(input.modifiers),
+                                )
+                            });
+                            if !blocked && pointer_modifiers == Some(egui::Modifiers::NONE) {
+                                name_click = Some(response.id);
+                                if prior_name_click == Some(response.id)
+                                    && response.double_clicked()
+                                {
+                                    select_and_frame = Some(index);
+                                }
+                            }
+                            selected = Some(Some((row, modifiers)));
+                        }
+                        response.context_menu(|ui| {
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
+                                Action::Rename,
+                                can_rename && self.hierarchy_rename_available(),
+                            ) {
+                                rename = Some(index);
+                            }
+                            if ui
+                                .add_enabled(
+                                    !blocked && !self.runtime.in_play_mode(),
+                                    egui::Button::new(Text::SaveAsPrefab.plain()),
+                                )
+                                .clicked()
+                            {
+                                prefab = Some(object.id.clone());
+                                ui.close();
+                            }
+                            ui.menu_button(Text::ComponentCreateChild.plain(), |ui| {
+                                for action in [
+                                    Action::CreateEmpty,
+                                    Action::CreateCube,
+                                    Action::CreateSphere,
+                                    Action::CreateCapsule,
+                                    Action::CreateTriangularPrism,
+                                    Action::CreateCylinder,
+                                    Action::CreatePlane,
+                                    Action::CreateLight,
+                                    Action::CreateDirectionalLight,
+                                    Action::CreateSpotLight,
+                                ] {
+                                    if action_menu_item(ui, &self.workspace, action, !blocked) {
+                                        child = Some((action, object.id.clone()));
+                                    }
+                                }
+                            });
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
+                                Action::GroupSelection,
+                                !blocked,
+                            ) {
+                                grouped = Some(object.id.clone());
+                            }
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
+                                Action::PlaceSelectionOnGround,
+                                !blocked && !self.runtime.in_play_mode(),
+                            ) {
+                                grounded = Some(object.id.clone());
+                            }
+                            if action_menu_item(ui, &self.workspace, Action::Duplicate, !blocked) {
+                                duplicated = Some(object.id.clone());
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(Action::Frame.label())
+                                        .shortcut_text(self.workspace.shortcut_hint(Action::Frame)),
+                                )
+                                .clicked()
+                            {
+                                framed = Some(object.id.clone());
+                                ui.close();
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(Action::Delete.label()).shortcut_text(
+                                        self.workspace.shortcut_text(Action::Delete),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                deleted = Some(object.id.clone());
+                                ui.close();
+                            }
+                            if let Some(destination) = sibling_move_items(
+                                ui,
+                                &self.session.scene().objects,
+                                index,
+                                &self.selection,
+                            ) {
+                                moved = Some((object.id.clone(), destination));
+                            }
+                        });
+                    })
+                });
+            }
+        });
+        if name_click.is_some() {
+            self.hierarchy_name_click = name_click;
+        }
+        if let Some(mut draft) = rename_draft {
+            match rename_step {
+                RenameStep::Keep => self.hierarchy_rename = Some(draft),
+                RenameStep::Commit => {
+                    match self.commit_hierarchy_rename(&draft) {
+                        Ok(()) => {
+                            self.hierarchy_focus = Some((draft.index, false));
+                        }
+                        Err(error) => {
+                            draft.error = Some(if draft.name.trim().is_empty() {
+                                Text::HierarchyRenameNameRequired.plain().into()
+                            } else {
+                                error.to_string()
+                            });
+                            self.hierarchy_rename = Some(draft);
+                        }
+                    }
+                    ui.ctx().request_repaint();
+                }
+                RenameStep::FocusLost => {}
+            }
+        }
+        if let Some(index) = rename {
+            self.begin_hierarchy_rename(index, false);
+            ui.ctx().request_repaint();
+        } else if let Some(index) = toggle {
+            self.toggle_disclosure(index);
+            ui.ctx().request_repaint();
+        } else if let Some((asset, parent)) = placed.filter(|_| !blocked) {
+            self.place_asset(&asset, parent);
+        } else if let Some((flag, set, id)) = view_change {
+            self.set_view_flag(flag, set, vec![id]);
+        } else if let Some((id, destination)) = moved {
+            self.move_in_hierarchy(Some(&id), destination);
+        } else if let Some((action, parent)) = child {
+            self.create(action, Some(parent));
+        } else if let Some(id) = grouped {
+            self.group_selection_from_ui(Some(&id));
+        } else if let Some(id) = grounded {
+            self.ground_from_ui(Some(&id));
+        } else if let Some(id) = duplicated {
+            self.duplicate_from_ui(Some(&id));
+        } else if let Some(index) = select_and_frame {
+            self.select_and_frame_hierarchy_name(index);
+        } else if let Some(id) = framed {
+            self.error = self.frame_objects(Some(&id), None).err().map(str::to_owned);
+        } else if let Some(id) = prefab.filter(|_| self.apply()) {
+            let result = self.save_prefab(&id, None);
+            self.report_prefab_result(Text::PrefabSave, result);
+        } else if let Some(id) = deleted {
+            self.delete(Some(&id));
+        } else if let Some(selected) = selected.filter(|_| self.apply()) {
+            match selected {
+                Some((row, modifiers)) => {
+                    self.select_row(row, modifiers);
+                    if let Some(target) = selection_focus {
+                        self.hierarchy_focus = Some(target);
+                        ui.ctx().request_repaint();
+                    }
+                }
+                None => self.select(None),
+            }
+        }
+    }
+
+    pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
+        let ctx = ui.ctx().clone();
+        let PaneEnv {
+            blocked,
+            transform_active,
+            popup_was_open,
+            build_open,
+            asset_dialog,
+            escape_pressed,
+        } = env;
+        if transform_active {
+            ui.disable();
+        }
+        if self.asset_browser.selected.is_some() {
+            let can_place = !blocked && !self.runtime.in_play_mode();
+            if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
+                if ui
+                    .add_enabled(
+                        !blocked && !self.authored_edit_pending(),
+                        egui::Button::new(Text::TextureFindUses.plain()),
+                    )
+                    .clicked()
+                {
+                    self.begin_asset_uses(id.to_owned(), kind);
+                }
+            }
+            self.update_sound_audition();
+            if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, can_place) {
+                self.place_asset(&asset, None);
+            }
+            self.sound_audition_controls(ui, blocked);
+            return;
+        }
+        if self.runtime.in_play_mode() {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(
+                    &mut self.edit_scene_during_play,
+                    false,
+                    Text::ComponentPlayValues.plain(),
+                );
+                ui.selectable_value(
+                    &mut self.edit_scene_during_play,
+                    true,
+                    Text::ComponentSceneValues.plain(),
+                );
+            });
+            if !self.edit_scene_during_play {
+                let frame = self.live_inspector_frame().cloned();
+                let selected_index = self.selected_index;
+                let authored =
+                    selected_index.and_then(|index| self.session.scene().objects.get(index));
+                let outcome = egui::ScrollArea::both()
+                    .id_salt("play_values")
+                    .show(ui, |ui| {
+                        component_live::show(
+                            ui,
+                            frame.as_ref(),
+                            &self.selection,
+                            selected_index,
+                            authored,
+                            &mut self.live_inspector,
+                        )
+                    })
+                    .inner;
+                if let Some(patch) = outcome.patch {
+                    if self.runtime.submit_live_patch(patch) {
+                        ui.ctx().request_repaint();
+                    }
+                }
+                if let Some(updated_object) = outcome.apply_to_scene {
+                    let revision = self.session.revision();
+                    match self.session.put_object(revision, updated_object) {
+                        Ok(next) if next != revision => {
+                            self.refresh();
+                            ui.ctx().request_repaint();
+                        }
+                        Ok(_) => {}
+                        Err(error) => self.error = Some(error.to_string()),
+                    }
+                }
+                return;
+            }
+        } else {
+            self.edit_scene_during_play = false;
+            self.live_inspector.reset();
+        }
+        if self.multi_draft.is_some() {
+            let (focused, down, pressed, released) = ui.input(|input| {
+                (
+                    input.focused,
+                    input.pointer.button_down(egui::PointerButton::Primary),
+                    input.pointer.button_pressed(egui::PointerButton::Primary),
+                    input.pointer.button_released(egui::PointerButton::Primary),
+                )
+            });
+            let scrub_suppressed = self.inspector_scrub_release
+                != viewport_transform::PointerRelease::Idle
+                && self.inspector_scrub_release.suppress(
+                    ui.ctx().cumulative_frame_nr(),
+                    down,
+                    pressed,
+                    released,
+                );
+            let body_height = ui.available_height()
+                - crate::ui_kit::tokens::CONTROL_HEIGHT
+                - ui.spacing().item_spacing.y;
+            egui::ScrollArea::both()
+                .max_height(body_height.max(0.0))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    self.multi_inspector(ui, blocked, scrub_suppressed, focused, escape_pressed)
+                });
+            if ui
+                .add_enabled(
+                    self.inspector_apply_enabled(ui.ctx()),
+                    egui::Button::new(Text::ComponentApply.plain()),
+                )
+                .clicked()
+            {
+                self.inspector_scrub = None;
+                self.apply();
+            }
+        } else {
+            let (focused, down, pressed, released) = ui.input(|input| {
+                (
+                    input.focused,
+                    input.pointer.button_down(egui::PointerButton::Primary),
+                    input.pointer.button_pressed(egui::PointerButton::Primary),
+                    input.pointer.button_released(egui::PointerButton::Primary),
+                )
+            });
+            let scrub_suppressed = self.inspector_scrub_release
+                != viewport_transform::PointerRelease::Idle
+                && self.inspector_scrub_release.suppress(
+                    ui.ctx().cumulative_frame_nr(),
+                    down,
+                    pressed,
+                    released,
+                );
+            // Wide fields scroll within the Inspector.
+            egui::ScrollArea::both()
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let mut submit = false;
+                    let mut transform_edit = component_inspector::TransformEdit::default();
+                    let mut transform_before = None;
+                    if let Some(draft) = &mut self.draft {
+                        ui.label(Text::ComponentName.plain());
+                        let response = ui.add(
+                            egui::TextEdit::singleline(&mut draft.name)
+                                .desired_width(ui.available_width()),
+                        );
+                        submit |= response.lost_focus()
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                        ui.checkbox(&mut draft.enabled, Text::ComponentEnabled.plain());
+                        ui.separator();
+                        transform_before = Some(draft.transform.clone());
+                        transform_edit = component_inspector::transform(ui, draft);
+                        submit |= transform_edit.submit;
+                    }
+                    if scrub_suppressed {
+                        if let (Some(draft), Some(before)) = (&mut self.draft, transform_before) {
+                            draft.transform = before;
+                        }
+                    } else if self.inspector_scrub.is_some()
+                        && (escape_pressed
+                            || !focused
+                            || blocked
+                            || self
+                                .inspector_scrub
+                                .as_ref()
+                                .is_some_and(|scrub| scrub.revision() != self.session.revision()))
+                    {
+                        let mut restored = None;
+                        if let (Some(scrub), Some(draft)) =
+                            (self.inspector_scrub.take(), &mut self.draft)
+                        {
+                            if let Some(&(idx, ref original)) = scrub.originals().first() {
+                                draft.transform = original.clone();
+                                restored = Some((idx, original.clone()));
+                            }
+                        }
+                        if let Some((idx, original)) = restored {
+                            self.submit_live_transforms([(idx, original)]);
+                        }
+                        self.inspector_scrub_release = viewport_transform::PointerRelease::Pending;
+                        if escape_pressed {
+                            ui.input_mut(|input| {
+                                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                            });
+                        }
+                        ui.ctx().request_repaint();
+                    } else if transform_edit.dragging {
+                        if self.inspector_scrub.is_none() {
+                            if let Some(index) = self.selected_index {
+                                self.inspector_scrub = self.begin_inspector_scrub(vec![index]);
+                            }
+                        }
+                        let mut staged = None;
+                        if let (Some(scrub), Some(draft)) = (&mut self.inspector_scrub, &self.draft)
+                        {
+                            if scrub.stage(std::slice::from_ref(&draft.transform)) {
+                                if let Some(idx) = self.selected_index {
+                                    staged = Some((idx, draft.transform.clone()));
+                                }
+                            }
+                            ui.ctx().request_repaint();
+                        }
+                        if let Some((idx, transform)) = staged {
+                            self.submit_live_transforms([(idx, transform)]);
+                        }
+                    } else if transform_edit.released {
+                        self.inspector_scrub = None;
+                        if self.draft_dirty() {
+                            submit = true;
+                        }
+                        ui.ctx().request_repaint();
+                    } else if self.inspector_scrub.is_some() {
+                        self.inspector_scrub = None;
+                        ui.ctx().request_repaint();
+                    }
+                    if self.selected_index.is_some() {
+                        self.local_transform_menu(ui);
+                        self.parent_ui(ui);
+                        self.prefab_inspector(ui, blocked);
+                        ui.separator();
+                        if self.draft.is_some() {
+                            let allow_new = self.material_controls();
+                            let collider_edit = self.collider_inspector_state();
+                            let allow_mesh_reveal = !self.authored_edit_pending();
+                            let allow_inspector_actions =
+                                allow_mesh_reveal && !self.runtime.in_play_mode();
+                            let animation_preview = self
+                                .animation_preview
+                                .as_ref()
+                                .map(component_animation_preview::AnimationPreview::controls);
+                            let edits = component_inspector::components(
+                                ui,
+                                self.draft.as_mut().expect("selected draft"),
+                                &self.meshes,
+                                self.assets.as_ref(),
+                                &self.session.scene().materials,
+                                &self.material_files,
+                                component_inspector::ComponentControls {
+                                    actions: &self.session.scene().actions,
+                                    scene_objects: &self.session.scene().objects,
+                                    allow_new_material: allow_new,
+                                    allow_light_aim: allow_inspector_actions,
+                                    allow_sound_cues: allow_inspector_actions,
+                                    allow_script_properties: allow_mesh_reveal && !blocked,
+                                    diagnostic: self.runtime.diagnostic.as_ref(),
+                                    collider_edit: &collider_edit,
+                                    allow_collider_fit: allow_inspector_actions && !blocked,
+                                    allow_mesh_reveal: allow_mesh_reveal && !blocked,
+                                    collider_fit_feedback: self
+                                        .collider_fit_feedback
+                                        .as_ref()
+                                        .filter(|(revision, _, _)| {
+                                            *revision == self.session.revision()
+                                        })
+                                        .map(|(_, id, hint)| (id.as_str(), *hint)),
+                                    animation_preview,
+                                    allow_animation_preview: allow_inspector_actions && !blocked,
+
+                                    reveal: self
+                                        .asset_use_reveal
+                                        .as_ref()
+                                        .map(|(_, id)| id.as_str()),
+                                },
+                            );
+                            submit |= edits.submit;
+                            if let Some(id) = edits.mesh_reveal {
+                                self.reveal_mesh_in_assets(&id);
+                                ui.ctx().request_repaint();
+                            }
+                            if let Some(id) = edits.collider.filter(|_| !self.draft_dirty()) {
+                                self.toggle_collider_mode(id);
+                            }
+                            if let Some(edit) = edits.animation_preview {
+                                let owner = self.draft.as_ref().expect("selected draft").id.clone();
+                                self.apply_animation_preview_ui(&owner, edit);
+                            }
+                            if let Some((id, revision)) = edits.animator_revision {
+                                self.animator_draft_revisions.insert(id, revision);
+                            }
+                            if let Some(id) = edits.collider_fit {
+                                self.begin_collider_fit(id);
+                            }
+                            if let Some(id) = edits.light_aim {
+                                self.begin_light_aim(id);
+                            }
+                            self.camera_controls(ui);
+                            if let Some(request) = edits.sensor_binding {
+                                self.begin_sensor_binding(request);
+                            }
+                            if let Some(request) = edits.script_property {
+                                self.begin_script_property(request);
+                            }
+                            if let Some(request) = edits.sound_cue {
+                                self.begin_sound_cue(request);
+                            }
+                            if let Some(request) = edits.material {
+                                self.begin_material(request);
+                            }
+                        }
+                        if ui
+                            .add_enabled(
+                                self.inspector_apply_enabled(ui.ctx()),
+                                egui::Button::new(Text::ComponentApply.plain()),
+                            )
+                            .clicked()
+                            || submit
+                        {
+                            self.apply();
+                        }
+                        if let Some(kind) = self.draft.as_ref().and_then(|draft| {
+                            self.component_picker.show(ui, draft, self.assets.as_ref())
+                        }) {
+                            self.add_component(kind);
+                        }
+                    }
+                });
+        }
+        if !build_open
+            && !asset_dialog
+            && !self.play_checks.open
+            && !self.close_pending
+            && self.open_path.is_none()
+            && self.scene_picker.is_none()
+            && self.new_scene.is_none()
+            && !self.surface_edit_pending()
+            && self.project_settings.is_none()
+            && (self.collider_tool.mode().is_none()
+                || escape_pressed && !self.collider_tool.active() && self.draft_dirty())
+            && !popup_was_open
+            && !egui::Popup::is_any_open(&ctx)
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.rebuild_draft();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::component_scene::{
+        Component, ComponentInstance, ComponentScene, Geometry, ObjectNode,
+    };
+    use rot_scene::{Scene, Session, Transform};
+
+    struct Rig {
+        dir: tempfile::TempDir,
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            crate::editor_theme::configure(&ctx);
+            Self {
+                dir: tempfile::tempdir().unwrap(),
+                ctx,
+                time: 0.0,
+            }
+        }
+
+        fn state(&self) -> PathBuf {
+            self.dir.path().join("editor.json")
+        }
+
+        fn editor_with(&self, scene: ComponentScene) -> ComponentWorkspace {
+            let path = self.dir.path().join("scene.scene.json");
+            let _ = std::fs::remove_file(&path);
+            scene.save_new(&path).unwrap();
+            let mut editor =
+                ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+            editor.adopt_workspace(Workspace::at_for_test(self.state()));
+            editor
+        }
+
+        fn editor(&self) -> ComponentWorkspace {
+            self.editor_with(
+                ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap(),
+            )
+        }
+
+        fn frame_at(
+            &mut self,
+            editor: &mut ComponentWorkspace,
+            size: egui::Vec2,
+            viewport: bool,
+            events: Vec<egui::Event>,
+        ) {
+            self.time += 1.0 / 60.0;
+            let mut output = self.ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some(self.time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_workspace(ui, viewport);
+                },
+            );
+            output.textures_delta.clear();
+        }
+
+        fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+            self.frame_at(editor, egui::vec2(1280.0, 800.0), true, events);
+        }
+    }
+
+    fn pane_rect(editor: &ComponentWorkspace, pane: Pane) -> egui::Rect {
+        let tree = editor.dock.as_ref().unwrap();
+        tree.tiles.rect(tile_of(tree, pane).unwrap()).unwrap()
+    }
+
+    fn parent_of(editor: &ComponentWorkspace, pane: Pane) -> Option<TileId> {
+        let tree = editor.dock.as_ref().unwrap();
+        tree.tiles.parent_of(tile_of(tree, pane).unwrap())
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// A pointer drag on the Console tab, released over the Inspector's dock,
+    /// moves Console into that dock (`ui_drive` cannot drag).
+    #[test]
+    fn dragging_console_into_the_inspector_dock() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        rig.frame(&mut editor, vec![]);
+        rig.frame(&mut editor, vec![]);
+        assert_ne!(
+            parent_of(&editor, Pane::Console),
+            parent_of(&editor, Pane::Inspector)
+        );
+        let tree = editor.dock.as_ref().unwrap();
+        let console = tile_of(tree, Pane::Console).unwrap();
+        let tab = rig
+            .ctx
+            .read_response(console.egui_id(tree.id()))
+            .unwrap()
+            .rect
+            .center();
+        let target = pane_rect(&editor, Pane::Inspector).center_top() + egui::vec2(0.0, -14.0);
+        rig.frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(tab), button(tab, true)],
+        );
+        for step in 1..=20 {
+            let pos = tab + (target - tab) * (step as f32 / 20.0);
+            rig.frame(&mut editor, vec![egui::Event::PointerMoved(pos)]);
+        }
+        rig.frame(&mut editor, vec![button(target, false)]);
+        rig.frame(&mut editor, vec![]);
+        assert_eq!(
+            parent_of(&editor, Pane::Console),
+            parent_of(&editor, Pane::Inspector),
+            "Console now shares the Inspector's dock"
+        );
+        assert_ne!(
+            parent_of(&editor, Pane::Console),
+            parent_of(&editor, Pane::Assets)
+        );
+    }
+
+    /// The tab's close button hides the panel in place; Window's check item
+    /// (the toggle command) shows it again in the same dock.
+    #[test]
+    fn closing_hierarchy_unchecks_it_and_checking_restores_it() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.pane_visible(Pane::Hierarchy));
+        let dock = parent_of(&editor, Pane::Hierarchy);
+        let tree = editor.dock.as_ref().unwrap();
+        let tile = tile_of(tree, Pane::Hierarchy).unwrap();
+        // Click the tab's close button, at the right end of the tab.
+        let tab = rig.ctx.read_response(tile.egui_id(tree.id())).unwrap().rect;
+        let close = egui::pos2(tab.right() - 10.0, tab.center().y);
+        rig.frame(&mut editor, vec![egui::Event::PointerMoved(close)]);
+        rig.frame(&mut editor, vec![button(close, true)]);
+        rig.frame(&mut editor, vec![button(close, false)]);
+        rig.frame(&mut editor, vec![]);
+        rig.frame(&mut editor, vec![]);
+        assert!(!editor.pane_visible(Pane::Hierarchy), "unchecked in Window");
+        editor.command(Action::ToggleHierarchy);
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.pane_visible(Pane::Hierarchy), "checked again");
+        assert_eq!(parent_of(&editor, Pane::Hierarchy), dock, "same dock");
+        // Scene and Game cannot be closed.
+        editor.hide_pane(Pane::Scene);
+        assert!(editor.pane_visible(Pane::Scene));
+    }
+
+    /// A changed layout is written beside the preferences file and a new
+    /// editor on the same path loads it; a corrupt file loads the default
+    /// with one Console warning; Reset Layout restores the default.
+    #[test]
+    fn layout_saves_reloads_and_survives_damage() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        rig.frame(&mut editor, vec![]);
+        editor.hide_pane(Pane::Console);
+        rig.frame(&mut editor, vec![]);
+        let layout = layout_path(Some(&rig.state())).unwrap();
+        assert!(layout.is_file(), "written when the layout changed");
+
+        drop(editor);
+        let mut reopened = rig.editor();
+        rig.frame(&mut reopened, vec![]);
+        assert!(
+            !reopened.pane_visible(Pane::Console),
+            "closed after restart"
+        );
+        assert!(reopened.pane_visible(Pane::Hierarchy));
+        reopened.command(Action::ResetLayout);
+        rig.frame(&mut reopened, vec![]);
+        assert!(reopened.pane_visible(Pane::Console), "Reset Layout");
+
+        drop(reopened);
+        std::fs::write(&layout, b"{not json").unwrap();
+        let mut damaged = rig.editor();
+        rig.frame(&mut damaged, vec![]);
+        assert!(damaged.pane_visible(Pane::Console), "the default layout");
+        assert_eq!(damaged.console.count(crate::console::Level::Warning), 1);
+
+        // A file that is valid JSON but lacks a panel is also refused.
+        let mut incomplete = default_tree();
+        let console = tile_of(&incomplete, Pane::Console).unwrap();
+        incomplete.tiles.remove(console);
+        let value = serde_json::json!({
+            "format": "rot-editor-layout", "version": 1,
+            "layouts": { "default": incomplete },
+        });
+        std::fs::write(&layout, value.to_string()).unwrap();
+        let (saved, warning) = load_layouts(Some(&layout));
+        assert!(warning.is_some() && !saved.loaded);
+    }
+
+    /// F6 visits each visible dock once in reading order and wraps; Shift+F6
+    /// goes back.
+    #[test]
+    fn f6_visits_each_dock_once_and_wraps() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        rig.frame(&mut editor, vec![]);
+        rig.frame(&mut editor, vec![]);
+        let key = |modifiers| egui::Event::Key {
+            key: egui::Key::F6,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let focused_pane = |rig: &mut Rig, editor: &mut ComponentWorkspace, shift: bool| {
+            let modifiers = if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            };
+            rig.frame(editor, vec![key(modifiers)]);
+            for _ in 0..3 {
+                rig.frame(editor, vec![]);
+            }
+            let center = rig
+                .ctx
+                .memory(|memory| memory.focused())
+                .and_then(|id| rig.ctx.read_response(id))
+                .expect("F6 focuses a control")
+                .rect
+                .center();
+            Pane::ALL
+                .into_iter()
+                .find(|pane| {
+                    let tree = editor.dock.as_ref().unwrap();
+                    tile_of(tree, *pane)
+                        .and_then(|tile| tree.tiles.rect(tile))
+                        .is_some_and(|rect| rect.contains(center))
+                })
+                .unwrap_or_else(|| panic!("focus inside a pane at {center:?}"))
+        };
+        let forward: Vec<_> = (0..5)
+            .map(|_| focused_pane(&mut rig, &mut editor, false))
+            .collect();
+        assert_eq!(
+            forward,
+            vec![
+                Pane::Hierarchy,
+                Pane::Scene,
+                Pane::Inspector,
+                Pane::Assets,
+                Pane::Hierarchy
+            ]
+        );
+        assert_eq!(
+            focused_pane(&mut rig, &mut editor, true),
+            Pane::Assets,
+            "Shift+F6 goes back"
+        );
+    }
+
+    /// The seven commands that used to do nothing now act.
+    #[test]
+    fn panel_and_layout_commands_act() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        rig.frame(&mut editor, vec![]);
+        for (action, pane) in [
+            (Action::ToggleHierarchy, Pane::Hierarchy),
+            (Action::ToggleInspector, Pane::Inspector),
+        ] {
+            editor.command(action);
+            assert!(!editor.pane_visible(pane), "{action:?} hides");
+            editor.command(action);
+            assert!(editor.pane_visible(pane), "{action:?} shows");
+        }
+        editor.command(Action::LayoutSideBySide);
+        assert_eq!(editor.active_layout, LayoutKind::SideBySide);
+        editor.command(Action::LayoutDefault);
+        assert_eq!(editor.active_layout, LayoutKind::Default);
+        editor.hide_pane(Pane::Assets);
+        editor.command(Action::ResetLayout);
+        assert!(editor.pane_visible(Pane::Assets));
+        // Find in Content brings Assets back.
+        editor.hide_pane(Pane::Assets);
+        editor.command(Action::FindContent);
+        assert!(editor.pane_visible(Pane::Assets));
+    }
+
+    /// Crossing 1100 px switches layouts, each keeps its arrangement, and
+    /// the narrow view stays roomy.
+    #[test]
+    fn layouts_follow_window_width_and_keep_their_arrangement() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        let wide = egui::vec2(1280.0, 800.0);
+        let narrow = egui::vec2(960.0, 1080.0);
+        rig.frame_at(&mut editor, wide, true, vec![]);
+        assert_eq!(editor.active_layout, LayoutKind::Default);
+        editor.hide_pane(Pane::Hierarchy);
+        rig.frame_at(&mut editor, narrow, true, vec![]);
+        rig.frame_at(&mut editor, narrow, true, vec![]);
+        assert_eq!(editor.active_layout, LayoutKind::SideBySide);
+        assert!(editor.pane_visible(Pane::Hierarchy), "its own arrangement");
+        let view = pane_rect(&editor, Pane::Scene);
+        assert!(
+            view.width() >= 560.0 && view.height() >= 560.0,
+            "view {view:?}"
+        );
+        rig.frame_at(&mut editor, wide, true, vec![]);
+        assert_eq!(editor.active_layout, LayoutKind::Default);
+        assert!(!editor.pane_visible(Pane::Hierarchy), "kept its change");
+    }
+
+    fn mouse_wheel(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 120.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+            },
+        ]
+    }
+
+    /// The wheel over Hierarchy never zooms the viewport; over the viewport
+    /// it does (so the check can fail).
+    #[test]
+    fn wheel_over_hierarchy_does_not_zoom_the_viewport() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        let size = egui::vec2(1280.0, 800.0);
+        for _ in 0..3 {
+            rig.frame_at(&mut editor, size, true, vec![]);
+        }
+        let before = editor.navigation.camera;
+        let hierarchy = pane_rect(&editor, Pane::Hierarchy).center();
+        for _ in 0..3 {
+            rig.frame_at(&mut editor, size, true, mouse_wheel(hierarchy));
+        }
+        assert_eq!(
+            editor.navigation.camera, before,
+            "Hierarchy keeps the wheel"
+        );
+        let scene = pane_rect(&editor, Pane::Scene).center();
+        for _ in 0..3 {
+            rig.frame_at(&mut editor, size, true, mouse_wheel(scene));
+        }
+        assert_ne!(editor.navigation.camera, before, "the viewport zooms");
+    }
+
+    /// Clicks near each edge of the Scene tab pick the object under the
+    /// pointer, computed from the tab's own rectangle.
+    #[test]
+    fn clicks_near_the_scene_tab_edges_pick_the_right_object() {
+        let mut rig = Rig::new();
+        let tile = |id: &str, x: f32, z: f32| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            parent: None,
+            transform: Transform {
+                translation: [x, 0.0, z],
+                scale: [10.0, 0.2, 10.0],
+                ..Transform::default()
+            },
+            components: vec![ComponentInstance {
+                id: format!("{id}-mesh"),
+                enabled: true,
+                kind: Component::MeshRenderer {
+                    geometry: Geometry::Cube,
+                    tint: [1.0; 4],
+                    material: None,
+                },
+            }],
+        };
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.objects = vec![
+            tile("a", -5.0, -5.0),
+            tile("b", 5.0, -5.0),
+            tile("c", -5.0, 5.0),
+            tile("d", 5.0, 5.0),
+        ];
+        let mut editor = rig.editor_with(scene);
+        let size = egui::vec2(1280.0, 800.0);
+        let state = rot_render::CameraState {
+            target: [0.0, 0.0, 0.0],
+            yaw: 0.0,
+            pitch: -1.5,
+            distance: 7.0,
+            orthographic: false,
+        };
+        for _ in 0..3 {
+            rig.frame_at(&mut editor, size, true, vec![]);
+        }
+        editor.navigation.camera = Some(state);
+        for _ in 0..3 {
+            rig.frame_at(&mut editor, size, true, vec![]);
+        }
+        assert_eq!(editor.navigation.camera, Some(state), "camera held");
+        let rect = pane_rect(&editor, Pane::Scene);
+        let matrices = state.matrices(rect.width() / rect.height()).unwrap();
+        let inset = 12.0;
+        // Offsets keep every point off the seams between the four tiles.
+        let points = [
+            rect.left_center() + egui::vec2(inset, -90.0),
+            rect.right_center() - egui::vec2(inset, -90.0),
+            rect.center_top() + egui::vec2(90.0, inset),
+            rect.center_bottom() - egui::vec2(90.0, inset),
+            // The top corners hold the viewport's overlay controls.
+            rect.left_bottom() + egui::vec2(inset, -inset),
+            rect.right_bottom() - egui::vec2(inset, inset),
+        ];
+        let mut seen = BTreeSet::new();
+        for point in points {
+            let expected = editor
+                .preview
+                .as_ref()
+                .unwrap()
+                .pick_at(&editor.meshes, matrices, rect, point)
+                .expect("an object under the edge point");
+            editor.select(None);
+            rig.frame_at(
+                &mut editor,
+                size,
+                true,
+                vec![egui::Event::PointerMoved(point)],
+            );
+            rig.frame_at(&mut editor, size, true, vec![button(point, true)]);
+            rig.frame_at(&mut editor, size, true, vec![button(point, false)]);
+            rig.frame_at(&mut editor, size, true, vec![]);
+            assert_eq!(
+                editor.selection,
+                HashSet::from([expected.clone()]),
+                "click at {point:?}"
+            );
+            seen.insert(expected);
+        }
+        assert!(seen.len() >= 2, "the points cover different objects");
+    }
+}

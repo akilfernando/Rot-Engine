@@ -14,7 +14,7 @@ code wins: correct this file in the same commit.
 | `rot-behavior` | The game runtime: tick loop, Lua, physics, animation, audio cue requests | `component_runtime.rs` (tick), `lua_component.rs` (Lua API), `physics.rs` (Rapier), `animator.rs`, `audio.rs` |
 | `rot-app` | The window host shared by editor Play and the player: input events, HUD drawing, audio output, package loading | `host.rs`, `hud.rs`, `audio.rs`, `creation.rs` |
 | `rot-player` | The shipped game binary | `player.rs` |
-| `rot-editor` | The editor | `scene_editor/component_workspace.rs` (menus, toolbar, panels, `command()`), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
+| `rot-editor` | The editor | `scene_editor/component_workspace.rs` (menus, toolbar, `command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
 | `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery | `platform/`, `trust.rs`, `discovery.rs` |
 
@@ -46,7 +46,7 @@ Search these with `grep -n`; read only the section you need.
 | --- | --- | --- |
 | `rot-scene/src/lib.rs` | 7,900 | Mostly the legacy v1 to v22 scene. New work rarely belongs here |
 | `rot-render/src/lib.rs` | 7,400 | `grep -n "fn \|struct "` then read one function |
-| `rot-editor/src/scene_editor/component_workspace.rs` | 7,100 | `fn show(` (layout), `fn command(` (commands), `fn viewport(` |
+| `rot-editor/src/scene_editor/component_workspace.rs` | 7,100 | `fn show_workspace(` (frame), `fn command(` (commands), `fn viewport(` |
 | `rot-behavior/src/component_runtime.rs` | 6,200 | `step_component_with_input`, `reset_component`, `apply_live_patch` |
 | `rot-behavior/src/lua_component.rs` | 4,000 | `build_host_table`, then the handle types |
 | `rot-editor/src/scene_editor/component_mcp.rs` | 3,500 | the operation name string, for example `"scene_components_edit"` |
