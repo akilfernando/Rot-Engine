@@ -1,6 +1,9 @@
 //! Bounded audio decoding shared by the asset catalog and packaged runtime.
 use super::{error, AssetError};
-use std::{io::Cursor, sync::Arc};
+use std::{
+    io::{Cursor, Read, Seek, SeekFrom},
+    sync::Arc,
+};
 
 pub const MAX_SOUND_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_SOUND_RESOLVED_BYTES: usize = 512 * 1024 * 1024;
@@ -13,6 +16,20 @@ pub struct AudioClip {
     pub channels: u16,
     /// Interleaved stereo frames, with mono duplicated into both channels.
     pub frames: Arc<[[f32; 2]]>,
+}
+
+/// Validated source metadata, independent of decoded sample storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoundMetadata {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub frame_count: usize,
+}
+
+impl SoundMetadata {
+    pub fn duration_seconds(self) -> f64 {
+        self.frame_count as f64 / f64::from(self.sample_rate)
+    }
 }
 
 impl AudioClip {
@@ -54,13 +71,50 @@ pub fn decode_sound(bytes: &[u8]) -> Result<AudioClip, AssetError> {
     if bytes.starts_with(b"RIFF") {
         return decode_wav(bytes);
     }
-    if bytes.len() > MAX_SOUND_SOURCE_BYTES {
+    let mut frames = Vec::new();
+    let metadata = read_compressed(Cursor::new(bytes), |samples, channels| {
+        frames.extend(
+            samples
+                .chunks_exact(channels)
+                .map(|frame| [frame[0], frame[channels - 1]]),
+        );
+    })?;
+    Ok(AudioClip {
+        sample_rate: metadata.sample_rate,
+        channels: metadata.channels,
+        frames: frames.into(),
+    })
+}
+
+/// Validate audio from a seekable source without retaining the decoded frames.
+pub fn inspect_sound(
+    mut source: impl symphonia::core::io::MediaSource,
+) -> Result<SoundMetadata, AssetError> {
+    let mut header = [0; 4];
+    let is_wave = source.read_exact(&mut header).is_ok() && header == *b"RIFF";
+    source.seek(SeekFrom::Start(0))?;
+    if is_wave {
+        let size = source.seek(SeekFrom::End(0))?;
+        source.seek(SeekFrom::Start(0))?;
+        return wav_metadata(&mut source, size);
+    }
+    read_compressed(source, |_, _| {})
+}
+
+fn read_compressed(
+    source: impl symphonia::core::io::MediaSource,
+    mut accept: impl FnMut(&[f32], usize),
+) -> Result<SoundMetadata, AssetError> {
+    if source
+        .byte_len()
+        .is_some_and(|size| size > MAX_SOUND_SOURCE_BYTES as u64)
+    {
         return Err(error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"));
     }
     use symphonia::core::{codecs::CodecParameters, formats::TrackType, io::MediaSourceStream};
     let invalid =
         |source: symphonia::core::errors::Error| error(format!("Invalid audio: {source}"));
-    let source = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    let source = MediaSourceStream::new(Box::new(source), Default::default());
     let mut reader = symphonia::default::get_probe()
         .probe(
             &Default::default(),
@@ -84,7 +138,7 @@ pub fn decode_sound(bytes: &[u8]) -> Result<AudioClip, AssetError> {
         .make_audio_decoder(params, &Default::default())
         .map_err(invalid)?;
     let mut source_channels = None;
-    let mut frames = Vec::new();
+    let mut frame_count = 0;
     let mut samples = Vec::<f32>::new();
     while let Some(packet) = reader.next_packet().map_err(invalid)? {
         if packet.track_id != track_id {
@@ -105,38 +159,67 @@ pub fn decode_sound(bytes: &[u8]) -> Result<AudioClip, AssetError> {
         }
         samples.clear();
         buffer.copy_to_vec_interleaved(&mut samples);
-        if frames.len() + samples.len() / channels > (rate * MAX_SOUND_SECONDS) as usize {
+        frame_count += samples.len() / channels;
+        if frame_count > (rate * MAX_SOUND_SECONDS) as usize {
             return Err(error("Audio duration exceeds MAX_SOUND_SECONDS"));
         }
-        frames.extend(
-            samples
-                .chunks_exact(channels)
-                .map(|frame| [frame[0], frame[channels - 1]]),
-        );
+        accept(&samples, channels);
     }
-    if frames.is_empty() {
+    if frame_count == 0 {
         return Err(error("Missing decoded audio samples"));
     }
-    Ok(AudioClip {
+    Ok(SoundMetadata {
         sample_rate: rate,
         channels: source_channels.unwrap_or(1) as u16,
-        frames: frames.into(),
+        frame_count,
     })
 }
 
 /// Decode a short uncompressed, signed 16-bit mono or stereo PCM WAV.
 pub fn decode_wav(bytes: &[u8]) -> Result<AudioClip, AssetError> {
-    if bytes.len() > MAX_SOUND_SOURCE_BYTES {
+    let mut reader = Cursor::new(bytes);
+    let metadata = wav_metadata(&mut reader, bytes.len() as u64)?;
+    let mut samples = hound::WavReader::new(reader)
+        .map_err(wav_error)?
+        .into_samples::<i16>();
+    let mut next = || {
+        samples
+            .next()
+            .ok_or_else(|| error("WAV PCM data is truncated"))?
+            .map(|sample| f32::from(sample) / 32768.)
+            .map_err(wav_error)
+    };
+    let mut frames = Vec::with_capacity(metadata.frame_count);
+    for _ in 0..metadata.frame_count {
+        let left = next()?;
+        let right = if metadata.channels == 2 {
+            next()?
+        } else {
+            left
+        };
+        frames.push([left, right]);
+    }
+    Ok(AudioClip {
+        sample_rate: metadata.sample_rate,
+        channels: metadata.channels,
+        frames: frames.into(),
+    })
+}
+
+fn wav_metadata(reader: &mut (impl Read + Seek), size: u64) -> Result<SoundMetadata, AssetError> {
+    if size > MAX_SOUND_SOURCE_BYTES as u64 {
         return Err(error("WAV source exceeds 128 MiB (MAX_SOUND_SOURCE_BYTES)"));
     }
-    let declared_size = bytes
-        .get(4..8)
-        .map(|size| u32::from_le_bytes(size.try_into().expect("4-byte RIFF size")));
-    if declared_size.map(u64::from).map(|size| size + 8) != Some(bytes.len() as u64) {
+    let mut header = [0; 8];
+    reader
+        .read_exact(&mut header)
+        .map_err(|_| error("Truncated WAV header"))?;
+    let declared_size = u32::from_le_bytes(header[4..].try_into().expect("4-byte RIFF size"));
+    if u64::from(declared_size) + 8 != size {
         return Err(error("WAV RIFF length does not match the file"));
     }
-    let mut reader = Cursor::new(bytes);
-    let wav = hound::WavReader::new(&mut reader).map_err(wav_error)?;
+    reader.seek(SeekFrom::Start(0))?;
+    let wav = hound::WavReader::new(&mut *reader).map_err(wav_error)?;
     let spec = wav.spec();
     if !matches!(spec.channels, 1 | 2)
         || !(8_000..=48_000).contains(&spec.sample_rate)
@@ -151,32 +234,16 @@ pub fn decode_wav(bytes: &[u8]) -> Result<AudioClip, AssetError> {
             "WAV requires at least one frame and a duration of at most 600 seconds (MAX_SOUND_SECONDS)",
         ));
     }
-    let data_start = wav.into_inner().position();
+    let data_start = wav.into_inner().stream_position()?;
     let expected_bytes = u64::from(duration) * u64::from(spec.channels) * 2;
-    if data_start + expected_bytes > bytes.len() as u64 {
+    if data_start + expected_bytes > size {
         return Err(error("WAV PCM data is truncated"));
     }
-    reader.set_position(0);
-    let mut samples = hound::WavReader::new(reader)
-        .map_err(wav_error)?
-        .into_samples::<i16>();
-    let mut next = || {
-        samples
-            .next()
-            .ok_or_else(|| error("WAV PCM data is truncated"))?
-            .map(|sample| f32::from(sample) / 32768.)
-            .map_err(wav_error)
-    };
-    let mut frames = Vec::with_capacity(duration as usize);
-    for _ in 0..duration {
-        let left = next()?;
-        let right = if spec.channels == 2 { next()? } else { left };
-        frames.push([left, right]);
-    }
-    Ok(AudioClip {
+    reader.seek(SeekFrom::Start(0))?;
+    Ok(SoundMetadata {
         sample_rate: spec.sample_rate,
         channels: spec.channels,
-        frames: frames.into(),
+        frame_count: duration as usize,
     })
 }
 
@@ -269,6 +336,25 @@ mod tests {
             assert_eq!(clip.channels, 1);
             assert!((0.23..0.32).contains(&clip.duration_seconds()), "{format}");
             assert!(clip.frames.iter().any(|frame| frame[0].abs() > 0.05));
+        }
+    }
+
+    #[test]
+    fn seekable_metadata_matches_decoding() {
+        let wave = wav(2, 8_000, [1, -1, 2, -2]);
+        for bytes in [
+            wave.as_slice(),
+            include_bytes!("../tests/fixtures/audio/tone.ogg"),
+            include_bytes!("../tests/fixtures/audio/tone.mp3"),
+            include_bytes!("../tests/fixtures/audio/tone.flac"),
+        ] {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            fs::write(file.path(), bytes).unwrap();
+            let metadata = inspect_sound(fs::File::open(file.path()).unwrap()).unwrap();
+            let clip = decode_sound(bytes).unwrap();
+            assert_eq!(metadata.frame_count, clip.frames.len());
+            assert_eq!(metadata.sample_rate, clip.sample_rate);
+            assert_eq!(metadata.channels, clip.channels);
         }
     }
 

@@ -29,8 +29,8 @@ mod glb_catalog;
 mod mutations;
 mod project_files;
 pub use audio::{
-    decode_sound, decode_sound_source, decode_wav, sound_extension, AudioClip,
-    MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
+    decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
+    SoundMetadata, MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
 };
 pub use glb::{
     ClipProperty, ClipTarget, ModelAlphaMode, ModelCamera, ModelClip, ModelInfo, ModelLight,
