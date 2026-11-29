@@ -206,6 +206,7 @@ impl From<String> for BuildFailure {
 use super::script_prefab_assets::ScriptPrefabs;
 
 struct BuildRequest {
+    game_name: Option<String>,
     player: PlayerWindow,
     input: rot_scene::input::InputSettings,
     audio: rot_scene::audio_mixer::AudioMixerSettings,
@@ -304,6 +305,7 @@ impl BuildRequest {
             )
         };
         Ok(Self {
+            game_name: None,
             player: PlayerWindow::default(),
             input: Default::default(),
             audio: Default::default(),
@@ -408,13 +410,14 @@ impl BuildRequest {
         let stage = staging.path();
         let transition = self.transition.take();
         let catalog = self.catalog.take();
-        self.stage_scene(stage, cancel, cancelled)?;
+        let game_name = self.game_name.take();
+        self.stage_scene(stage, game_name.as_deref(), cancel, cancelled)?;
         if let Some((route, target)) = transition {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
             fs::create_dir(&child).map_err(|error| error.to_string())?;
             target
-                .stage_scene(&child, cancel, cancelled)
+                .stage_scene(&child, game_name.as_deref(), cancel, cancelled)
                 .map_err(|error| match error {
                     PublishError::Failed(failure) => {
                         failure.at_transition_target(&route.target_scene_id).into()
@@ -431,7 +434,7 @@ impl BuildRequest {
                 cancelled()?;
                 let child = stage.join(directory);
                 fs::create_dir_all(&child).map_err(|error| error.to_string())?;
-                request.stage_scene(&child, cancel, cancelled)?;
+                request.stage_scene(&child, game_name.as_deref(), cancel, cancelled)?;
             }
             fs::write(
                 stage.join(SCENE_CATALOG_NAME),
@@ -513,6 +516,7 @@ impl BuildRequest {
     fn stage_scene(
         self,
         stage: &Path,
+        game_name: Option<&str>,
         cancel: &AtomicBool,
         cancelled: impl Fn() -> Result<(), PublishError>,
     ) -> Result<(), PublishError> {
@@ -536,6 +540,7 @@ impl BuildRequest {
                 NO_AUDIO_VERSION
             },
             title: self.scene.scene().id.clone(),
+            game_name: game_name.map(str::to_owned),
             player: self.player,
             input: self.input,
             audio: self.audio,
@@ -1477,6 +1482,11 @@ impl BuildUi {
                 let input = observation.observed.input_settings()?;
                 let audio = observation.observed.audio_settings()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
+                    request.game_name = observation
+                        .observed
+                        .project_root()
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
                     request.player = player;
                     request.input = input;
                     request.audio = audio.clone();
@@ -1967,7 +1977,10 @@ mod tests {
         assert_eq!(catalog["scenes"][1]["scene_id"], "second");
         for relative in ["", "scenes/1"] {
             let root = rot_app::ResourceRoot::new(output.join(relative)).unwrap();
-            assert_eq!(CreationManifest::load(&root).unwrap().audio, audio);
+            let manifest = CreationManifest::load(&root).unwrap();
+            assert_eq!(manifest.audio, audio);
+            assert_eq!(manifest.game_name.as_deref(), Some("project"));
+            assert_eq!(manifest.save_game_name(), "project");
         }
     }
 
@@ -2138,6 +2151,8 @@ mod tests {
             ["title-mesh"]
         );
         let (resources, target, scene) = route.load_destination(&package).unwrap();
+        assert_eq!(startup.save_game_name(), "project");
+        assert_eq!(target.save_game_name(), startup.save_game_name());
         assert_eq!(scene.scene().id, "rail");
         assert!(target.player.is_default());
         assert_eq!(

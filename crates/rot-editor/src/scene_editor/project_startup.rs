@@ -617,6 +617,10 @@ impl Drop for PublicationLock {
 }
 
 impl Observation {
+    pub(super) fn project_root(&self) -> &Path {
+        &self.root
+    }
+
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
         let settings = self.settings_value()?;
         let scenes = match settings.scenes_in_build {

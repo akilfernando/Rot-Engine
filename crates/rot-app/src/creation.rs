@@ -663,6 +663,9 @@ pub struct CreationManifest {
     pub format: String,
     pub version: u32,
     pub title: String,
+    /// Project-wide persistence identity. Legacy packages use the root title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_name: Option<String>,
     #[serde(default, skip_serializing_if = "PlayerWindow::is_default")]
     pub player: PlayerWindow,
     #[serde(
@@ -808,6 +811,14 @@ fn resource_path(path: &str) -> Result<(), String> {
 }
 
 impl CreationManifest {
+    /// Resolve once from the root descriptor before entering any startup route
+    /// or scene in the build catalog.
+    pub fn save_game_name(&self) -> String {
+        rot_support::save_data::game_directory_name(
+            self.game_name.as_deref().unwrap_or(&self.title),
+        )
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.format != FORMAT || !(1..=VERSION).contains(&self.version) {
             return Err(
@@ -1279,6 +1290,27 @@ mod tests {
         assert_eq!(
             error,
             "Particle System texture dust requires the Base Color import role."
+        );
+    }
+
+    #[test]
+    fn save_identity_uses_project_name_or_legacy_root_title() {
+        let legacy = serde_json::json!({
+            "format":"rot-application","version":5,"title":"Existing 世界",
+            "scene":"scene.json","meshes":{},"texture_roles":{},"tick_nanos":16_666_667
+        });
+        let mut manifest: CreationManifest = serde_json::from_value(legacy).unwrap();
+        assert_eq!(manifest.save_game_name(), "Existing 世界");
+        assert!(serde_json::to_value(&manifest)
+            .unwrap()
+            .get("game_name")
+            .is_none());
+        manifest.game_name = Some("Game Project".into());
+        assert_eq!(manifest.save_game_name(), "Game Project");
+        manifest.game_name = Some("../destination".into());
+        assert_eq!(
+            manifest.save_game_name(),
+            rot_support::save_data::game_directory_name("../destination")
         );
     }
 
@@ -1887,6 +1919,7 @@ mod tests {
             format: FORMAT.into(),
             version: NO_AUDIO_VERSION,
             title: "My creation 世界".into(),
+            game_name: None,
             input: Default::default(),
             audio: Default::default(),
             player: PlayerWindow::default(),
