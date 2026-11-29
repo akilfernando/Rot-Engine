@@ -894,18 +894,24 @@ fn build_sm_scene(
     (scene, engine)
 }
 
-fn set_test_blend_motion(scene: &mut rot_scene::component_scene::ComponentScene, speed: f32) {
-    use rot_scene::{
-        component_scene::Component, AnimatorBlendChild, AnimatorBlendTree, AnimatorParam,
-    };
-
-    let Component::Animator {
+fn test_machine_mut(
+    scene: &mut rot_scene::component_scene::ComponentScene,
+) -> (&mut f32, &mut rot_scene::AnimatorStateMachine) {
+    let rot_scene::component_scene::Component::Animator {
+        playback_speed,
         state_machine: Some(machine),
         ..
     } = &mut scene.objects[0].components[0].kind
     else {
         unreachable!();
     };
+    (playback_speed, machine)
+}
+
+fn set_test_blend_motion(scene: &mut rot_scene::component_scene::ComponentScene, speed: f32) {
+    use rot_scene::{AnimatorBlendChild, AnimatorBlendTree, AnimatorParam};
+
+    let (_, machine) = test_machine_mut(scene);
     machine
         .parameters
         .insert("speed".into(), AnimatorParam::Float { default: speed });
@@ -1012,6 +1018,239 @@ fn unequal_blend_clips_share_phase_for_300_ticks_and_during_crossfade() {
     engine.step(&mut runtime).unwrap();
     assert!(!runtime.animator_snapshots()[0].is_transitioning);
     assert!((arm_x(&runtime) - (4.0 + 8.0 * target_phase)).abs() < 1e-5);
+}
+
+fn event_marker(name: &str, time: f32, clip: Option<&str>) -> rot_scene::AnimatorEvent {
+    rot_scene::AnimatorEvent {
+        name: name.into(),
+        time,
+        clip: clip.map(str::to_owned),
+    }
+}
+
+fn rig_x(runtime: &Runtime) -> f32 {
+    runtime.component_transforms().unwrap()[0].translation[0]
+}
+
+#[test]
+fn animation_event_callback_only_fires_once_per_loop_on_owning_active_scripts() {
+    use rot_scene::component_scene::Component;
+    let script = r#"
+        return {on_animation_event = function(pose, _, name)
+            assert(name == "Footstep")
+            pose.translation[1] = pose.translation[1] + 1
+        end}
+    "#;
+    let (mut scene, mut engine) = build_sm_scene(Some(script), false);
+    let (_, machine) = test_machine_mut(&mut scene);
+    machine.states[0].events = vec![event_marker("Footstep", 0.5, None)];
+    let mut disabled = scene.objects[0].components[1].clone();
+    disabled.id = "disabled-other".into();
+    disabled.enabled = false;
+    if let Component::Script { binding, .. } = &mut disabled.kind {
+        binding.enabled = false;
+    }
+    scene.objects[0].components.push(disabled);
+    let mut child = scene.objects[0].components[1].clone();
+    child.id = "child-script".into();
+    let mut watcher = scene.objects[1].clone();
+    watcher.id = "watcher".into();
+    watcher.components.clear();
+    let Component::Script { binding, .. } = &mut child.kind else {
+        unreachable!()
+    };
+    binding.target = BindingTarget::Object("watcher".into());
+    watcher.components.push(child);
+    scene.objects.push(watcher);
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(rig_x(&runtime), 0.0);
+    for tick in 1..=20 {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(rig_x(&runtime), ((tick + 4) / 8) as f32, "tick {tick}");
+        assert_eq!(
+            runtime.component_transforms().unwrap()[2].translation[0],
+            0.0
+        );
+    }
+}
+
+#[test]
+fn animation_events_follow_dominant_clip_and_ignore_fading_source() {
+    let script = r#"
+        return {on_animation_event = function(pose, _, name)
+            local values = {Lower = 1, Upper = 10, Any = 100, Outgoing = 1000, Incoming = 2000}
+            pose.translation[1] = pose.translation[1] + values[name]
+        end}
+    "#;
+    let (mut scene, mut engine) = build_sm_scene(Some(script), false);
+    set_test_blend_motion(&mut scene, 0.5);
+    let (_, machine) = test_machine_mut(&mut scene);
+    machine.states[0].events = vec![
+        event_marker("Lower", 0.125, Some("clip_idle")),
+        event_marker("Upper", 0.125, Some("clip_run")),
+        event_marker("Any", 0.125, None),
+        event_marker("Outgoing", 0.25, None),
+    ];
+    machine.states[1].events = vec![event_marker("Incoming", 0.125, None)];
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(rig_x(&runtime), 101.0, "exact tie selects the lower child");
+
+    let mut patch = LiveComponentPatch::default();
+    patch
+        .animator_params
+        .push(LiveAnimatorParamPatch::PlayState {
+            component_id: "rig-anim".into(),
+            state: "Run".into(),
+            crossfade: 0.25,
+        });
+    engine.apply_live_patch(&mut runtime, &patch).unwrap();
+    assert_eq!(
+        rig_x(&runtime),
+        101.0,
+        "pose preview does not advance markers"
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.animator_snapshots()[0].is_transitioning);
+    assert_eq!(rig_x(&runtime), 2101.0, "only the target state fires");
+
+    let (_, machine) = test_machine_mut(&mut scene);
+    machine.parameters.insert(
+        "speed".into(),
+        rot_scene::AnimatorParam::Float { default: 0.75 },
+    );
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(rig_x(&runtime), 110.0, "upper child is now dominant");
+}
+
+#[test]
+fn animation_events_preserve_boundary_order_across_cycles_and_hold_when_paused() {
+    let script = r#"
+        local names = {"Start", "Middle", "End", "Start", "Middle", "End", "Start", "Middle"}
+        local count = 0
+        return {
+            on_animation_event = function(pose, _, name, host)
+                count = count + 1
+                assert(name == names[count])
+                if count % 2 == 0 then
+                    pose.translation[1] = pose.translation[1] + 1
+                else
+                    host.self:set_transform {
+                        translation = {pose.translation[1], count, pose.translation[3]},
+                        rotation = pose.rotation,
+                        scale = pose.scale
+                    }
+                end
+            end,
+            on_update = function(pose, _, _, host)
+                assert(count == #names)
+                assert(pose.translation[1] == 4 and pose.translation[2] == 7)
+                host.set_time_scale(0)
+            end
+        }
+    "#;
+    let (mut scene, mut engine) = build_sm_scene(Some(script), false);
+    let (speed, machine) = test_machine_mut(&mut scene);
+    *speed = 20.0;
+    machine.states[0].events = vec![
+        event_marker("Middle", 0.5, None),
+        event_marker("Start", 0.0, None),
+        event_marker("End", 1.0, None),
+    ];
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(rig_x(&runtime), 0.0);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(rig_x(&runtime), 4.0);
+    assert_eq!(runtime.time_scale(), 0.0);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(rig_x(&runtime), 4.0);
+    assert_eq!(runtime.animator_snapshots()[0].normalized_time, 2.5);
+}
+
+#[test]
+fn held_animation_events_fire_once_and_overflow_rejects_before_lua() {
+    let script = r#"
+        return {on_animation_event = function(pose)
+            pose.translation[1] = pose.translation[1] + 1
+        end}
+    "#;
+    let (mut scene, mut engine) = build_sm_scene(Some(script), false);
+    let (speed, machine) = test_machine_mut(&mut scene);
+    *speed = 100_000.0;
+    machine.states[0].events = vec![
+        event_marker("Start", 0.0, None),
+        event_marker("End", 1.0, None),
+    ];
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let err = engine.step(&mut runtime).unwrap_err();
+    assert!(
+        err.message.contains("exceeds 4096 animation events"),
+        "{err:?}"
+    );
+    assert_eq!(runtime.tick(), 0);
+    assert_eq!(rig_x(&runtime), 0.0);
+    assert_eq!(runtime.animator_snapshots()[0].normalized_time, 0.0);
+
+    let (_, machine) = test_machine_mut(&mut scene);
+    machine.states[0].looping = false;
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(rig_x(&runtime), 2.0);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(rig_x(&runtime), 2.0);
+}
+
+#[test]
+fn animation_event_errors_preserve_committed_tick_pose_and_audio() {
+    use rot_scene::component_scene::Component;
+    for (failure, message) in [
+        (
+            "error('reject this animation tick')",
+            "reject this animation tick",
+        ),
+        ("pose.scale[1] = 0", "scale"),
+    ] {
+        let script = format!(
+            r#"
+            return {{on_animation_event = function(pose, _, name, host)
+                host.play_sound("footstep")
+                pose.translation[1] = pose.translation[1] + 1
+                if name == "Fail" then {failure} end
+            end}}
+        "#
+        );
+        let (mut scene, mut engine) = build_sm_scene(Some(&script), false);
+        let (_, machine) = test_machine_mut(&mut scene);
+        machine.states[0].events = vec![
+            event_marker("Good", 0.125, None),
+            event_marker("Fail", 0.25, None),
+        ];
+        let Component::Script { binding, .. } = &mut scene.objects[0].components[1].kind else {
+            unreachable!()
+        };
+        binding.properties.insert(
+            "footstep".into(),
+            rot_scene::PropertyValue::SoundRef(rot_scene::SoundRef {
+                asset_id: Some("footstep-sound".into()),
+                gain: 1.0,
+                playback: Default::default(),
+            }),
+        );
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert!(runtime.audio_batch().is_none());
+        engine.step(&mut runtime).unwrap();
+        let committed_pose = runtime.animator_snapshots()[0].clone();
+        let committed_audio = runtime.audio_batch().unwrap().clone();
+        assert_eq!(committed_audio.cues.len(), 1);
+        assert_eq!(rig_x(&runtime), 1.0);
+        let err = engine.step(&mut runtime).unwrap_err();
+        assert!(err.message.contains(message), "{err:?}");
+        assert_eq!(runtime.tick(), 1);
+        assert_eq!(rig_x(&runtime), 1.0);
+        assert_eq!(runtime.animator_snapshots()[0], committed_pose);
+        assert_eq!(runtime.audio_batch(), Some(&committed_audio));
+    }
 }
 
 #[test]

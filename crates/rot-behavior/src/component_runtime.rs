@@ -587,6 +587,9 @@ use component_population::{sample_initial_animations, start_spawned_modules, Spa
 mod component_lifecycle;
 #[path = "component_ui.rs"]
 mod component_ui;
+
+#[path = "component_animation_events.rs"]
+mod component_animation_events;
 use component_lifecycle::run_lifecycle_changes;
 
 fn collider_slot(
@@ -3356,6 +3359,7 @@ impl Engine {
             None
         };
         let mut pressed = Vec::new();
+        let mut animation_events = Vec::new();
         if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
@@ -3398,21 +3402,20 @@ impl Engine {
                     }
                     ResolvedAnimatorMode::StateMachine(sm) => {
                         let st = &mut anim_states[index];
-                        if let Some(action) = &animation.button {
-                            if matches!(validated.get(action), Some(ActionValue::Button(state)) if state.pressed)
-                            {
-                                pressed.push(index);
-                                st.started = true;
-                                st.current_state = sm.entry_state;
-                                st.state_time = 0.0;
-                                st.blend = None;
-                            } else if st.started {
-                                animator::step_state_machine(sm, st, dt);
-                            } else {
-                                continue;
-                            }
+                        if animation.button.as_ref().is_some_and(|action| {
+                            matches!(validated.get(action), Some(ActionValue::Button(state)) if state.pressed)
+                        }) {
+                            pressed.push(index);
+                            st.started = true;
+                            st.current_state = sm.entry_state;
+                            st.state_time = 0.0;
+                            st.blend = None;
                         } else if st.started {
-                            animator::step_state_machine(sm, st, dt);
+                            animator::step_state_machine(
+                                sm, &animation.object_id, st, dt, &mut animation_events,
+                            ).map_err(|error| {
+                                diag(DiagnosticCode::InvalidOutput, Phase::Update, &error.to_string())
+                            })?;
                         } else {
                             continue;
                         }
@@ -3632,12 +3635,27 @@ impl Engine {
                 }
             }
         }
+        let mut had_animation_event_writes = false;
+        if !animation_events.is_empty() {
+            if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
+                had_animation_event_writes = component_animation_events::dispatch(
+                    self,
+                    &animation_events,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         if use_batch {
             let batch = modules
                 .as_ref()
                 .and_then(|modules| modules.batch.as_ref())
                 .expect("checked batch");
-            if had_animation_writes || had_contact_writes {
+            if had_animation_writes || had_contact_writes || had_animation_event_writes {
                 batch.resync_poses.set(true);
             }
             batch.sync_poses(
@@ -3647,8 +3665,10 @@ impl Engine {
                     .unwrap_or(&world.local_transforms),
             )?;
         }
-        let mut force_resync =
-            had_animation_writes || had_contact_writes || !simulate && staged_transforms.is_some();
+        let mut force_resync = had_animation_writes
+            || had_contact_writes
+            || had_animation_event_writes
+            || !simulate && staged_transforms.is_some();
         let mut batch_ran_upto: usize = 0;
         if use_batch {
             let mods_ref = modules.as_deref().expect("checked modules");

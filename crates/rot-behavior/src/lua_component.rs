@@ -1073,6 +1073,7 @@ pub(super) struct Module {
     on_collision_exit: Option<Function>,
     on_trigger_enter: Option<Function>,
     on_trigger_exit: Option<Function>,
+    on_animation_event: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
     pub(super) defaults: Option<super::script_properties::Defaults>,
@@ -1081,6 +1082,10 @@ pub(super) struct Module {
 }
 
 impl Module {
+    pub(super) fn handles_animation_event(&self) -> bool {
+        self.on_animation_event.is_some()
+    }
+
     pub(super) fn handles_contact_event(&self, kind: ContactEventKind) -> bool {
         match kind {
             ContactEventKind::CollisionEnter => self.on_collision_enter.is_some(),
@@ -4653,6 +4658,7 @@ impl Engine {
             let on_collision_exit: Option<Function> = module.raw_get("on_collision_exit")?;
             let on_trigger_enter: Option<Function> = module.raw_get("on_trigger_enter")?;
             let on_trigger_exit: Option<Function> = module.raw_get("on_trigger_exit")?;
+            let on_animation_event: Option<Function> = module.raw_get("on_animation_event")?;
             if start.is_none()
                 && on_enable.is_none()
                 && on_disable.is_none()
@@ -4663,6 +4669,7 @@ impl Engine {
                 && on_collision_exit.is_none()
                 && on_trigger_enter.is_none()
                 && on_trigger_exit.is_none()
+                && on_animation_event.is_none()
             {
                 return Ok(None);
             }
@@ -4691,6 +4698,7 @@ impl Engine {
                 on_collision_exit,
                 on_trigger_enter,
                 on_trigger_exit,
+                on_animation_event,
                 host,
                 props,
                 defaults,
@@ -4797,6 +4805,37 @@ impl Module {
         self.last_attempt = attempt;
         self.invoke_alloc(engine, callback, transform, Phase::Update, None)
             .map(Some)
+    }
+
+    pub(super) fn invoke_animation_event(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        name: &str,
+        attempt: u64,
+    ) -> Result<Transform, Diagnostic> {
+        let callback = self
+            .on_animation_event
+            .as_ref()
+            .expect("checked animation callback");
+        self.last_attempt = attempt;
+        engine.debug_phase(Phase::Update);
+        let invoke = || -> mlua::Result<Table> {
+            let pose = transform_table(&engine.lua, transform)?;
+            callback.call::<()>((&pose, &self.props, name, &self.host))?;
+            Ok(pose)
+        };
+        let output =
+            invoke().map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        if let Some(code) = engine.failure.get() {
+            return Err(Diagnostic::plain(
+                code,
+                Phase::Update,
+                "behavior instruction budget or cancellation triggered",
+            ));
+        }
+        read_transform(&output)
+            .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
     }
 
     pub(super) fn invoke_contact_event(

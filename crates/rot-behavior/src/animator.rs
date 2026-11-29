@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use rot_scene::{
-    apply_blended_motion_poses, AnimatorCondition, AnimatorParam, AnimatorStateMachine,
-    BlendedPoseScratch, Clip, MotionPoseSample, PoseSample, SceneError, Transform,
-    MAX_TRANSITION_DURATION_SECS,
+    apply_blended_motion_poses, AnimatorCondition, AnimatorEvent, AnimatorParam,
+    AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, PoseSample, SceneError,
+    Transform, MAX_TRANSITION_DURATION_SECS,
 };
 
 /// Runtime value stored for a single [`AnimatorParam`] during Play.
@@ -88,12 +88,14 @@ impl LiveAnimatorParamPatch {
 pub(super) struct ResolvedAnimatorState {
     pub(super) name: String,
     motion: ResolvedMotion,
+    events: Vec<AnimatorEvent>,
     looping: bool,
     speed: f64,
 }
 
 #[derive(Clone, Debug)]
 struct ResolvedClip {
+    id: String,
     clip: Arc<Clip>,
     tracks: Vec<(usize, usize)>,
     duration: f64,
@@ -127,10 +129,17 @@ impl<'a> MotionWeights<'a> {
         }
     }
 
+    fn dominant_clip_id(&self) -> &str {
+        match self.second {
+            Some((clip, weight)) if weight > 0.5 => &clip.id,
+            _ => &self.first.id,
+        }
+    }
+
     fn duration(&self) -> f64 {
         let first = self.first.duration;
         self.second.map_or(first, |(second, weight)| {
-            first + (second.duration - first) * weight
+            first * (1.0 - weight) + second.duration * weight
         })
     }
 
@@ -478,6 +487,7 @@ pub(super) fn resolve_state_machine(
                 .map_err(|error| error.to_string())?;
             touched_set.extend(tracks.iter().map(|&(_, target_index)| target_index));
             Ok::<_, String>(ResolvedClip {
+                id: id.to_owned(),
                 clip: Arc::clone(clip),
                 tracks,
                 duration: f64::from(clip.duration()),
@@ -505,6 +515,7 @@ pub(super) fn resolve_state_machine(
         states.push(ResolvedAnimatorState {
             name: state.name.clone(),
             motion,
+            events: state.events.clone(),
             looping: state.looping,
             speed: f64::from(state.speed),
         });
@@ -630,28 +641,122 @@ pub(super) fn evaluate_transitions(
     false
 }
 
+const MAX_ANIMATION_EVENTS_PER_TICK: usize = 4_096;
+
+pub(super) struct AnimationEvent<'a> {
+    pub(super) owner: &'a str,
+    pub(super) name: &'a str,
+    phase: f64,
+    marker_time: f32,
+    marker_index: usize,
+}
+
+fn gather_crossings<'a>(
+    authored: &'a [AnimatorEvent],
+    owner: &'a str,
+    dominant_clip: &str,
+    looping: bool,
+    old_phase: f64,
+    next_phase: f64,
+    out: &mut Vec<AnimationEvent<'a>>,
+) -> Result<(), SceneError> {
+    if authored.is_empty() || next_phase <= old_phase {
+        return Ok(());
+    }
+    let start = out.len();
+    let old_cycle = old_phase.floor();
+    let next_cycle = next_phase.floor();
+    for (marker_index, marker) in authored.iter().enumerate() {
+        if marker
+            .clip
+            .as_deref()
+            .is_some_and(|clip| clip != dominant_clip)
+        {
+            continue;
+        }
+        let time = f64::from(marker.time);
+        let at_entry = old_phase == 0.0 && time == 0.0;
+        let (first_cycle, count) = if looping {
+            let first = if time <= old_phase.fract() {
+                old_cycle + 1.0
+            } else {
+                old_cycle
+            };
+            let last = if time > next_phase.fract() {
+                next_cycle - 1.0
+            } else {
+                next_cycle
+            };
+            (first, ((last - first + 1.0).max(0.0)) as usize)
+        } else {
+            (0.0, usize::from(old_phase < time && time <= next_phase))
+        };
+        if count.saturating_add(usize::from(at_entry)) > MAX_ANIMATION_EVENTS_PER_TICK - out.len() {
+            return Err(SceneError::Invalid(format!(
+                "Animator on {owner} exceeds {MAX_ANIMATION_EVENTS_PER_TICK} animation events in one tick"
+            )));
+        }
+        let crossing = |phase| AnimationEvent {
+            owner,
+            name: &marker.name,
+            phase,
+            marker_time: marker.time,
+            marker_index,
+        };
+        if at_entry {
+            out.push(crossing(0.0));
+        }
+        for cycle in 0..count {
+            out.push(crossing(first_cycle + cycle as f64 + time));
+        }
+    }
+    out[start..].sort_unstable_by(|a, b| {
+        a.phase
+            .total_cmp(&b.phase)
+            // At a loop boundary the ending marker precedes the next loop's entry marker.
+            .then_with(|| b.marker_time.total_cmp(&a.marker_time))
+            .then_with(|| a.marker_index.cmp(&b.marker_index))
+    });
+    Ok(())
+}
+
 /// Advance the active state clock and any active cross-fade by `dt` seconds.
-pub(super) fn step_state_machine(
-    sm: &ResolvedStateMachine,
+pub(super) fn step_state_machine<'a>(
+    sm: &'a ResolvedStateMachine,
+    owner: &'a str,
     state: &mut RuntimeAnimatorState,
     dt: f64,
-) {
+    events: &mut Vec<AnimationEvent<'a>>,
+) -> Result<(), SceneError> {
     if !state.started {
-        return;
+        return Ok(());
     }
-    let advance = |index: usize| {
-        let active = &sm.states[index];
-        dt * active.speed * state.playback_speed / active.motion.weights(&state.params).duration()
-    };
-    state.state_time += advance(state.current_state);
+    let target = &sm.states[state.current_state];
+    let target_weights = target.motion.weights(&state.params);
+    let delta = dt * state.playback_speed;
+    let next_phase = state.state_time + delta * target.speed / target_weights.duration();
+    if !target.events.is_empty() {
+        gather_crossings(
+            &target.events,
+            owner,
+            target_weights.dominant_clip_id(),
+            target.looping,
+            state.state_time,
+            next_phase,
+            events,
+        )?;
+    }
+    state.state_time = next_phase;
     if let Some(blend) = &mut state.blend {
-        blend.from_phase += advance(blend.from_state);
+        let source = &sm.states[blend.from_state];
+        blend.from_phase += delta * source.speed / source.motion.weights(&state.params).duration();
         blend.elapsed += dt;
         if blend.elapsed >= blend.duration {
             state.blend = None;
         }
     }
     evaluate_transitions(sm, state);
+    Ok(())
 }
 
 /// Sample (and optionally cross-fade blend) the state machine's current pose.

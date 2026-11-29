@@ -37,6 +37,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_destroy(transform, properties, host)` | Runs once when the object is destroyed or Play stops. Writes to the world during Stop are discarded. |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
 | `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
+| `on_animation_event(transform, properties, name, host)` | Runs on scripts on the Animator object when playback crosses a named event marker. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
@@ -44,6 +45,15 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
 
 Contact callbacks receive an Object handle and deliver the previous physics step's contact changes before `on_update`. The physics step records up to 4,096 contact events. `host` is read-only and its functions are available during callbacks, including event listeners and scheduled coroutines. Files returning a legacy `update` member use the older script lifecycle.
+
+Animation markers use normalized state time from `0` to `1`. They run before
+`on_update` during fixed simulation. A held motion fires each marker once.
+A looping motion fires markers every cycle, including the end before the next
+start. Only the incoming state fires during a crossfade. In a blend tree, an
+event with a clip selector fires when that clip has the greatest weight. An
+exact tie selects the lower threshold. A start marker fires on the first
+advance into a state. The runtime rejects a tick that crosses more than
+4,096 markers.
 
 In `on_collision_enter`, `contact.point` is a world-space point near the deepest
 contact. `contact.normal` points from the other collider toward this one.
