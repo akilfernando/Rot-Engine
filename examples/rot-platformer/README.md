@@ -72,7 +72,7 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 | Files | Source and license |
 | --- | --- |
 | `Assets/Kenney/*.glb`, `Assets/Kenney/Textures/colormap.png` | Kenney's [Starter Kit 3D Platformer](https://github.com/KenneyNL/Starter-Kit-3D-Platformer/tree/3fa8a04b1c01ab23db43123d4ce814a34c3fc7f0), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Copied from [Rot Yard](../rot-yard/README.md). |
-| `Assets/runner.glb` | Kenney's [Animated Characters 1, v1.1](https://opengameart.org/content/animated-characters-1), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Combines the medium character with its Survivor Female A texture and the source Idle, Run and Jump clips in one GLB. |
+| `Assets/runner.glb` | Kenney's [Animated Characters 1, v1.1](https://opengameart.org/content/animated-characters-1), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Combines the medium character with its Survivor Female A texture and the source Idle, Run and Jump clips in one GLB. Rot Engine derived the one-second Walk loop by resampling Run over the same stride phase and blending toward the first Idle pose, with less motion in the hips and spine. |
 | `Assets/*.wav`, `Assets/Trail Music.flac`, `Assets/Heart Strip.png`, `Assets/*.lua` | Synthesized and authored for Canopy Crossing. Dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). |
 
 Collecting a route coin removes it and places a bonus coin at a random spot
