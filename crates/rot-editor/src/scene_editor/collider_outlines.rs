@@ -5,8 +5,8 @@ use eframe::egui;
 use glam::{DMat4, DQuat, DVec3};
 use rot_assets::Mesh;
 use rot_scene::{
-    component_scene::{Component, ComponentScene, Geometry, RigidBodyType},
-    ColliderShape, ResolvedShape,
+    component_scene::{Component, ComponentScene, Geometry, ObjectHierarchy, RigidBodyType},
+    ColliderShape, ResolvedShape, Transform,
 };
 use std::{
     collections::HashMap,
@@ -20,6 +20,7 @@ pub(super) struct Outlines {
     // Object and component indices in this exact scene, plus inherited dynamic body state.
     slots: Vec<(usize, usize, bool)>,
     meshes: HashMap<(usize, bool), CachedMesh>,
+    parents: Option<Vec<Option<usize>>>,
 }
 
 enum Source {
@@ -62,6 +63,7 @@ impl Outlines {
                 .is_none_or(|asset| asset.strong_count() > 0)
         });
         self.slots.clear();
+        self.parents = None;
         let mut indices = None;
         for (row, object) in scene.objects.iter().enumerate() {
             for (slot, component) in object.components.iter().enumerate() {
@@ -178,8 +180,41 @@ impl ComponentWorkspace {
             };
             let root_pose = (preview_world.is_none() && object.parent.is_none())
                 .then(|| poses.and_then(|p| p.get(row)).unwrap_or(&object.transform));
-            let Ok(resolved) = resolve_collider(root_pose, *world, collider) else {
-                continue;
+            let resolved = match resolve_collider(root_pose, *world, collider) {
+                Ok(resolved) => resolved,
+                Err(_) if object.parent.is_some() => {
+                    // The solver composes rigid rotations separately from nonuniform ancestor scale.
+                    // The legacy drag handles require an orthogonal basis; outlines do not.
+                    if outlines.parents.is_none() {
+                        outlines.parents = ObjectHierarchy::build(&scene.objects)
+                            .ok()
+                            .map(|h| h.parents);
+                    }
+                    let Some(parents) = &outlines.parents else {
+                        continue;
+                    };
+                    let rotation = inherited_rotation(
+                        scene,
+                        parents,
+                        poses.map(Vec::as_slice),
+                        worlds,
+                        &preview_worlds,
+                        row,
+                    );
+                    let Ok(pose) = rot_behavior::world_collider_transform(
+                        &object.transform,
+                        *world,
+                        rotation,
+                        true,
+                    ) else {
+                        continue;
+                    };
+                    let Ok(resolved) = resolve_collider(Some(&pose), *world, collider) else {
+                        continue;
+                    };
+                    resolved
+                }
+                Err(_) => continue,
             };
             let color = palette.success;
             let color = if selected {
@@ -289,6 +324,35 @@ impl ComponentWorkspace {
     }
 }
 
+fn inherited_rotation(
+    scene: &ComponentScene,
+    parents: &[Option<usize>],
+    poses: Option<&[Transform]>,
+    worlds: &[DMat4],
+    previews: &HashMap<usize, DMat4>,
+    mut row: usize,
+) -> DQuat {
+    let mut rotation = DQuat::IDENTITY;
+    loop {
+        let parent = parents[row];
+        let local = if let Some(world) = previews.get(&row) {
+            let local = parent
+                .map(|p| previews.get(&p).unwrap_or(&worlds[p]).inverse() * *world)
+                .unwrap_or(*world);
+            local.to_scale_rotation_translation().1
+        } else {
+            let pose = poses.map_or(&scene.objects[row].transform, |poses| &poses[row]);
+            let [x, y, z] = pose.rotation.map(f64::from);
+            DQuat::from_euler(glam::EulerRot::ZYX, z, y, x)
+        };
+        rotation = local * rotation;
+        match parent {
+            Some(p) => row = p,
+            None => return rotation,
+        }
+    }
+}
+
 fn arc(center: DVec3, a: DVec3, b: DVec3, angle: f64, line: &mut impl FnMut(DVec3, DVec3)) {
     let segments = if angle == PI { 16 } else { 32 };
     let mut last = center + a;
@@ -381,6 +445,53 @@ fn feature_edges(points: &[[f64; 3]], faces: &[[u32; 3]], asset: Option<Weak<Mes
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_rotated_child_under_nonuniform_scale_uses_the_solver_orientation() {
+        let scene: ComponentScene = serde_json::from_value(serde_json::json!({
+            "id": "sheared",
+            "objects": [
+                {"id":"base","name":"Base","enabled":true,"parent":null,"components":[],
+                 "transform":{"translation":[0,0,0],"rotation":[0,0,0.25],"scale":[2,1,1]}},
+                {"id":"child","name":"Child","enabled":true,"parent":"base","components":[],
+                 "transform":{"translation":[0,0,0],"rotation":[0,0,0.5],"scale":[1,1,1]}}
+            ]
+        }))
+        .unwrap();
+        let hierarchy = ObjectHierarchy::build(&scene.objects).unwrap();
+        let worlds = scene.world_matrices().unwrap();
+        let rotation = inherited_rotation(
+            &scene,
+            &hierarchy.parents,
+            None,
+            &worlds,
+            &HashMap::new(),
+            1,
+        );
+        assert!(rotation.abs_diff_eq(DQuat::from_rotation_z(0.75), 1e-12));
+        let collider = rot_scene::Collider {
+            enabled: true,
+            role: rot_scene::ColliderRole::Blocker,
+            offset: [0.; 3],
+            shape: ColliderShape::Box {
+                half_extents: [0.5; 3],
+            },
+        };
+        assert!(resolve_collider(None, worlds[1], collider).is_err());
+        let pose = rot_behavior::world_collider_transform(
+            &scene.objects[1].transform,
+            worlds[1],
+            rotation,
+            true,
+        )
+        .unwrap();
+        let WorldCollider::Box(bounds) =
+            resolve_collider(Some(&pose), worlds[1], collider).unwrap()
+        else {
+            panic!("expected box");
+        };
+        assert!(bounds.rotation.abs_diff_eq(rotation, 1e-6));
+    }
+
     #[test]
     fn a_near_plane_crossing_starts_at_the_visible_intersection() {
         let camera = Projector {
