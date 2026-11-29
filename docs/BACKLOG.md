@@ -76,6 +76,7 @@ Nine Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
+| [R-10](briefs/R-10.md) | Show when joint and Scene Display lists continue | S | open |
 
 ### UX lane
 
