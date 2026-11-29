@@ -1,0 +1,417 @@
+//! Authored Particle System settings shared by scenes, prefabs and builds.
+use crate::{validate_id, SceneError};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SimulationSpace {
+    #[default]
+    Local,
+    World,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleBlend {
+    #[default]
+    Alpha,
+    Additive,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ParticleShape {
+    Cone { angle_degrees: f32, radius: f32 },
+    Sphere { radius: f32 },
+    Box { size: [f32; 3] },
+}
+
+impl Default for ParticleShape {
+    fn default() -> Self {
+        Self::Cone {
+            angle_degrees: 25.0,
+            radius: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Burst {
+    pub time: f32,
+    pub count: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColorKey {
+    pub time: f32,
+    pub color: [f32; 4],
+}
+
+const WHITE: [f32; 4] = [1.0; 4];
+const NEUTRAL_COLOR_KEYS: [ColorKey; 2] = [
+    ColorKey {
+        time: 0.0,
+        color: WHITE,
+    },
+    ColorKey {
+        time: 1.0,
+        color: WHITE,
+    },
+];
+const MAX_COUNT: u32 = 1_000_000;
+const MAX_SCALAR: f32 = 1_000_000.0;
+const MIN_SECONDS: f32 = 0.001;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleSystem {
+    #[serde(skip_serializing_if = "is_five")]
+    pub duration: f32,
+    #[serde(skip_serializing_if = "is_true")]
+    pub looping: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub play_on_start: bool,
+    #[serde(skip_serializing_if = "is_thousand")]
+    pub max_particles: u32,
+    #[serde(skip_serializing_if = "is_five_pair")]
+    pub start_lifetime: [f32; 2],
+    #[serde(skip_serializing_if = "is_five_pair")]
+    pub start_speed: [f32; 2],
+    #[serde(skip_serializing_if = "is_one_pair")]
+    pub start_size: [f32; 2],
+    #[serde(skip_serializing_if = "is_white")]
+    pub start_color: [f32; 4],
+    #[serde(skip_serializing_if = "is_zero")]
+    pub gravity_modifier: f32,
+    #[serde(skip_serializing_if = "is_local")]
+    pub simulation_space: SimulationSpace,
+    #[serde(skip_serializing_if = "is_ten")]
+    pub emission_rate: f32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bursts: Vec<Burst>,
+    #[serde(skip_serializing_if = "is_default_shape")]
+    pub shape: ParticleShape,
+    #[serde(skip_serializing_if = "is_neutral_color")]
+    pub color_over_lifetime: Vec<ColorKey>,
+    #[serde(skip_serializing_if = "is_one_pair")]
+    pub size_over_lifetime: [f32; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
+    #[serde(skip_serializing_if = "is_alpha")]
+    pub blend: ParticleBlend,
+}
+
+impl Default for ParticleSystem {
+    fn default() -> Self {
+        Self {
+            duration: 5.0,
+            looping: true,
+            play_on_start: true,
+            max_particles: 1_000,
+            start_lifetime: [5.0; 2],
+            start_speed: [5.0; 2],
+            start_size: [1.0; 2],
+            start_color: WHITE,
+            gravity_modifier: 0.0,
+            simulation_space: SimulationSpace::Local,
+            emission_rate: 10.0,
+            bursts: Vec::new(),
+            shape: ParticleShape::default(),
+            color_over_lifetime: NEUTRAL_COLOR_KEYS.to_vec(),
+            size_over_lifetime: [1.0; 2],
+            texture: None,
+            blend: ParticleBlend::Alpha,
+        }
+    }
+}
+
+fn is_five(value: &f32) -> bool {
+    *value == 5.0
+}
+fn is_true(value: &bool) -> bool {
+    *value
+}
+fn is_thousand(value: &u32) -> bool {
+    *value == 1_000
+}
+fn is_five_pair(value: &[f32; 2]) -> bool {
+    *value == [5.0; 2]
+}
+fn is_one_pair(value: &[f32; 2]) -> bool {
+    *value == [1.0; 2]
+}
+fn is_white(value: &[f32; 4]) -> bool {
+    *value == WHITE
+}
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+fn is_local(value: &SimulationSpace) -> bool {
+    *value == SimulationSpace::Local
+}
+fn is_ten(value: &f32) -> bool {
+    *value == 10.0
+}
+fn is_default_shape(value: &ParticleShape) -> bool {
+    *value == ParticleShape::default()
+}
+fn is_neutral_color(value: &[ColorKey]) -> bool {
+    value == NEUTRAL_COLOR_KEYS
+}
+fn is_alpha(value: &ParticleBlend) -> bool {
+    *value == ParticleBlend::Alpha
+}
+
+impl ParticleSystem {
+    pub fn validate(&self, id: &str) -> Result<(), SceneError> {
+        let invalid =
+            |field| SceneError::Invalid(format!("Particle System {id} has invalid {field}."));
+        let scalar = 0.0..=MAX_SCALAR;
+        let normalized = 0.0..=1.0;
+        if !(MIN_SECONDS..=MAX_SCALAR).contains(&self.duration) {
+            return Err(invalid("duration"));
+        }
+        if !(1..=MAX_COUNT).contains(&self.max_particles) {
+            return Err(invalid("max particles"));
+        }
+        for (field, [min, max], lower) in [
+            ("start lifetime", self.start_lifetime, MIN_SECONDS),
+            ("start speed", self.start_speed, 0.0),
+            ("start size", self.start_size, 0.0),
+        ] {
+            if !(lower..=MAX_SCALAR).contains(&min) || !(min..=MAX_SCALAR).contains(&max) {
+                return Err(invalid(field));
+            }
+        }
+        if !self
+            .start_color
+            .iter()
+            .all(|value| normalized.contains(value))
+        {
+            return Err(invalid("start color"));
+        }
+        if !(-100.0..=100.0).contains(&self.gravity_modifier) {
+            return Err(invalid("gravity modifier"));
+        }
+        if !scalar.contains(&self.emission_rate) {
+            return Err(invalid("emission rate"));
+        }
+        if self.bursts.iter().any(|burst| {
+            !(0.0..=self.duration).contains(&burst.time) || !(1..=MAX_COUNT).contains(&burst.count)
+        }) {
+            return Err(invalid("bursts"));
+        }
+        let shape_valid = match self.shape {
+            ParticleShape::Cone {
+                angle_degrees,
+                radius,
+            } => (0.0..=90.0).contains(&angle_degrees) && scalar.contains(&radius),
+            ParticleShape::Sphere { radius } => scalar.contains(&radius),
+            ParticleShape::Box { size } => size.iter().all(|axis| scalar.contains(axis)),
+        };
+        if !shape_valid {
+            return Err(invalid("shape"));
+        }
+        let keys = &self.color_over_lifetime;
+        if !(2..=4).contains(&keys.len())
+            || keys.iter().any(|key| {
+                !normalized.contains(&key.time)
+                    || !key.color.iter().all(|value| normalized.contains(value))
+            })
+            || keys.windows(2).any(|pair| pair[0].time >= pair[1].time)
+        {
+            return Err(invalid("color over lifetime"));
+        }
+        if !self
+            .size_over_lifetime
+            .iter()
+            .all(|value| scalar.contains(value))
+        {
+            return Err(invalid("size over lifetime"));
+        }
+        if let Some(texture) = &self.texture {
+            validate_id(texture)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::component_scene::{Component, ComponentInstance, ComponentScene, ObjectNode};
+    use crate::{Scene, Session, Transform};
+    use serde_json::json;
+
+    pub(crate) fn non_default_system() -> ParticleSystem {
+        ParticleSystem {
+            duration: 2.0,
+            looping: false,
+            play_on_start: false,
+            max_particles: 200,
+            start_lifetime: [1.0, 3.0],
+            start_speed: [2.0, 4.0],
+            start_size: [0.5, 2.0],
+            start_color: [0.5, 0.75, 1.0, 0.9],
+            gravity_modifier: -1.0,
+            simulation_space: SimulationSpace::World,
+            emission_rate: 20.0,
+            bursts: vec![Burst {
+                time: 0.5,
+                count: 10,
+            }],
+            shape: ParticleShape::Sphere { radius: 2.0 },
+            color_over_lifetime: vec![
+                ColorKey {
+                    time: 0.0,
+                    color: [0.5, 1.0, 0.0, 1.0],
+                },
+                ColorKey {
+                    time: 0.5,
+                    color: [1.0, 1.0, 0.5, 0.75],
+                },
+                ColorKey {
+                    time: 1.0,
+                    color: [1.0, 0.0, 0.0, 0.0],
+                },
+            ],
+            size_over_lifetime: [1.5, 0.2],
+            texture: Some("spark".into()),
+            blend: ParticleBlend::Additive,
+        }
+    }
+
+    #[test]
+    fn particle_system_wire_round_trips_defaults_and_authored_shapes() {
+        let wire_defaults = json!({"id": "sparks", "type": "particle_system", "enabled": true});
+        let mut component =
+            serde_json::from_value::<ComponentInstance>(wire_defaults.clone()).unwrap();
+        assert_eq!(
+            component.kind,
+            Component::ParticleSystem(ParticleSystem::default())
+        );
+        assert_eq!(serde_json::to_value(&component).unwrap(), wire_defaults);
+
+        let shapes = [
+            (
+                "cone",
+                ParticleShape::Cone {
+                    angle_degrees: 45.0,
+                    radius: 0.5,
+                },
+            ),
+            ("sphere", ParticleShape::Sphere { radius: 2.0 }),
+            (
+                "box",
+                ParticleShape::Box {
+                    size: [1.0, 2.0, 3.0],
+                },
+            ),
+        ];
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("level")).unwrap()).unwrap();
+        scene.objects = vec![ObjectNode {
+            id: "emitter".into(),
+            name: "Emitter".into(),
+            enabled: true,
+            parent: None,
+            tags: Vec::new(),
+            transform: Transform::default(),
+            components: vec![component.clone()],
+        }];
+        let catalog = crate::component_catalog::catalog();
+        let shape_types = catalog["particle_system"]["shape"]["types"]
+            .as_array()
+            .unwrap();
+        assert_eq!(shape_types.len(), shapes.len());
+        for ((name, shape), advertised) in shapes.into_iter().zip(shape_types) {
+            let system = ParticleSystem {
+                shape,
+                ..non_default_system()
+            };
+            system.validate("sparks").unwrap();
+            component.kind = Component::ParticleSystem(system);
+            let wire = serde_json::to_value(&component).unwrap();
+            assert_eq!(wire["shape"]["type"], name);
+            assert_eq!(advertised, name);
+            scene.objects[0].components[0] = component.clone();
+            let mut saved = Vec::new();
+            scene.write_json(&mut saved).unwrap();
+            assert_eq!(ComponentScene::read_json(saved.as_slice()).unwrap(), scene);
+        }
+        let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+            panic!("the object has a Particle System");
+        };
+        system.duration = 0.0;
+        assert!(scene.write_json(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn particle_system_validation_rejects_bad_fields() {
+        let reject = |field, mutate: fn(&mut ParticleSystem)| {
+            let mut system = ParticleSystem::default();
+            mutate(&mut system);
+            let error = system.validate("sparks").unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("sparks has invalid {field}")),
+                "{error}"
+            );
+        };
+        reject("duration", |s| s.duration = 0.0);
+        reject("max particles", |s| s.max_particles = 0);
+        reject("start lifetime", |s| s.start_lifetime = [0.0, 1.0]);
+        reject("start speed", |s| s.start_speed = [2.0, 1.0]);
+        reject("start size", |s| s.start_size = [f32::NAN, 1.0]);
+        reject("start color", |s| s.start_color[1] = -0.1);
+        reject("gravity modifier", |s| s.gravity_modifier = f32::INFINITY);
+        reject("emission rate", |s| s.emission_rate = -1.0);
+        reject("bursts", |s| {
+            s.bursts.push(Burst {
+                time: 6.0,
+                count: 1,
+            })
+        });
+        reject("bursts", |s| {
+            s.bursts.push(Burst {
+                time: 0.0,
+                count: 0,
+            })
+        });
+        reject("shape", |s| {
+            s.shape = ParticleShape::Cone {
+                angle_degrees: 100.0,
+                radius: 1.0,
+            };
+        });
+        reject("shape", |s| {
+            s.shape = ParticleShape::Sphere { radius: -1.0 }
+        });
+        reject("shape", |s| {
+            s.shape = ParticleShape::Box {
+                size: [1.0, f32::NAN, 1.0],
+            }
+        });
+        reject("color over lifetime", |s| s.color_over_lifetime.truncate(1));
+        reject("color over lifetime", |s| {
+            s.color_over_lifetime.resize(5, NEUTRAL_COLOR_KEYS[1])
+        });
+        reject("color over lifetime", |s| {
+            s.color_over_lifetime[1].time = 0.0
+        });
+        reject("color over lifetime", |s| {
+            s.color_over_lifetime[1].time = f32::INFINITY
+        });
+        reject("color over lifetime", |s| {
+            s.color_over_lifetime[1].color[0] = 1.01
+        });
+        reject("size over lifetime", |s| s.size_over_lifetime[1] = -1.0);
+        assert!(ParticleSystem {
+            texture: Some("bad id".into()),
+            ..Default::default()
+        }
+        .validate("sparks")
+        .is_err());
+    }
+}

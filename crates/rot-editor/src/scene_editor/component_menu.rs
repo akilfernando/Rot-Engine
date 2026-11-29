@@ -119,6 +119,10 @@ fn reset(item: &mut ComponentInstance) {
     let kind = match &mut item.kind {
         Component::AudioSource(_) => AddComponent::AudioSource,
         Component::AudioListener => AddComponent::AudioListener,
+        Component::ParticleSystem(system) => {
+            *system = Default::default();
+            return;
+        }
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,
         Component::UiText(_) => AddComponent::UiText,

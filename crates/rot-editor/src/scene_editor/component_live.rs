@@ -376,6 +376,7 @@ pub(super) fn show(
                             );
                         }
                         match &mut component.kind {
+                            Component::ParticleSystem(_) => {},
                             Component::AudioSource(source) => component_audio::values(ui, source),
                             Component::AudioListener => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),

@@ -44,6 +44,7 @@ pub mod input;
 mod lighting;
 mod lighting_authoring;
 mod material_asset;
+pub mod particles;
 pub use animation::{
     apply_blended_poses, AnimationBinding, AnimatorCondition, AnimatorParam, AnimatorState,
     AnimatorStateMachine, AnimatorTransition, BlendedPoseScratch, Clip, ClipInterpolation,

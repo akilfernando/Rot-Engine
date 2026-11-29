@@ -223,6 +223,21 @@ mod tests {
         ));
         let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
         assert!(components["result"]["components"]["rigid_body"].is_object());
+        assert_eq!(
+            components["result"]["components"]["particle_system"]["shape"]["types"],
+            json!(["cone", "sphere", "box"])
+        );
+        assert!(super::super::component_tools::valid(
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"owner", "expected_revision":"2", "edits":[{
+                    "operation":"add", "object_id":"emitter", "component":{
+                        "id":"sparks", "enabled":true, "type":"particle_system",
+                        "shape":{"type":"sphere","radius":0.5}, "start_speed":[1.0,3.0]
+                    }
+                }]
+            })
+        ));
     }
 
     #[test]

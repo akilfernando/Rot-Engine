@@ -1430,7 +1430,8 @@ impl Engine {
                     | Component::UiRect(_)
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
-                    | Component::AudioListener => {}
+                    | Component::AudioListener
+                    | Component::ParticleSystem(_) => {}
                 }
                 *existing = updated.clone();
             }

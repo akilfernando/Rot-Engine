@@ -441,11 +441,14 @@ impl DrawDependencies {
             material.as_ref().and_then(|id| scene.materials.get(id))
         });
         let mut dependencies = Self::collect(meshes, materials)?;
-        for id in documents()
+        for (id, component_name) in documents()
             .flat_map(|scene| scene.objects.iter())
             .flat_map(|object| &object.components)
             .filter_map(|component| match &component.kind {
-                Component::UiImage(image) => image.texture.as_ref(),
+                Component::UiImage(image) => image.texture.as_ref().map(|id| (id, "UI")),
+                Component::ParticleSystem(system) => {
+                    system.texture.as_ref().map(|id| (id, "Particle System"))
+                }
                 _ => None,
             })
         {
@@ -456,7 +459,7 @@ impl DrawDependencies {
                     .is_some_and(|role| role != TextureRole::BaseColor)
             {
                 return Err(format!(
-                    "UI texture {id} requires the Base Color import role."
+                    "{component_name} texture {id} requires the Base Color import role."
                 ));
             }
         }
@@ -1208,6 +1211,76 @@ impl CreationManifest {
 mod tests {
     use super::*;
     use crate::Content;
+
+    #[test]
+    fn particle_textures_are_base_color_dependencies_for_disabled_systems_and_prefabs() {
+        use rot_scene::{
+            component_scene::{ComponentInstance, ObjectNode, RuntimePrefab},
+            particles::ParticleSystem,
+            Transform,
+        };
+
+        let scene_with_particle = |name: &str, texture: &str| {
+            let mut scene =
+                ComponentScene::from_legacy(&Session::new(Scene::empty(name)).unwrap()).unwrap();
+            scene.objects = vec![ObjectNode {
+                id: name.into(),
+                name: name.into(),
+                enabled: true,
+                parent: None,
+                tags: Vec::new(),
+                transform: Transform::default(),
+                components: vec![ComponentInstance {
+                    id: "sparks".into(),
+                    enabled: false,
+                    kind: Component::ParticleSystem(ParticleSystem {
+                        texture: Some(texture.into()),
+                        ..Default::default()
+                    }),
+                }],
+            }];
+            scene
+        };
+        let mut scene = scene_with_particle("level", "spark");
+        let prefab = scene_with_particle("prefab", "dust");
+        scene.runtime_prefabs.insert(
+            "prefab".into(),
+            RuntimePrefab::new("prefab", prefab).unwrap(),
+        );
+        let dependencies = DrawDependencies::from_components(&scene).unwrap();
+        assert_eq!(
+            dependencies.texture_roles,
+            [
+                ("dust".into(), TextureRole::BaseColor),
+                ("spark".into(), TextureRole::BaseColor)
+            ]
+            .into(),
+        );
+
+        scene.materials.insert(
+            "metal".into(),
+            OpaqueMaterial {
+                normal_texture: Some("dust".into()),
+                ..Default::default()
+            },
+        );
+        scene.objects[0].components.push(ComponentInstance {
+            id: "mesh".into(),
+            enabled: true,
+            kind: Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                tint: [1.0; 4],
+                material: Some("metal".into()),
+            },
+        });
+        let Err(error) = DrawDependencies::from_components(&scene) else {
+            panic!("particle texture must conflict with a Normal texture role");
+        };
+        assert_eq!(
+            error,
+            "Particle System texture dust requires the Base Color import role."
+        );
+    }
 
     #[test]
     fn old_descriptor_defaults_gamepad_settings_and_new_values_are_validated() {

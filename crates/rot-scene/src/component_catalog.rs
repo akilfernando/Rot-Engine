@@ -13,6 +13,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "joint",
     "light",
     "mesh_renderer",
+    "particle_system",
     "rigid_body",
     "script",
     "skin",
@@ -22,6 +23,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_rect",
     "ui_text",
 ];
+const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
 
 fn required(kind: &str, range: &str) -> Value {
@@ -149,6 +151,27 @@ pub fn catalog() -> Value {
             "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
         }
     });
+    let particle = crate::particles::ParticleSystem::default();
+    catalog["particle_system"] = json!({
+        "duration": optional("number", particle.duration, "0.001..1000000 seconds"),
+        "looping": optional("boolean", particle.looping, "Restart emission at the end of Duration."),
+        "play_on_start": optional("boolean", particle.play_on_start, "Play when the system becomes active."),
+        "max_particles": optional("integer", particle.max_particles, "1..1000000 live particles"),
+        "start_lifetime": optional("number[2]", particle.start_lifetime, "Ordered [min,max] in 0.001..1000000 seconds"),
+        "start_speed": optional("number[2]", particle.start_speed, "Ordered [min,max] in 0..1000000 scene units per second"),
+        "start_size": optional("number[2]", particle.start_size, "Ordered [min,max] in 0..1000000 scene units"),
+        "start_color": optional("RGBA", particle.start_color, "Each channel 0..1"),
+        "gravity_modifier": optional("number", particle.gravity_modifier, "-100..100, multiplied by scene gravity"),
+        "simulation_space": optional("enum", particle.simulation_space, "local or world"),
+        "emission_rate": optional("number", particle.emission_rate, "0..1000000 particles per second"),
+        "bursts": optional("object array", particle.bursts, "[{time,count}]; time in seconds from 0 to Duration; count is an integer in 1..1000000"),
+        "shape": optional("object", particle.shape, "{type:cone, angle_degrees:0..90, radius}, {type:sphere, radius}, or {type:box, size:[x,y,z]}; radius and each axis size in 0..1000000 scene units"),
+        "color_over_lifetime": optional("object array", particle.color_over_lifetime, "[{time,color:[r,g,b,a]}]; two to four keys with strictly increasing times; time and channels in 0..1"),
+        "size_over_lifetime": optional("number[2]", particle.size_over_lifetime, "Start and end size multipliers, each in 0..1000000"),
+        "texture": optional("ID or null", particle.texture, "Optional Base Color texture asset ID"),
+        "blend": optional("enum", particle.blend, "alpha or additive")
+    });
+    catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
@@ -178,6 +201,7 @@ mod tests {
     // field requires a fixture value even when serde would omit its default.
     fn instance(kind: Component) -> ComponentInstance {
         let id = match &kind {
+            Component::ParticleSystem(_) => "particle_system",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
@@ -219,6 +243,7 @@ mod tests {
                 max_distance: 25.0,
                 rolloff: crate::component_audio::Rolloff::Linear,
             }),
+            Component::ParticleSystem(crate::particles::tests::non_default_system()),
             Component::UiButton(Default::default()),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),

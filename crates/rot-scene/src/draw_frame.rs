@@ -681,6 +681,7 @@ impl ComponentDrawPlan {
                     | Component::Skin { .. }
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::ParticleSystem(_)
                     | Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)

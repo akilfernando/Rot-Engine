@@ -315,6 +315,7 @@ pub(super) fn component_label(component: &Component) -> Text {
     match component {
         Component::AudioSource(_) => Text::AudioSource,
         Component::AudioListener => Text::AudioListener,
+        Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -1098,7 +1099,7 @@ pub(super) fn components(
                     script_reveal = Some(target);
                 }
             }
-            Component::AudioListener => {}
+            Component::AudioListener | Component::ParticleSystem(_) => {}
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
             Component::UiText(value) => component_game_ui::text_fields(ui, value),

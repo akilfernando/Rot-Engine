@@ -759,6 +759,7 @@ editor_text! {
     AudioStopPlay => "Stop Play to edit the project audio mixer.",
     AudioSource => "Audio Source",
     AudioListener => "Audio Listener",
+    ParticleSystem => "Particle System",
     AudioClip => "Audio Clip",
     AudioVolume => "Volume",
     AudioPitch => "Pitch",

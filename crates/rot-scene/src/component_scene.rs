@@ -606,6 +606,7 @@ impl ComponentScene {
                 match &component.kind {
                     Component::AudioSource(source) => source.validate(&component.id)?,
                     Component::AudioListener => {}
+                    Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)
@@ -1935,6 +1936,7 @@ pub struct ComponentInstance {
 pub enum Component {
     AudioSource(crate::component_audio::AudioSource),
     AudioListener,
+    ParticleSystem(crate::particles::ParticleSystem),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),

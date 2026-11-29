@@ -2050,14 +2050,12 @@ impl ComponentWorkspace {
                 }
             }
             let new_textures = object.components.iter().filter_map(|component| {
-                let Component::UiImage(image) = &component.kind else {
-                    return None;
-                };
-                let texture = image.texture.as_deref()?;
+                let texture = component_texture(component)?;
                 (!before.components.iter().any(|prior| {
                     prior.id == component.id
-                        && matches!(&prior.kind, Component::UiImage(image)
-                            if image.texture.as_deref() == Some(texture))
+                        && std::mem::discriminant(&prior.kind)
+                            == std::mem::discriminant(&component.kind)
+                        && component_texture(prior) == Some(texture)
                 }))
                 .then_some(texture)
             });
@@ -2161,6 +2159,14 @@ fn component_not_found() -> CommandError {
     )
 }
 
+fn component_texture(component: &ComponentInstance) -> Option<&str> {
+    match &component.kind {
+        Component::UiImage(image) => image.texture.as_deref(),
+        Component::ParticleSystem(system) => system.texture.as_deref(),
+        _ => None,
+    }
+}
+
 fn component_type(component: &Component) -> &'static str {
     match component {
         Component::MeshRenderer { .. } => "mesh_renderer",
@@ -2174,6 +2180,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
+        Component::ParticleSystem(_) => "particle_system",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",
