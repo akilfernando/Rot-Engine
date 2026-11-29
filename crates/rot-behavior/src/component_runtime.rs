@@ -831,6 +831,7 @@ impl LiveComponentPatch {
             || before.hud != after.hud
             || before.sources != after.sources
             || before.script_files != after.script_files
+            || before.script_modules != after.script_modules
             || before.objects.len() != after.objects.len()
         {
             return None;

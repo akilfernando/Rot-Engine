@@ -1128,6 +1128,7 @@ struct Execution {
     audio: AudioOutput,
     audio_enabled: bool,
     audio_last_batch: Option<Arc<rot_behavior::AudioBatch>>,
+    teardown_logs: Vec<rot_behavior::ScriptLog>,
 }
 impl Execution {
     fn info(&self) -> Option<RunInfo> {
@@ -1164,12 +1165,22 @@ impl Execution {
         Some(engine.stop_components(runtime))
     }
 
+    fn stage_finish_play(&mut self) {
+        if let Some((logs, error)) = self.finish_play() {
+            self.teardown_logs.extend(logs);
+            if let Some(error) = error {
+                log::warn!("{error}");
+            }
+        }
+    }
+
     fn stop(&mut self, shared: &Shared) {
         self.stop_audio(shared);
         let _ = shared.revoke_input(true);
         self.playing = false;
         self.due = None;
         self.runtime = None;
+        self.teardown_logs.clear();
         self.start_transition = None;
         self.key = None;
         self.last_input = None;
@@ -1261,7 +1272,13 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
             query_observations,
-            script_logs: Arc::from(runtime.script_logs()),
+            script_logs: if execution.teardown_logs.is_empty() {
+                Arc::from(runtime.script_logs())
+            } else {
+                let mut logs = std::mem::take(&mut execution.teardown_logs);
+                logs.extend_from_slice(runtime.script_logs());
+                Arc::from(logs)
+            },
         },
         repaint,
     );
@@ -1297,7 +1314,7 @@ fn prepare_reset_engine(
     repaint: &Option<Repaint>,
     key: RunKey,
     clips: &Arc<rot_behavior::Clips>,
-) -> std::ops::ControlFlow<Option<Event>, bool> {
+) -> std::ops::ControlFlow<Option<Event>, (Engine, bool)> {
     use std::ops::ControlFlow::{Break, Continue};
     let _ = shared.revoke_input(true);
     execution.start_transition = None;
@@ -1307,19 +1324,17 @@ fn prepare_reset_engine(
     if !activate(shared, key) {
         return Break(None);
     }
-    if execution.engine.is_none() {
-        match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
-            Ok(engine) => execution.engine = Some(engine),
-            Err(diagnostic) => {
-                return Break(Some(Event::Error {
-                    key,
-                    operation: Operation::Reset,
-                    diagnostic,
-                    last_good: execution.info(),
-                }))
-            }
+    let mut engine = match Engine::with_cancellation(limits.clone(), shared.cancel.clone()) {
+        Ok(engine) => engine,
+        Err(diagnostic) => {
+            return Break(Some(Event::Error {
+                key,
+                operation: Operation::Reset,
+                diagnostic,
+                last_good: execution.info(),
+            }))
         }
-    }
+    };
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         return Break(None);
     }
@@ -1364,7 +1379,6 @@ fn prepare_reset_engine(
             }
         }
     };
-    let engine = execution.engine.as_mut().expect("engine constructed above");
     if let Err(diagnostic) = engine.set_debugger(session) {
         return Break(Some(Event::Error {
             key,
@@ -1376,13 +1390,13 @@ fn prepare_reset_engine(
     // Install first: dropping a replaced client handle disconnects only its
     // former session and cannot cancel the newly attached VM session.
     *shared.debugger.lock().unwrap_or_else(|p| p.into_inner()) = handle.map(|handle| (key, handle));
-    let engine = execution.engine.as_mut().expect("engine constructed above");
     engine.set_clips((**clips).clone());
-    Continue(allow_audio)
+    Continue((engine, allow_audio))
 }
 
 struct ResetCommit {
     key: RunKey,
+    engine: Engine,
     allow_audio: bool,
     sounds: Sounds,
 }
@@ -1396,11 +1410,16 @@ fn finish_reset(
 ) -> Option<Event> {
     let ResetCommit {
         key,
+        engine,
         allow_audio,
         sounds,
     } = commit;
     match result {
         Ok(runtime) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
+            execution.stage_finish_play();
+            if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+                return None;
+            }
             let authoring = Arc::clone(runtime.authoring_snapshot());
             let audio_enabled = allow_audio
                 && authoring.bindings.values().any(|binding| {
@@ -1435,6 +1454,7 @@ fn finish_reset(
                 .filter(|(route_key, _)| *route_key == key)
                 .map(|(_, route)| route);
             execution.native_hud_action_epoch = None;
+            execution.engine = Some(engine);
             execution.runtime = Some(runtime);
             execution.key = Some(key);
             execution.last_input = None;
@@ -1487,12 +1507,11 @@ fn process(
             meshes,
             ..
         } => {
-            let allow_audio =
+            let (mut engine, allow_audio) =
                 match prepare_reset_engine(execution, shared, limits, repaint, key, &clips) {
-                    std::ops::ControlFlow::Continue(allow_audio) => allow_audio,
+                    std::ops::ControlFlow::Continue(candidate) => candidate,
                     std::ops::ControlFlow::Break(event) => return event,
                 };
-            let engine = execution.engine.as_mut().expect("engine constructed above");
             engine.set_collision_meshes(meshes);
             let result = engine.reset_component(&scene, key.authored_revision);
             finish_reset(
@@ -1501,6 +1520,7 @@ fn process(
                 repaint,
                 ResetCommit {
                     key,
+                    engine,
                     allow_audio,
                     sounds,
                 },
@@ -1559,12 +1579,11 @@ fn process(
                     "Reset revision does not match its authored snapshot.",
                 ));
             }
-            let allow_audio =
+            let (mut engine, allow_audio) =
                 match prepare_reset_engine(execution, shared, limits, repaint, key, &clips) {
-                    std::ops::ControlFlow::Continue(allow_audio) => allow_audio,
+                    std::ops::ControlFlow::Continue(candidate) => candidate,
                     std::ops::ControlFlow::Break(event) => return event,
                 };
-            let engine = execution.engine.as_mut().expect("engine constructed above");
             let result = engine.reset(&scene, &authoring);
             finish_reset(
                 execution,
@@ -1572,6 +1591,7 @@ fn process(
                 repaint,
                 ResetCommit {
                     key,
+                    engine,
                     allow_audio,
                     sounds,
                 },
@@ -2025,6 +2045,10 @@ fn transition_on_press(
             });
         }
     };
+    execution.stage_finish_play();
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        return None;
+    }
     execution.stop_audio(shared);
     execution.last_input = None;
     execution.published_queries = None;
@@ -2279,6 +2303,7 @@ fn run(
         audio: AudioOutput::default(),
         audio_enabled: false,
         audio_last_batch: None,
+        teardown_logs: Vec::new(),
     };
     let mut pending: Option<Event> = None;
     loop {
@@ -3663,7 +3688,7 @@ mod tests {
         assert!(worker.shared.cancel.load(Ordering::SeqCst));
         release.send(()).unwrap();
         assert!(
-            matches!(wait_event(&worker,&pulses),Event::State{key,state:State::Stopped,last_good:None} if key==stopped)
+            matches!(wait_event(&worker,&pulses),Event::State{key,state:State::Stopped,last_good:None,..} if key==stopped)
         );
         assert!(worker.shared.cancel.load(Ordering::SeqCst));
         assert!(worker.take_latest().is_none());
@@ -3800,7 +3825,7 @@ mod tests {
         assert_eq!(worker.last_good_frame().unwrap().key, repaired);
         let stopped = worker.stop_immediate(8, 0).unwrap();
         assert!(
-            matches!(wait_event(&worker,&pulses),Event::State{key,state:State::Stopped,last_good:None} if key==stopped)
+            matches!(wait_event(&worker,&pulses),Event::State{key,state:State::Stopped,last_good:None,..} if key==stopped)
         );
         assert!(worker.last_good_frame().is_none());
         close(&mut worker);

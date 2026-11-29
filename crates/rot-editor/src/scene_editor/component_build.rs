@@ -587,11 +587,7 @@ impl BuildRequest {
                         .detail(format!("Lua source {}: {error}", source.path))
                 })?;
             }
-            authored
-                .script_modules
-                .extend(super::script_assets::module_files(&lua_sources));
-            authored
-                .bake_script_assets(lua_sources)
+            super::script_assets::bake_verified_files(&mut authored, lua_sources)
                 .map_err(|error| error.to_string())?;
             let file = fs::File::create(scene_path).map_err(|error| error.to_string())?;
             authored
@@ -2583,6 +2579,48 @@ f 1 2 3
             .mesh_with_normal_policy("corrupt.rotmesh", policy)
             .is_err());
         assert!(resources.mesh_pin("corrupt.rotmesh", policy).is_err());
+    }
+
+    #[test]
+    fn build_captures_unattached_lua_modules_and_rejects_stale_module_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let source = root.join("scene.json");
+        let assets_dir = root.join("Assets/Scripts");
+        let lua_path = assets_dir.join("helper.lua");
+        fs::create_dir_all(&assets_dir).unwrap();
+        fs::write(&lua_path, "return {value = 1}").unwrap();
+        let mut assets = AssetStore::open(root).unwrap();
+        assets
+            .import("helper", "Assets/Scripts/helper.lua")
+            .unwrap();
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("modules")).unwrap()).unwrap();
+        scene.save_new(&source).unwrap();
+        let saved = ComponentSession::open(&source).unwrap();
+        let stale = BuildRequest::capture(&saved, Some(&assets)).unwrap();
+        fs::write(&lua_path, "return {value = 2}").unwrap();
+        let player = root.join(PLAYER);
+        fs::write(&player, b"dummy player").unwrap();
+        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        let cancel = AtomicBool::new(false);
+        let destination = root.join("built");
+        assert!(matches!(stale.publish(&destination, &player, &cancel),
+            Err(PublishError::Failed(error)) if error.diagnostic.contains("Assets/Scripts/helper.lua")));
+        assert!(!destination.exists());
+
+        assets.refresh("helper").unwrap();
+        BuildRequest::capture(&saved, Some(&assets))
+            .unwrap()
+            .publish(&destination, &player, &cancel)
+            .unwrap();
+        let baked = ComponentScene::open(destination.join("scene.json")).unwrap();
+        assert!(baked.script_files.is_empty());
+        assert_eq!(
+            baked.script_modules["Assets/Scripts/helper.lua"].text,
+            "return {value = 2}"
+        );
+        assert_eq!(ComponentScene::open(source).unwrap(), scene);
     }
 
     #[test]

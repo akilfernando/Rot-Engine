@@ -526,11 +526,7 @@ fn component_check_runtime(
     scripts: BTreeMap<String, rot_scene::component_scene::ScriptFile>,
 ) -> Result<RuntimeScene, String> {
     let mut scene = pin.scene().clone();
-    scene
-        .script_modules
-        .extend(super::script_assets::module_files(&scripts));
-    scene
-        .bake_script_assets(scripts)
+    super::script_assets::bake_verified_files(&mut scene, scripts)
         .map_err(|error| error.to_string())?;
     RuntimeScene::from_components(Box::new(scene))
 }

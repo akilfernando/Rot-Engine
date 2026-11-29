@@ -31,6 +31,16 @@ pub(super) fn module_files(files: &BTreeMap<String, ScriptFile>) -> BTreeMap<Str
         .collect()
 }
 
+pub(super) fn bake_verified_files(
+    scene: &mut ComponentScene,
+    mut files: BTreeMap<String, ScriptFile>,
+) -> Result<(), rot_scene::SceneError> {
+    scene.script_modules.extend(module_files(&files));
+    let attached = scene.script_asset_ids();
+    files.retain(|id, _| attached.contains(id.as_str()));
+    scene.bake_script_assets(files)
+}
+
 pub(crate) fn reload_candidate(
     store: &AssetStore,
     asset_id: &str,
@@ -462,7 +472,9 @@ mod tests {
         }
         let (baked, provenance) = resolved_for_play(&scene, Some(&assets)).unwrap();
         let baked = baked.unwrap();
-        assert_eq!(provenance.len(), 2);
+        assert_eq!(provenance.len(), 3);
+        assert_eq!(provenance["Assets/drive.lua"].asset_id, "drive");
+        assert_eq!(baked.script_modules["Assets/drive.lua"].text, "return {}");
         for (key, source) in baked.script_files {
             let original = &provenance[&key];
             assert_eq!(original.asset_id, "drive");
