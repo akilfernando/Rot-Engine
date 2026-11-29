@@ -2,7 +2,7 @@
 use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
-    AssetStatus, AssetStore, MeshNormalPolicy, TextureRole, REGISTRY,
+    AssetStatus, AssetStore, MeshNormalPolicy, SoundLoadType, TextureRole, REGISTRY,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,6 +59,8 @@ struct Metadata {
     mesh_normal_policy: Option<MeshNormalPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     texture_role: Option<TextureRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sound_load_type: Option<SoundLoadType>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -103,6 +105,7 @@ impl Importer {
                 .then_some(MeshNormalPolicy::AuthoredWhenComplete),
             texture_role: matches!(self, Self::Asset(AssetKind::Texture))
                 .then_some(TextureRole::BaseColor),
+            sound_load_type: None,
         }
     }
 }
@@ -474,7 +477,7 @@ impl AssetStore {
         }
         let info = self.asset_info(id).expect("accepted missing asset");
         let imports = parse_metadata(sidecar)?;
-        if !matches!(&imports[..], [metadata] if metadata.id == id && metadata.mesh_normal_policy.is_none() && metadata.texture_role.is_none())
+        if !matches!(&imports[..], [metadata] if metadata.id == id && metadata.mesh_normal_policy.is_none() && metadata.texture_role.is_none() && metadata.sound_load_type == info.sound_load_type)
         {
             return Err(error(
                 "The asset sidecar does not match the accepted catalog identity.",
@@ -645,6 +648,7 @@ impl AssetStore {
                 id: id.clone(),
                 mesh_normal_policy: record.mesh_normal_policy,
                 texture_role: record.texture_role,
+                sound_load_type: record.sound_load_type,
             })
             .chain(
                 self.registry
@@ -671,7 +675,8 @@ impl AssetStore {
             }
             let registered_source = match importer {
                 Importer::Asset(kind) => {
-                    let mode = settings(kind, entry)?;
+                    let (policy, role) = settings(kind, entry)?;
+                    let mode = (policy, role, entry.sound_load_type);
                     if !settings_seen.insert(mode) {
                         return Err(error("Multiple asset IDs use the same import settings."));
                     }
@@ -682,7 +687,10 @@ impl AssetStore {
                         if record.kind != kind {
                             return Err(existing_asset_id(&entry.id));
                         }
-                        if (record.mesh_normal_policy, record.texture_role) != mode {
+                        if (record.mesh_normal_policy, record.texture_role) != (policy, role)
+                            || record.source != source
+                                && record.sound_load_type != entry.sound_load_type
+                        {
                             return Err(error(
                                 "Sidecar import settings differ from the accepted catalog.",
                             ));
@@ -696,6 +704,7 @@ impl AssetStore {
                     if metadata.len() != 1
                         || entry.mesh_normal_policy.is_some()
                         || entry.texture_role.is_some()
+                        || entry.sound_load_type.is_some()
                     {
                         return Err(error("GLB requires one ID without OBJ or PNG settings."));
                     }
@@ -744,11 +753,20 @@ impl AssetStore {
                 let (policy, role) = settings(kind, &metadata)?;
                 if let Some(record) = self.registry.assets.get(&metadata.id) {
                     let ready = self.infos[&metadata.id].status == AssetStatus::Ready;
+                    if record.sound_load_type != metadata.sound_load_type {
+                        return self.publish_project_change(
+                            AssetMutation::SetSoundLoadType {
+                                id: metadata.id,
+                                load_type: metadata.sound_load_type,
+                            },
+                            active,
+                        );
+                    }
                     if ready
                         && (mode == Reconcile::Discover
                             || record.hash.as_ref().is_some_and(|hash| {
-                                super::read_source_bytes(&self.root, source, kind)
-                                    .is_ok_and(|bytes| digest(&bytes) == *hash)
+                                super::source_hash(&self.root, source, kind)
+                                    .is_ok_and(|actual| actual == *hash)
                             }))
                     {
                         return Ok(());
@@ -766,7 +784,12 @@ impl AssetStore {
                             source: source.into(),
                             role: role.expect("texture role"),
                         },
-                        AssetKind::Sound | AssetKind::Script => AssetMutation::Import {
+                        AssetKind::Sound => AssetMutation::ImportSound {
+                            id: metadata.id,
+                            source: source.into(),
+                            load_type: metadata.sound_load_type,
+                        },
+                        AssetKind::Script => AssetMutation::Import {
                             id: metadata.id,
                             source: source.into(),
                         },
@@ -888,6 +911,7 @@ impl AssetStore {
             AssetMutation::Import { id, source }
             | AssetMutation::ImportMesh { id, source, .. }
             | AssetMutation::ImportTexture { id, source, .. }
+            | AssetMutation::ImportSound { id, source, .. }
             | AssetMutation::ImportGlb { id, source } => (id, source),
             _ => return Ok(()),
         };
@@ -903,6 +927,9 @@ impl AssetStore {
         if let AssetMutation::ImportTexture { role, .. } = mutation {
             requested.texture_role = Some(*role);
         }
+        if let AssetMutation::ImportSound { load_type, .. } = mutation {
+            requested.sound_load_type = *load_type;
+        }
         let path = confined_path(&self.root, source, false)?;
         let sidecar = sidecar_path(&path);
         let mut entries = existing_metadata(&sidecar)?.unwrap_or_default();
@@ -913,7 +940,10 @@ impl AssetStore {
         }
         if let Some(entry) = entries.iter().find(|entry| entry.id == *id) {
             let agrees = match importer {
-                Importer::Asset(kind) => settings(kind, entry)? == settings(kind, &requested)?,
+                Importer::Asset(kind) => {
+                    settings(kind, entry)? == settings(kind, &requested)?
+                        && entry.sound_load_type == requested.sound_load_type
+                }
                 Importer::Model => entry == &requested,
             };
             if !agrees {
@@ -1049,7 +1079,9 @@ fn settings(
 ) -> Result<(Option<MeshNormalPolicy>, Option<TextureRole>), AssetError> {
     let mesh = kind == AssetKind::Mesh;
     let texture = kind == AssetKind::Texture;
-    if metadata.mesh_normal_policy.is_some() && !mesh || metadata.texture_role.is_some() && !texture
+    if metadata.mesh_normal_policy.is_some() && !mesh
+        || metadata.texture_role.is_some() && !texture
+        || metadata.sound_load_type.is_some() && kind != AssetKind::Sound
     {
         return Err(error(
             "Sidecar import settings do not apply to this source type.",
@@ -1353,6 +1385,7 @@ mod tests {
             id: accepted.id.clone(),
             mesh_normal_policy: Some(MeshNormalPolicy::Flat),
             texture_role: None,
+            sound_load_type: None,
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -1405,6 +1438,7 @@ mod tests {
             id: "flat-id".into(),
             mesh_normal_policy: Some(MeshNormalPolicy::Flat),
             texture_role: None,
+            sound_load_type: None,
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

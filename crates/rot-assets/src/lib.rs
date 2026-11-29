@@ -311,6 +311,8 @@ pub struct AssetInfo {
     pub kind: AssetKind,
     pub mesh_normal_policy: Option<MeshNormalPolicy>,
     pub texture_role: Option<TextureRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_load_type: Option<SoundLoadType>,
     pub id: String,
     pub source: String,
     pub hash: Option<String>,
@@ -348,6 +350,8 @@ struct Record {
     mesh_normal_policy: Option<MeshNormalPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     texture_role: Option<TextureRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sound_load_type: Option<SoundLoadType>,
     source: String,
     hash: Option<String>,
 }
@@ -495,6 +499,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             kind: AssetKind::Mesh,
                             mesh_normal_policy: Some(MeshNormalPolicy::Flat),
                             texture_role: None,
+                            sound_load_type: None,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -521,6 +526,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             texture_role: (r.kind == AssetKind::Texture)
                                 .then_some(TextureRole::BaseColor),
                             kind: r.kind,
+                            sound_load_type: None,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -546,6 +552,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             mesh_normal_policy: r.mesh_normal_policy,
                             texture_role: (r.kind == AssetKind::Texture)
                                 .then_some(TextureRole::BaseColor),
+                            sound_load_type: None,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -561,7 +568,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
 enum Payload {
     Mesh(Mesh),
     Texture(Texture),
-    Sound(AudioClip),
+    Sound(ResolvedSound),
     Script(String),
 }
 
@@ -575,7 +582,7 @@ pub struct AssetStore {
     baseline: Option<Vec<u8>>,
     meshes: BTreeMap<String, Arc<Mesh>>,
     textures: BTreeMap<String, Arc<Texture>>,
-    sounds: BTreeMap<String, Arc<AudioClip>>,
+    sounds: BTreeMap<String, Arc<ResolvedSound>>,
     scripts: BTreeMap<String, Arc<str>>,
     /// Encoded `rot-clip` payloads of accepted model generations.
     clips: BTreeMap<String, Arc<Vec<u8>>>,
@@ -637,6 +644,10 @@ impl ResourcePin {
             source_sha256: audio::copy_sound_source(file, std::io::sink())?,
             interpretation: 5,
         })
+    }
+
+    fn source_hash(self) -> String {
+        hex_hash(self.source_sha256)
     }
 
     pub fn clip(bytes: &[u8]) -> Self {
@@ -877,6 +888,11 @@ impl AssetStore {
         // Recover last-good derived content before inspecting mutable sources.
         // Old mesh caches do not establish UV absence; matching sources are reparsed.
         for (id, record) in store.registry.assets.clone() {
+            if record.kind == AssetKind::Sound {
+                let info = store.restore_sound(&id, &record);
+                store.infos.insert(id, Arc::new(info));
+                continue;
+            }
             let mut current_cache = false;
             if let Some(hash) = &record.hash {
                 let cached = match record.kind {
@@ -892,9 +908,7 @@ impl AssetStore {
                             record.texture_role.expect("validated texture role"),
                         )
                         .map(|texture| (Payload::Texture(texture), true)),
-                    AssetKind::Sound => store
-                        .read_sound_cache(hash)
-                        .map(|sound| (Payload::Sound(sound), true)),
+                    AssetKind::Sound => unreachable!("sound restored separately"),
                     AssetKind::Script => store
                         .read_script_cache(hash)
                         .map(|text| (Payload::Script(text), true)),
@@ -1026,13 +1040,13 @@ impl AssetStore {
     pub fn mesh_snapshots(&self) -> BTreeMap<String, Arc<Mesh>> {
         self.meshes.clone()
     }
-    pub fn sound(&self, id: &str) -> Option<&AudioClip> {
+    pub fn sound(&self, id: &str) -> Option<&ResolvedSound> {
         self.sounds.get(id).map(Arc::as_ref)
     }
-    pub fn sound_snapshot(&self, id: &str) -> Option<Arc<AudioClip>> {
+    pub fn sound_snapshot(&self, id: &str) -> Option<Arc<ResolvedSound>> {
         self.sounds.get(id).cloned()
     }
-    pub fn sound_snapshots(&self) -> BTreeMap<String, Arc<AudioClip>> {
+    pub fn sound_snapshots(&self) -> BTreeMap<String, Arc<ResolvedSound>> {
         self.sounds.clone()
     }
     pub fn texture(&self, id: &str) -> Option<&Texture> {
@@ -1149,6 +1163,7 @@ impl AssetStore {
             kind: record.kind,
             mesh_normal_policy: record.mesh_normal_policy,
             texture_role: record.texture_role,
+            sound_load_type: record.sound_load_type,
             id: id.into(),
             source: record.source.clone(),
             hash: record.hash.clone(),
@@ -1335,19 +1350,116 @@ impl AssetStore {
         }
         Ok((info, text))
     }
-    // The accepted encoded sound is already bounded and smaller than decoded PCM.
-    // Keep a verified byte copy for last-good preview across catalog reopens.
-    fn read_sound_cache(&self, hash: &str) -> Result<AudioClip, AssetError> {
-        let directory = self.kind_cache_directory("sounds", false)?;
-        let cached = read_bounded(
-            &directory.join(format!("v{SOUND_CACHE_VERSION}-{hash}.bin")),
-            MAX_SOUND_SOURCE_BYTES,
-        )?;
-        if digest(&cached) != hash {
+    fn restore_sound(&mut self, id: &str, record: &Record) -> AssetInfo {
+        let mut info = self.info(id, AssetStatus::Ready, None);
+        let source = &record.source;
+        let restore = || {
+            let hash = record
+                .hash
+                .as_deref()
+                .ok_or_else(|| error("Sound has no accepted content"))?;
+            let cached = self.read_sound_cache(hash, source, record.sound_load_type);
+            let verified = source_hash(&self.root, source, AssetKind::Sound).and_then(|actual| {
+                if actual == hash {
+                    Ok(())
+                } else {
+                    Err(error("Source changed; Refresh to validate and accept"))
+                }
+            });
+            let payload = match cached {
+                Ok(sound) => sound,
+                Err(_) => {
+                    verified
+                        .as_ref()
+                        .map_err(|failure| error(failure.to_string()))?;
+                    let mut file = open_source_sound(&self.root, source)?;
+                    let pin = ResourcePin::sound_file(&mut file)?;
+                    let sound =
+                        self.resolve_sound(file, source, hash, pin, record.sound_load_type)?;
+                    self.write_sound_cache(source, hash)?;
+                    sound
+                }
+            };
+            let payload = Payload::Sound(payload);
+            self.check_payload_budget(id, &payload)?;
+            Ok::<_, AssetError>((payload, verified))
+        };
+        let diagnostic = match restore() {
+            Ok((payload, verified)) => {
+                self.install_payload(id, payload);
+                verified.err()
+            }
+            Err(failure) => Some(failure),
+        };
+        if let Some(failure) = diagnostic {
+            info.status = self.failure_status(source);
+            info.diagnostic = Some(failure.to_string());
+        }
+        info
+    }
+
+    fn sound_cache_relative(hash: &str) -> PathBuf {
+        format!(".rot-cache/sounds/v{SOUND_CACHE_VERSION}-{hash}.bin").into()
+    }
+
+    fn resolve_sound(
+        &self,
+        mut file: File,
+        source: &str,
+        hash: &str,
+        pin: ResourcePin,
+        load_type: Option<SoundLoadType>,
+    ) -> Result<ResolvedSound, AssetError> {
+        let metadata = audio::inspect_sound_source(source, file.try_clone()?)?;
+        match load_type.unwrap_or_else(|| SoundLoadType::automatic(metadata)) {
+            SoundLoadType::Streaming => Ok(ResolvedSound::Streaming(SoundStream::new(
+                &self.root,
+                Self::sound_cache_relative(hash),
+                pin.source_sha256,
+                metadata,
+            ))),
+            SoundLoadType::DecompressOnLoad => {
+                file.rewind()?;
+                let bytes = read_bounded_sound(file)?;
+                if digest(&bytes) != hash {
+                    return Err(error("Sound changed while decoding"));
+                }
+                Ok(ResolvedSound::Decoded(Arc::new(decode_sound_source(
+                    source, &bytes,
+                )?)))
+            }
+        }
+    }
+
+    fn read_sound_cache(
+        &self,
+        hash: &str,
+        source: &str,
+        load_type: Option<SoundLoadType>,
+    ) -> Result<ResolvedSound, AssetError> {
+        self.kind_cache_directory("sounds", false)?;
+        let path = self.root.join(Self::sound_cache_relative(hash));
+        let mut file = open_regular_file(&path)?;
+        let pin = ResourcePin::sound_file(&mut file)?;
+        if pin.source_hash() != hash {
             return Err(error("Sound cache source SHA-256 mismatch"));
         }
-        decode_sound(&cached)
+        self.resolve_sound(file, source, hash, pin, load_type)
     }
+
+    fn write_sound_cache(&self, source: &str, hash: &str) -> Result<(), AssetError> {
+        let directory = self.kind_cache_directory("sounds", true)?;
+        let destination = self.root.join(Self::sound_cache_relative(hash));
+        atomic_write_with(&directory, &destination, |file| {
+            let mut source = open_source_sound(&self.root, source)?;
+            let accepted = audio::copy_sound_source(&mut source, file)?;
+            if hex_hash(accepted) != hash {
+                return Err(error("Sound source changed during cache publication"));
+            }
+            Ok(())
+        })
+    }
+
     fn write_texture_cache(&self, hash: &str, texture: &Texture) -> Result<(), AssetError> {
         let directory = self.kind_cache_directory("textures", true)?;
         atomic_write(
@@ -1718,7 +1830,7 @@ fn parse_source(
         AssetKind::Texture => {
             decode_png_with_role(bytes, role.expect("validated texture role")).map(Payload::Texture)
         }
-        AssetKind::Sound => decode_sound_source(source, bytes).map(Payload::Sound),
+        AssetKind::Sound => unreachable!("sound resolved from a seekable source"),
         AssetKind::Script => std::str::from_utf8(bytes)
             .map(|text| Payload::Script(text.into()))
             .map_err(|_| error("Lua source must be UTF-8")),
@@ -1784,6 +1896,32 @@ fn registry_bytes(root: &Path) -> Result<Option<Vec<u8>>, AssetError> {
         Err(e) => Err(e),
     }
 }
+fn hex_hash(bytes: [u8; 32]) -> String {
+    format!("{:x}", sha2::digest::Output::<Sha256>::from(bytes))
+}
+
+fn open_source_sound(root: &Path, source: &str) -> Result<File, AssetError> {
+    let path = confined(root, source, false)?;
+    open_regular_file(&path)
+}
+
+fn source_hash(root: &Path, source: &str, kind: AssetKind) -> Result<String, AssetError> {
+    if kind == AssetKind::Sound {
+        return Ok(ResourcePin::sound_file(&mut open_source_sound(root, source)?)?.source_hash());
+    }
+    Ok(digest(&read_source_bytes(root, source, kind)?))
+}
+
+fn read_bounded_sound(file: File) -> Result<Vec<u8>, AssetError> {
+    let mut bytes = Vec::new();
+    file.take(MAX_SOUND_SOURCE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_SOUND_SOURCE_BYTES {
+        return Err(error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"));
+    }
+    Ok(bytes)
+}
+
 fn read_source_bytes(root: &Path, source: &str, kind: AssetKind) -> Result<Vec<u8>, AssetError> {
     let path = confined(root, source, false)?;
     read_bounded(&path, kind.source_limit()).map_err(|e| {
@@ -1829,6 +1967,14 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, AssetError> {
     Ok(bytes)
 }
 fn atomic_write(parent: &Path, destination: &Path, bytes: &[u8]) -> Result<(), AssetError> {
+    atomic_write_with(parent, destination, |file| Ok(file.write_all(bytes)?))
+}
+
+fn atomic_write_with(
+    parent: &Path,
+    destination: &Path,
+    write: impl FnOnce(&mut File) -> Result<(), AssetError>,
+) -> Result<(), AssetError> {
     match fs::symlink_metadata(destination) {
         Ok(meta) if !meta.file_type().is_file() => {
             return Err(error(
@@ -1840,7 +1986,7 @@ fn atomic_write(parent: &Path, destination: &Path, bytes: &[u8]) -> Result<(), A
         Err(e) => return Err(e.into()),
     }
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(bytes)?;
+    write(file.as_file_mut())?;
     file.as_file().sync_all()?;
     file.persist(destination)
         .map_err(|e| error(e.to_string()))?;
@@ -1952,10 +2098,14 @@ fn validate_registry(registry: &Registry) -> Result<(), AssetError> {
                 "texture assets require texture_role; non-texture assets omit it",
             ));
         }
+        if record.kind != AssetKind::Sound && record.sound_load_type.is_some() {
+            return Err(error("Only sound assets have sound_load_type"));
+        }
         if !sources.insert((
             &record.source,
             record.mesh_normal_policy,
             record.texture_role,
+            record.sound_load_type,
         )) {
             return Err(error(format!(
                 "duplicate registered source {:?}; one stable asset ID is required per source path and import interpretation",

@@ -34,6 +34,15 @@ pub enum AssetMutation {
         source: String,
         role: TextureRole,
     },
+    ImportSound {
+        id: String,
+        source: String,
+        load_type: Option<SoundLoadType>,
+    },
+    SetSoundLoadType {
+        id: String,
+        load_type: Option<SoundLoadType>,
+    },
     Refresh {
         id: String,
     },
@@ -55,6 +64,8 @@ impl AssetMutation {
             Self::Import { id, .. }
             | Self::ImportMesh { id, .. }
             | Self::ImportTexture { id, .. }
+            | Self::ImportSound { id, .. }
+            | Self::SetSoundLoadType { id, .. }
             | Self::Refresh { id }
             | Self::ImportGlb { id, .. }
             | Self::RefreshGlb { id }
@@ -140,7 +151,7 @@ pub struct AssetAdoption {
 enum Snapshot {
     Mesh(Arc<Mesh>),
     Texture(Arc<Texture>),
-    Sound(Arc<AudioClip>),
+    Sound(Arc<ResolvedSound>),
     Script(Arc<str>),
 }
 impl Snapshot {
@@ -173,7 +184,7 @@ enum Plan {
         source: String,
         hash: String,
         snapshot: Snapshot,
-        cache: Vec<u8>,
+        cache: Option<Vec<u8>>,
         registry: Option<PreparedRegistry>,
     },
     Model(Box<glb_catalog::PreparedModel>),
@@ -491,7 +502,8 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
     match mutation {
         AssetMutation::Import { source, .. }
         | AssetMutation::ImportMesh { source, .. }
-        | AssetMutation::ImportTexture { source, .. } => {
+        | AssetMutation::ImportTexture { source, .. }
+        | AssetMutation::ImportSound { source, .. } => {
             let kind = AssetKind::from_source(source)?;
             let policy = match mutation {
                 AssetMutation::ImportMesh { normal_policy, .. } => {
@@ -511,6 +523,14 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
                 }
                 _ => (kind == AssetKind::Texture).then_some(TextureRole::BaseColor),
             };
+            let load_type = if let AssetMutation::ImportSound { load_type, .. } = mutation {
+                if kind != AssetKind::Sound {
+                    return Err(error("ImportSound requires an audio source"));
+                }
+                *load_type
+            } else {
+                None
+            };
             validate_id(id)?;
             validate_relative(source)?;
             if store.registry.has_asset_id(id) {
@@ -520,6 +540,7 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
                 record.source == *source
                     && record.mesh_normal_policy == policy
                     && record.texture_role == role
+                    && record.sound_load_type == load_type
             }) {
                 return Err(error(format!(
                     "source {source:?} is already registered with this import interpretation; use its existing asset ID"
@@ -531,6 +552,25 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
         }
         AssetMutation::RefreshGlb { .. } => {
             store.validate_model_request(id, None)?;
+        }
+        AssetMutation::SetSoundLoadType { load_type, .. } => {
+            let record = store
+                .registry
+                .assets
+                .get(id)
+                .ok_or_else(|| error(format!("unknown asset ID {id:?}")))?;
+            if record.kind != AssetKind::Sound {
+                return Err(error("Only sound assets have a Load Type"));
+            }
+            if store.registry.assets.iter().any(|(other, candidate)| {
+                other != id
+                    && candidate.source == record.source
+                    && candidate.sound_load_type == *load_type
+            }) {
+                return Err(error(
+                    "Another import from this source already has this Load Type",
+                ));
+            }
         }
         AssetMutation::Refresh { .. } => {
             if !store.registry.assets.contains_key(id) {
@@ -646,6 +686,15 @@ impl AssetRequest {
             AssetMutation::ImportTexture { id, source, role } => {
                 self.prepare_content(id, source, AssetKind::Texture, None, Some(*role), None)
             }
+            AssetMutation::ImportSound {
+                id,
+                source,
+                load_type,
+            } => self.prepare_sound(id, source, *load_type, None),
+            AssetMutation::SetSoundLoadType { id, load_type } => {
+                let record = &self.store.registry.assets[id];
+                self.prepare_sound(id, &record.source, *load_type, Some(record))
+            }
             AssetMutation::ImportGlb { id, source } => self
                 .store
                 .prepare_model(id, source)
@@ -712,6 +761,14 @@ impl AssetRequest {
         texture_role: Option<TextureRole>,
         record: Option<&Record>,
     ) -> Result<Plan, PreparedFailure> {
+        if kind == AssetKind::Sound {
+            return self.prepare_sound(
+                id,
+                source,
+                record.and_then(|record| record.sound_load_type),
+                record,
+            );
+        }
         let refresh = record.is_some();
         let bytes = read_source_bytes(&self.store.root, source, kind).map_err(|failure| {
             PreparedFailure {
@@ -805,6 +862,7 @@ impl AssetRequest {
                     kind,
                     mesh_normal_policy,
                     texture_role,
+                    sound_load_type: None,
                     source: source.into(),
                     hash: Some(hash.clone()),
                 },
@@ -818,7 +876,87 @@ impl AssetRequest {
             source: source.into(),
             hash,
             snapshot,
-            cache,
+            cache: Some(cache),
+            registry,
+        })
+    }
+
+    fn prepare_sound(
+        &self,
+        id: &str,
+        source: &str,
+        load_type: Option<SoundLoadType>,
+        record: Option<&Record>,
+    ) -> Result<Plan, PreparedFailure> {
+        let read = || {
+            let mut file = open_source_sound(&self.store.root, source)?;
+            let pin = ResourcePin::sound_file(&mut file)?;
+            Ok::<_, AssetError>((file, pin))
+        };
+        let refresh = self.mutation.is_refresh();
+        let kind = AssetKind::Sound;
+        let (file, pin) = read().map_err(|error| PreparedFailure {
+            error,
+            witness: Some(SourceWitness::ReadFailed {
+                source: source.into(),
+                kind,
+            }),
+            refresh_diagnostic: refresh,
+        })?;
+        let hash = pin.source_hash();
+        let failure = |error| PreparedFailure {
+            error,
+            witness: Some(SourceWitness::Hash {
+                source: source.into(),
+                kind,
+                hash: hash.clone(),
+            }),
+            refresh_diagnostic: refresh,
+        };
+        let unchanged = record.is_some_and(|record| {
+            record.hash.as_ref() == Some(&hash) && record.sound_load_type == load_type
+        });
+        let sound = if let Some(sound) = unchanged.then(|| self.store.sounds.get(id)).flatten() {
+            sound.clone()
+        } else {
+            let payload = Payload::Sound(
+                self.store
+                    .resolve_sound(file, source, &hash, pin, load_type)
+                    .map_err(failure)?,
+            );
+            self.store
+                .check_payload_budget(id, &payload)
+                .map_err(failure)?;
+            let Payload::Sound(sound) = payload else {
+                unreachable!()
+            };
+            Arc::new(sound)
+        };
+        let registry = if unchanged {
+            None
+        } else {
+            let mut next = self.store.registry.clone();
+            next.assets.insert(
+                id.into(),
+                Record {
+                    kind,
+                    mesh_normal_policy: None,
+                    texture_role: None,
+                    sound_load_type: load_type,
+                    source: source.into(),
+                    hash: Some(hash.clone()),
+                },
+            );
+            Some(encode_registry(next).map_err(failure)?)
+        };
+        Ok(Plan::Content {
+            kind,
+            mesh_normal_policy: None,
+            texture_role: None,
+            source: source.into(),
+            hash,
+            snapshot: Snapshot::Sound(sound),
+            cache: None,
             registry,
         })
     }
@@ -890,8 +1028,7 @@ fn recheck_source(
     kind: AssetKind,
     hash: &str,
 ) -> Result<(), (AssetError, bool)> {
-    let bytes = read_source_bytes(&store.root, source, kind).map_err(|error| (error, true))?;
-    if digest(&bytes) != hash {
+    if source_hash(&store.root, source, kind).map_err(|error| (error, true))? != hash {
         return Err((source_changed(), false));
     }
     Ok(())
@@ -914,7 +1051,7 @@ fn publish_failure(
                 }
             }
             SourceWitness::ReadFailed { source, kind } => {
-                match read_source_bytes(&store.root, &source, kind) {
+                match source_hash(&store.root, &source, kind) {
                     Ok(_) => {
                         actual = source_changed();
                         diagnostic = false;
@@ -966,30 +1103,34 @@ fn publish_plan(
                 if !active() {
                     return Err(error("Project closed during asset preparation."));
                 }
-                let directory = store.kind_cache_directory(
-                    match kind {
-                        AssetKind::Mesh => "meshes",
-                        AssetKind::Texture => "textures",
-                        AssetKind::Sound => "sounds",
-                        AssetKind::Script => "scripts",
-                    },
-                    true,
-                )?;
-                let version = match kind {
-                    AssetKind::Mesh => mesh_normal_policy
-                        .expect("validated mesh policy")
-                        .cache_version(),
-                    AssetKind::Texture => texture_role
-                        .expect("validated texture role")
-                        .cache_version(),
-                    AssetKind::Sound => SOUND_CACHE_VERSION,
-                    AssetKind::Script => 1,
-                };
-                atomic_write(
-                    &directory,
-                    &directory.join(format!("v{version}-{hash}.bin")),
-                    &cache,
-                )?;
+                if let Some(cache) = cache {
+                    let directory = store.kind_cache_directory(
+                        match kind {
+                            AssetKind::Mesh => "meshes",
+                            AssetKind::Texture => "textures",
+                            AssetKind::Sound => "sounds",
+                            AssetKind::Script => "scripts",
+                        },
+                        true,
+                    )?;
+                    let version = match kind {
+                        AssetKind::Mesh => mesh_normal_policy
+                            .expect("validated mesh policy")
+                            .cache_version(),
+                        AssetKind::Texture => texture_role
+                            .expect("validated texture role")
+                            .cache_version(),
+                        AssetKind::Sound => SOUND_CACHE_VERSION,
+                        AssetKind::Script => 1,
+                    };
+                    atomic_write(
+                        &directory,
+                        &directory.join(format!("v{version}-{hash}.bin")),
+                        &cache,
+                    )?;
+                } else {
+                    store.write_sound_cache(&source, &hash)?;
+                }
                 if let Some(next) = &registry {
                     if !active() {
                         return Err(error("Project closed during asset preparation."));

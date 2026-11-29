@@ -128,12 +128,19 @@ fn metadata(id: String) -> Metadata {
         id,
         mesh_normal_policy: None,
         texture_role: None,
+        sound_load_type: None,
     }
 }
 
 fn prefab_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
     match entries {
-        [entry] if entry.mesh_normal_policy.is_none() && entry.texture_role.is_none() => Ok(entry),
+        [entry]
+            if entry.mesh_normal_policy.is_none()
+                && entry.texture_role.is_none()
+                && entry.sound_load_type.is_none() =>
+        {
+            Ok(entry)
+        }
         _ => Err(error(
             "A prefab requires one sidecar ID without mesh or texture settings.",
         )),

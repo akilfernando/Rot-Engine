@@ -12,7 +12,9 @@ pub const MAX_SOUND_RESOLVED_BYTES: usize = 512 * 1024 * 1024;
 pub const MAX_SOUND_SECONDS: u32 = 600;
 pub(super) const SOUND_CACHE_VERSION: u32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SoundLoadType {
     DecompressOnLoad,
@@ -36,6 +38,13 @@ pub enum ResolvedSound {
 }
 
 impl ResolvedSound {
+    pub fn decoded(&self) -> Option<&AudioClip> {
+        match self {
+            Self::Decoded(clip) => Some(clip),
+            Self::Streaming(_) => None,
+        }
+    }
+
     pub fn metadata(&self) -> SoundMetadata {
         match self {
             Self::Decoded(clip) => SoundMetadata {
@@ -635,7 +644,7 @@ mod tests {
         }
         let store = AssetStore::open(project.path()).unwrap();
         for (format, _) in fixtures {
-            let clip = store.sound(format).unwrap();
+            let clip = store.sound(format).unwrap().decoded().unwrap();
             assert_eq!(clip.sample_rate, 44_100);
             assert_eq!(clip.channels, 1);
             assert!((0.23..0.32).contains(&clip.duration_seconds()), "{format}");
@@ -758,6 +767,58 @@ mod tests {
         let info = store.import("long", "long.wav").unwrap();
         assert_eq!(info.kind, AssetKind::Sound);
         assert_eq!(store.sound_snapshots()["long"].duration_seconds(), 180.0);
+        assert_eq!(store.sound("long").unwrap().payload_bytes(), 0);
+    }
+
+    #[test]
+    fn project_load_type_threshold_sidecar_reimport_and_last_good() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let short = root.join("Assets/short.wav");
+        let long = root.join("Assets/long.wav");
+        fs::write(&short, wav(1, 8_000, std::iter::repeat_n(1, 79_999))).unwrap();
+        fs::write(&long, wav(1, 8_000, std::iter::repeat_n(2, 80_000))).unwrap();
+        let (mut store, errors) = AssetStore::open_project(root).unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        let id = |name| {
+            store
+                .inspect()
+                .into_iter()
+                .find(|asset| asset.source == name)
+                .unwrap()
+                .id
+        };
+        let short_id = id("Assets/short.wav");
+        let long_id = id("Assets/long.wav");
+        assert!(store.sound(&short_id).unwrap().decoded().is_some());
+        assert_eq!(store.sound(&long_id).unwrap().payload_bytes(), 0);
+        let sidecar = root.join("Assets/short.wav.rotmeta");
+        let mut fields: serde_json::Value =
+            serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        fields["sound_load_type"] = "streaming".into();
+        fs::write(&sidecar, serde_json::to_vec(&fields).unwrap()).unwrap();
+        let errors = store.update_project_files(&[sidecar].into(), || true);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            store.sound(&short_id).unwrap().load_type(),
+            SoundLoadType::Streaming
+        );
+        fs::write(&short, b"broken").unwrap();
+        assert!(store.refresh(&short_id).is_err());
+        drop(store);
+        let store = AssetStore::open(root).unwrap();
+        assert_eq!(
+            store.asset_info(&short_id).unwrap().status,
+            AssetStatus::Invalid
+        );
+        let ResolvedSound::Streaming(stream) = store.sound(&short_id).unwrap() else {
+            panic!("accepted stream lost");
+        };
+        assert_eq!(
+            stream.decoder().unwrap().decode().unwrap().next(),
+            Some([1. / 32768.; 2])
+        );
     }
 
     #[test]
@@ -799,7 +860,13 @@ mod tests {
         reopened.refresh("cue").unwrap();
         assert_eq!(reopened.revision(), 2);
         assert_eq!(
-            reopened.sound("cue").unwrap().frames.as_ref(),
+            reopened
+                .sound("cue")
+                .unwrap()
+                .decoded()
+                .unwrap()
+                .frames
+                .as_ref(),
             [[0.25, -0.25]]
         );
         assert_ne!(
