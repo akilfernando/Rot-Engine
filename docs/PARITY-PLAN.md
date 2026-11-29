@@ -55,7 +55,7 @@ small projects need. **4** parity for the common jobs.
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
 | Editor shell | 1 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Script Debugger command waits for U-06 | U-06 |
-| Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock | Type icons; names are cut off at the default width | U-02, U-03 |
+| Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Creator review of the new shell | U-EXIT |
 | Inspector | 2 | Add, remove and enable components; scrub with live preview; math in fields; multi-edit for three components | Edits need an Apply button; no copy, paste, reset or reorder of components; no object or asset reference fields for scripts | U-04, P4-12b |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats | Icons for lights, cameras and sounds; camera preview; surface snap; collider outlines | P4-11, 5A |
 | Game view and Play | 2 | Play, Pause, Step, Stop; live editing during Play; Play Checks | A Game view with aspect choice; Maximize on Play; a script debugger panel | U-05, U-06 |
@@ -68,7 +68,7 @@ small projects need. **4** parity for the common jobs.
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
 | Scripting | 2 | Lua files with live reload, lifecycle and physics callbacks, coroutines, events, spawn, find, component handles, Console logs and a [Lua reference](LUA-API.md) | `require`, random numbers, a clock; properties are typed by hand; no debugger panel | P4-12a, P4-12b, U-06 |
 | Physics | 2 | Rigid bodies, box and sphere colliders, sensors, five joint types, character controller, ray and shape casts, collision and trigger callbacks | Capsule and mesh colliders, friction and bounciness, layers, contact points, collider display | P4-11, P4-14 |
-| Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua | No skinned model has been used in a project yet; blend trees, events, layers, root motion, IK, retargeting, timeline | P4-S1, P4-13, 5B |
+| Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
 | Input | 1 | Keyboard and the left mouse button, as named button and axis actions | Mouse movement, other buttons, scroll, modifier keys, gamepad, cursor lock, rebinding in a game | P4-08a, P4-08b |
 | Game UI | 1 | Anchored panels of text and buttons | Images, bars, free layout, focus and gamepad menus; new-style scripts cannot change HUD text | P4-09a, P4-09c |
@@ -127,9 +127,9 @@ probes on 2026-11-27.
 
 **Phase 4 — Play: real games.** Active. Done: the Lua component API, live
 editing during Play, rigid bodies, joints, character controller, physics
-queries and events, skinning, the animation state machine. Remaining, in
-the Play lane of the backlog: the sample game from its first playable
-onward, physics and script essentials, mouse and gamepad, cameras, audio,
+queries and events, skinning, the animation state machine and the first playable
+[Canopy Crossing](../examples/rot-platformer/README.md) level. Remaining in
+the Play lane: physics and script essentials, mouse and gamepad, cameras, audio,
 game UI, scene loading, particles, save data, locomotion blending, collision
 layers.
 *Exit:* a third-person platformer (animated character, enemies, pickups,

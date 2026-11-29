@@ -19,7 +19,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
 package in each lane: [R-04](briefs/R-04.md), [U-04](briefs/U-04.md),
-[P4-S1](briefs/P4-S1.md). The order is in the [backlog](BACKLOG.md).
+[P4-11](briefs/P4-11.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -33,6 +33,8 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts.
+Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
+across four islands, collect ten coins and reach the flag.
 
 How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
@@ -40,17 +42,22 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- `python3 scripts/check.py --full`: passed. 723 tests, 22 ignored.
+- `python3 scripts/check.py --full`: passed. 731 tests, 22 ignored.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
   viewport in its dock tab.
 - Claude Code discovered the Rigid Body and Lua APIs, attached a body and
   script to a disposable cube, and produced floor-hit logs in Play.
+- The 600-tick player replay exercised a fall, respawn, a second-island
+  landing and four pickups. A replay from a moved build reached the flag
+  with all ten coins. The moved Linux player also rendered 181 frames.
+- Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
+  five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks on a quiet machine: 1,000 rigid bodies 0.77 ms a step;
   10,000 scripts 1.62 ms for logic and 1.90 ms when writing transforms
   (budget 2 ms); editor panels 0.49 to 1.35 ms at 5,000 objects.
-- The docked editor and its menus, viewed in screenshots at 1280×800 and
-  960×600.
+- The editor shell in both themes at 1280×800, 1920×1080 and 960×1080.
+  App-scoped Tab input reached the menus, toolbar, panels and status bar.
 
 ## Known problems
 
@@ -59,7 +66,7 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - The editor creator guide is out of date ([R-05](briefs/R-05.md)).
 - The 10,000-script budget has thin headroom ([R-04](briefs/R-04.md)).
-- No skinned model has been used in a project. Sound works on Linux only.
+- Sound works on Linux only.
 - An editor serves one AI adapter at a time.
 
 ## Not verified

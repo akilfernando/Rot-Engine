@@ -91,12 +91,11 @@ the gaps the user named in their own walkthrough.
 
 ### Play lane (Phase 4)
 
-`P4-01` to `P4-06` are done. The rest, in the order that builds the sample
-game soonest.
+The first playable sample is in [examples/rot-platformer](../examples/rot-platformer/README.md).
+The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-S1](briefs/P4-S1.md) | Platformer sample, first playable, from existing features | M | in progress — Codex Sol, 2026-11-29 |
 | [P4-11](briefs/P4-11.md) | Capsule and mesh colliders, friction, bounciness, contact points | M | open |
 | [P4-12a](briefs/P4-12a.md) | `require`, random, time, `on_destroy`, destroy any object | M | open |
 | [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | open |
@@ -137,6 +136,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 2 — Core**, closed 2026-11-26 (`62fe99c`).
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
-  `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`.
+  `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`.
 - **Repair lane:** R-01, R-02, R-03.
 - **UX lane:** U-01, U-02, U-03.
