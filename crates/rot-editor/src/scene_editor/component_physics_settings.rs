@@ -84,6 +84,22 @@ impl ComponentWorkspace {
         if &after == before {
             return Ok(());
         }
+        self.record_physics_edit(before, &after, label, || {
+            observed
+                .replace_physics_settings(before, after.clone())
+                .map_err(SceneError::Invalid)
+        })?;
+        self.accept_physics_settings(after);
+        Ok(())
+    }
+
+    fn record_physics_edit(
+        &mut self,
+        before: &PhysicsSettings,
+        after: &PhysicsSettings,
+        label: Text,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<(), SceneError> {
         let encode = |physics: &PhysicsSettings| {
             serde_json::to_vec(&PhysicsProfile {
                 physics: physics.clone(),
@@ -93,19 +109,14 @@ impl ComponentWorkspace {
         };
         let history = ProjectPlayerEdit {
             before: encode(before)?,
-            after: encode(&after)?,
+            after: encode(after)?,
         };
         self.session.edit_project_player(
             self.session.revision(),
             label.plain(),
             history,
-            || {
-                observed
-                    .replace_physics_settings(before, after.clone())
-                    .map_err(SceneError::Invalid)
-            },
+            publish,
         )?;
-        self.accept_physics_settings(after);
         Ok(())
     }
 
@@ -189,11 +200,16 @@ impl ComponentWorkspace {
         observed: &Observation,
         removal: &LayerRemoval,
     ) -> Result<(), SceneError> {
-        let mut after = removal.before.clone();
-        after
-            .set_layer_name(removal.layer, None)
+        let after = observed
+            .remove_physics_layer(&removal.before, removal.layer, |after, publish| {
+                self.record_physics_edit(&removal.before, after, Text::PhysicsRemoveLayer, || {
+                    publish().map_err(SceneError::Invalid)
+                })
+                .map_err(|error| error.to_string())
+            })
             .map_err(SceneError::Invalid)?;
-        self.publish_physics_edit(observed, &removal.before, after, Text::PhysicsRemoveLayer)
+        self.accept_physics_settings(after);
+        Ok(())
     }
 
     pub(super) fn show_layer_removal(&mut self, ctx: &egui::Context) {
@@ -557,6 +573,83 @@ mod tests {
         assert_eq!(saved(), external);
         assert_eq!(editor.physics_settings, after);
         assert!(!editor.session.is_dirty());
+    }
+
+    #[test]
+    fn collision_layer_undo_branch_preserves_saved_scene_and_prefab_fallback() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        scene().save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let remove = |editor: &mut ComponentWorkspace| {
+            let observed = editor.observed_physics().unwrap();
+            let removal = LayerRemoval {
+                layer: 31,
+                before: editor.physics_settings.clone(),
+                revision: editor.session.revision(),
+                count: Some(0),
+                scan: None,
+                focus_cancel: false,
+            };
+            editor.remove_layer(&observed, &removal).unwrap();
+        };
+
+        editor.edit_layer_name(&ctx, 31, "A").unwrap();
+        let a = editor.physics_settings.assignment(31).unwrap();
+        remove(&mut editor);
+        editor.edit_layer_name(&ctx, 31, "B").unwrap();
+        let b = editor.physics_settings.assignment(31).unwrap();
+        assert_ne!(a, b);
+
+        let mut saved = scene();
+        saved.objects[0].set_layer_assignment(b);
+        let saved_path = folder.path().join("future.scene.json");
+        saved.save_new(&saved_path).unwrap();
+        let prefab_path = folder.path().join("future.prefab.json");
+        PrefabSource::from_selection(&saved, &saved.objects[0].id)
+            .unwrap()
+            .save_new(&prefab_path)
+            .unwrap();
+
+        // A descriptor from before the high-water field can still reserve B
+        // from its visible profile when history rolls back.
+        let settings_path = folder.path().join(".rot-project.json");
+        let mut descriptor: serde_json::Value =
+            serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+        descriptor
+            .as_object_mut()
+            .unwrap()
+            .remove("physics_generation_high_water");
+        fs::write(&settings_path, serde_json::to_vec(&descriptor).unwrap()).unwrap();
+
+        assert!(editor.history_step(editor.session.revision(), true).is_ok());
+        assert!(editor.history_step(editor.session.revision(), true).is_ok());
+        assert_eq!(editor.physics_settings.assignment(31), Some(a));
+        // Unrelated startup settings reset and reopening must keep B's reservation.
+        editor.observed_physics().unwrap().reset().unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        remove(&mut editor);
+        editor.edit_layer_name(&ctx, 31, "C").unwrap();
+        let reopened =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let c = reopened.physics_settings.assignment(31).unwrap();
+        assert!(c.layer_generation > b.layer_generation);
+        assert_eq!(reopened.physics_settings.effective_layer(c), 31);
+
+        let saved = ComponentSession::open(&saved_path).unwrap();
+        let prefab = PrefabSource::open(&prefab_path).unwrap();
+        for object in [&saved.scene().objects[0], &prefab.scene().objects[0]] {
+            assert_eq!(object.layer_assignment(), b);
+            assert_eq!(
+                reopened
+                    .physics_settings
+                    .effective_layer(object.layer_assignment()),
+                0
+            );
+        }
     }
 
     #[test]

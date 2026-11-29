@@ -3,7 +3,7 @@ use rot_app::creation::PlayerWindow;
 use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::input::InputSettings;
-use rot_scene::physics_settings::PhysicsSettings;
+use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
@@ -42,6 +42,28 @@ struct Settings {
     audio: AudioMixerSettings,
     #[serde(default, skip_serializing_if = "PhysicsSettings::is_default")]
     physics: PhysicsSettings,
+    #[serde(default, skip_serializing_if = "no_physics_generations")]
+    physics_generation_high_water: [u32; LAYER_COUNT],
+}
+
+fn no_physics_generations(generations: &[u32; LAYER_COUNT]) -> bool {
+    *generations == [0; LAYER_COUNT]
+}
+
+impl Settings {
+    fn physics_generation_high_water(&self) -> [u32; LAYER_COUNT] {
+        std::array::from_fn(|index| {
+            self.physics_generation_high_water[index].max(self.physics.layer_generations()[index])
+        })
+    }
+
+    fn set_physics(&mut self, physics: PhysicsSettings) {
+        // History can restore an earlier profile while the project keeps every
+        // reservation published for scenes and prefab sources outside history.
+        self.physics_generation_high_water = self.physics_generation_high_water();
+        self.physics = physics;
+        self.physics_generation_high_water = self.physics_generation_high_water();
+    }
 }
 
 fn present_startup<'de, D: serde::Deserializer<'de>>(
@@ -1046,10 +1068,21 @@ impl Observation {
             return Ok(None);
         }
         let mut expected = self.settings_value()?;
+        let observed_generations = expected.physics_generation_high_water();
         expected.physics = physics.clone();
         let current = Self::read_expected(&self.root, Some(&self.identity))?;
         current.with_lock(|| {
-            if current.settings_value()? != expected
+            let current_settings = current.settings_value()?;
+            // Coalesced Undo can restore an earlier visible profile after
+            // the project has reserved generations the current run never saw.
+            expected.physics_generation_high_water = current_settings.physics_generation_high_water;
+            let regressed = current_settings
+                .physics_generation_high_water()
+                .into_iter()
+                .zip(observed_generations)
+                .any(|(current, previous)| current < previous);
+            if regressed
+                || current_settings != expected
                 || current.target != self.target
                 || current.transition != self.transition
             {
@@ -1232,6 +1265,7 @@ impl Observation {
             input: self.input_settings()?,
             audio: self.settings_value()?.audio,
             physics: self.settings_value()?.physics,
+            physics_generation_high_water: self.settings_value()?.physics_generation_high_water,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1318,6 +1352,9 @@ impl Observation {
                         input: self.input_settings()?,
                         audio: self.settings_value()?.audio,
                         physics: self.settings_value()?.physics,
+                        physics_generation_high_water: self
+                            .settings_value()?
+                            .physics_generation_high_water,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1622,8 +1659,28 @@ impl Observation {
             if settings.physics == physics {
                 return Ok(());
             }
-            settings.physics = physics;
+            settings.set_physics(physics);
             self.publish_settings(&settings)
+        })
+    }
+
+    pub(super) fn remove_physics_layer(
+        &self,
+        expected: &PhysicsSettings,
+        layer: u8,
+        record: impl FnOnce(&PhysicsSettings, &dyn Fn() -> Result<(), String>) -> Result<(), String>,
+    ) -> Result<PhysicsSettings, String> {
+        self.with_lock(|| {
+            let mut settings = self.settings_value()?;
+            if &settings.physics != expected || settings.physics.name(layer).is_none() {
+                return Err(CHANGED.into());
+            }
+            let generation = settings.physics_generation_high_water()[usize::from(layer)];
+            let mut physics = expected.clone();
+            physics.remove_layer(layer, generation)?;
+            settings.set_physics(physics);
+            record(&settings.physics, &|| self.publish_settings(&settings))?;
+            Ok(settings.physics)
         })
     }
 
@@ -1669,6 +1726,7 @@ impl Observation {
             || !settings.input.is_default()
             || !settings.audio.is_default()
             || !settings.physics.is_default()
+            || !no_physics_generations(&settings.physics_generation_high_water)
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -1692,6 +1750,7 @@ impl Observation {
                 input,
                 audio,
                 physics,
+                physics_generation_high_water,
                 ..
             } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
@@ -1699,6 +1758,7 @@ impl Observation {
                 input,
                 audio,
                 physics,
+                physics_generation_high_water,
                 ..Default::default()
             })
         })
@@ -2250,11 +2310,29 @@ mod tests {
         assert!(configured.refresh_route_inputs(&defaults).is_err());
         let refreshed = configured.refresh_route_inputs(&physics).unwrap().unwrap();
         assert!(refreshed.load_transition(source.scene()).unwrap().is_some());
+        let removed = refreshed
+            .remove_physics_layer(&physics, 31, |_, publish| publish())
+            .unwrap();
+        let refreshed_after_removal = refreshed.refresh_route_inputs(&removed).unwrap().unwrap();
+        assert!(refreshed_after_removal
+            .load_transition(source.scene())
+            .unwrap()
+            .is_some());
+        refreshed_after_removal
+            .replace_physics_settings(&removed, physics.clone())
+            .unwrap();
+        let refreshed_after_undo = refreshed.refresh_route_inputs(&physics).unwrap().unwrap();
+        assert!(refreshed_after_undo
+            .load_transition(source.scene())
+            .unwrap()
+            .is_some());
 
         fs::remove_file(&target_path).unwrap();
         assert!(configured.refresh_route_inputs(&physics).is_err());
         symlink(&source_path, &target_path).unwrap();
-        assert!(refreshed.load_transition(source.scene()).is_err());
+        assert!(refreshed_after_undo
+            .load_transition(source.scene())
+            .is_err());
         fs::remove_file(&source_path).unwrap();
         let (_, file, result) = project
             .observe()

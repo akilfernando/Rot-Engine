@@ -163,33 +163,52 @@ impl PhysicsSettings {
         Ok(())
     }
 
+    pub fn layer_generations(&self) -> &[u32; LAYER_COUNT] {
+        &self.0.layer_generations
+    }
+
     pub fn set_layer_name(&mut self, layer: u8, name: Option<String>) -> Result<(), String> {
+        let Some(name) = name else {
+            return self.remove_layer(layer, 0);
+        };
         let index = layer_index(layer)?;
         if layer == DEFAULT_LAYER {
             return Err("The Default layer cannot be renamed or deleted.".into());
         }
-        if let Some(name) = &name {
-            validate_name(name)?;
-            let folded = name.to_lowercase();
-            if self.0.layer_names.iter().enumerate().any(|(other, slot)| {
-                other != index
-                    && slot
-                        .as_ref()
-                        .is_some_and(|existing| existing.to_lowercase() == folded)
-            }) {
-                return Err(format!("Duplicate collision layer name {name:?}."));
-            }
-        } else if self.0.layer_names[index].is_some() {
-            self.0.layer_generations[index] = self.0.layer_generations[index]
-                .checked_add(1)
-                .ok_or("This collision layer has exhausted its generations.")?;
-            // A new layer in this slot starts with the default interactions.
-            self.0.collision_masks[index] = u32::MAX;
-            for mask in &mut self.0.collision_masks {
-                *mask |= 1 << layer;
-            }
+        validate_name(&name)?;
+        let folded = name.to_lowercase();
+        if self.0.layer_names.iter().enumerate().any(|(other, slot)| {
+            other != index
+                && slot
+                    .as_ref()
+                    .is_some_and(|existing| existing.to_lowercase() == folded)
+        }) {
+            return Err(format!("Duplicate collision layer name {name:?}."));
         }
-        self.0.layer_names[index] = name;
+        self.0.layer_names[index] = Some(name);
+        Ok(())
+    }
+
+    /// Reclaim a slot above any generation previously used in the project,
+    /// including generations that only survive in scenes saved before Undo.
+    pub fn remove_layer(&mut self, layer: u8, generation_high_water: u32) -> Result<(), String> {
+        let index = layer_index(layer)?;
+        if layer == DEFAULT_LAYER {
+            return Err("The Default layer cannot be renamed or deleted.".into());
+        }
+        if self.0.layer_names[index].is_none() {
+            return Ok(());
+        }
+        self.0.layer_generations[index] = self.0.layer_generations[index]
+            .max(generation_high_water)
+            .checked_add(1)
+            .ok_or("This collision layer has exhausted its generations.")?;
+        self.0.layer_names[index] = None;
+        // A new layer in this slot starts with the default interactions.
+        self.0.collision_masks[index] = u32::MAX;
+        for mask in &mut self.0.collision_masks {
+            *mask |= 1 << layer;
+        }
         Ok(())
     }
 }
