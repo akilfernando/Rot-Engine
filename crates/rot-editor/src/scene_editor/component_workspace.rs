@@ -3977,6 +3977,71 @@ mod tests {
                 samples.len()
             );
         }
+
+        let mut time = 0.0;
+        let run = |editor: &mut ComponentWorkspace, time: &mut f64, events| {
+            *time += 1.0 / 60.0;
+            context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    time: Some(*time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_workspace(ui, false);
+                },
+            )
+        };
+        let pointer = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let ready = run(&mut editor, &mut time, vec![]);
+        let origin = find_inspector_axis(&ready.shapes, "Position", 0);
+        let original = editor.session.scene().objects[4_999].transform.translation[0];
+        let revision = editor.session.revision();
+        run(
+            &mut editor,
+            &mut time,
+            vec![egui::Event::PointerMoved(origin), pointer(origin, true)],
+        );
+        samples.clear();
+        for frame in 1..=130 {
+            let start = Instant::now();
+            let pos = origin + egui::vec2(frame as f32, 0.0);
+            let output = run(&mut editor, &mut time, vec![egui::Event::PointerMoved(pos)]);
+            std::hint::black_box(context.tessellate(output.shapes, output.pixels_per_point));
+            if frame > 10 {
+                samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+            }
+        }
+        assert!(editor.inspector_scrub.is_some());
+        assert_eq!(editor.session.revision(), revision);
+        run(
+            &mut editor,
+            &mut time,
+            vec![pointer(origin + egui::vec2(130.0, 0.0), false)],
+        );
+        run(&mut editor, &mut time, vec![]);
+        assert_eq!(editor.session.revision(), revision + 1);
+        let changed = editor.session.scene().objects[4_999].transform.translation[0];
+        assert!(
+            (changed - original - 1.3).abs() < 0.1,
+            "{changed} vs {original}"
+        );
+        samples.sort_by(f64::total_cmp);
+        println!(
+            "5000 objects · active Position X scrub · editor panels through tessellation · p50 {:.3} ms · p95 {:.3} ms · n={}",
+            samples[60],
+            samples[113],
+            samples.len()
+        );
     }
 
     #[test]
