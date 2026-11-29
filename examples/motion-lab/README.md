@@ -69,7 +69,7 @@ Use at most64 unique mappings. Relative mesh paths resolve beneath the explicit 
 
 `--scene` and `--generic-demo` are mutually exclusive. Generic mode is the shared-mechanism consumer. Its bounded modification/export/package and F1 state-specific acceptance have separate evidence in [current status](../../docs/STATUS.md).
 
-See [behavior authoring](../../docs/BEHAVIOR-AUTHORING.md#m8-closeout--2026-11-04) for the bounded M8 acceptance record.
+See the [bounded M8 reuse record](../../docs/evidence/M8-independent-reuse.md).
 
 
 ## Authored controls and supplied headless frames
@@ -88,7 +88,7 @@ Updated 2026-11-09. Generic and creation modes consume Scene13 Object/Applicatio
 
 Reset snapshots all defaults, including disabled owners, validates enabled bindings at dt 0 and discards their trial output. Successful Reset restores authored transforms/defaults at tick 0. Step commits state, transforms, tick and query observations together. Pause preserves state. Authored schema/default/source edits require Reset. Runtime state never enters the saved project. Headless generic/creation reports expose `runtime_state` alongside `authored_scene` and `runtime_scene`. The legacy Rhai report retains its separate format.
 
-Use the generic editor's **Application behavior**, **State defaults** and **Committed runtime state** controls to author and inspect the same data. F1 adds per-run data ownership and read-only inspection. F3a below extends presentation with creator-authored HUD labels. Bounded F1 ordinary/native MCP, recovery, standalone and qualified cost acceptance is recorded in [current status](../../docs/STATUS.md). [Workflow and verification scope](../../docs/BEHAVIOR-AUTHORING.md#f1-owned-runtime-state--2026-11-09).
+Use the generic editor's **Application behavior**, **State defaults** and **Committed runtime state** controls to author and inspect the same data. F1 adds per-run data ownership and read-only inspection. F3a below extends presentation with creator-authored HUD labels. Bounded F1 ordinary/native MCP, recovery, standalone and qualified cost acceptance is recorded in [current status](../../docs/STATUS.md).
 
 
 ## API5 initialization and paused Application commands

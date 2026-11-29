@@ -94,7 +94,7 @@ Scene13 delivery uses content schema9 and a prepared runtime kit whose ordered c
 
 The generic headless consumer reports committed `runtime_state` alongside authored/runtime scenes and tick. Old stateless API1–3 runs report `{}`. Saved/exported defaults are authored initial data. A running simulation's state is separate from project saves. Reset trials use defaults at dt 0 and discard trial output, then publish defaults at tick 0. The backend owns atomic state/transform/tick/query commits and its logical payload limits. [API4 reference](../rot-behavior/README.md#opt-in-api4-owned-runtime-state).
 
-The editor exposes default editing and read-only committed-state inspection. Creator-authored runtime widgets/HUDs are outside F1. Rust applications can continue using their existing `Application::ui` callback. Scene/behavior/generic-consumer/packaging checks and bounded F1 ordinary/native MCP/recovery/exact standalone workflows pass. Cost observations retain their workload/hardware/memory/publication qualifications. [Creator workflow](../../docs/BEHAVIOR-AUTHORING.md#f1-owned-runtime-state--2026-11-09).
+The editor exposes default editing and read-only committed-state inspection. Creator-authored runtime widgets/HUDs are outside F1. Rust applications can continue using their existing `Application::ui` callback. Scene/behavior/generic-consumer/packaging checks and bounded F1 ordinary/native MCP/recovery/exact standalone workflows pass. Cost observations retain their workload/hardware/memory/publication qualifications. [Motion Lab state workflow](../../examples/motion-lab/README.md#api4-application-and-object-state).
 
 
 ## Paused Application commands and Scene14

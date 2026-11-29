@@ -74,7 +74,6 @@ undocumented.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-03](briefs/R-03.md) | Lua reference; AI apps can discover components and script functions | M | in progress — Codex Sol, 2026-11-29 |
 | [R-04](briefs/R-04.md) | 10,000-script budget measured with shipping limits, with headroom | S | open |
 | [R-05](briefs/R-05.md) | Creator guide matches the editor | M | open |
 
@@ -140,5 +139,5 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`.
-- **Repair lane:** R-01, R-02.
+- **Repair lane:** R-01, R-02, R-03.
 - **UX lane:** U-01, U-02.

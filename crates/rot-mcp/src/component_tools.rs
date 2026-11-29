@@ -1,4 +1,5 @@
 use super::{canonical_u64, exact_keys, object_schema};
+use rot_scene::component_catalog::{COLLIDER_SHAPES, COMPONENT_TYPES};
 use serde_json::{json, Value};
 
 pub(super) fn supported(name: &str) -> bool {
@@ -13,7 +14,7 @@ pub(super) fn list() -> [Value; 2] {
         "required":["id","enabled","type"],
         "properties":{
             "id":id,"enabled":{"type":"boolean"},
-            "type":{"enum":["mesh_renderer","collider","camera","light","animator","script"]},
+            "type":{"enum":COMPONENT_TYPES},
             "geometry":{"type":"object","properties":{
                 "type":{"enum":["cube","primitive","imported"]},
                 "shape":{"enum":["sphere","capsule","triangular_prism","cylinder","plane"]},"asset":id}},
@@ -22,11 +23,11 @@ pub(super) fn list() -> [Value; 2] {
             "role":{"enum":["blocker","sensor"]},
             "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
             "shape":{"type":"object","properties":{
-                "type":{"enum":["box","sphere"]},"radius":{"type":"number"},
+                "type":{"enum":COLLIDER_SHAPES},"radius":{"type":"number"},
                 "half_extents":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}},
             "view":{"type":"object","description":"Camera view: orbit, {type:transform_perspective,vertical_fov_degrees:45}, or {type:transform_orthographic,vertical_size:8,clip:{near:0.1,far:1000}}. Optional aspect_ratio."},"binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},"source_kind":{"enum":["asset"]},
             "color":{"type":"array","items":{"type":"number"}},"intensity":{"type":"number"},
-            "kind":{"type":"object"}
+            "kind":{"type":["object","string"]}
         }
     });
     let edit = json!({"oneOf":[
@@ -193,6 +194,23 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn component_edit_advertises_light_and_joint_kind_shapes() {
+        let [_, edit] = list();
+        let properties = &edit["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
+            ["properties"]["component"]["properties"];
+        assert_eq!(properties["kind"]["type"], json!(["object", "string"]));
+        assert!(valid(
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"s:1", "expected_revision":"1",
+                "edits":[{"operation":"add", "object_id":"arm", "component":{
+                    "id":"pivot", "enabled":true, "type":"joint", "kind":"hinge"
+                }}]
+            })
+        ));
+    }
 
     #[test]
     fn script_vec3_wire_requires_three_numbers_or_explicit_null() {

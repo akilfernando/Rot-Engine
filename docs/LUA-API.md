@@ -1,0 +1,218 @@
+# Rot Engine Lua API
+
+Save this as a `.lua` asset, attach it to an object as a Script, and start Play. It logs the first floor hit and logs again whenever the hit object changes. The floor needs an enabled Collider.
+
+```lua
+local last_hit
+
+return {
+    on_start = function(transform, properties, host)
+        host.log("Ground probe started for " .. host.self.name)
+    end,
+
+    on_update = function(transform, properties, dt, host)
+        local origin = host.self.world_transform.translation
+        local hit = host.raycast(origin, {0, -1, 0}, properties.distance or 20)
+        local hit_id = hit and hit.object_id
+        if hit_id and hit_id ~= last_hit then
+            host.log("Ground hit: " .. hit_id)
+        end
+        last_hit = hit_id
+    end,
+}
+```
+
+`distance` is an optional Number Property on the Script component. The default in this example is 20 world units.
+
+## Script lifecycle
+
+Return a table with at least one callback. The runtime ignores callback return values. Use module locals for state that lasts between callbacks. Each attachment gets its own Lua instance, even when attachments use the same file. Successful source reload starts a fresh instance at the current pose. Failed loading or initialization keeps the working instance. A runtime error during a tick pauses Play at the previous committed frame.
+
+| Callback | When it runs |
+| --- | --- |
+| `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
+| `on_update(transform, properties, dt, host)` | Runs each simulation tick. `dt` is the fixed step in seconds, normally `1/60`. |
+| `on_collision_enter(transform, properties, other, host)` | Runs when solid collider contact with `other` begins. |
+| `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
+| `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
+| `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
+
+Contact callbacks receive an Object handle and deliver the previous physics step's contact changes before `on_update`. The physics step records up to 4,096 contact events. `host` is read-only and its functions are available during callbacks, including event listeners and scheduled coroutines. Files returning a legacy `update` member use the older script lifecycle.
+
+Edit `transform` in place to stage a local pose. It has `translation`, `rotation`, and `scale`, each a 1-based sequence of three finite numbers. Translation and rotation axes must be in `[-10000, 10000]`, and scale axes in `[0.001, 1000]`. Rotations are fixed-axis X, then Y, then Z in radians. The runtime can reuse the callback's Transform table, so copy the values you need after the callback. Physics and animation may own parts of an object's pose. Stop restores the authored scene.
+
+`properties` maps authored property names to Lua values. File-backed scripts support numbers, booleans, three-number vectors and assigned sound cues. A Sound Cue property has `asset_id` and `gain`. Kinematic Sphere scripts also accept Sensor References, represented by object IDs. Treat properties as input and use locals for mutable state.
+
+A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
+
+## Host API
+
+### Input, objects and audio
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.self` | The current script's owner as an Object handle. |
+| `host.button(id)` | Returns `{held, pressed, released}` booleans from the current input frame. Requires an existing Button action ID. |
+| `host.axis(id)` | Returns `-1`, `0` or `1` for an existing 1D Axis action. |
+| `host.find(id_or_name)` | Finds an exact object ID first, then the first exact, case-sensitive name in scene order. Returns an Object or `nil`. Input IDs and lookup strings are limited to 128 UTF-8 bytes. |
+| `host.spawn(template, pose [, parent])` | Queues a clone of an authored object's subtree at the given local pose and returns the pending root handle. An optional parent can be a live or pending object. |
+| `host.destroy(object)` | Queues removal of a runtime-spawned object and its descendants. Accepts live and pending spawned objects. |
+| `host.play_sound(cue_name)` | Queues an assigned WAV Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues require an enabled active Transform Game Camera. |
+
+Spawned objects become readable after the tick commits. Supported template components are Mesh Renderer, Light, Collider, Rigid Body and Skin. The queue and live spawned population each allow 100,000 combined object and component rows.
+
+### Physics queries and Kinematic Sphere movement
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.raycast(origin, direction, max_distance [, options])` | Finds the closest enabled collider on a world-space ray, returning a hit or `nil`. |
+| `host.shapecast(shape, origin, direction, max_distance [, options])` | Sweeps a world-space shape and returns the closest hit or `nil`. Supported query shapes are sphere, box and capsule. |
+| `host.sweep(probe, delta)` | Sweeps an Object's enabled sphere against blockers by a world-space displacement. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
+| `host.overlap(probe, position, sensor)` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
+| `host.move_and_slide(delta)` | Kinematic Sphere mode only. Moves by up to 100 units per axis and resolves up to four contacts. Call at most once per reset or tick and apply the exact `suggested_translation` to the callback's Transform while preserving rotation and scale. Returns `{outcome, suggested_translation, contacts}`. |
+| `host.sensor_crossing(name)` | Kinematic Sphere mode only. After movement, reads a named Sensor Reference for a stationary Box Sensor. Returns `{state, sensor_id, was_inside, is_inside}`. State is `entered`, `inside`, `exited` or `outside`. |
+
+Raycasts and shapecasts share a 1,024-query budget per tick. Use finite three-number vectors, a direction longer than `0.000001` units and a finite positive `max_distance`. Rot normalizes the direction. A hit contains `object`, `object_id`, `distance` in world units, `point`, `normal` and `is_sensor`. Options are `include_sensors` (default `false`), `exclude_self` (default `true`), and `exclude` (Object or ID). An explicit exclusion that resolves overrides the self exclusion. Raycasts also accept `solid` (default `true`) to report a hit at distance zero when the origin is inside a collider.
+
+Shapecast tables use `type="sphere"` with `radius`, `type="box"` with `half_extents` and optional Euler `rotation` in radians, or `type="capsule"` with `radius` and either `half_height` (half the central segment length) or `height` (full height). Radius and half-extents are in `[0.001, 1000]`. The capsule half-height is in `[0, 1000]`. Given `height`, Rot uses `max(0, (height - 2 * radius) / 2)`.
+
+Sweep, overlap, move and slide, and sensor crossing share 32 calls per reset or tick. Sweep and overlap use positions in `[-10000, 10000]` per axis. A sweep reports `clear`, `blocked`, `initial_overlap` or `precision_limited`. Fields describing a hit can be `nil`. Move and slide errors if it cannot produce a safe move.
+
+### Coroutines, events and logs
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.start_coroutine(fn)` | Runs `fn()` immediately until it yields or finishes, and returns an integer ID. The scheduler allows 64 waiting coroutines per script and 4,096 per run. |
+| `host.wait(seconds)` | Yields a scheduled coroutine for finite, nonnegative simulation seconds. |
+| `host.wait_frames(frames)` | Yields a scheduled coroutine for a nonnegative integer number of fixed simulation ticks. |
+| `host.stop_coroutine(id)` | Requests cancellation using a nonnegative integer ID from `start_coroutine`. Returns whether the stop request was accepted. |
+| `host.stop_all_coroutines()` | Cancels scheduled coroutines owned by this script. |
+| `host.on(name, fn)` | Subscribes `fn(payload, listener_host)` to an event and returns an integer subscription ID. Up to 8,192 subscriptions per run. |
+| `host.off(id)` | Removes a subscription by ID. Returns `true` if it removed one. |
+| `host.emit(name [, payload])` | Calls listeners synchronously with a separate copy of the payload for each listener. Up to 4,096 emits per tick and eight nested emits. |
+| `host.log(value)` | Writes an Info entry to the Console. |
+| `host.warn(value)` | Writes a Warning entry to the Console. |
+
+The scheduler counts waits after the tick's callbacks. A coroutine started by a callback can resume that tick if the wait is due. A coroutine that yields during its scheduled resume waits until a later scheduler pass.
+
+Event names are 1 to 128 UTF-8 bytes. Payloads can be `nil`, booleans, finite numbers, UTF-8 strings up to 4,096 bytes, live Object handles, or plain tables with a maximum nesting depth of four and 64 keys in total. Each table key and value is subject to the same type and size checks. Logs accept `nil`, booleans, finite numbers and UTF-8 strings. They are truncated to 512 bytes, with entries after 64 per tick dropped.
+
+## Handles
+
+Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:component` to get a component handle. The names in the signatures below stand for the handle you obtained. Handles can be stored in module locals during Play. A removed object or old session can make a handle stale. Reads typically return `nil` and methods requiring a live handle raise an error. Most getters read the tick-start snapshot. Writes stage changes for commit, and the physics and Animator getters described below can show staged values.
+
+### Object
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Object.id` | Stable object ID. |
+| `Object.name` | Display name. |
+| `Object.transform` | A copy of the local pose. |
+| `Object.world_transform` | World pose resolved through the hierarchy in the same table shape as the local pose. |
+| `Object.enabled` | The object's enabled flag. |
+| `Object.parent` | Parent handle or `nil` at the root. |
+| `Object:set_transform(pose)` | Stages a validated local pose. Errors when changing a transform protected by animation or Kinematic Sphere movement. |
+| `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
+| `Object:children()` | Returns a 1-based array of immediate child handles. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController` or `Animator`. An ID is at most 128 UTF-8 bytes. |
+
+### Light
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Light.intensity` | Intensity in `[0, 16]`. |
+| `Light.color` | RGB, each channel in `[0, 1]`. |
+| `Light.enabled` | Component enabled flag. |
+| `Light:set_intensity(value)` | Stages intensity in `[0, 16]`. |
+| `Light:set_color({r, g, b})` | Stages three RGB channels in `[0, 1]`. |
+| `Light:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+
+### MeshRenderer
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `MeshRenderer.tint` | RGBA tint, each channel in `[0, 1]`. |
+| `MeshRenderer.enabled` | Component enabled flag. |
+| `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
+| `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+
+### Camera
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Camera.fov` | Vertical field of view in degrees for Transform Perspective, or `nil` for other views. |
+| `Camera.enabled` | Component enabled flag. |
+| `Camera:set_fov(degrees)` | Stages a vertical FOV in `[10, 120]` on a Transform Perspective camera. |
+| `Camera:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+
+### RigidBody
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `RigidBody.body_type` | `dynamic`, `kinematic` or `static`. |
+| `RigidBody.mass` | Authored mass in `[0.001, 1000000]`. |
+| `RigidBody.linear_damping` | Authored linear damping in `[0, 1000]`. |
+| `RigidBody.angular_damping` | Authored angular damping in `[0, 1000]`. |
+| `RigidBody.gravity_scale` | Authored gravity multiplier in `[-100, 100]`. |
+| `RigidBody.enabled` | Authored component enabled flag. |
+| `RigidBody.velocity` | Current world linear velocity, including any staged setter. |
+| `RigidBody.angular_velocity` | Current world angular velocity in radians per second, including any staged setter. |
+| `RigidBody:set_velocity(vec3)` | Stages a world linear velocity. Use three finite numbers representable as `f32`. |
+| `RigidBody:set_angular_velocity(vec3)` | Stages a world angular velocity. Use three finite numbers representable as `f32`. |
+| `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
+| `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
+
+### CharacterController
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `CharacterController.grounded` | Whether the controller found ground, including the latest staged move. |
+| `CharacterController.is_sliding` | Whether the controller is sliding, including the latest staged move. |
+| `CharacterController.radius` | Authored capsule radius in `[0.05, 100]`. |
+| `CharacterController.height` | Authored capsule height of at least twice the radius and at most 200. |
+| `CharacterController.slope_limit_degrees` | Authored climbable slope limit in `[0, 89]` degrees. |
+| `CharacterController.step_height` | Authored maximum step height in `[0, 10]`. |
+| `CharacterController.enabled` | Authored component enabled flag. |
+| `CharacterController:move(delta)` | Stages motion from a finite world-space displacement. Returns `{translation, grounded, sliding, hits}` with the actual displacement and hit Object handles. Requires an enabled controller with a writable pose. |
+
+### Animator
+
+State and parameter methods require an active Animator with an authored state machine. Use exact state and parameter names. Reads can reflect staged writes in the same tick.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Animator.state` | Current state name, or `nil` without an active state machine. |
+| `Animator.current_state` | Alias for the current state name. |
+| `Animator.normalized_time` | State time as a fraction of its clip duration. Returns `0` for an active single clip. |
+| `Animator.is_transitioning` | Whether a crossfade is active. |
+| `Animator.speed` | Active playback speed. Assign a finite positive `f32` value to change it. |
+| `Animator.enabled` | Authored component enabled flag. |
+| `Animator:get_bool(name)` | Reads a Bool parameter. |
+| `Animator:set_bool(name, value)` | Sets a Bool parameter. |
+| `Animator:get_float(name)` | Reads a Float parameter. |
+| `Animator:set_float(name, value)` | Sets a Float parameter to a finite `f32` value. |
+| `Animator:get_int(name)` | Reads an Int parameter. |
+| `Animator:set_int(name, value)` | Sets an Int parameter to a signed 32-bit integer. |
+| `Animator:set_trigger(name)` | Sets a Trigger parameter. |
+| `Animator:reset_trigger(name)` | Clears a Trigger parameter. |
+| `Animator:play(state [, crossfade])` | Plays the named state with a crossfade in `[0, 10]` seconds. The default is `0`. |
+
+## Attach a file through MCP
+
+Write the source as a `.lua` file under the project's `Assets/` folder. Use `asset_inspect` to find any asset ID the editor assigned through file watching. If the file is absent from the catalog, call `asset_import` with the relative path and a new `asset_id`. If the watcher imports it first, inspect again and use the ID it assigned. Use the current scene and asset revision guards from inspection. Add the Script with `scene_components_edit`, a unique component ID and the asset ID as the binding's `source_id`.
+
+```json
+{
+  "operation": "add",
+  "object_id": "probe",
+  "component": {
+    "id": "ground-probe",
+    "enabled": true,
+    "type": "script",
+    "source_kind": "asset",
+    "binding": {"object_id": "probe", "source_id": "ground-probe-lua", "enabled": true, "properties": {}}
+  }
+}
+```
+
+`rot_tools` also serves the editable component wire reference through `{"action":"describe","name":"topic:components"}`.

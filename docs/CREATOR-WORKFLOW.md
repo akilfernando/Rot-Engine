@@ -478,6 +478,9 @@ Choose **Apply** to commit the lens settings together.
 
 ## Attach a Lua file in v23
 
+See the [Lua API reference](LUA-API.md) for callbacks, host functions and
+component handles available in Play and the player.
+
 Save a UTF-8 `.lua` file under the project's **Assets** folder. For
 example, this file rotates its owner at 1.2 radians per second.
 

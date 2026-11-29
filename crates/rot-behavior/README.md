@@ -1,5 +1,7 @@
 # Provisional generic Lua behavior backend
 
+The [Rot Engine Lua API reference](../../docs/LUA-API.md) covers current file-backed Script components. This README describes the numbered APIs used by older scenes and by the generic Rust consumer.
+
 This provisional `lua54` library preserves default host API1, supports the accepted API2 named-input workflow under [I1a](../../docs/evidence/I1A-readiness.md), and adds opt-in API3 spatial queries under [P2a](../../docs/plans/P2A-SPATIAL-QUERIES.md). P2a completes its bounded authoring/recovery/delivery milestone2026-11-08 under its [final acceptance](../../docs/evidence/P2a-readiness.md). Opt-in API4 adds owned per-run state under the accepted [F1 contract](../../docs/decisions/0044-owned-creator-runtime-state.md), with bounded milestone qualification accepted on3c8fc8f. Opt-in API5 initialization and paused Application commands are implemented under [Decision0045](../../docs/decisions/0045-initialization-and-paused-application-commands.md), with [F2a qualification](../../docs/evidence/F2A-APPLICATION-LIFECYCLE.md) in progress. The saved behavior representation remains language-neutral. Unsupported backends and invalid code remain saveable, with structured runtime rejection. Interpreter adoption remains application-selected.
 
 The optional headless consumer uses the same saved document:
@@ -151,7 +153,7 @@ Reset builds defaults for all owners, including disabled bindings, before triall
 
 Each binding admits at most 64 fields and 16 KiB of canonical typed JSON. Initial and committed runtime state admits 1 MiB summed across nonempty owner maps. Empty maps charge 0 to that aggregate. Step checks the aggregate after the complete staged transaction, allowing one owner to grow while another shrinks. Private staging is bounded by 256 × 16 KiB = 4 MiB of logical encoded payload, separately from the previous committed snapshot. Unchanged maps and no-op patches share immutable values. Changed owners alone have their encoded size recomputed. The document's independent 1 MiB storage/history bound still applies. These payload limits exclude Rust/container overhead, defaults, VM conversion allocations and retained snapshots, so they establish no whole-process memory guarantee.
 
-Rust consumers use `Runtime::state()` for immutable inspection and `Runtime::state_report()` for the typed binding map. Editor/MCP state pages expose committed values without Lua handles or an arbitrary state setter. See the [creator workflow](../../docs/BEHAVIOR-AUTHORING.md#f1-owned-runtime-state--2026-11-09) for authoring, retained-frame identity and delivery.
+Rust consumers use `Runtime::state()` for immutable inspection and `Runtime::state_report()` for the typed binding map. Editor/MCP state pages expose committed values without Lua handles or an arbitrary state setter. See the [Motion Lab state workflow](../../examples/motion-lab/README.md#api4-application-and-object-state) for authoring, inspection and delivery.
 
 Scene, behavior, generic-consumer and packaging checks pass in the coordinating session. Root/Astra retain bounded F1 after ordinary/native MCP authoring, raw-draft recovery, exact standalone parity and qualified performance/cost observations. [F1 plan](../../docs/plans/F1-RUNTIME-STATE.md).
 

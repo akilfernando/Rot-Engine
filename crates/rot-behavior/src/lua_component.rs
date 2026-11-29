@@ -657,6 +657,7 @@ fn build_host_table(
             end
             "#,
         )
+        .set_name("=rot_component_host_index")
         .call((host, get_self))?;
     let meta = lua.create_table_with_capacity(0, 2)?;
     meta.raw_set("__index", index_fn)?;
@@ -695,6 +696,10 @@ impl Module {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lua_api_docs_tests.rs"]
+mod docs_tests;
 
 #[derive(Clone, Debug)]
 pub(super) struct SlotMeta {

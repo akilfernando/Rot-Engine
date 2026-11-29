@@ -1,7 +1,7 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "List, describe or call additional v23 editor tools."),
+    ("rot_tools", "List commands and reference topics, describe either by name, or call an additional command."),
     ("project_list", "List the open Rot Engine editors with their project folder and scene."),
     ("project_connect", "Connect by project name, folder, scene or project_list ID. Opens the folder or scene if needed."),
     ("project_disconnect", "Disconnect from the current editor."),

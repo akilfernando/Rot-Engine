@@ -35,6 +35,9 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 
 ## Working with the scene
 
+- Call `rot_tools` with `{"action":"list"}` to see additional editor commands
+  and reference topics. Use `describe` with `topic:components` for component
+  fields, defaults and ranges, or `topic:lua_api` for the Lua reference.
 - `scene_inspect` lists objects 16 at a time; follow `next_offset`.
 - `scene_create`, `scene_transform`, `scene_color`, `scene_delete` and the
   other `scene_*` tools change the scene. They apply to the current scene.

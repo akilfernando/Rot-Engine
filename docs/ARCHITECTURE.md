@@ -99,7 +99,8 @@ Controller). Run `git show --stat <hash>` to see the full file list.
 `build_host_table` in `rot-behavior/src/lua_component.rs` registers `host.*`
 functions. Handle methods are registered next to each handle type. Read state
 from the tick-start snapshot and write through the staged buffers. Add a test
-in `lua_component_tests.rs` and an entry in `docs/LUA-API.md`.
+in `lua_component_tests.rs` and a signature row in `docs/LUA-API.md`. Add a
+new handle type to the registration drift test in `lua_api_docs_tests.rs`.
 
 ### 4.3 Add an editor command
 

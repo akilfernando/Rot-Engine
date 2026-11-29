@@ -6,6 +6,9 @@ use super::{
 };
 use serde_json::{json, Value};
 
+const LUA_TOPIC: &str = "topic:lua_api";
+const COMPONENT_TOPIC: &str = "topic:components";
+
 pub(super) fn advertised(name: &str) -> bool {
     matches!(
         name,
@@ -81,11 +84,26 @@ pub(super) fn handle(
             .filter(|name| !advertised(name))
             .map(|name| json!({"name":name, "description":tool_description(name)}))
             .collect();
-        return json!({"ok":true,"result":{"tools":entries}});
+        return json!({"ok":true,"result":{"tools":entries,"topics":[
+            {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
+            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."}
+        ]}});
     }
     let Some(name) = args["name"].as_str() else {
         return invalid();
     };
+    if matches!(name, LUA_TOPIC | COMPONENT_TOPIC) {
+        if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
+            return invalid();
+        }
+        let result = if name == LUA_TOPIC {
+            json!({"name":name,"format":"markdown",
+                "content":include_str!("../../../docs/LUA-API.md")})
+        } else {
+            json!({"name":name,"components":rot_scene::component_catalog::catalog()})
+        };
+        return json!({"ok":true,"result":result});
+    }
     let Some(tool) = tool_definition(name).filter(|_| !advertised(name)) else {
         return domain_error(
             "unknown_additional_tool",
@@ -117,22 +135,57 @@ pub(super) fn handle(
 mod tests {
     use super::*;
 
+    fn invoke(
+        server: &mut Server,
+        name: &str,
+        arguments: Value,
+        mut bridge: &mut dyn FnMut(&str, &Value) -> Value,
+    ) -> Value {
+        let request = json!({
+            "jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":name,"arguments":arguments}
+        });
+        server
+            .handle(&serde_json::to_vec(&request).unwrap(), &mut bridge)
+            .unwrap()["result"]["structuredContent"]
+            .clone()
+    }
+
+    #[test]
+    fn discovery_topics_are_described_without_an_editor_connection() {
+        let mut server = super::super::tests::ready();
+        let mut catalog = |args| {
+            invoke(&mut server, "rot_tools", args, &mut |_, _| {
+                panic!("discovery topics must stay local")
+            })
+        };
+        let listing = catalog(json!({"action":"list"}));
+        let topics = listing["result"]["topics"].as_array().unwrap();
+        for name in [LUA_TOPIC, COMPONENT_TOPIC] {
+            assert!(topics.iter().any(|topic| topic["name"] == name));
+            let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
+            assert_eq!(refused["error"]["code"], "invalid_arguments");
+        }
+        let lua = catalog(json!({"action":"describe","name":LUA_TOPIC}));
+        assert_eq!(lua["result"]["format"], "markdown");
+        let reference = lua["result"]["content"].as_str().unwrap();
+        assert!(reference.contains("`host.raycast("));
+        let (_, example) = reference.split_once("```json\n").unwrap();
+        let (example, _) = example.split_once("\n```").unwrap();
+        let attach: Value = serde_json::from_str(example).unwrap();
+        assert!(super::super::component_tools::valid(
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"owner", "expected_revision":"2", "edits":[attach]
+            })
+        ));
+        let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
+        assert!(components["result"]["components"]["rigid_body"].is_object());
+    }
+
     #[test]
     fn additional_commands_share_direct_call_validation_and_authority_path() {
         let mut server = super::super::tests::ready();
-        let invoke = |server: &mut Server,
-                      name,
-                      arguments,
-                      mut bridge: &mut dyn FnMut(&str, &Value) -> Value| {
-            let request = json!({
-                "jsonrpc":"2.0","id":1,"method":"tools/call",
-                "params":{"name":name,"arguments":arguments}
-            });
-            server
-                .handle(&serde_json::to_vec(&request).unwrap(), &mut bridge)
-                .unwrap()["result"]["structuredContent"]
-                .clone()
-        };
         let mut local = |_: &str, _: &Value| panic!("catalog must stay local");
         let list = invoke(
             &mut server,

@@ -1,7 +1,6 @@
 # Status
 
-Updated 2026-11-29. The plan was reviewed against the code on 2026-11-27;
-four packages have landed since (`R-01`, `R-02`, `U-01`, `U-02`).
+Updated 2026-11-29. The plan was reviewed against the code on 2026-11-27.
 Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -19,7 +18,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-03](briefs/R-03.md), [U-03](briefs/U-03.md),
+package in each lane: [R-04](briefs/R-04.md), [U-03](briefs/U-03.md),
 [P4-S1](briefs/P4-S1.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -30,6 +29,8 @@ post-processing; attach Lua scripts with coroutines and events; add rigid
 bodies, joints and a character controller; play imported animation through a
 state machine; test in Play with live editing; build a Linux game folder.
 An approved AI app can do the scene editing through MCP and shares Undo.
+Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
+and the component fields, defaults and ranges through `rot_tools`.
 
 How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
@@ -41,6 +42,8 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
   viewport in its dock tab.
+- Claude Code discovered the Rigid Body and Lua APIs, attached a body and
+  script to a disposable cube, and produced floor-hit logs in Play.
 - Release benchmarks on a quiet machine: 1,000 rigid bodies 0.77 ms a step;
   10,000 scripts 1.62 ms for logic and 1.90 ms when writing transforms
   (budget 2 ms); editor panels 0.49 to 1.35 ms at 5,000 objects.
@@ -54,8 +57,7 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
   ([U-03](briefs/U-03.md), [U-05](briefs/U-05.md)). The Inspector still has
   an Apply button ([U-04](briefs/U-04.md)).
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
-- The creator guide and the Lua reference do not cover Phases 3 and 4, and
-  an AI app cannot discover the newer components ([R-03](briefs/R-03.md)).
+- The editor creator guide is out of date ([R-05](briefs/R-05.md)).
 - The 10,000-script budget has thin headroom ([R-04](briefs/R-04.md)).
 - No skinned model has been used in a project. Sound works on Linux only.
 - An editor serves one AI adapter at a time.
