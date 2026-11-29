@@ -697,7 +697,7 @@ impl eframe::App for Host {
         self.logic_tick(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.component_replacement_pending() || self.editor.component_recovery_close.is_some() {
             self.editor.close_finalization_ui(ui.ctx());
             return;
@@ -719,6 +719,7 @@ impl eframe::App for Host {
             self.editor.ai_toast_ui(ui.ctx());
         }
         if let Some(component) = &mut self.editor.component {
+            component.set_frame_cpu_seconds(frame.info().cpu_usage);
             let document = component.show(ui);
             let close = component.take_recovery_close();
             let to_hub = component.take_hub_request();

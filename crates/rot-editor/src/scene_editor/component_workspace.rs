@@ -711,6 +711,10 @@ impl ComponentWorkspace {
         self.navigation.metrics = metrics;
     }
 
+    pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
+        self.navigation.frame_cpu_seconds = seconds;
+    }
+
     fn observe_runtime(&mut self) {
         self.runtime.observe_component(
             RUNTIME_GENERATION,
