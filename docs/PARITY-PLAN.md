@@ -70,7 +70,7 @@ small projects need. **4** parity for the common jobs.
 | Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
-| Input | 1 | Named keyboard and mouse actions, three buttons, sided modifiers, raw mouse look, wheel, cursor lock and visibility, fractional Play Check frames | Gamepad and runtime rebinding | P4-08b |
+| Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding and device-free Play Check replay | Physical gamepad walkthrough, saved bindings, menu navigation | P4-09c, P4-10c |
 | Game UI | 1 | Anchored panels of text and buttons | Images, bars, free layout, focus and gamepad menus; new-style scripts cannot change HUD text | P4-09a, P4-09c |
 | Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
 | Scenes and game flow | 1 | Several scenes per project, a startup scene, one authored title-to-level change | Loading a scene from a script, pause, time scale, quit, values kept between scenes | P4-10a |

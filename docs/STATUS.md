@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) awaits the user. See the [backlog](BACKLOG.md) for active Play and Repair work.
+The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Next are camera switching and scrollbar visibility. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -41,9 +41,9 @@ The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts. Double-click
 a Lua error to open its file and line. The Script Debugger and approved AI
 apps share breakpoints, stack frames, locals, Step and Continue.
-In [Canopy Crossing](../examples/rot-platformer/README.md), orbit with the
-mouse, zoom with the wheel and hold Shift to run. Collect ten coins across
-four islands. Lua can declare Inspector fields, reference objects and assets,
+In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
+with the sticks or keyboard and mouse, jump with South or Space, and use F4
+to rebind Jump for the session. Collect ten coins across four islands. Lua can declare Inspector fields, reference objects and assets,
 find tagged objects and spawn complete prefab hierarchies.
 
 How far each area is from Unity and Unreal is in the
@@ -52,22 +52,22 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- The last full gate passed 786 Rust tests and 28 Python runner tests. The
+- The full gate passed 797 Rust tests and 28 Python runner tests. The
   default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- The MCP smoke covers edit, screenshot and Undo. The screenshot waits for
-  the edited viewport to redraw while preserving the scene and revision guards.
-- A real Codex client assigned an object reference, renamed the target and saved.
-  After moving the coin prefab and rebuilding, the relocated game resolved
-  the reference and finished with 10/10 coins. Two spawned subtrees also
-  ran their own child scripts and resolved distinct parents.
-- A real Codex client saved a fractional mouse axis and a Right Alt / Middle
-  Mouse binding. The relocated game replayed orbit, zoom and sprint. Wayland
-  confirmed cursor lock and release in Play and both player window modes.
+- The MCP smoke verified edits, screenshots and Undo. A real Codex client saved
+  mouse, modifier, gamepad button and stick bindings. The relocated sample
+  replayed movement, jump, orbit, zoom and sprint.
+- Virtual controllers exercised all 14 buttons and six axes in the Linux player.
+  Native checks covered startup in both apps, hot-plug, capture and reset,
+  plus editor hot reload and scene handoff.
+  Wayland confirmed cursor lock and release in Play and both player window modes.
+- The relocated game collected 10/10 coins after a prefab moved. Two spawned
+  subtrees ran their own child scripts and resolved their respective parents.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.549 ms p50 and transform writes 1.808 ms
+  limits: 10,000 logic scripts 1.560 ms p50 and transform writes 1.766 ms
   p50. The full 1,000-rigid-body step took 0.70 ms p50.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
   Scrubbing a field across that selection took 1.46–1.49 ms p95.
@@ -97,12 +97,12 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 - Nothing has been tried by a person since the user's walkthrough of the
   previous editor on 2026-11-19.
 - Windows: the workspace compiles in CI. Nothing has been run there.
-- Physical pointer-to-display latency for gizmos.
+- Physical gamepad feel and pointer-to-display latency for gizmos.
 
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`85a7b25e` on 2026-11-29. The installed editor, player and MCP adapter match
+`edc0d93a` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
