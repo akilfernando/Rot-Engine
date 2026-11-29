@@ -46,6 +46,14 @@ fn present_startup<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct BuildScenesProfile {
+    scenes_in_build: Option<Vec<Startup>>,
+    startup_scene: Option<Startup>,
+    startup_transition: Option<StartupTransition>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StartupTransition {
     action_id: String,
     target_scene: Startup,
@@ -345,6 +353,7 @@ impl ProjectDirectory {
     }
 
     /// Ordered project scenes as (direct filename, saved scene ID).
+    #[cfg(test)]
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
         self.observe()?.play_scene_list()
     }
@@ -367,48 +376,12 @@ impl ProjectDirectory {
         Ok(session.scene().clone())
     }
 
+    #[cfg(test)]
     pub(super) fn edit_build_scenes(&self, scenes: Vec<(String, String)>) -> Result<(), String> {
-        let previous = self.play_scene_list()?;
         let observed = self.observe()?;
-        let entries: Vec<Startup> = scenes
-            .into_iter()
-            .map(|(file, scene_id)| Startup { file, scene_id })
-            .collect();
-        if entries.len() > MAX_BUILD_SCENES {
-            return Err("Scenes in Build can contain at most 4096 scenes.".into());
-        }
-        let mut files = std::collections::HashSet::new();
-        let mut ids = std::collections::HashSet::new();
-        for entry in &entries {
-            validate_filename(&entry.file)?;
-            rot_scene::validate_id(&entry.scene_id).map_err(error)?;
-            if !files.insert(&entry.file) || !ids.insert(&entry.scene_id) {
-                return Err("Scenes in Build must have unique files and scene IDs.".into());
-            }
-            let expected = observed.child_stamp(&entry.file)?;
-            if !previous
-                .iter()
-                .any(|(file, id)| file == &entry.file && id == &entry.scene_id)
-            {
-                observed.load_saved(entry, &expected)?;
-            }
-        }
-        observed.with_lock(|| {
-            observed.verify_settings()?;
-            let mut settings = observed.settings_value()?;
-            let previous_startup = settings.startup_scene.clone();
-            settings.startup_scene = entries.first().cloned();
-            if settings.startup_transition.as_ref().is_some_and(|route| {
-                previous_startup != settings.startup_scene
-                    || entries
-                        .first()
-                        .is_none_or(|first| first.file == route.target_scene.file)
-            }) {
-                settings.startup_transition = None;
-            }
-            settings.scenes_in_build = Some(entries);
-            observed.publish_settings(&settings)
-        })
+        let before = observed.build_scenes_profile()?;
+        let after = observed.build_scenes_profile_with(scenes)?;
+        observed.replace_build_scenes_profile(&before, &after)
     }
 
     pub(super) fn scene_for_build(&self, filename: &str) -> Result<(String, String), String> {
@@ -933,6 +906,79 @@ impl Observation {
         }
         self.verify_target(saved, expected)?;
         Ok(session)
+    }
+
+    pub(super) fn build_scenes_profile(&self) -> Result<BuildScenesProfile, String> {
+        let settings = self.settings_value()?;
+        Ok(BuildScenesProfile {
+            scenes_in_build: settings.scenes_in_build,
+            startup_scene: settings.startup_scene,
+            startup_transition: settings.startup_transition,
+        })
+    }
+
+    pub(super) fn build_scenes_profile_with(
+        &self,
+        scenes: Vec<(String, String)>,
+    ) -> Result<BuildScenesProfile, String> {
+        let previous = self.play_scene_list()?;
+        let entries: Vec<Startup> = scenes
+            .into_iter()
+            .map(|(file, scene_id)| Startup { file, scene_id })
+            .collect();
+        if entries.len() > MAX_BUILD_SCENES {
+            return Err("Scenes in Build can contain at most 4096 scenes.".into());
+        }
+        let mut files = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for entry in &entries {
+            validate_filename(&entry.file)?;
+            rot_scene::validate_id(&entry.scene_id).map_err(error)?;
+            if !files.insert(&entry.file) || !ids.insert(&entry.scene_id) {
+                return Err("Scenes in Build must have unique files and scene IDs.".into());
+            }
+            let stamp = self.child_stamp(&entry.file)?;
+            if !previous
+                .iter()
+                .any(|(file, id)| file == &entry.file && id == &entry.scene_id)
+            {
+                self.load_saved(entry, &stamp)?;
+            }
+        }
+        let mut profile = self.build_scenes_profile()?;
+        let previous_startup = profile.startup_scene.clone();
+        profile.startup_scene = entries.first().cloned();
+        if profile.startup_transition.as_ref().is_some_and(|route| {
+            previous_startup != profile.startup_scene
+                || entries
+                    .first()
+                    .is_none_or(|first| first.file == route.target_scene.file)
+        }) {
+            profile.startup_transition = None;
+        }
+        profile.scenes_in_build = Some(entries);
+        Ok(profile)
+    }
+
+    pub(super) fn replace_build_scenes_profile(
+        &self,
+        expected: &BuildScenesProfile,
+        after: &BuildScenesProfile,
+    ) -> Result<(), String> {
+        self.with_lock(|| {
+            self.verify_settings()?;
+            if self.build_scenes_profile()? != *expected {
+                return Err(CHANGED.into());
+            }
+            if expected == after {
+                return Ok(());
+            }
+            let mut settings = self.settings_value()?;
+            settings.scenes_in_build = after.scenes_in_build.clone();
+            settings.startup_scene = after.startup_scene.clone();
+            settings.startup_transition = after.startup_transition.clone();
+            self.publish_settings(&settings)
+        })
     }
 
     pub(super) fn explicit_build_scenes(

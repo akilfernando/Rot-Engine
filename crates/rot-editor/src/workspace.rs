@@ -1522,6 +1522,23 @@ impl Workspace {
         self.workspace_shortcuts(ctx, blocked, false)
     }
 
+    /// Project Settings can undo project edits while ordinary workspace actions stay blocked.
+    pub fn project_history_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        if self.capture.is_some()
+            || self.settings_open
+            || !ctx.input(|input| input.focused)
+            || ctx.text_edit_focused()
+            || egui::Popup::is_any_open(ctx)
+        {
+            return None;
+        }
+        self.prefs
+            .bindings
+            .iter()
+            .filter(|binding| matches!(binding.action, Action::Undo | Action::Redo))
+            .find_map(|binding| binding.consume_press(ctx).then_some(binding.action))
+    }
+
     pub fn component_shortcuts(&mut self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
         self.workspace_shortcuts(ctx, blocked, true)
     }

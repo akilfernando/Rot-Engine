@@ -79,7 +79,7 @@ pub(super) fn settings_window(
                 });
                 ui.separator();
                 ui.vertical(|ui| {
-                    if *page == ProjectPage::InputActions {
+                    if matches!(*page, ProjectPage::InputActions | ProjectPage::Build) {
                         ui.spacing_mut().scroll = egui::style::ScrollStyle {
                             foreground_color: true,
                             ..egui::style::ScrollStyle::solid()
@@ -89,7 +89,10 @@ pub(super) fn settings_window(
                         .id_salt("project-settings-page")
                         .max_height(body)
                         .auto_shrink([false, true])
-                        .show(ui, |ui| body_ui(ui, *page));
+                        .show(ui, |ui| {
+                            body_ui(ui, *page);
+                            crate::focus::scroll_focus_into_view(ui);
+                        });
                 });
             });
         });

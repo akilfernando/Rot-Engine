@@ -50,6 +50,8 @@ pub(super) mod component_collider;
 #[path = "component_collider_fit.rs"]
 mod component_collider_fit;
 
+#[path = "component_build_scenes.rs"]
+mod component_build_scenes;
 #[path = "component_display.rs"]
 mod component_display;
 #[path = "component_input_settings.rs"]
@@ -393,6 +395,7 @@ pub(super) struct ComponentWorkspace {
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
+    build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
     gamepads: rot_app::Gamepads,
     gamepad_poll_frame: Option<u64>,
@@ -621,6 +624,7 @@ impl ComponentWorkspace {
             project_settings: None,
             startup_settings: None,
             player_settings: None,
+            build_scenes_settings: None,
             input_settings_observation: None,
             gamepads: Default::default(),
             gamepad_poll_frame: None,
@@ -3387,13 +3391,17 @@ impl ComponentWorkspace {
             self.project_settings = None;
             self.startup_settings = None;
             self.player_settings = None;
+            self.build_scenes_settings = None;
             return;
         }
         let editable = self.input_action_editable();
+        if page == ProjectPage::Build && editable {
+            if let Some(action) = self.workspace.project_history_shortcut(ctx) {
+                self.command_from_ui(ctx, action);
+            }
+        }
         let mut edit = None;
         let mut open = true;
-        let mut scene_edit: Option<Vec<(String, String)>> = None;
-        let mut scene_add: Option<String> = None;
         #[cfg(target_os = "linux")]
         let mut build = false;
         project_settings::settings_window(ctx, &mut page, &mut open, pending, true, |ui, page| {
@@ -3411,108 +3419,7 @@ impl ComponentWorkspace {
                     }
                 }
                 ProjectPage::Build => {
-                    ui.heading("Scenes in Build");
-                    match self
-                        .startup_project
-                        .as_ref()
-                        .map_err(Clone::clone)
-                        .and_then(|project| project.play_scene_list())
-                    {
-                        Ok(scenes) => {
-                            if scenes.is_empty() {
-                                ui.weak("Add a saved scene. The first scene starts the game.");
-                            }
-                            for (index, (file, _)) in scenes.iter().enumerate() {
-                                ui.push_id(index, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label(format!("{}.", index + 1));
-                                        let name_width = (ui.available_width() - 160.0).max(64.0);
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(name_width, 24.0),
-                                            egui::Layout::left_to_right(egui::Align::Center),
-                                            |ui| {
-                                                ui.set_min_width(name_width);
-                                                ui.add(egui::Label::new(file).truncate())
-                                                    .on_hover_text(file);
-                                            },
-                                        );
-                                        ui.add_sized(
-                                            [48.0, 24.0],
-                                            egui::Label::new(
-                                                egui::RichText::new(if index == 0 {
-                                                    "Startup"
-                                                } else {
-                                                    ""
-                                                })
-                                                .weak(),
-                                            ),
-                                        );
-                                        if ui
-                                            .add_enabled(index > 0, egui::Button::new("↑"))
-                                            .on_hover_text("Move up")
-                                            .clicked()
-                                        {
-                                            let mut next = scenes.clone();
-                                            next.swap(index, index - 1);
-                                            scene_edit = Some(next);
-                                        }
-                                        if ui
-                                            .add_enabled(
-                                                index + 1 < scenes.len(),
-                                                egui::Button::new("↓"),
-                                            )
-                                            .on_hover_text("Move down")
-                                            .clicked()
-                                        {
-                                            let mut next = scenes.clone();
-                                            next.swap(index, index + 1);
-                                            scene_edit = Some(next);
-                                        }
-                                        if ui
-                                            .button("×")
-                                            .on_hover_text("Remove from Build")
-                                            .clicked()
-                                        {
-                                            let mut next = scenes.clone();
-                                            next.remove(index);
-                                            scene_edit = Some(next);
-                                        }
-                                    });
-                                });
-                            }
-                            egui::ComboBox::from_id_salt("add-build-scene")
-                                .selected_text("Add Scene…")
-                                .show_ui(ui, |ui| {
-                                    if let Ok(project) = &self.startup_project {
-                                        let cancelled = std::sync::atomic::AtomicBool::new(false);
-                                        match project.scene_rows("", &cancelled) {
-                                            Ok(rows) => {
-                                                for row in rows {
-                                                    if !scenes
-                                                        .iter()
-                                                        .any(|(file, _)| *file == row.filename)
-                                                        && ui
-                                                            .selectable_label(false, &row.filename)
-                                                            .clicked()
-                                                    {
-                                                        scene_add = Some(row.filename);
-                                                    }
-                                                }
-                                            }
-                                            Err(error) => {
-                                                ui.colored_label(
-                                                    editor_theme::colors(ui).error,
-                                                    error,
-                                                );
-                                            }
-                                        }
-                                    }
-                                });
-                        }
-                        Err(error) => {
-                            ui.colored_label(editor_theme::colors(ui).error, error);
-                        }
-                    }
+                    self.show_build_scenes(ui, editable);
                     if let Some(error) = &self.error {
                         ui.colored_label(editor_theme::colors(ui).error, error);
                     }
@@ -3525,26 +3432,6 @@ impl ComponentWorkspace {
                 }
             }
         });
-        if let Some(file) = scene_add {
-            let result = self
-                .startup_project
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|project| {
-                    let mut scenes = project.play_scene_list()?;
-                    scenes.push(project.scene_for_build(&file)?);
-                    project.edit_build_scenes(scenes)
-                });
-            self.error = result.err();
-        }
-        if let Some(scenes) = scene_edit {
-            let result = self
-                .startup_project
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|project| project.edit_build_scenes(scenes));
-            self.error = result.err();
-        }
         if let Some(edit) = edit {
             use crate::input_ui::Edit;
             let result = match edit {
@@ -3577,6 +3464,9 @@ impl ComponentWorkspace {
         self.project_settings = (open || self.input_actions.pending()).then_some(page);
         if self.project_settings != Some(ProjectPage::Player) {
             self.player_settings = None;
+        }
+        if self.project_settings != Some(ProjectPage::Build) {
+            self.build_scenes_settings = None;
         }
         if self.project_settings != Some(ProjectPage::InputActions) {
             self.input_settings_observation = None;

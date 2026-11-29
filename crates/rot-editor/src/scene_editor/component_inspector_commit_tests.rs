@@ -549,6 +549,66 @@ fn component_move_up_changes_saved_order_and_undo() {
 }
 
 #[test]
+fn build_scenes_use_editor_undo_redo_and_reject_stale_project_edits() {
+    let mut rig = Rig::new(|_| {});
+    let project = rig.editor.startup_project.as_ref().unwrap().clone();
+    let observed = project.observe().unwrap();
+    let scene_id = rig.editor.session.scene().id.clone();
+    let scenes = vec![("scene.json".into(), scene_id)];
+    super::component_build_scenes::publish(&mut rig.editor.session, &observed, scenes.clone())
+        .unwrap();
+    assert_eq!(
+        project.observe().unwrap().play_scene_list().unwrap(),
+        scenes
+    );
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::BuildScenesEdit.plain())
+    );
+    let revision = rig.editor.session.revision();
+    rig.editor.project_settings = Some(ProjectPage::Build);
+    rig.frame(vec![]);
+    let shortcut = |shift| egui::Event::Key {
+        key: egui::Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers {
+            ctrl: true,
+            command: true,
+            shift,
+            ..Default::default()
+        },
+    };
+    rig.frame(vec![shortcut(false)]);
+    assert!(project
+        .observe()
+        .unwrap()
+        .play_scene_list()
+        .unwrap()
+        .is_empty());
+    rig.frame(vec![shortcut(true)]);
+    assert_eq!(
+        project.observe().unwrap().play_scene_list().unwrap(),
+        scenes
+    );
+
+    let stale = project.observe().unwrap();
+    project.edit_build_scenes(Vec::new()).unwrap();
+    assert!(
+        super::component_build_scenes::publish(&mut rig.editor.session, &stale, scenes).is_err()
+    );
+    assert!(project
+        .observe()
+        .unwrap()
+        .play_scene_list()
+        .unwrap()
+        .is_empty());
+    assert!(rig.editor.history_step(revision + 2, true).is_err());
+    assert_eq!(rig.editor.session.revision(), revision + 2);
+}
+
+#[test]
 fn player_field_undo_and_redo_publish_guarded_project_settings() {
     let mut rig = Rig::new(|_| {});
     rig.editor.project_settings = Some(ProjectPage::Player);

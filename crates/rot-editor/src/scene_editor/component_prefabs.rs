@@ -232,6 +232,7 @@ impl ComponentWorkspace {
             },
         )?;
         self.player_settings = None;
+        self.build_scenes_settings = None;
         self.game_view.project_size = None;
         self.startup_settings = None;
         if input_published {
