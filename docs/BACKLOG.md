@@ -86,7 +86,6 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-13](briefs/P4-13.md) | Locomotion blend tree and animation events | M | in progress — Codex, 2026-11-30 |
 | [P4-14](briefs/P4-14.md) | Collision layers and matrix | M | open |
 | [P4-EXIT](briefs/P4-EXIT.md) | Sample game complete, reviewed, played by the user | M | open |
 
@@ -114,6 +113,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
-  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`, `P4-07b`, `P4-10b`, `P4-10c`.
+  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`, `P4-07b`, `P4-10b`, `P4-10c`, `P4-13`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06, U-EXIT.

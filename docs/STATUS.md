@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. Canopy's music loop passed listening. Progress and settings now persist.
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and checked Canopy's audio. Saves persist. Canopy now blends Idle, Walk and Run with timed footsteps.
 
 ## What a creator can do today
 
