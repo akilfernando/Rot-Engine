@@ -1307,9 +1307,16 @@ pub(crate) mod tests {
         // Use the owning capability inventory, not a second hand-maintained
         // matrix. All v23 operations cross the same gate.
         let operations: Vec<_> = crate::scene_editor::SCENE_CAPABILITIES.to_vec();
-        assert_eq!(operations.len(), 59);
+        assert_eq!(operations.len(), 62);
         assert!(operations.contains(&"scene_copy_local_transform"));
         assert!(operations.contains(&"scene_place_on_ground"));
+        for debugger_op in [
+            "script_debugger_inspect",
+            "script_debugger_breakpoint",
+            "script_debugger_resume",
+        ] {
+            assert!(operations.contains(&debugger_op));
+        }
         for op in operations {
             for bad in ["missing", "wrong", "other_editor"] {
                 let mut request = frame(&handshake_b, op, json!({}));
@@ -1329,6 +1336,7 @@ pub(crate) mod tests {
             }
             let (reply, calls) = roundtrip(&mut b, &owner_b, frame(&handshake_b, op, json!({})));
             assert_eq!(reply["ok"], true);
+            assert_eq!(reply["result"]["operation"], op);
             assert_eq!(calls, 1);
         }
         drop(owner_a);
@@ -1502,7 +1510,13 @@ pub(crate) mod tests {
     fn unapproved_transport_never_discloses_project_or_mutates() {
         use std::io::BufRead;
         let mut bridge = Bridge::start(egui::Context::default()).unwrap();
-        for operation in ["scene_inspect", "scene_create"] {
+        for operation in [
+            "scene_inspect",
+            "scene_create",
+            "script_debugger_inspect",
+            "script_debugger_breakpoint",
+            "script_debugger_resume",
+        ] {
             let mut stream =
                 connection::connect_socket(&bridge.directory.path().join("editor.sock")).unwrap();
             stream
