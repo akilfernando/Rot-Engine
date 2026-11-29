@@ -475,6 +475,20 @@ impl Binding {
             && self.alt == other.alt
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum GameAspect {
+    #[default]
+    Free,
+    #[serde(rename = "16:9")]
+    Ratio16x9,
+    #[serde(rename = "16:10")]
+    Ratio16x10,
+    #[serde(rename = "4:3")]
+    Ratio4x3,
+    Project,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Preferences {
     pub hierarchy_width: f32,
@@ -499,6 +513,9 @@ pub(super) struct Preferences {
     pub themed_wording: bool,
     /// Let AI apps find this editor and ask to connect. Approval still applies.
     pub allow_ai_connections: bool,
+    pub switch_to_game_on_play: bool,
+    pub game_aspect: GameAspect,
+    pub maximize_on_play: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -556,6 +573,9 @@ impl Default for Preferences {
             style: None,
             themed_wording: true,
             allow_ai_connections: true,
+            switch_to_game_on_play: true,
+            game_aspect: GameAspect::default(),
+            maximize_on_play: false,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -663,7 +683,7 @@ impl Preferences {
         self.json()
     }
     fn json(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"allow_ai_connections":self.allow_ai_connections,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -706,11 +726,14 @@ impl Preferences {
             "allow_ai_connections",
             "style",
             "themed_wording",
+            "switch_to_game_on_play",
+            "game_aspect",
+            "maximize_on_play",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
-        // style and themed_wording are optional later fields.
-        if !(keys.len() - 6..=keys.len()).contains(&map.len())
+        // style, themed_wording and Game view preferences are optional later fields.
+        if !(keys.len() - 9..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -949,6 +972,18 @@ impl Preferences {
                 None => true,
                 Some(value) => value.as_bool().ok_or("Invalid AI connection preference.")?,
             },
+            switch_to_game_on_play: v.get("switch_to_game_on_play").map_or(Ok(true), |value| {
+                value.as_bool().ok_or("Invalid Game switch preference.")
+            })?,
+            game_aspect: v
+                .get("game_aspect")
+                .map_or(Ok(GameAspect::default()), |value| {
+                    serde_json::from_value(value.clone())
+                })
+                .map_err(|_| "Invalid Game aspect preference.")?,
+            maximize_on_play: v.get("maximize_on_play").map_or(Ok(false), |value| {
+                value.as_bool().ok_or("Invalid Game maximize preference.")
+            })?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -1747,7 +1782,10 @@ impl Workspace {
     fn reset_page(&mut self, page: SettingsPage) {
         let defaults = Preferences::default();
         match page {
-            SettingsPage::General => self.prefs.scale = defaults.scale,
+            SettingsPage::General => {
+                self.prefs.scale = defaults.scale;
+                self.prefs.switch_to_game_on_play = defaults.switch_to_game_on_play;
+            }
             SettingsPage::Appearance => {
                 self.prefs.style = defaults.style;
                 self.prefs.theme = defaults.theme;
@@ -1769,6 +1807,11 @@ impl Workspace {
         crate::ui_kit::property_row(ui, Text::UiScale.plain(), |ui| {
             ui.add(egui::Slider::new(&mut self.prefs.scale, 0.75..=2.0).fixed_decimals(2));
         });
+        ui.checkbox(
+            &mut self.prefs.switch_to_game_on_play,
+            Text::SwitchToGameOnPlay.plain(),
+        )
+        .on_hover_text(Text::SwitchToGameOnPlayHint.plain());
     }
     fn appearance_page(&mut self, ui: &mut egui::Ui) {
         crate::ui_kit::property_row(ui, Text::Style.plain(), |ui| {

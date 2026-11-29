@@ -15,7 +15,6 @@ pub(super) struct Authoring {
     draft: Option<Draft>,
     submitted: Option<SceneShot>,
     rendered: Option<SceneShot>,
-    scene_navigation: Option<Option<rot_render::CameraState>>,
 }
 
 struct SceneShot {
@@ -190,20 +189,12 @@ impl Authoring {
         }
     }
 
-    pub(super) fn begin_frame(
-        &mut self,
-        game: bool,
-        navigation: &mut rot_render::NavigationOptions,
-    ) {
-        if game {
-            self.scene_navigation.get_or_insert(navigation.camera);
+    pub(super) fn begin_frame(&mut self, editing_scene: bool) {
+        if editing_scene {
+            self.observe_paint();
+        } else {
             self.submitted = None;
             self.rendered = None;
-        } else {
-            if let Some(scene_camera) = self.scene_navigation.take() {
-                navigation.camera = scene_camera;
-            }
-            self.observe_paint();
         }
     }
 
@@ -326,7 +317,7 @@ impl ComponentWorkspace {
         self.put_game_camera(revision, id.to_owned(), object)
     }
 
-    fn create_game_camera(
+    pub(super) fn create_game_camera(
         &mut self,
         revision: u64,
         view: CameraView,

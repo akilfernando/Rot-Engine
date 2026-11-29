@@ -1415,7 +1415,7 @@ impl ComponentWorkspace {
                 .map_or_else(|| camera_observation(&frame.scene), transform_camera_observation),
         }));
         json!({
-            "mode": if self.navigation.player_view {"player"} else {"scene"},
+            "mode": if self.game_view_active() {"player"} else {"scene"},
             "object_id": designated.map(|(index, _, _)| &scene.objects[index].id),
             "component_id": designated.map(|(_, component, _)| &component.id),
             "effective_state": if active {"active"} else if designated.is_some() {"suspended"} else {"unset"},

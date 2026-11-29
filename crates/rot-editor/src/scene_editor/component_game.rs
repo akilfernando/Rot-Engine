@@ -1,0 +1,461 @@
+//! The Game pane presents an authored or running draw frame through the player camera.
+use super::*;
+use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S, SPACE_XS};
+use crate::workspace::GameAspect;
+use rot_app::creation::{PlayerWindowSize, DEFAULT_WINDOW_SIZE};
+use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
+
+pub(super) struct GameView {
+    pub(super) navigation: rot_render::NavigationOptions,
+    preview: Option<(u64, Result<SceneDrawFrame, rot_scene::SceneError>)>,
+    pub(super) project_size: Option<PlayerWindowSize>,
+    pub(super) was_in_play: bool,
+    pub(super) before_play: Option<Pane>,
+    pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
+}
+
+impl Default for GameView {
+    fn default() -> Self {
+        Self {
+            navigation: rot_render::NavigationOptions {
+                wording: &crate::strings::VIEWPORT,
+                player_view: true,
+                show_controls: false,
+                ..Default::default()
+            },
+            preview: None,
+            project_size: None,
+            was_in_play: false,
+            before_play: None,
+            maximized: None,
+        }
+    }
+}
+
+impl GameAspect {
+    const ALL: [Self; 5] = [
+        Self::Free,
+        Self::Ratio16x9,
+        Self::Ratio16x10,
+        Self::Ratio4x3,
+        Self::Project,
+    ];
+
+    fn label(self, size: PlayerWindowSize) -> egui::WidgetText {
+        match self {
+            Self::Free => Text::GameAspectFree.plain().into(),
+            Self::Ratio16x9 => Text::GameAspectWide.plain().into(),
+            Self::Ratio16x10 => Text::GameAspectWidescreen.plain().into(),
+            Self::Ratio4x3 => Text::GameAspectStandard.plain().into(),
+            Self::Project => format!(
+                "{} ({} × {})",
+                Text::GameAspectProject.plain(),
+                size.width,
+                size.height
+            )
+            .into(),
+        }
+    }
+
+    fn ratio(self, size: PlayerWindowSize) -> Option<f32> {
+        match self {
+            Self::Free => None,
+            Self::Ratio16x9 => Some(16.0 / 9.0),
+            Self::Ratio16x10 => Some(16.0 / 10.0),
+            Self::Ratio4x3 => Some(4.0 / 3.0),
+            Self::Project => Some(size.width as f32 / size.height as f32),
+        }
+    }
+}
+
+fn aspect_rect(rect: egui::Rect, dpi: f32, aspect: Option<f32>) -> egui::Rect {
+    aspect
+        .and_then(|aspect| rot_render::transform_camera_viewport(rect, dpi, aspect))
+        .map_or(rect, |(content, _)| content)
+}
+
+fn has_game_camera(frame: &SceneDrawFrame) -> bool {
+    frame.transform_camera().is_some()
+        || frame.hierarchy().map_or_else(
+            || frame.scene().player_view.is_some(),
+            |hierarchy| hierarchy.player_view().is_some(),
+        )
+}
+
+impl ComponentWorkspace {
+    pub(super) fn game_viewport(
+        &mut self,
+        ui: &mut egui::Ui,
+        blocked: bool,
+    ) -> Option<PaintedViewport> {
+        let ctx = ui.ctx().clone();
+        let rect = ui.available_rect_before_wrap();
+        let playing = self.runtime.is_playing();
+        let frame = self.runtime.displayed_frame().cloned();
+        // A tab change cannot publish a Scene camera capture. Returning to
+        // Scene publishes the editor camera again after its next draw.
+        self.camera_authoring.begin_frame(false);
+
+        let size = *self.game_view.project_size.get_or_insert_with(|| {
+            self.startup_project
+                .as_ref()
+                .ok()
+                .and_then(|project| project.observe().ok())
+                .and_then(|observed| observed.player_window().ok().map(|p| p.effective_size()))
+                .unwrap_or(DEFAULT_WINDOW_SIZE)
+        });
+
+        let controls = self.game_view_options(ui, rect, size, blocked);
+        let dpi = ctx.pixels_per_point();
+        let output = aspect_rect(rect, dpi, self.workspace.prefs.game_aspect.ratio(size));
+        ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+        let revision = self.session.revision();
+        if frame.is_none()
+            && self
+                .game_view
+                .preview
+                .as_ref()
+                .is_none_or(|(seen, _)| *seen != revision)
+        {
+            self.game_view.preview = Some((
+                revision,
+                ComponentDrawPlan::build_initial_frame(self.session.scene(), revision),
+            ));
+        }
+        let draw = frame
+            .as_ref()
+            .and_then(|frame| frame.draw_frame.as_ref())
+            .or_else(|| {
+                self.game_view
+                    .preview
+                    .as_ref()
+                    .filter(|_| frame.is_none())
+                    .and_then(|(_, result)| result.as_ref().ok())
+            });
+        let camera = draw.and_then(SceneDrawFrame::transform_camera);
+        let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
+        let valid = draw.is_some_and(has_game_camera) && content.is_positive();
+        self.game_view.navigation.focusable = playing;
+        let mut viewport_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("game-image")
+                .max_rect(output),
+        );
+        viewport_ui.set_clip_rect(ui.clip_rect().intersect(output));
+        // With no camera, retain the Game surface so a keyboard-only game can
+        // still receive its input lease and the empty-state action can overlay it.
+        let scene = draw.map(SceneDrawFrame::scene);
+        let fallback;
+        let scene = match scene {
+            Some(scene) => scene,
+            None => {
+                fallback = Scene::empty(self.session.scene().id.clone());
+                &fallback
+            }
+        };
+        let mut surface = rot_render::allocate_viewport(
+            &mut viewport_ui,
+            scene,
+            &[],
+            &mut self.game_view.navigation,
+        );
+        let mut hud_owns = false;
+        let mut keep_game_keyboard = false;
+        if let Some(frame) = frame.as_ref().filter(|_| valid) {
+            let (hud_input, error) = hud_interaction::interact(
+                &mut viewport_ui,
+                hud_interaction::HudViewport {
+                    rect: content,
+                    frame: Some(frame),
+                    authoring: &frame.authoring,
+                    scope: egui::Id::unique((
+                        "component_game_hud",
+                        frame.key.reset_epoch,
+                        &frame.scene.id,
+                    )),
+                    game_focus: self.runtime.game_keyboard_focus(),
+                },
+                &mut self.hud_cache,
+                &mut self.hud_controls,
+                &mut self.runtime,
+                blocked,
+            );
+            hud_owns = hud_input.pointer_owned || hud_input.keyboard_owned;
+            keep_game_keyboard = hud_input.keep_game_keyboard;
+            if let Some(error) = error {
+                self.error = Some(error);
+            }
+        }
+        surface.input_owned = hud_owns;
+        surface.set_stats_anchor(egui::pos2(
+            content.left() + SPACE_S,
+            (controls.bottom() + SPACE_XS).max(content.top() + SPACE_S),
+        ));
+
+        let response = surface.response.clone();
+        let interaction = draw.filter(|_| valid).map(|draw| {
+            rot_render::render_viewport_draw_frame(
+                &mut viewport_ui,
+                draw,
+                &[],
+                &self.meshes,
+                &self.textures,
+                &mut self.game_view.navigation,
+                surface,
+            )
+        });
+        let control_gesture = ctx.input(|input| {
+            (input.pointer.any_pressed() || input.pointer.any_released())
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pointer| controls.contains(pointer))
+        });
+        let runtime_blocked = blocked || control_gesture || hud_owns && !keep_game_keyboard;
+        if control_gesture || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.focus_game_requested = false;
+        }
+        let mouse = frame
+            .as_ref()
+            .is_some_and(|frame| rot_scene::input::has_primary_mouse(&frame.authoring.actions));
+        let has_actions = frame
+            .as_ref()
+            .is_some_and(|frame| !frame.authoring.actions.is_empty());
+        let click = playing
+            && !hud_owns
+            && response.clicked()
+            && response
+                .interact_pointer_pos()
+                .is_some_and(|pointer| content.contains(pointer));
+        let requested = self.focus_game_requested && playing && frame.is_some() && !runtime_blocked;
+        if keep_game_keyboard || requested || click {
+            response.request_focus();
+        }
+        self.runtime
+            .input_control_click(&ctx, runtime_blocked, has_actions, click || requested);
+        self.runtime.input_finish(
+            &ctx,
+            &response,
+            runtime_blocked,
+            (playing && mouse && !hud_owns).then_some(content),
+        );
+        if requested && (!has_actions || self.runtime.input_owned()) {
+            self.focus_game_requested = false;
+        }
+
+        if valid {
+            if let Some(frame) = &frame {
+                self.paint_game_hud(&viewport_ui, content, frame);
+            } else if let Some((hud, rows)) = self
+                .preview
+                .as_ref()
+                .ok()
+                .and_then(|preview| preview.static_hud())
+            {
+                rot_app::hud::paint_hud(
+                    &viewport_ui.painter().with_clip_rect(content),
+                    content,
+                    hud,
+                    rows,
+                    rot_app::hud::HudPresentationMode::Committed,
+                );
+            }
+        } else {
+            self.game_empty_state(ui, rect, blocked);
+        }
+        self.runtime.paint_play_border(ui, rect);
+
+        #[cfg(unix)]
+        return interaction.map(|view| {
+            self.capture_viewport(
+                ui,
+                frame.as_ref(),
+                &view,
+                capture::CaptureCamera::Game {
+                    rect,
+                    content,
+                    camera,
+                },
+            )
+        });
+        #[cfg(not(unix))]
+        interaction.map(|_| ())
+    }
+
+    fn game_view_options(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        size: PlayerWindowSize,
+        blocked: bool,
+    ) -> egui::Rect {
+        let layer = egui::LayerId::new(ui.layer_id().order, ui.scope_id().with("game-options"));
+        ui.ctx().set_sublayer(ui.layer_id(), layer);
+        let start = rect.min + egui::vec2(SPACE_S, SPACE_S);
+        let mut overlay = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("game-options")
+                .layer_id(layer)
+                .max_rect(egui::Rect::from_min_max(start, rect.max)),
+        );
+        if blocked {
+            overlay.disable();
+        }
+        let prefs = &mut self.workspace.prefs;
+        let before = (prefs.game_aspect, prefs.maximize_on_play);
+        let response = egui::Frame::new()
+            .fill(overlay.visuals().extreme_bg_color)
+            .corner_radius(crate::ui_kit::tokens::RADIUS_CONTROL)
+            .inner_margin(SPACE_XS)
+            .show(&mut overlay, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let aspect = egui::ComboBox::from_id_salt("game-aspect")
+                        .selected_text(prefs.game_aspect.label(size))
+                        .width(54.0)
+                        .show_ui(ui, |ui| {
+                            for aspect in GameAspect::ALL {
+                                ui.selectable_value(
+                                    &mut prefs.game_aspect,
+                                    aspect,
+                                    aspect.label(size),
+                                );
+                            }
+                        })
+                        .response
+                        .on_hover_text(Text::GameAspect.plain());
+                    editor_theme::paint_focus_ring(ui, &aspect);
+                    for (value, label, hint) in [
+                        (
+                            &mut self.game_view.navigation.show_stats,
+                            Text::GameStats,
+                            Text::GameStatsHint,
+                        ),
+                        (
+                            &mut prefs.maximize_on_play,
+                            Text::MaximizeOnPlay,
+                            Text::MaximizeOnPlayHint,
+                        ),
+                    ] {
+                        let control = ui
+                            .add(
+                                egui::Button::selectable(*value, label.plain())
+                                    .min_size(egui::vec2(CONTROL_HEIGHT, CONTROL_HEIGHT)),
+                            )
+                            .on_hover_text(hint.plain());
+                        editor_theme::paint_focus_ring(ui, &control);
+                        if control.clicked() {
+                            *value = !*value;
+                        }
+                    }
+                });
+            })
+            .response;
+        if before != (prefs.game_aspect, prefs.maximize_on_play) {
+            self.workspace.changed();
+            self.workspace.flush();
+        }
+        response.rect
+    }
+
+    fn paint_game_hud(
+        &mut self,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        frame: &crate::behavior_worker::Frame,
+    ) {
+        let hud = &frame.authoring.hud;
+        let mode = if self.runtime.stale {
+            rot_app::hud::HudPresentationMode::Stale
+        } else {
+            rot_app::hud::HudPresentationMode::Committed
+        };
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        if let Some(prepared) = self.hud_controls.prepared.take() {
+            rot_app::hud::paint_prepared_hud(&painter, &prepared);
+        } else if hud.enabled {
+            let rows = self
+                .hud_cache
+                .prepare(hud, &frame.authoring, |binding, field| {
+                    frame.state.binding(binding)?.get(field)
+                });
+            rot_app::hud::paint_hud(&painter, rect, hud, rows, mode);
+        }
+    }
+
+    fn game_empty_state(&mut self, ui: &mut egui::Ui, rect: egui::Rect, blocked: bool) {
+        let layer = egui::LayerId::new(ui.layer_id().order, ui.scope_id().with("game-empty"));
+        ui.ctx().set_sublayer(ui.layer_id(), layer);
+        let create = !self.runtime.in_play_mode();
+        let label = Text::NoActiveGameCamera.plain();
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let title =
+            ui.fonts_mut(|fonts| fonts.layout_no_wrap(label.into(), font, egui::Color32::WHITE));
+        let height = title.size().y
+            + if create {
+                SPACE_S + CONTROL_HEIGHT
+            } else {
+                0.0
+            };
+        let top = rect.center().y - height / 2.0;
+        let title_pos = egui::pos2(rect.center().x - title.size().x / 2.0, top);
+        let mut empty = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("game-empty")
+                .layer_id(layer)
+                .max_rect(rect),
+        );
+        let heading = egui::Label::new(egui::RichText::new(label).color(egui::Color32::WHITE));
+        empty.put(egui::Rect::from_min_size(title_pos, title.size()), heading);
+        if create {
+            let button_top = top + title.size().y + SPACE_S;
+            let button_rect = egui::Rect::from_center_size(
+                egui::pos2(rect.center().x, button_top + CONTROL_HEIGHT / 2.0),
+                egui::vec2(title.size().x, CONTROL_HEIGHT),
+            );
+            let button = empty
+                .add_enabled_ui(!blocked, |ui| {
+                    ui.put(
+                        button_rect,
+                        egui::Button::new(Text::CreateGameCamera.plain()),
+                    )
+                })
+                .inner
+                .on_hover_text(Text::CreateGameCameraHint.plain());
+            editor_theme::paint_focus_ring(&empty, &button);
+            if button.clicked() && self.apply() {
+                let result = self.create_game_camera(
+                    self.session.revision(),
+                    rot_scene::component_scene::CameraView::transform_perspective(45.0),
+                    Transform::default(),
+                );
+                self.error = result.err().map(|error| error.to_string());
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_aspect_survives_workspace_restart_and_letterboxes() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = directory.path().join("editor.json");
+        let mut workspace = Workspace::at_for_test(state.clone());
+        assert_eq!(workspace.prefs.game_aspect, GameAspect::Free);
+        workspace.prefs.game_aspect = GameAspect::Ratio16x9;
+        workspace.changed();
+        workspace.flush();
+        drop(workspace);
+
+        let reopened = Workspace::at_for_test(state);
+        let aspect = reopened.prefs.game_aspect;
+        assert_eq!(aspect, GameAspect::Ratio16x9);
+        let pane = egui::Rect::from_min_size(egui::pos2(17.0, 59.0), egui::vec2(640.0, 480.0));
+        let content = aspect_rect(pane, 1.0, aspect.ratio(DEFAULT_WINDOW_SIZE));
+        assert_eq!(content.size(), egui::vec2(640.0, 360.0));
+        assert_eq!(content.center(), pane.center());
+    }
+}

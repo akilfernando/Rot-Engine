@@ -230,6 +230,7 @@ impl ComponentWorkspace {
             },
         )?;
         self.player_settings = None;
+        self.game_view.project_size = None;
         self.startup_settings = None;
         if let Some(edit) = material_published {
             self.accept_material_history(edit);

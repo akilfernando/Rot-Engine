@@ -228,6 +228,30 @@ fn tile_of(tree: &Tree<Pane>, pane: Pane) -> Option<TileId> {
     tree.tiles.find_pane(&pane)
 }
 
+fn active_view(tree: &Tree<Pane>) -> Pane {
+    if tile_of(tree, Pane::Game).is_some_and(|id| tree.active_tiles().contains(&id)) {
+        Pane::Game
+    } else {
+        Pane::Scene
+    }
+}
+
+fn activate_view(tree: &mut Tree<Pane>, pane: Pane) {
+    if let Some(tile) = tile_of(tree, pane) {
+        tree.make_active(|id, _| id == tile);
+    }
+}
+
+fn maximized_game_tree() -> Tree<Pane> {
+    let mut tiles = Tiles::default();
+    let scene = tiles.insert_pane(Pane::Scene);
+    let game = tiles.insert_pane(Pane::Game);
+    let root = tiles.insert_tab_tile(vec![scene, game]);
+    let mut tree = Tree::new(egui::Id::unique("rot_maximized_game"), root, tiles);
+    activate_view(&mut tree, Pane::Game);
+    tree
+}
+
 /// Frame-wide state the panels need, gathered at the top of `show_workspace`.
 #[derive(Clone, Copy)]
 pub(super) struct PaneEnv {
@@ -243,6 +267,7 @@ struct Dock<'a> {
     editor: &'a mut ComponentWorkspace,
     env: PaneEnv,
     draw_viewport: bool,
+    maximized: bool,
 }
 
 impl egui_tiles::Behavior<Pane> for Dock<'_> {
@@ -282,15 +307,14 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         match pane {
             Pane::Scene | Pane::Game => {
                 if self.draw_viewport {
-                    // One render surface: both tabs show it.
-                    editor.painted_viewport = editor.viewport(
-                        ui,
-                        *pane == Pane::Scene,
-                        env.blocked
-                            || env.asset_dialog
-                            || editor.project_settings.is_some()
-                            || editor.dock_dragging,
-                    );
+                    let blocked = env.blocked
+                        || env.asset_dialog
+                        || editor.project_settings.is_some()
+                        || editor.dock_dragging;
+                    editor.painted_viewport = match pane {
+                        Pane::Game => editor.game_viewport(ui, blocked),
+                        _ => editor.viewport(ui, blocked),
+                    };
                 }
             }
             Pane::Hierarchy => {
@@ -342,7 +366,9 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
     }
 
     fn on_edit(&mut self, _edit_action: egui_tiles::EditAction) {
-        self.editor.dock_dirty = true;
+        if !self.maximized {
+            self.editor.dock_dirty = true;
+        }
     }
 
     fn tab_bar_height(&self, _style: &egui::Style) -> f32 {
@@ -416,6 +442,7 @@ impl ComponentWorkspace {
     ) -> Option<PaintedViewport> {
         self.ensure_dock();
         self.follow_window_width(ui.ctx().content_rect().width());
+        self.update_play_view();
         // Commands that need Assets ask for its tab here.
         if std::mem::take(&mut self.asset_browser.open) {
             self.show_pane(Pane::Assets, false);
@@ -426,21 +453,37 @@ impl ComponentWorkspace {
         }
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewport = None;
+        let maximized = self.game_should_maximize(&tree);
+        let mut game_tree = maximized.then(|| {
+            self.game_view
+                .maximized
+                .take()
+                .unwrap_or_else(maximized_game_tree)
+        });
         // No margin, but keep the theme's surface behind every pane: an
         // unfilled frame shows the window clear colour instead.
         let surface = ui.visuals().panel_fill;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(surface))
             .show(ui, |ui| {
-                tree.ui(
+                game_tree.as_mut().unwrap_or(&mut tree).ui(
                     &mut Dock {
                         editor: self,
                         env,
                         draw_viewport,
+                        maximized,
                     },
                     ui,
                 );
             });
+        if let Some(mut game_tree) = game_tree {
+            if active_view(&game_tree) == Pane::Scene {
+                activate_view(&mut tree, Pane::Scene);
+                activate_view(&mut game_tree, Pane::Game);
+                ui.ctx().request_repaint();
+            }
+            self.game_view.maximized = Some(game_tree);
+        }
         self.dock = Some(tree);
         if !self.closing_tabs.is_empty() {
             ui.ctx().request_repaint();
@@ -449,6 +492,23 @@ impl ComponentWorkspace {
             self.flush_layout();
         }
         self.painted_viewport.take()
+    }
+
+    fn update_play_view(&mut self) {
+        let in_play = self.runtime.in_play_mode();
+        let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
+        let tree = self.dock.as_mut().unwrap();
+        if in_play && !was_in_play && self.workspace.prefs.switch_to_game_on_play {
+            self.game_view.before_play = Some(active_view(tree));
+            activate_view(tree, Pane::Game);
+            self.focus_game_requested = true;
+        } else if !in_play && was_in_play {
+            if let Some(pane) = self.game_view.before_play.take() {
+                activate_view(tree, pane);
+                self.dock_dirty = true;
+            }
+            self.focus_game_requested = false;
+        }
     }
 
     /// Load the saved layouts once.
@@ -478,9 +538,16 @@ impl ComponentWorkspace {
         if kind == self.active_layout {
             return;
         }
+        let play_view = self
+            .runtime
+            .in_play_mode()
+            .then(|| active_view(self.dock.as_ref().unwrap()));
         std::mem::swap(&mut self.dock, &mut self.other_dock);
         if self.dock.is_none() {
             self.dock = Some(kind.tree());
+        }
+        if let Some(pane) = play_view {
+            activate_view(self.dock.as_mut().unwrap(), pane);
         }
         self.active_layout = kind;
         self.dock_dirty = true;
@@ -502,6 +569,18 @@ impl ComponentWorkspace {
                 });
             }
         }
+    }
+
+    fn game_should_maximize(&self, tree: &Tree<Pane>) -> bool {
+        self.runtime.in_play_mode()
+            && self.workspace.prefs.maximize_on_play
+            && active_view(tree) == Pane::Game
+    }
+
+    pub(super) fn game_view_active(&self) -> bool {
+        self.dock
+            .as_ref()
+            .is_some_and(|tree| active_view(tree) == Pane::Game)
     }
 
     pub(super) fn pane_visible(&mut self, pane: Pane) -> bool {
@@ -569,6 +648,16 @@ impl ComponentWorkspace {
             .other_dock
             .clone()
             .unwrap_or_else(|| self.active_layout.other().tree());
+        // Play tab changes are transient. Persist the pre-Play choice if
+        // another dock is edited before Stop.
+        let mut saved_active;
+        let active = if let Some(pane) = self.game_view.before_play {
+            saved_active = active.clone();
+            activate_view(&mut saved_active, pane);
+            &saved_active
+        } else {
+            active
+        };
         let (default, side_by_side) = match self.active_layout {
             LayoutKind::Default => (active, &other),
             LayoutKind::SideBySide => (&other, active),
@@ -587,6 +676,11 @@ impl ComponentWorkspace {
     pub(super) fn cycle_panel(&mut self, ctx: &egui::Context, forward: bool) {
         let Some(tree) = &self.dock else {
             return;
+        };
+        let tree = if self.game_should_maximize(tree) {
+            self.game_view.maximized.as_ref().unwrap_or(tree)
+        } else {
+            tree
         };
         let mut docks: Vec<(egui::Rect, Pane)> = tree
             .tiles
@@ -1642,6 +1736,69 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn play_switches_to_game_and_restores_the_previous_view_on_stop() {
+        use rot_scene::input::{ActionDefinition, ActionKind, InputKey};
+
+        let mut rig = Rig::new();
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.actions.insert(
+            "jump".into(),
+            ActionDefinition {
+                label: None,
+                kind: ActionKind::Button {
+                    keys: vec![InputKey::Space],
+                    primary_mouse: false,
+                },
+            },
+        );
+        let mut editor = rig.editor_with(scene);
+        editor.workspace.prefs.maximize_on_play = true;
+        rig.frame(&mut editor, vec![]);
+        let full_layout_scene = pane_rect(&editor, Pane::Scene);
+        let wait = |rig: &mut Rig,
+                    editor: &mut ComponentWorkspace,
+                    predicate: fn(&ComponentWorkspace) -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                rig.frame(editor, vec![]);
+                if predicate(editor) {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{}",
+                    editor.runtime.status
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+
+        editor.command(Action::Play);
+        wait(&mut rig, &mut editor, |editor| {
+            editor.runtime.is_playing() && editor.runtime.game_keyboard_focus().is_some()
+        });
+        assert_eq!(active_view(editor.dock.as_ref().unwrap()), Pane::Game);
+        let tree = editor.game_view.maximized.as_ref().unwrap();
+        let game_rect = tree.tiles.rect(tile_of(tree, Pane::Game).unwrap()).unwrap();
+        assert!(game_rect.width() > full_layout_scene.width());
+        assert!(game_rect.height() > full_layout_scene.height());
+
+        editor.command(Action::Play);
+        wait(&mut rig, &mut editor, |editor| {
+            !editor.runtime.in_play_mode()
+        });
+        assert_eq!(active_view(editor.dock.as_ref().unwrap()), Pane::Scene);
+        assert_eq!(pane_rect(&editor, Pane::Scene), full_layout_scene);
+        assert!(editor.runtime.game_keyboard_focus().is_none());
+
+        editor.workspace.prefs.switch_to_game_on_play = false;
+        editor.command(Action::Play);
+        wait(&mut rig, &mut editor, |editor| editor.runtime.is_playing());
+        assert_eq!(active_view(editor.dock.as_ref().unwrap()), Pane::Scene);
+        assert!(editor.runtime.game_keyboard_focus().is_none());
     }
 
     /// A pointer drag on the Console tab, released over the Inspector's dock,

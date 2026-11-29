@@ -31,6 +31,8 @@ use std::path::PathBuf;
 
 #[path = "component_camera.rs"]
 pub(super) mod component_camera;
+#[path = "component_game.rs"]
+mod component_game;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -465,6 +467,7 @@ pub(super) struct ComponentWorkspace {
     /// Objects copied by Copy or Cut. The operating system clipboard is not used.
     object_clip: Option<rot_scene::component_scene::ObjectClip>,
     focus_game_requested: bool,
+    game_view: component_game::GameView,
     about_requested: bool,
     url_request: Option<&'static str>,
     pub(super) recovery_requested: bool,
@@ -699,6 +702,7 @@ impl ComponentWorkspace {
             hub_requested: false,
             object_clip: None,
             focus_game_requested: false,
+            game_view: Default::default(),
             about_requested: false,
             url_request: None,
             recovery_requested: false,
@@ -737,11 +741,13 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn set_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
+        self.game_view.navigation.metrics = metrics.clone();
         self.navigation.metrics = metrics;
     }
 
     pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
         self.navigation.frame_cpu_seconds = seconds;
+        self.game_view.navigation.frame_cpu_seconds = seconds;
     }
 
     fn observe_runtime(&mut self) {
@@ -2820,12 +2826,7 @@ impl ComponentWorkspace {
         Ok(camera)
     }
 
-    fn viewport(
-        &mut self,
-        ui: &mut egui::Ui,
-        scene_view: bool,
-        blocked: bool,
-    ) -> Option<PaintedViewport> {
+    fn viewport(&mut self, ui: &mut egui::Ui, blocked: bool) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
         let scene = if let Some(frame) = &frame {
@@ -2839,24 +2840,17 @@ impl ComponentWorkspace {
                 }
             }
         };
-        let selection: Vec<_> = if frame.is_none() {
-            self.selection.iter().map(String::as_str).collect()
-        } else {
-            Vec::new()
-        };
-        let playing = frame.is_some() && self.runtime.is_playing();
-        self.camera_authoring
-            .begin_frame(frame.is_some(), &mut self.navigation);
-        self.navigation.player_view = frame
-            .as_ref()
-            .is_some_and(|frame| frame.transform_camera().is_some() || scene.player_view.is_some());
+        let selection: Vec<_> = self.selection.iter().map(String::as_str).collect();
+        let editing = frame.is_none() && !self.runtime.in_play_mode();
+        self.camera_authoring.begin_frame(editing);
+        self.navigation.collider_overlay_available = true;
+        self.focus_game_requested = false;
+        if self.runtime.input_owned() {
+            self.runtime.release_input(&ctx);
+        }
         self.navigation.capture_camera_label =
             (!self.runtime.in_play_mode()).then_some(Text::SetGameCameraFromView.plain());
-        self.navigation.focusable = playing && !self.session.scene().actions.is_empty();
-        self.navigation.enabled =
-            !blocked && !self.runtime.input_owned() && !self.viewport_edit_active();
-        self.navigation.show_editor_grid = frame.is_none();
-        self.navigation.collider_overlay_available = scene_view;
+        self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
         let mut surface = rot_render::allocate_viewport_with_menus(
@@ -2880,36 +2874,7 @@ impl ComponentWorkspace {
         );
         let rect = surface.rect;
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
-        let mut hud_owns = false;
-        let mut keep_game_keyboard = false;
-        if let Some(frame) = frame.as_ref() {
-            let game_focus = self.runtime.game_keyboard_focus();
-            let (hud_input, error) = hud_interaction::interact(
-                ui,
-                hud_interaction::HudViewport {
-                    rect,
-                    frame: Some(frame),
-                    authoring: &frame.authoring,
-                    scope: egui::Id::unique((
-                        "component_game_hud",
-                        frame.key.reset_epoch,
-                        &frame.scene.id,
-                    )),
-                    game_focus,
-                },
-                &mut self.hud_cache,
-                &mut self.hud_controls,
-                &mut self.runtime,
-                blocked,
-            );
-            hud_owns = hud_input.pointer_owned || hud_input.keyboard_owned;
-            keep_game_keyboard = hud_input.keep_game_keyboard;
-            if let Some(error) = error {
-                self.error = Some(error);
-            }
-        }
-        surface.input_owned = hud_owns || self.viewport_edit_active();
-        surface.set_transform_camera(frame.as_ref().and_then(|frame| frame.transform_camera()));
+        surface.input_owned = self.viewport_edit_active();
         let preview = if frame.is_some() {
             None
         } else {
@@ -2984,13 +2949,10 @@ impl ComponentWorkspace {
             || self.palette.is_some()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
-        if scene_view {
-            self.draw_collider_outlines(ui, &interaction, frame.as_ref());
-        }
-        let moving = frame.is_none()
-            && (self.draw_collider_tool(ui, &interaction, edit_blocked)
-                || self.draw_transform_tool(ui, &interaction, edit_blocked));
-        if frame.is_none() && !moving && !ctx.will_discard() {
+        self.draw_collider_outlines(ui, &interaction, frame.as_ref());
+        let moving = (frame.is_none() && self.draw_collider_tool(ui, &interaction, edit_blocked))
+            || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
+        if editing && !moving && !ctx.will_discard() {
             self.camera_authoring
                 .submit_scene_view(self.navigation.camera, &interaction);
         }
@@ -2998,61 +2960,20 @@ impl ComponentWorkspace {
             self.begin_camera_capture();
         }
         #[cfg(unix)]
-        let painted = (!moving).then(|| self.capture_viewport(ui, frame.as_ref(), &interaction));
+        let painted = (!moving).then(|| {
+            self.capture_viewport(
+                ui,
+                frame.as_ref(),
+                &interaction,
+                capture::CaptureCamera::Scene(self.navigation.camera),
+            )
+        });
         #[cfg(not(unix))]
         let painted = (!moving).then_some(());
-        let primary_content = frame
-            .as_ref()
-            .filter(|frame| {
-                playing
-                    && interaction.fit_error.is_none()
-                    && rot_scene::input::has_primary_mouse(&frame.authoring.actions)
-            })
-            .map(|_| interaction.player_content.unwrap_or(interaction.rect));
-        let claim_click = playing
-            && interaction.response.clicked()
-            && primary_content.is_none_or(|rect| {
-                interaction
-                    .response
-                    .interact_pointer_pos()
-                    .is_some_and(|position| rect.contains(position))
-            });
-        if keep_game_keyboard {
-            interaction.response.request_focus();
-        }
-        self.runtime.input_control_click(
-            &ctx,
-            blocked || hud_owns && !keep_game_keyboard,
-            frame
-                .as_ref()
-                .is_some_and(|frame| !frame.authoring.actions.is_empty()),
-            (claim_click && !hud_owns) || std::mem::take(&mut self.focus_game_requested),
-        );
-        self.runtime.input_finish(
-            &ctx,
-            &interaction.response,
-            blocked || hud_owns && !keep_game_keyboard,
-            primary_content.filter(|_| !hud_owns),
-        );
-        if let Some(frame) = &frame {
-            let hud = &frame.authoring.hud;
-            let mode = if self.runtime.stale {
-                rot_app::hud::HudPresentationMode::Stale
-            } else {
-                rot_app::hud::HudPresentationMode::Committed
-            };
-            if let Some(prepared) = self.hud_controls.prepared.take() {
-                rot_app::hud::paint_prepared_hud(ui.painter(), &prepared);
-            } else if hud.enabled {
-                let rows = self
-                    .hud_cache
-                    .prepare(hud, &frame.authoring, |binding, field| {
-                        frame.state.binding(binding)?.get(field)
-                    });
-                rot_app::hud::paint_hud(ui.painter(), rect, hud, rows, mode);
-            }
-        } else if !blocked && !moving {
-            if let Some(asset) = AssetDrag::released(ui, &interaction.response) {
+        if !blocked && !moving {
+            if let Some(asset) =
+                AssetDrag::released(ui, &interaction.response).filter(|_| frame.is_none())
+            {
                 self.place_asset(&asset, None);
             } else if let Some(ids) = interaction.box_selection {
                 self.select_from_panel(&ctx, DeferredSelection::Objects(ids));
