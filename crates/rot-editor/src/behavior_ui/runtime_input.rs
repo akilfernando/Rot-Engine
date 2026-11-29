@@ -2,7 +2,7 @@
 use super::*;
 use crate::behavior_worker::{InputLease, InputMeta, InputOrigin};
 use crate::strings::Text;
-use rot_scene::input::{ActionKind, ActionValue, InputKey};
+use rot_scene::input::{ActionKind, ActionValue, CursorSettings, NativeInputFrame};
 
 fn focus_lost(focused: bool, events: &[egui::Event]) -> bool {
     !focused
@@ -20,6 +20,9 @@ pub(super) struct InputControl {
     activation_frame: Option<u64>,
     last_button_frame: Option<u64>,
     last_frame: Option<u64>,
+    last_escape_frame: Option<u64>,
+    raw_escape: bool,
+    pending_mouse: Option<NativeInputFrame>,
     release_pointer_gesture: bool,
     help_open: bool,
     help_focus: bool,
@@ -37,11 +40,46 @@ impl RuntimeUi {
             .and(self.input_control.surface.map(|(id, _)| id))
     }
 
-    pub(crate) fn input_raw_focus(&mut self, ctx: &egui::Context, raw: &egui::RawInput) {
+    pub(crate) fn input_raw_focus(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.input_control.native.isolate_grabbed_pointer(raw);
+        self.input_control.raw_escape = (self.input_owned()
+            || self.input_control.native.cursor_settings() != CursorSettings::default())
+            && rot_app::escape_pressed(&raw.events);
+        if self.input_control.raw_escape {
+            self.release_input(ctx);
+        }
         if focus_lost(raw.focused, &raw.events) {
             self.cancel_native_hud_activation();
             self.release_input(ctx);
             self.cancel_control_focus();
+        }
+    }
+
+    pub(crate) fn attach_input_window(&mut self, frame: &eframe::Frame, ctx: &egui::Context) {
+        self.input_control.native.attach_window(frame, ctx);
+    }
+
+    pub(crate) fn input_cursor_locked(&self) -> bool {
+        self.input_control.native.locked()
+    }
+
+    /// Escape releases the OS grab and restores visibility before editor
+    /// shortcuts, modals, HUD actions or a same-frame control claim can run.
+    pub(crate) fn input_escape(&mut self, ctx: &egui::Context) {
+        let cursor_active =
+            self.input_control.native.cursor_settings() != CursorSettings::default();
+        if (std::mem::take(&mut self.input_control.raw_escape)
+            || self.input_owned()
+            || cursor_active)
+            && ctx.input(|input| rot_app::escape_pressed(&input.events))
+        {
+            self.release_input(ctx);
+            self.input_control.last_escape_frame = Some(ctx.cumulative_frame_nr());
+            ctx.input_mut(|input| {
+                input
+                    .events
+                    .retain(|event| !rot_app::escape_pressed(std::slice::from_ref(event)));
+            });
         }
     }
 
@@ -53,6 +91,7 @@ impl RuntimeUi {
     }
     fn revoke_input_control(&mut self) {
         self.input_control.native.clear();
+        self.input_control.pending_mouse = None;
         if self.input_control.lease.take().is_some() || self.input_control.intent.take().is_some() {
             self.input_control.intent = None;
             if let Some(worker) = &self.worker {
@@ -63,20 +102,21 @@ impl RuntimeUi {
     // Called before editor shortcuts. Cancellation precedes publication; the
     // independent VM may finish a previously admitted immutable tick.
     pub(crate) fn input_begin(&mut self, ctx: &egui::Context, blocked: bool) {
+        self.input_escape(ctx);
         if !self.input_owned() {
             return;
         }
         let frame = ctx.cumulative_frame_nr();
-        let outside_pointer = ctx.input(|input| {
-            (input.pointer.any_pressed() || input.pointer.any_click())
-                && !self.input_control.native.preserves_release(&input.events)
-                && input.pointer.interact_pos().is_none_or(|position| {
-                    self.input_control
-                        .surface
-                        .is_none_or(|(_, rect)| !rect.contains(position))
-                })
-        });
-        let modifier = |value: egui::Modifiers| value.ctrl || value.alt || value.mac_cmd;
+        let outside_pointer = !self.input_control.native.locked()
+            && ctx.input(|input| {
+                (input.pointer.any_pressed() || input.pointer.any_click())
+                    && !self.input_control.native.preserves_release(&input.events)
+                    && input.pointer.interact_pos().is_none_or(|position| {
+                        self.input_control
+                            .surface
+                            .is_none_or(|(_, rect)| !rect.contains(position))
+                    })
+            });
         let cancel = blocked
             || !self.ready
             || !self.visible
@@ -85,22 +125,14 @@ impl RuntimeUi {
             || ctx.input(|input| focus_lost(input.focused, &input.events))
             || self.debug_snapshot().is_some()
             || ctx.input(|input| {
-                modifier(input.modifiers)
-                    || input.events.iter().any(|event| match event {
-                        egui::Event::Key { modifiers, .. }
-                        | egui::Event::ModifiersChanged(modifiers) => modifier(*modifiers),
-                        _ => false,
-                    })
+                rot_app::conflicting_modifiers(
+                    self.frame.as_ref().map(|f| &f.authoring.actions),
+                    input,
+                )
             })
             || egui::Popup::is_any_open(ctx)
-            || ctx.input(|input| {
-                input.pointer.button_down(egui::PointerButton::Secondary)
-                    || input.pointer.button_down(egui::PointerButton::Middle)
-                    || (self.input_control.activation_frame != Some(frame) && outside_pointer)
-            });
-        let escape =
-            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if cancel || escape {
+            || (self.input_control.activation_frame != Some(frame) && outside_pointer);
+        if cancel {
             if outside_pointer {
                 self.input_control.release_pointer_gesture = true;
             }
@@ -148,6 +180,8 @@ impl RuntimeUi {
             && (enabled || owned)
             && !ctx.input(|input| focus_lost(input.focused, &input.events))
             && self.input_control.last_button_frame != Some(ui.cumulative_frame_nr())
+            && self.input_control.last_escape_frame != Some(ui.cumulative_frame_nr())
+            && !ctx.input(|input| rot_app::escape_pressed(&input.events))
         {
             self.input_control.last_button_frame = Some(ui.cumulative_frame_nr());
             if owned || release_gesture {
@@ -422,7 +456,7 @@ impl RuntimeUi {
         ctx: &egui::Context,
         response: &egui::Response,
         blocked: bool,
-        primary_content: Option<egui::Rect>,
+        game_content: Option<egui::Rect>,
     ) {
         self.input_control.surface = Some((response.id, response.rect));
         if !self.input_owned() {
@@ -511,45 +545,67 @@ impl RuntimeUi {
             return;
         }
         self.input_control.last_frame = Some(frame);
-        let events = ctx.input(|input| {
-            self.input_control
-                .native
-                .events(&input.events, primary_content)
-        });
-        if events.len() > 256 {
+        let previous_position = self.input_control.native.mouse_position();
+        let pending_mouse = self.input_control.pending_mouse.take();
+        let mut events = self.input_control.native.frame(ctx, game_content);
+        let changed = pending_mouse.is_some()
+            || previous_position != events.position
+            || !events.transitions.is_empty()
+            || events.motion != [0.0; 2]
+            || events.scroll != 0.0;
+        if let Some(pending) = pending_mouse {
+            events.motion[0] += pending.motion[0];
+            events.motion[1] += pending.motion[1];
+            events.scroll += pending.scroll;
+        }
+        if events.transitions.len() > 256 {
             self.release_input(ctx);
             self.status = Text::RuntimeInputKeyboardInputOverflowClick.plain().into();
             return;
         }
-        let (Some(worker), Some(lease)) = (&self.worker, self.input_control.lease) else {
+        let (Some(worker), Some(mut lease)) = (&self.worker, self.input_control.lease) else {
             return;
         };
         // A fresh metadata read detects debug/Reset revocation even in an eventless
         // UI frame. A failed event publication must never leave held state armed.
         let meta = match worker.current_input_meta(lease.key) {
-            Err(crate::behavior_worker::InputError::Busy) if events.is_empty() => return,
+            Err(crate::behavior_worker::InputError::Busy) if events.transitions.is_empty() => {
+                self.input_control.pending_mouse = changed.then_some(events);
+                return;
+            }
             result => result,
         };
         let result = meta.map_err(|error| format!("{error:?}")).and_then(|meta| {
             if meta.epoch != lease.epoch || !meta.enabled || !meta.claimed {
                 return Err("Scene controls were suspended.".into());
             }
-            let mut lease = lease;
             lease.map_identity = meta.map_identity;
-            for (key, pressed) in events {
-                let mut result = worker.publish_physical_event(lease, key, pressed);
+            if changed {
+                let mut result = worker.publish_native_frame(lease, &events);
                 if result == Err(crate::behavior_worker::InputError::StaleMap) {
                     let current = worker
                         .current_input_meta(lease.key)
                         .map_err(|error| format!("{error:?}"))?;
                     if current.epoch == lease.epoch && current.enabled && current.claimed {
                         lease.map_identity = current.map_identity;
-                        result = worker.publish_physical_event(lease, key, pressed);
+                        result = worker.publish_native_frame(lease, &events);
                     }
+                }
+                if result == Err(crate::behavior_worker::InputError::Busy)
+                    && events.transitions.is_empty()
+                {
+                    self.input_control.pending_mouse = Some(events);
+                    return Ok(());
                 }
                 result.map_err(|error| format!("{error:?}"))?;
             }
             self.input_control.lease = Some(lease);
+            self.input_control.native.apply_cursor(
+                self.frame
+                    .as_ref()
+                    .filter(|frame| frame.key == lease.key)
+                    .map_or_else(CursorSettings::default, |frame| frame.cursor),
+            );
             Ok(())
         });
         if let Err(error) = result {
@@ -560,36 +616,87 @@ impl RuntimeUi {
 }
 
 fn action_hint(kind: &ActionKind) -> String {
-    fn names(keys: &[InputKey]) -> String {
-        if keys.is_empty() {
-            "Unbound".into()
-        } else {
-            keys.iter()
-                .map(|key| key.logical_name())
-                .collect::<Vec<_>>()
-                .join(" / ")
-        }
-    }
-    match kind {
-        ActionKind::Button {
-            keys,
-            primary_mouse,
-        } => match (keys.is_empty(), primary_mouse) {
-            (true, true) => "Button · Primary Mouse".into(),
-            (false, true) => format!("Button · {} / Primary Mouse", names(keys)),
-            (_, false) => format!("Button · {}", names(keys)),
-        },
-        ActionKind::Axis1d { negative, positive } => {
-            format!("Axis · − {} · + {}", names(negative), names(positive))
-        }
-    }
+    crate::input_ui::binding_summary(kind)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rot_scene::input::InputKey;
     use rot_scene::input::{ActionDefinition, ActionKind};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn escape_releases_all_cursor_states_before_other_game_input() {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0));
+        for locked in [false, true] {
+            for visible in [false, true] {
+                for pending in [false, true] {
+                    for raw_hook in [false, true] {
+                        let ctx = egui::Context::default();
+                        let mut runtime = RuntimeUi::default();
+                        let control = &mut runtime.input_control;
+                        control
+                            .native
+                            .apply_cursor(CursorSettings { locked, visible });
+                        control.surface = Some((egui::Id::unique("escape-game"), rect));
+                        let key = RunKey::default();
+                        if pending {
+                            control.intent = Some(InputMeta {
+                                key,
+                                map_identity: [0; 32],
+                                epoch: 0,
+                                enabled: true,
+                                claimed: false,
+                            });
+                        } else {
+                            control.lease = Some(InputLease {
+                                key,
+                                map_identity: [0; 32],
+                                epoch: 0,
+                            });
+                        }
+                        let mut raw = egui::RawInput {
+                            events: vec![
+                                egui::Event::Key {
+                                    key: egui::Key::Escape,
+                                    physical_key: None,
+                                    pressed: true,
+                                    repeat: false,
+                                    modifiers: egui::Modifiers::SHIFT,
+                                },
+                                egui::Event::MouseMoved(egui::vec2(20.0, 20.0)),
+                            ],
+                            ..Default::default()
+                        };
+                        if raw_hook {
+                            runtime.input_raw_focus(&ctx, &mut raw);
+                            assert!(!runtime.input_owned());
+                            assert_eq!(
+                                runtime.input_control.native.cursor_settings(),
+                                CursorSettings::default()
+                            );
+                        }
+                        let mut output = ctx.run_ui(raw, |ui| {
+                            // Escape still comes first during simultaneous modal/blocking work.
+                            runtime.input_begin(ui.ctx(), true);
+                            assert!(!runtime.input_owned());
+                            assert_eq!(
+                                runtime.input_control.native.cursor_settings(),
+                                CursorSettings::default()
+                            );
+                            assert!(!ui.input(|input| input.key_pressed(egui::Key::Escape)));
+                            assert_eq!(
+                                runtime.input_control.last_escape_frame,
+                                Some(ui.ctx().cumulative_frame_nr())
+                            );
+                        });
+                        output.textures_delta.clear();
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn component_game_focus_loss_revokes_keys_even_when_final_focus_is_true() {
@@ -607,6 +714,8 @@ mod tests {
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::A],
                         positive: vec![InputKey::D],
+                        mouse: None,
+                        sensitivity: 1.0,
                     },
                 }),
             )
@@ -638,7 +747,7 @@ mod tests {
             let lease = worker.claim_input(key, meta.map_identity).unwrap();
             worker.publish_key_event(lease, InputKey::A, true).unwrap();
             runtime.input_control.lease = Some(lease);
-            let raw = egui::RawInput {
+            let mut raw = egui::RawInput {
                 focused: true,
                 events: vec![
                     egui::Event::WindowFocused(false),
@@ -647,7 +756,7 @@ mod tests {
                 ..Default::default()
             };
             if raw_hook {
-                runtime.input_raw_focus(&ctx, &raw);
+                runtime.input_raw_focus(&ctx, &mut raw);
             } else {
                 ctx.run_ui(raw, |_| {
                     assert!(ctx.input(|input| input.focused));
@@ -671,7 +780,7 @@ mod tests {
         });
         let input = runtime.frame.as_ref().unwrap().input.as_ref().unwrap();
         assert_eq!(input.receipt.origin, InputOrigin::Neutral);
-        assert_eq!(input.frame.0["move"], ActionValue::Axis1d { value: 0 });
+        assert_eq!(input.frame.0["move"], ActionValue::Axis1d { value: 0.0 });
     }
 
     // This is the distinct editor boundary: its worker runs independently and
@@ -721,6 +830,7 @@ mod tests {
                     tick: 1,
                     scene: Arc::new(snapshot),
                     input: None,
+                    cursor: Default::default(),
                     script_logs: Arc::from([]),
                     query_observations: Some(Arc::from([
                         QueryObservation {
@@ -818,7 +928,7 @@ mod tests {
                     label: None,
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],
-                        primary_mouse: false,
+                        mouse_buttons: vec![],
                     },
                 }),
             )

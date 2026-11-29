@@ -3086,7 +3086,11 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn input_raw_focus(&mut self, ctx: &egui::Context, raw: &egui::RawInput) {
+    pub(super) fn attach_input_window(&mut self, frame: &eframe::Frame, ctx: &egui::Context) {
+        self.runtime.attach_input_window(frame, ctx);
+    }
+
+    pub(super) fn input_raw_focus(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.runtime.input_raw_focus(ctx, raw);
     }
 
@@ -3397,6 +3401,7 @@ impl ComponentWorkspace {
         ai: Option<&super::ai_indicator::AiStatus>,
     ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
+        self.runtime.input_escape(&ctx);
         crate::focus::track_focus(&ctx);
         let popup_was_open = egui::Popup::is_any_open(&ctx);
         if self.hierarchy_rename.as_ref().is_some_and(|draft| {

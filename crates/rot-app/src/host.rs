@@ -278,7 +278,7 @@ impl<A: Application> Host<A> {
             self.last_action_frame = Some(frame);
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if ctx.input(|i| crate::escape_pressed(&i.events)) {
             self.release_action_control(ctx);
             self.last_action_frame = Some(frame);
             return;
@@ -293,14 +293,8 @@ impl<A: Application> Host<A> {
             self.last_action_frame = Some(frame);
             return;
         }
-        let forbidden_modifier = ctx.input(|i| {
-            let chord = |m: egui::Modifiers| m.ctrl || m.alt || m.mac_cmd;
-            chord(i.modifiers)
-                || i.events.iter().any(|event| match event {
-                    egui::Event::Key { modifiers, .. }
-                    | egui::Event::ModifiersChanged(modifiers) => chord(*modifiers),
-                    _ => false,
-                })
+        let forbidden_modifier = ctx.input(|input| {
+            crate::conflicting_modifiers(self.runtime.app().keyboard_actions(), input)
         });
         if forbidden_modifier || egui::Popup::is_any_open(ctx) {
             self.release_action_control(ctx);
@@ -317,15 +311,17 @@ impl<A: Application> Host<A> {
         // The current viewport Response is built after routing. Egui will
         // surrender its focus on outside clicks then, so reject that interaction
         // now, before a held key could advance a same-frame tick.
-        let outside_pointer = ctx.input(|input| {
-            (input.pointer.any_pressed() || input.pointer.any_click())
-                && !self.native_action_input.preserves_release(&input.events)
-        }) && ctx.input(|input| input.pointer.interact_pos()).is_none_or(
-            |position| {
-                self.action_surface_rect
-                    .is_none_or(|rect| !rect.contains(position))
-            },
-        );
+        let outside_pointer = !self.native_action_input.locked()
+            && ctx.input(|input| {
+                (input.pointer.any_pressed() || input.pointer.any_click())
+                    && !self.native_action_input.preserves_release(&input.events)
+            })
+            && ctx
+                .input(|input| input.pointer.interact_pos())
+                .is_none_or(|position| {
+                    self.action_surface_rect
+                        .is_none_or(|rect| !rect.contains(position))
+                });
         if outside_pointer {
             self.release_action_control(ctx);
             self.last_action_frame = Some(frame);
@@ -346,18 +342,17 @@ impl<A: Application> Host<A> {
             return;
         }
         self.last_action_frame = Some(frame);
-        let events = ctx.input(|input| {
-            self.native_action_input
-                .events(&input.events, self.action_content_rect)
-        });
-        if events.len() > 256 {
+        let events = self
+            .native_action_input
+            .frame(ctx, self.action_content_rect);
+        if events.transitions.len() > 256 {
             self.release_action_control(ctx);
             self.report(Err(
                 "Input overflow; controls suspended. Reset to recover.".into()
             ));
             return;
         }
-        let result = self.runtime.app_mut().action_physical_input(&events);
+        let result = self.runtime.app_mut().action_native_frame(&events);
         self.report(result);
     }
 
@@ -415,7 +410,7 @@ impl<A: Application> Host<A> {
                         self.last_control_frame = Some(ctx.cumulative_frame_nr());
                         if self.action_control_owned {
                             self.release_action_control(&ctx);
-                        } else {
+                        } else if !ctx.input(|input| crate::escape_pressed(&input.events)) {
                             self.action_control_owned = true;
                             self.action_claim_frame = Some(ctx.cumulative_frame_nr());
                         }
@@ -461,17 +456,18 @@ impl<A: Application> Host<A> {
         if self.runtime.app_mut().take_reset_request() {
             self.reset();
         }
-        let native_pointer = self
-            .runtime
-            .app()
-            .keyboard_actions()
-            .is_some_and(rot_scene::input::has_primary_mouse);
+        let native_pointer = self.runtime.app().game_cursor_settings().is_some()
+            || self
+                .runtime
+                .app()
+                .keyboard_actions()
+                .is_some_and(rot_scene::input::has_mouse_actions);
         let buffered = native_pointer || self.runtime.app().buffered_viewport_input();
         let first_buffered_pass =
             !buffered || self.last_buffered_frame != Some(ctx.cumulative_frame_nr());
         if buffered && first_buffered_pass {
             self.last_buffered_frame = Some(ctx.cumulative_frame_nr());
-            if ctx.input(|input| !input.focused || input.key_pressed(egui::Key::Escape))
+            if ctx.input(|input| !input.focused || crate::escape_pressed(&input.events))
                 || egui::Popup::is_any_open(&ctx)
                 || ctx.memory(|memory| memory.top_modal_layer().is_some())
             {
@@ -508,7 +504,12 @@ impl<A: Application> Host<A> {
                     )
                 };
                 let game_focus = self.action_surface.filter(|_| self.action_control_owned);
-                let ownership = self.runtime.app_mut().viewport_interaction_with_game_focus(ui, surface.rect, game_focus);
+                let grabbed = self.native_action_input.locked();
+                let ownership = if grabbed {
+                    Ok(crate::ViewportInputOwnership::default())
+                } else {
+                    self.runtime.app_mut().viewport_interaction_with_game_focus(ui, surface.rect, game_focus)
+                };
                 let ownership = match ownership {
                     Ok(ownership) => ownership,
                     Err(error) => {
@@ -516,7 +517,7 @@ impl<A: Application> Host<A> {
                         crate::ViewportInputOwnership { pointer: true, keyboard: true, keep_game_keyboard: false }
                     }
                 };
-                surface.input_owned = ownership.pointer || ownership.keyboard;
+                surface.input_owned = ownership.pointer || ownership.keyboard || grabbed;
                 self.action_content_rect = if native_pointer && !ownership.pointer {
                     let camera = self.runtime.app().content().transform_camera();
                     match camera.and_then(|camera| camera.aspect_ratio) {
@@ -529,7 +530,7 @@ impl<A: Application> Host<A> {
                 };
                 if buffered {
                     let frame = ctx.cumulative_frame_nr();
-                    if surface.input_owned && !ownership.keep_game_keyboard {
+                    if (ownership.pointer || ownership.keyboard) && !ownership.keep_game_keyboard {
                         self.release_action_control(&ctx);
                     } else if self.last_buffered_input_frame != Some(frame) {
                         self.route_keyboard(&ctx);
@@ -610,16 +611,30 @@ impl<A: Application> Host<A> {
                 );
             }
         });
+        if self.action_control_owned && self.runtime.is_running() && self.error.is_none() {
+            self.native_action_input.apply_cursor(
+                self.runtime
+                    .app()
+                    .game_cursor_settings()
+                    .unwrap_or_default(),
+            );
+        } else {
+            self.native_action_input.apply_cursor(Default::default());
+        }
     }
 }
 
 impl<A: Application> eframe::App for Host<A> {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.native_action_input.isolate_grabbed_pointer(raw);
         let blurred = !raw.focused
             || raw
                 .events
                 .iter()
                 .any(|event| matches!(event, egui::Event::WindowFocused(false)));
+        if self.action_control_owned && crate::escape_pressed(&raw.events) {
+            self.release_action_control(ctx);
+        }
         if let Some(mode) = &mut self.window_mode {
             mode.input(ctx, raw, blurred);
         }
@@ -632,7 +647,8 @@ impl<A: Application> eframe::App for Host<A> {
             self.release_action_control(ctx);
         }
     }
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.native_action_input.attach_window(frame, ctx);
         #[cfg(feature = "inspection")]
         if let Some(mode) = &mut self.window_mode {
             mode.inspection_input(ctx);
@@ -962,7 +978,7 @@ mod tests {
                         label: None,
                         kind: ActionKind::Button {
                             keys: vec![InputKey::Space],
-                            primary_mouse: false,
+                            mouse_buttons: vec![],
                         },
                     },
                 ),
@@ -973,6 +989,8 @@ mod tests {
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowLeft],
                             positive: vec![InputKey::ArrowRight],
+                            mouse: None,
+                            sensitivity: 1.0,
                         },
                     },
                 ),
@@ -983,6 +1001,8 @@ mod tests {
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowDown],
                             positive: vec![InputKey::ArrowUp],
+                            mouse: None,
+                            sensitivity: 1.0,
                         },
                     },
                 ),

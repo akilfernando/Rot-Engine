@@ -159,9 +159,10 @@ impl ComponentWorkspace {
             &[],
             &mut self.game_view.navigation,
         );
+        let game_locked = self.runtime.input_cursor_locked();
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
-        if let Some(frame) = frame.as_ref().filter(|_| valid) {
+        if let Some(frame) = frame.as_ref().filter(|_| valid && !game_locked) {
             let (hud_input, error) = hud_interaction::interact(
                 &mut viewport_ui,
                 hud_interaction::HudViewport {
@@ -186,7 +187,7 @@ impl ComponentWorkspace {
                 self.error = Some(error);
             }
         }
-        surface.input_owned = hud_owns;
+        surface.input_owned = hud_owns || self.runtime.input_owned();
         surface.set_stats_anchor(egui::pos2(
             content.left() + SPACE_S,
             (controls.bottom() + SPACE_XS).max(content.top() + SPACE_S),
@@ -204,23 +205,19 @@ impl ComponentWorkspace {
                 surface,
             )
         });
-        let control_gesture = ctx.input(|input| {
-            (input.pointer.any_pressed() || input.pointer.any_released())
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pointer| controls.contains(pointer))
-        });
+        let control_gesture = !game_locked
+            && ctx.input(|input| {
+                (input.pointer.any_pressed() || input.pointer.any_released())
+                    && input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|pointer| controls.contains(pointer))
+            });
         let runtime_blocked = blocked || control_gesture || hud_owns && !keep_game_keyboard;
         if control_gesture || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.focus_game_requested = false;
         }
-        let mouse = frame
-            .as_ref()
-            .is_some_and(|frame| rot_scene::input::has_primary_mouse(&frame.authoring.actions));
-        let has_actions = frame
-            .as_ref()
-            .is_some_and(|frame| !frame.authoring.actions.is_empty());
+        let has_actions = frame.is_some();
         let click = playing
             && !hud_owns
             && response.clicked()
@@ -237,7 +234,7 @@ impl ComponentWorkspace {
             &ctx,
             &response,
             runtime_blocked,
-            (playing && mouse && !hud_owns).then_some(content),
+            (playing && !hud_owns).then_some(content.intersect(viewport_ui.clip_rect())),
         );
         if requested && (!has_actions || self.runtime.input_owned()) {
             self.focus_game_requested = false;

@@ -18,7 +18,7 @@ code wins: correct this file in the same commit.
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
 | `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery | `platform/`, `trust.rs`, `discovery.rs` |
 
-`third_party/` holds patched copies of `mlua`, `wgpu-hal`, `egui_tiles` and
+`third_party/` holds patched copies of `mlua`, `wgpu-hal`, `egui-winit`, `egui_tiles` and
 `transform-gizmo`. Read the crate's `ROT-PATCH.md` before touching one.
 
 ## 2. How a game runs

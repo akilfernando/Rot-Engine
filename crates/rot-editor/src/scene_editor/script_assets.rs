@@ -442,7 +442,12 @@ mod tests {
         for (value, pressed) in [(1, true), (-1, false), (1, false)] {
             let frame = ActionFrame(
                 [
-                    ("move".into(), ActionValue::Axis1d { value }),
+                    (
+                        "move".into(),
+                        ActionValue::Axis1d {
+                            value: f64::from(value),
+                        },
+                    ),
                     (
                         "fire".into(),
                         ActionValue::Button(ButtonState {

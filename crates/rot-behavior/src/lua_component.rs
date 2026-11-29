@@ -11,7 +11,7 @@ use mlua::{
     UserDataMethods, Value,
 };
 use rot_scene::component_scene::{Component, ComponentScene, RigidBodyType, TransformLens};
-use rot_scene::input::ValidatedActionFrame;
+use rot_scene::input::{CursorSettings, ValidatedActionFrame};
 use rot_scene::{
     BehaviorSource, Light, LightRuntimeOverride, MeshRuntimeOverride, PropertyValue,
     RuntimeVisualOverrides, Transform,
@@ -457,6 +457,43 @@ fn build_host_table(
     host.raw_set(
         "axis",
         lua.create_function(|lua, id: LuaString| action_axis(&current_callback(lua)?.input, &id))?,
+    )?;
+    host.raw_set(
+        "mouse_position",
+        lua.create_function(|lua, ()| {
+            use mlua::{MultiValue, Value};
+            let Some(position) = current_callback(lua)?.input.mouse_position() else {
+                return Ok(MultiValue::from_vec(vec![Value::Nil]));
+            };
+            Ok(MultiValue::from_vec(
+                position
+                    .pixels
+                    .into_iter()
+                    .chain(position.normalized)
+                    .map(|coordinate| Value::Number(f64::from(coordinate)))
+                    .collect(),
+            ))
+        })?,
+    )?;
+    host.raw_set(
+        "set_cursor_locked",
+        lua.create_function(|lua, locked: bool| {
+            let snapshot = current_callback(lua)?;
+            let mut cursor = snapshot.cursor.get();
+            cursor.locked = Some(locked);
+            snapshot.cursor.set(cursor);
+            Ok(())
+        })?,
+    )?;
+    host.raw_set(
+        "set_cursor_visible",
+        lua.create_function(|lua, visible: bool| {
+            let snapshot = current_callback(lua)?;
+            let mut cursor = snapshot.cursor.get();
+            cursor.visible = Some(visible);
+            snapshot.cursor.set(cursor);
+            Ok(())
+        })?,
     )?;
     host.raw_set(
         "find",
@@ -2054,8 +2091,26 @@ pub(super) struct CallbackWrites {
     pub(super) animator_writes: Vec<AnimatorWrite>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct CursorWrites {
+    locked: Option<bool>,
+    visible: Option<bool>,
+}
+
+impl CursorWrites {
+    pub(super) fn apply(self, settings: &mut CursorSettings) {
+        if let Some(locked) = self.locked {
+            settings.locked = locked;
+        }
+        if let Some(visible) = self.visible {
+            settings.visible = visible;
+        }
+    }
+}
+
 pub(super) struct CallbackSnapshot {
     input: Rc<ValidatedActionFrame>,
+    cursor: Cell<CursorWrites>,
     lookup: Rc<ObjectLookup>,
     transforms: Arc<Vec<Transform>>,
     world_matrices: Arc<Vec<DMat4>>,
@@ -2191,6 +2246,7 @@ impl CurrentCallback {
     pub(super) fn new(lua: &Lua, ctx: CallbackContext<'_>) -> Self {
         let previous = lua.set_app_data(CallbackSnapshot {
             input: ctx.input,
+            cursor: Cell::default(),
             lookup: Rc::clone(ctx.lookup),
             transforms: Arc::clone(ctx.transforms),
             world_matrices: Arc::clone(ctx.world_matrices),
@@ -2229,6 +2285,10 @@ impl CurrentCallback {
             .expect("live callback snapshot")
             .active_slot
             .set(slot_index);
+    }
+
+    pub(super) fn cursor_writes(&self) -> CursorWrites {
+        self.snapshot().cursor.get()
     }
 
     pub(super) fn has_pending_transforms(&self) -> bool {

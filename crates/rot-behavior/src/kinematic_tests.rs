@@ -71,6 +71,8 @@ end}}
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::A],
                 positive: vec![InputKey::D],
+                mouse: None,
+                sensitivity: 1.0,
             },
         },
     );
@@ -100,7 +102,7 @@ end}}
 fn input(axis: i8) -> ActionFrame {
     ActionFrame(BTreeMap::from([(
         "move".into(),
-        ActionValue::Axis1d { value: axis },
+        ActionValue::Axis1d { value: axis.into() },
     )]))
 }
 

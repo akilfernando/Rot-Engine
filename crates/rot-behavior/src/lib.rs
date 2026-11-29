@@ -13,7 +13,9 @@ use mlua::chunk::ChunkMode;
 use mlua::debug::DebugEvent;
 use mlua::{Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use rot_scene::component_scene::TransformCameraPose;
-use rot_scene::input::{ActionFrame, ActionValue, ValidatedActionFrame};
+use rot_scene::input::{
+    ActionFrame, ActionValue, CursorSettings, MousePosition, ValidatedActionFrame,
+};
 use rot_scene::{
     AnimationBinding, Authoring, BehaviorBinding, BehaviorSource, Clip, PropertyValue, Scene,
     StateFields, Transform,
@@ -288,8 +290,12 @@ pub struct Runtime {
     state: Arc<RuntimeState>,
     script_logs: Vec<ScriptLog>,
     component_world: Option<component_runtime::ComponentWorld>,
+    cursor: CursorSettings,
 }
 impl Runtime {
+    pub fn cursor_settings(&self) -> CursorSettings {
+        self.cursor
+    }
     pub fn component_scene(&self) -> Option<&rot_scene::component_scene::ComponentScene> {
         self.component_world
             .as_ref()
@@ -1158,6 +1164,7 @@ impl Engine {
             state,
             script_logs: Vec::new(),
             component_world: None,
+            cursor: CursorSettings::default(),
         })
     }
     /// Atomic fixed-dt update in stable binding-ID order against one tick-start snapshot.
@@ -1172,8 +1179,18 @@ impl Engine {
         runtime: &mut Runtime,
         input: &ActionFrame,
     ) -> Result<(), Diagnostic> {
+        self.step_with_pointer_input(runtime, input, None)
+    }
+
+    /// Admit the native Game position with the same immutable tick snapshot.
+    pub fn step_with_pointer_input(
+        &mut self,
+        runtime: &mut Runtime,
+        input: &ActionFrame,
+        mouse_position: Option<MousePosition>,
+    ) -> Result<(), Diagnostic> {
         if runtime.component_world.is_some() {
-            return self.step_component_with_input(runtime, input);
+            return self.step_component_with_input(runtime, input, mouse_position);
         }
         let input = input
             .validate_against(&runtime.authoring.actions)
@@ -1956,7 +1973,9 @@ fn environment<'scope, 'env: 'scope>(
         )?;
         host.raw_set(
             "axis",
-            scope.create_function(move |_, id: mlua::LuaString| action_axis(input.frame, &id))?,
+            scope.create_function(move |_, id: mlua::LuaString| {
+                action_axis(input.frame, &id).map(|value| value as i64)
+            })?,
         )?;
     }
     if matches!(
@@ -2002,13 +2021,13 @@ fn action_button(
     }
 }
 
-fn action_axis(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Result<i64> {
+fn action_axis(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Result<f64> {
     if id.as_bytes().len() > 128 {
         return Err(mlua::Error::runtime("action reference exceeds128 bytes"));
     }
     let id = id.to_str()?;
     match frame.get(id.as_ref()) {
-        Some(ActionValue::Axis1d { value }) => Ok(i64::from(*value)),
+        Some(ActionValue::Axis1d { value }) => Ok(*value),
         Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
             "action '{id}' is a button, not an axis1d"
         ))),
@@ -2197,7 +2216,7 @@ mod input_tests {
         ));
         let frame = |pressed| {
             ActionFrame(BTreeMap::from([
-                ("move".into(), ActionValue::Axis1d { value: 1 }),
+                ("move".into(), ActionValue::Axis1d { value: 1.0 }),
                 (
                     "fire".into(),
                     ActionValue::Button(ButtonState {
@@ -2370,7 +2389,7 @@ mod input_tests {
         let initial = runtime.draw_frame().clone();
         let move_owner = |held| {
             ActionFrame(BTreeMap::from([
-                ("move".into(), ActionValue::Axis1d { value: 1 }),
+                ("move".into(), ActionValue::Axis1d { value: 1.0 }),
                 (
                     "fire".into(),
                     ActionValue::Button(ButtonState {
@@ -2452,6 +2471,8 @@ mod input_tests {
                 kind: ActionKind::Axis1d {
                     negative: Vec::new(),
                     positive: Vec::new(),
+                    mouse: None,
+                    sensitivity: 1.0,
                 },
             },
         );
@@ -2474,7 +2495,7 @@ mod input_tests {
                     released: true,
                 }),
             ),
-            ("move".into(), ActionValue::Axis1d { value: 1 }),
+            ("move".into(), ActionValue::Axis1d { value: 1.0 }),
         ]))
     }
 
@@ -2526,17 +2547,17 @@ mod input_tests {
 
         let too_many = ActionFrame(
             (0..=MAX_ACTIONS)
-                .map(|index| (format!("a-{index}"), ActionValue::Axis1d { value: 0 }))
+                .map(|index| (format!("a-{index}"), ActionValue::Axis1d { value: 0.0 }))
                 .collect(),
         );
         for invalid in [
             ActionFrame(BTreeMap::from([(
                 "missing".into(),
-                ActionValue::Axis1d { value: 0 },
+                ActionValue::Axis1d { value: 0.0 },
             )])),
             ActionFrame(BTreeMap::from([(
                 "fire".into(),
-                ActionValue::Axis1d { value: 0 },
+                ActionValue::Axis1d { value: 0.0 },
             )])),
             too_many,
         ] {

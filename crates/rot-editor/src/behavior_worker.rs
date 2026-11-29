@@ -16,9 +16,12 @@ use rot_behavior::debug::{
 };
 use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
 use rot_scene::component_scene::ComponentScene;
+use rot_scene::input::{
+    ActionFrame, ActionMap, ActionValue, CursorSettings, KeyEventAccumulator, MousePosition,
+    NativeInputFrame,
+};
 #[cfg(test)]
-use rot_scene::input::InputKey;
-use rot_scene::input::{ActionFrame, ActionMap, ActionValue, KeyEventAccumulator, PhysicalInput};
+use rot_scene::input::{InputKey, PhysicalInput};
 use rot_scene::{Authoring, Scene, Transform};
 use sha2::{Digest, Sha256};
 
@@ -54,6 +57,7 @@ pub(super) struct Frame {
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
+    pub cursor: CursorSettings,
     pub query_observations: Option<Arc<[rot_behavior::QueryObservation]>>,
     pub script_logs: Arc<[rot_behavior::ScriptLog]>,
 }
@@ -135,12 +139,17 @@ impl InputSlot {
 }
 struct AdmittedInput {
     frame: ActionFrame,
+    position: Option<MousePosition>,
     map_identity: InputMapIdentity,
     epoch: u64,
     origin: InputOrigin,
 }
 fn map_identity(map: &ActionMap) -> InputMapIdentity {
-    Sha256::digest(serde_json::to_vec(map).expect("validated action definitions serialize")).into()
+    Sha256::digest(
+        serde_json::to_vec(&rot_scene::input::action_map_identity_wire(map))
+            .expect("validated action definitions serialize"),
+    )
+    .into()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RunInfo {
@@ -705,23 +714,31 @@ impl Worker {
         key: InputKey,
         pressed: bool,
     ) -> Result<(), InputError> {
-        self.publish_physical_event(lease, PhysicalInput::Key(key), pressed)
+        self.publish_native_frame(
+            lease,
+            &NativeInputFrame {
+                transitions: vec![(PhysicalInput::Key(key), pressed)],
+                ..NativeInputFrame::default()
+            },
+        )
     }
 
-    pub fn publish_physical_event(
+    pub fn publish_native_frame(
         &self,
         lease: InputLease,
-        input_event: PhysicalInput,
-        pressed: bool,
+        frame: &NativeInputFrame,
     ) -> Result<(), InputError> {
         if !self.accepts(lease.key) {
             return Err(InputError::StaleRun);
         }
-        let mut input = self
-            .shared
-            .input
-            .try_lock()
-            .map_err(|_| self.shared.input_busy())?;
+        let mut input = self.shared.input.try_lock().map_err(|error| {
+            if matches!(error, std::sync::TryLockError::WouldBlock) && frame.transitions.is_empty()
+            {
+                InputError::Busy
+            } else {
+                self.shared.input_busy()
+            }
+        })?;
         let epoch = self.shared.input_epoch()?;
         let slot = input.as_mut().ok_or(InputError::Unavailable)?;
         slot.synchronize(epoch);
@@ -737,7 +754,7 @@ impl Worker {
         if !self.shared.input_enabled.load(Ordering::SeqCst) {
             return Err(InputError::NotPlaying);
         }
-        slot.keys.physical_event(input_event, pressed);
+        slot.keys.native_frame(frame);
         if self.shared.input_epoch()? != epoch || !self.shared.input_enabled.load(Ordering::SeqCst)
         {
             slot.keys.cancel();
@@ -1271,6 +1288,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             },
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
+            cursor: runtime.cursor_settings(),
             query_observations,
             script_logs: if execution.teardown_logs.is_empty() {
                 Arc::from(runtime.script_logs())
@@ -1841,6 +1859,7 @@ fn process(
                 }
                 AdmittedInput {
                     frame: normalized.into_frame(),
+                    position: None,
                     map_identity,
                     epoch,
                     origin: InputOrigin::Programmatic,
@@ -1962,6 +1981,7 @@ fn step(
             native = false;
         }
         AdmittedInput {
+            position: slot.keys.mouse_position(),
             frame: snapshot.into_frame(),
             map_identity: slot.map_identity,
             epoch,
@@ -2134,10 +2154,11 @@ fn step_with_admitted(
         return None;
     }
     let was_playing = execution.playing;
-    let result = execution
-        .engine
-        .as_mut()?
-        .step_with_input(execution.runtime.as_mut()?, &admitted.frame);
+    let result = execution.engine.as_mut()?.step_with_pointer_input(
+        execution.runtime.as_mut()?,
+        &admitted.frame,
+        admitted.position,
+    );
     if !active(shared, key) {
         return None;
     }
@@ -2848,7 +2869,7 @@ mod tests {
                 label: None,
                 kind: rot_scene::input::ActionKind::Button {
                     keys: vec![InputKey::A],
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             },
         );
@@ -3174,7 +3195,7 @@ mod tests {
             if let Command::ProgramStep { frame, .. } = &mut malformed {
                 frame.0.insert(
                     id.into(),
-                    rot_scene::input::ActionValue::Axis1d { value: 0 },
+                    rot_scene::input::ActionValue::Axis1d { value: 0.0 },
                 );
             }
             assert_eq!(

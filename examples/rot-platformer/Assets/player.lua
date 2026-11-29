@@ -1,7 +1,7 @@
 local gravity = 18
 local fall_speed_limit = 25
 
-local controller, rig, animator, spawn_pose
+local controller, rig, animator, spawn_pose, camera
 local vertical_speed = 0
 local respawn_pending = false
 
@@ -9,6 +9,7 @@ return {
     properties = {
         speed = 5.3,
         jump_height = 6.8 * 6.8 / (2 * gravity),
+        run_multiplier = 1.6,
     },
 
     on_trigger_enter = function(transform, properties, other, host)
@@ -18,6 +19,7 @@ return {
     on_start = function(transform, properties, host)
         controller = assert(host.self:component("CharacterController"))
         rig = assert(host.find("Runner Rig"))
+        camera = assert(host.find("follow-camera"))
         animator = assert(rig:component("Animator"))
         spawn_pose = host.self.transform
         host.on("respawn", function()
@@ -43,13 +45,21 @@ return {
             x, z = x / length, z / length
         end
 
+        local yaw = camera.transform.rotation[2]
+        local cosine, sine = math.cos(yaw), math.sin(yaw)
+        x, z = x * cosine + z * sine, z * cosine - x * sine
+        local speed = properties.speed
+        if host.button("run").held then
+            speed = speed * properties.run_multiplier
+        end
+
         if controller.grounded and host.button("jump").pressed then
             vertical_speed = math.sqrt(2 * gravity * properties.jump_height)
         else
             vertical_speed = math.max(vertical_speed - gravity * dt, -fall_speed_limit)
         end
 
-        local move = controller:move({x * properties.speed * dt, vertical_speed * dt, z * properties.speed * dt})
+        local move = controller:move({x * speed * dt, vertical_speed * dt, z * speed * dt})
         if move.grounded and vertical_speed < 0 then
             vertical_speed = 0
         end

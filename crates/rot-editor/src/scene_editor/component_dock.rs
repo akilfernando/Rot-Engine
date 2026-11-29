@@ -1830,7 +1830,7 @@ mod tests {
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Space],
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             },
         );

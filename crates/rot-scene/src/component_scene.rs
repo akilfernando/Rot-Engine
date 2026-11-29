@@ -2541,7 +2541,7 @@ mod tests {
             label: Some("Jump".into()),
             kind: ActionKind::Button {
                 keys: vec![InputKey::Space],
-                primary_mouse: false,
+                mouse_buttons: vec![],
             },
         };
         let revision = session.set_action(0, "jump", Some(action.clone())).unwrap();

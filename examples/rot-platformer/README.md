@@ -5,21 +5,25 @@ miss a jump, you return to the meadow and keep the coins you collected.
 
 In the Rot Engine Project Hub, choose **Open Project** and select this
 folder. The project opens `level-1.scene.json` and imports its assets.
-Press **Play** to switch to **Game** and give it keyboard focus. If you
-release focus with **Esc**, click the game image to take control again.
+Press **Play**, then click the **Game** image to take control. Press **Esc**
+to release the cursor and click the game image to take control again.
 Switch to **Scene** during Play to look around the live level with the editor
 camera. The **Game** overlay lets you choose an aspect ratio or enable
 **Maximize on Play**.
 
 | Input | Action |
 | --- | --- |
-| **W A S D** or **arrow keys** | Run |
+| **W A S D** or **arrow keys** | Move relative to the camera |
+| **Either Shift** | Run |
+| **Mouse movement** | Orbit the camera |
+| **Scroll wheel** | Zoom |
 | **Space** | Jump |
 
 The editor Console reports your score and logs when you reach the flag.
 In a standalone game these messages go to the terminal. Choose **File →
 Build…** and select a Linux output folder. Run `application` from that
-folder. The folder contains everything it needs and can be moved as a unit.
+folder, then choose **Control runtime**. The folder contains everything it
+needs and can be moved as a unit.
 See the [getting started guide](../../docs/guide/getting-started.md).
 
 ## How it works
@@ -27,9 +31,8 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 - **Player** owns a capsule Character Controller. `player.lua` reads the
   movement actions, applies gravity and turns the skinned **Runner Rig**.
   The rig's Animator selects Idle, Run or Jump from `speed` and `grounded`.
-- **Follow Camera** keeps the course ahead in view so the directional keys
-  stay aligned with the screen. Its sphere cast shortens the camera's
-  distance when a blocker is behind the player.
+- **Follow Camera** orbits the player using the mouse. Its sphere cast shortens
+  the camera's distance when a blocker is behind the player.
 - The islands use the imported geometry as Mesh Colliders. Windward Rock
   has zero friction and Side Meadow has 0.8 bounciness for rigid bodies.
 - Ten coin sensors disable their own objects on contact and play a chime.
@@ -52,6 +55,6 @@ on the starting meadow. Collect the bonus to move it again. The ten route
 coins count toward the flag total. The route coins are placed instances of
 `Assets/Coin.prefab`. The kill plane's Script uses the same asset to spawn
 the bonus, and its parent tells the coin script to tint it blue and skip
-scoring. The Player Script exposes speed and jump height in the Inspector.
+scoring. The Player Script exposes speed, run multiplier and jump height in the Inspector.
 Bonus positions repeat when you restart
 Play, so the sample can be replayed with the same inputs.

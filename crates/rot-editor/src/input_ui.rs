@@ -2,14 +2,16 @@
 use crate::strings::Text;
 use eframe::egui;
 use rot_scene::component_scene::ComponentSession;
-use rot_scene::input::{validate_action_map, ActionDefinition, ActionKind, ActionMap, InputKey};
+use rot_scene::input::{
+    validate_action_map, ActionDefinition, ActionKind, ActionMap, InputKey, MouseAxis, MouseButton,
+};
 use rot_scene::{SceneError, Session};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub(super) trait ActionDocument {
     fn action_scene_id(&self) -> &str;
-    fn supports_primary_mouse(&self) -> bool {
+    fn supports_mouse(&self) -> bool {
         false
     }
     fn action_revision(&self) -> u64;
@@ -41,7 +43,7 @@ impl ActionDocument for Session {
 }
 
 impl ActionDocument for ComponentSession {
-    fn supports_primary_mouse(&self) -> bool {
+    fn supports_mouse(&self) -> bool {
         true
     }
     fn action_scene_id(&self) -> &str {
@@ -66,14 +68,19 @@ const RAW_BYTES: usize = 8192;
 fn fingerprint(value: Option<&ActionDefinition>) -> String {
     format!(
         "{:x}",
-        Sha256::digest(serde_json::to_vec(&value).expect("action serializes"))
+        Sha256::digest(
+            serde_json::to_vec(&value.map(rot_scene::input::action_identity_wire))
+                .expect("action serializes")
+        )
     )
 }
 
 fn keys(kind: &ActionKind) -> impl Iterator<Item = InputKey> + '_ {
     let (first, second): (&[InputKey], &[InputKey]) = match kind {
         ActionKind::Button { keys, .. } => (keys, &[]),
-        ActionKind::Axis1d { negative, positive } => (negative, positive),
+        ActionKind::Axis1d {
+            negative, positive, ..
+        } => (negative, positive),
     };
     first.iter().chain(second).copied()
 }
@@ -101,11 +108,13 @@ fn unbound(kind: &ActionKind) -> ActionKind {
     match kind {
         ActionKind::Button { .. } => ActionKind::Button {
             keys: Vec::new(),
-            primary_mouse: false,
+            mouse_buttons: vec![],
         },
         ActionKind::Axis1d { .. } => ActionKind::Axis1d {
             negative: Vec::new(),
             positive: Vec::new(),
+            mouse: None,
+            sensitivity: 1.0,
         },
     }
 }
@@ -289,11 +298,14 @@ struct Capture {
     frame: u64,
     focus: egui::Id,
     owner: Option<egui::Id>,
+    mouse_rect: Option<egui::Rect>,
 }
 
 #[derive(Clone, Copy, Default)]
 struct CaptureInput {
     key: Option<(egui::Key, egui::Modifiers)>,
+    modifier: Option<InputKey>,
+    mouse: Option<MouseButton>,
     arrow_navigation: bool,
 }
 
@@ -435,9 +447,22 @@ impl InputUi {
         }
         // Capture is owned by the enabled Cancel capture button, not the
         // disabled source button. Never reclaim focus after the user moves it.
+        let mouse = ui.input(|input| {
+            input.events.iter().find_map(|event| match event {
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    ..
+                } if capture.mouse_rect.is_some_and(|rect| rect.contains(*pos)) => {
+                    rot_app::mouse_button(*button)
+                }
+                _ => None,
+            })
+        });
         if capture.owner.is_none()
             || ui.memory(|memory| memory.focused()) != capture.owner
-            || ui.input(|input| input.pointer.any_pressed())
+            || (mouse.is_none() && ui.input(|input| input.pointer.any_pressed()))
         {
             self.capture = None;
             self.claim_frame(ui.ctx());
@@ -446,15 +471,16 @@ impl InputUi {
         if self.interaction_frame == Some(ui.ctx().cumulative_frame_nr()) {
             return (true, CaptureInput::default());
         }
+        let modifier = rot_app::captured_modifier(ui.ctx());
         let input = ui.input_mut(|input| {
-            let pressed = input.events.iter().find_map(|event| match event {
+            let pressed = input.events.iter().enumerate().find_map(|(index, event)| match event {
                 egui::Event::Key {
                     key,
                     pressed: true,
                     repeat: false,
                     modifiers,
                     ..
-                } => Some((*key, *modifiers)),
+                } => Some((index, *key, *modifiers)),
                 _ => None,
             });
             let arrow_navigation = input.events.iter().any(|event| matches!(event,
@@ -468,7 +494,15 @@ impl InputUi {
                     egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_)
                 )
             });
-            CaptureInput { key: pressed, arrow_navigation }
+            let modifier = modifier
+                .filter(|(before, _)| pressed.is_none_or(|(index, _, _)| *before <= index))
+                .map(|(_, key)| key);
+            CaptureInput {
+                key: pressed.map(|(_, key, mods)| (key, mods)),
+                modifier,
+                mouse,
+                arrow_navigation,
+            }
         });
         // Consume before building buttons, but accept only after the current
         // enabled, focused and unclipped owner has been built.
@@ -506,7 +540,12 @@ impl InputUi {
             self.message = Text::InputUiChooseASupportedKey.plain().into();
             return;
         }
-        let key = key.expect("checked supported key");
+        self.accept_captured_key(ui, draft, key.expect("checked supported key"));
+    }
+
+    fn accept_captured_key(&mut self, ui: &egui::Ui, draft: &mut Draft, key: InputKey) {
+        let Some(capture) = self.capture else { return };
+        self.claim_frame(ui.ctx());
         let current = match (&draft.kind, capture.side) {
             (ActionKind::Button { keys, .. }, Side::Button) => keys.get(capture.index),
             (ActionKind::Axis1d { negative, .. }, Side::Negative) => negative.get(capture.index),
@@ -538,6 +577,28 @@ impl InputUi {
         self.capture = None;
         self.message.clear();
         ui.memory_mut(|memory| memory.request_focus(capture.focus));
+    }
+
+    fn accept_captured_mouse(&mut self, ui: &egui::Ui, draft: &mut Draft, button: MouseButton) {
+        let Some(capture) = self.capture else { return };
+        let ActionKind::Button {
+            keys,
+            mouse_buttons,
+        } = &mut draft.kind
+        else {
+            return;
+        };
+        self.claim_frame(ui.ctx());
+        if mouse_buttons.contains(&button) {
+            self.message = Text::InputUiThisActionAlreadyUses.plain().into();
+            return;
+        }
+        mouse_buttons.push(button);
+        keys.remove(capture.index);
+        self.changed();
+        self.capture = None;
+        self.message.clear();
+        self.focus_first = true;
     }
 
     // The standalone window, kept for its focus tests; the editor shows the
@@ -703,6 +764,8 @@ impl InputUi {
                                     ActionKind::Axis1d {
                                         negative: Vec::new(),
                                         positive: Vec::new(),
+                                        mouse: None,
+                                        sensitivity: 1.0,
                                     },
                                     Intent::Set,
                                     false,
@@ -715,11 +778,11 @@ impl InputUi {
                             }
                             for (id, action) in session.action_map() {
                                 ui.separator();
-                                ui.strong(format!(
+                                let row_label = ui.strong(format!(
                                     "{} · {id}",
                                     action.label.as_deref().unwrap_or(id)
                                 ));
-                                ui.weak(hint(&action.kind));
+                                ui.weak(binding_summary(&action.kind));
                                 if has_player_shortcut(&action.kind) {
                                     ui.colored_label(
                                         ui.visuals().warn_fg_color,
@@ -730,9 +793,8 @@ impl InputUi {
                                     ui.colored_label(ui.visuals().warn_fg_color, conflict);
                                 }
                                 ui.horizontal_wrapped(|ui| {
-                                    if ui.button(Text::ComponentEditMenu.plain()).clicked()
-                                        && self.claim_frame(ui.ctx())
-                                    {
+                                    let edit = ui.button(Text::ComponentEditMenu.plain());
+                                    if edit.clicked() && self.claim_frame(ui.ctx()) {
                                         self.begin(
                                             session,
                                             Some(id),
@@ -741,9 +803,8 @@ impl InputUi {
                                             false,
                                         );
                                     }
-                                    if ui.button(Text::ClearKeys.plain()).clicked()
-                                        && self.claim_frame(ui.ctx())
-                                    {
+                                    let clear = ui.button(Text::ClearInputs.plain());
+                                    if clear.clicked() && self.claim_frame(ui.ctx()) {
                                         self.begin(
                                             session,
                                             Some(id),
@@ -752,9 +813,8 @@ impl InputUi {
                                             true,
                                         );
                                     }
-                                    if ui.button(Text::MaterialDelete.plain()).clicked()
-                                        && self.claim_frame(ui.ctx())
-                                    {
+                                    let delete = ui.button(Text::MaterialDelete.plain());
+                                    if delete.clicked() && self.claim_frame(ui.ctx()) {
                                         self.begin(
                                             session,
                                             Some(id),
@@ -762,6 +822,14 @@ impl InputUi {
                                             Intent::Remove,
                                             false,
                                         );
+                                    }
+                                    for button in [edit, clear, delete] {
+                                        if button.gained_focus() {
+                                            ui.scroll_to_rect(
+                                                row_label.rect.union(button.rect),
+                                                None,
+                                            );
+                                        }
                                     }
                                 });
                             }
@@ -893,13 +961,15 @@ impl InputUi {
                     let closing = closing_key(ui, trigger);
                     let response = egui::ComboBox::from_id_salt("action_kind")
                         .selected_text(if axis {
-                            Text::Axis101.plain()
+                            Text::InputAxis.plain()
                         } else {
                             Text::Button.plain()
                         })
                         .show_ui(ui, |ui| {
-                            for (value, name) in [(false, "Button"), (true, "Axis (−1 / 0 / +1)")]
-                            {
+                            for (value, name) in [
+                                (false, Text::Button.plain()),
+                                (true, Text::InputAxis.plain()),
+                            ] {
                                 if ui.selectable_label(axis == value, name).clicked() && admit {
                                     axis = value;
                                     selected = true;
@@ -918,11 +988,13 @@ impl InputUi {
                             ActionKind::Axis1d {
                                 negative: Vec::new(),
                                 positive: all,
+                                mouse: None,
+                                sensitivity: 1.0,
                             }
                         } else {
                             ActionKind::Button {
                                 keys: all,
-                                primary_mouse: false,
+                                mouse_buttons: vec![],
                             }
                         };
                         changed = true;
@@ -931,21 +1003,68 @@ impl InputUi {
                     match &mut draft.kind {
                         ActionKind::Button {
                             keys,
-                            primary_mouse,
+                            mouse_buttons,
                         } => {
                             ui.strong(Text::ButtonKeys.plain());
                             let used = keys.clone();
                             rows.push(key_rows(ui, Side::Button, keys, &used, admit));
-                            if session.supports_primary_mouse() {
-                                let response = ui.add_enabled(
-                                    admit,
-                                    egui::Checkbox::new(primary_mouse, Text::PrimaryMouse.plain()),
+                            if session.supports_mouse() {
+                                crate::ui_kit::property_row(ui, Text::MouseButtons.plain(), |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for (button, label) in [
+                                            (MouseButton::Left, Text::LeftMouse),
+                                            (MouseButton::Right, Text::RightMouse),
+                                            (MouseButton::Middle, Text::MiddleMouse),
+                                        ] {
+                                            let mut bound = mouse_buttons.contains(&button);
+                                            let response = ui.add_enabled(
+                                                admit,
+                                                egui::Checkbox::new(&mut bound, label.plain()),
+                                            );
+                                            if response.changed() {
+                                                if bound {
+                                                    mouse_buttons.push(button);
+                                                } else {
+                                                    mouse_buttons.retain(|value| *value != button);
+                                                }
+                                                changed = true;
+                                            }
+                                            owned_ids.push(response.id);
+                                        }
+                                    });
+                                });
+                            }
+                        }
+                        ActionKind::Axis1d {
+                            negative,
+                            positive,
+                            mouse,
+                            sensitivity,
+                        } => {
+                            if session.supports_mouse() {
+                                let response = crate::ui_kit::property_row(
+                                    ui,
+                                    Text::MouseAxis.plain(),
+                                    |ui| mouse_axis_picker(ui, mouse, admit, &mut selected),
                                 );
                                 changed |= response.changed();
                                 owned_ids.push(response.id);
+                                if mouse.is_some() {
+                                    let response = crate::ui_kit::property_row(
+                                        ui,
+                                        Text::InputSensitivity.plain(),
+                                        |ui| {
+                                            ui.add_enabled(
+                                                admit,
+                                                egui::DragValue::new(sensitivity).speed(0.01),
+                                            )
+                                            .on_hover_text(Text::InputSensitivityHelp.plain())
+                                        },
+                                    );
+                                    changed |= response.changed();
+                                    owned_ids.push(response.id);
+                                }
                             }
-                        }
-                        ActionKind::Axis1d { negative, positive } => {
                             ui.strong(Text::NegativeKeys1.plain());
                             let used: Vec<_> =
                                 negative.iter().chain(positive.iter()).copied().collect();
@@ -964,7 +1083,6 @@ impl InputUi {
                             next_capture = row.capture;
                         }
                     }
-                    ui.weak(Text::AssignUpToFourKeys.plain());
                     for conflict in conflicts(session, &draft.id, &draft.kind) {
                         ui.colored_label(ui.visuals().warn_fg_color, conflict);
                     }
@@ -1018,16 +1136,25 @@ impl InputUi {
                 }
             });
             if capturing || next_capture.is_some() {
-                ui.label(Text::InputUiPressALogicalKey.plain());
+                let mouse_capture =
+                    session.supports_mouse() && matches!(&draft.kind, ActionKind::Button { .. });
+                let prompt = ui.label(if mouse_capture {
+                    Text::InputCaptureKeyOrMouse.plain()
+                } else {
+                    Text::InputCaptureKey.plain()
+                });
+                let mouse_rect = mouse_capture.then(|| prompt.rect.intersect(ui.clip_rect()));
                 let response =
                     ui.add_enabled(editable, egui::Button::new(Text::CancelKeyCapture.plain()));
                 if let Some(capture) = &mut next_capture {
                     capture.owner = Some(response.id);
+                    capture.mouse_rect = mouse_rect;
                     // Only a genuine activation may hand focus to capture.
                     response.request_focus();
                     response.scroll_to_me(Some(egui::Align::Center));
                 } else if let Some(capture) = &mut self.capture {
                     capture.owner = Some(response.id);
+                    capture.mouse_rect = mouse_rect;
                     if !response.enabled()
                         || !response.has_focus()
                         || !ui.clip_rect().contains_rect(response.rect)
@@ -1041,7 +1168,11 @@ impl InputUi {
                         if candidate.arrow_navigation {
                             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                         }
-                        if let Some((key, modifiers)) = candidate.key {
+                        if let Some(button) = candidate.mouse {
+                            self.accept_captured_mouse(ui, &mut draft, button);
+                        } else if let Some(key) = candidate.modifier {
+                            self.accept_captured_key(ui, &mut draft, key);
+                        } else if let Some((key, modifiers)) = candidate.key {
                             self.accept_capture(ui, &mut draft, key, modifiers);
                         }
                     }
@@ -1101,30 +1232,61 @@ impl InputUi {
     }
 }
 
-fn hint(kind: &ActionKind) -> String {
-    fn names(keys: &[InputKey]) -> String {
-        if keys.is_empty() {
-            "unbound".into()
-        } else {
-            keys.iter()
-                .map(|key| key.logical_name())
-                .collect::<Vec<_>>()
-                .join(" / ")
-        }
+fn mouse_axis_text(axis: Option<MouseAxis>) -> &'static str {
+    match axis {
+        None => Text::InputUnbound.plain(),
+        Some(MouseAxis::X) => Text::MouseX.plain(),
+        Some(MouseAxis::Y) => Text::MouseY.plain(),
+        Some(MouseAxis::Scroll) => Text::ScrollWheel.plain(),
     }
-    match kind {
-        ActionKind::Button {
-            keys,
-            primary_mouse,
-        } => match (keys.is_empty(), primary_mouse) {
-            (true, true) => "Button · Primary Mouse".into(),
-            (false, true) => format!("Button · {} / Primary Mouse", names(keys)),
-            (_, false) => format!("Button · {}", names(keys)),
-        },
-        ActionKind::Axis1d { negative, positive } => {
-            format!("Axis · − {} · + {}", names(negative), names(positive))
-        }
+}
+
+fn mouse_axis_picker(
+    ui: &mut egui::Ui,
+    axis: &mut Option<MouseAxis>,
+    admit: bool,
+    selected: &mut bool,
+) -> egui::Response {
+    let trigger = ui.make_persistent_id(egui::IdSalt::new("mouse_axis"));
+    let closing = closing_key(ui, trigger);
+    let before = *axis;
+    let mut response = egui::ComboBox::from_id_salt("mouse_axis")
+        .selected_text(mouse_axis_text(*axis))
+        .show_ui(ui, |ui| {
+            for value in [
+                None,
+                Some(MouseAxis::X),
+                Some(MouseAxis::Y),
+                Some(MouseAxis::Scroll),
+            ] {
+                if ui
+                    .selectable_label(*axis == value, mouse_axis_text(value))
+                    .clicked()
+                    && admit
+                {
+                    *axis = value;
+                    *selected = true;
+                    ui.close();
+                }
+            }
+        })
+        .response;
+    restore_combo(ui, &response, *selected || closing);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
     }
+    if before != *axis {
+        response.mark_changed();
+    }
+    response
+}
+
+pub(crate) fn binding_summary(kind: &ActionKind) -> String {
+    let label = match kind {
+        ActionKind::Button { .. } => Text::Button,
+        ActionKind::Axis1d { .. } => Text::InputAxis,
+    };
+    format!("{} · {}", label.plain(), rot_app::action_source_hint(kind))
 }
 
 fn conflicts(session: &impl ActionDocument, id: &str, kind: &ActionKind) -> Vec<String> {
@@ -1240,6 +1402,7 @@ fn key_rows(
                             frame: ui.ctx().cumulative_frame_nr(),
                             focus: capture.id,
                             owner: None,
+                            mouse_rect: None,
                         });
                     }
                     if unbind.clicked() && admit {
@@ -1360,7 +1523,7 @@ mod tests {
                     "home",
                     ActionKind::Button {
                         keys: vec![InputKey::Space, InputKey::Home],
-                        primary_mouse: false,
+                        mouse_buttons: vec![],
                     },
                 ),
                 (
@@ -1368,6 +1531,8 @@ mod tests {
                     ActionKind::Axis1d {
                         negative: vec![InputKey::ArrowLeft],
                         positive: vec![InputKey::ArrowRight],
+                        mouse: None,
+                        sensitivity: 1.0,
                     },
                 ),
             ] {
@@ -1979,6 +2144,7 @@ mod tests {
             frame: 0,
             focus: egui::Id::unique("capture"),
             owner: None,
+            mouse_rect: None,
         });
         assert_eq!(ui.generation(), 0, "capture is not serialized draft state");
         ui.restore_drafts(Some(recovered), &session).unwrap();
@@ -2010,7 +2176,7 @@ mod tests {
         let mut invalid = draft.clone();
         invalid.kind = ActionKind::Button {
             keys: vec![InputKey::Escape],
-            primary_mouse: false,
+            mouse_buttons: vec![],
         };
         assert!(ui.restore_drafts(Some(invalid), &session).is_err());
         invalid = draft.clone();
@@ -2021,7 +2187,7 @@ mod tests {
                 .filter(|key| !matches!(key, InputKey::Escape | InputKey::Tab))
                 .take(rot_scene::input::MAX_KEYS_PER_ACTION + 1)
                 .collect(),
-            primary_mouse: false,
+            mouse_buttons: vec![],
         };
         assert!(ui.restore_drafts(Some(invalid), &session).is_err());
         session

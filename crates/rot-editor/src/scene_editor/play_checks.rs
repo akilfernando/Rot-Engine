@@ -1065,7 +1065,7 @@ fn edit_frames(
                                         ActionValue::Button(ButtonState::default())
                                     }
                                     rot_scene::input::ActionKind::Axis1d { .. } => {
-                                        ActionValue::Axis1d { value: 0 }
+                                        ActionValue::Axis1d { value: 0.0 }
                                     }
                                 },
                             );
@@ -1091,7 +1091,18 @@ fn edit_frames(
                         });
                         match value {
                             ActionValue::Axis1d { value } => {
-                                ui.add(egui::DragValue::new(value).range(-1..=1));
+                                let mouse = actions.get(id).is_some_and(|action| {
+                                    matches!(
+                                        action.kind,
+                                        rot_scene::input::ActionKind::Axis1d { mouse: Some(_), .. }
+                                    )
+                                });
+                                let field = egui::DragValue::new(value);
+                                if mouse {
+                                    ui.add(field.speed(0.1).max_decimals_opt(None));
+                                } else {
+                                    ui.add(field.range(-1..=1));
+                                }
                             }
                             ActionValue::Button(state) => {
                                 ui.checkbox(&mut state.held, Text::Held.plain());
@@ -1926,7 +1937,7 @@ mod tests {
             frames: vec![
                 ActionFrame(BTreeMap::from([(
                     "drive".into(),
-                    ActionValue::Axis1d { value: 1 }
+                    ActionValue::Axis1d { value: 1.0 }
                 )]));
                 30
             ],

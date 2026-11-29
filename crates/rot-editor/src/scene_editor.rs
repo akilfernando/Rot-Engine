@@ -691,7 +691,6 @@ impl Host {
 
 impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        self.input.observe(raw, ctx);
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
             #[cfg(unix)]
@@ -699,10 +698,14 @@ impl eframe::App for Host {
                 self.disconnect_adapter();
             }
         }
+        self.input.observe(raw, ctx);
     }
 
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.logic_tick(ctx);
+        if let Some(component) = &mut self.editor.component {
+            component.attach_input_window(frame, ctx);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

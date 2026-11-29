@@ -166,7 +166,7 @@ fn explicit_creation_supports_empty_scene_and_start_transition() {
             label: None,
             kind: rot_scene::input::ActionKind::Button {
                 keys: vec![rot_scene::input::InputKey::Enter],
-                primary_mouse: false,
+                mouse_buttons: vec![],
             },
         },
     );
@@ -417,4 +417,55 @@ fn packaged_player_requires_lua_module_and_runs_destroy_when_it_exits() {
         1,
         "{stderr}"
     );
+}
+
+#[test]
+fn packaged_player_replays_sixty_fractional_mouse_ticks_into_camera_yaw() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "mouse-orbit");
+    let scene_path = directory.path().join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    document["scene"]["actions"] = json!({
+        "yaw": {"kind":{"type":"axis1d","negative":[],"positive":[],"mouse":"x"}}
+    });
+    document["scene"]["objects"] = json!([{
+        "id":"camera", "name":"Game Camera", "enabled":true, "transform":Transform::default(),
+        "components": [
+            {"id":"game-camera","enabled":true,"type":"camera","view":{
+                "type":"transform_perspective","vertical_fov_degrees":46.0,
+                "clip":{"near":0.08,"far":230.0}
+            }},
+            {"id":"orbit-script","enabled":true,"type":"script","binding":{
+                "object_id":"camera","source_id":"orbit","enabled":true,"properties":{}
+            }}
+        ]
+    }]);
+    document["scene"]["gameplay_camera"] = "game-camera".into();
+    document["scene"]["script_files"] = json!({"orbit":{
+        "asset_id":"orbit","path":"Assets/orbit.lua",
+        "text":"return {on_update=function(t, _, _, h) t.rotation[2]=t.rotation[2]+h.axis('yaw') end}"
+    }});
+    fs::write(&scene_path, serde_json::to_vec(&document).unwrap()).unwrap();
+
+    let frames_path = directory.path().join("frames.json");
+    let frame = json!({"yaw":{"type":"axis1d","value":0.03125}});
+    fs::write(&frames_path, serde_json::to_vec(&vec![frame; 60]).unwrap()).unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+        .arg("--creation")
+        .arg(directory.path().join("app.json"))
+        .args(["--headless", "--ticks", "60", "--input-frames"])
+        .arg(&frames_path)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let result: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(result["tick"], "60");
+    let yaw = result["runtime_scene"]["objects"][0]["transform"]["rotation"][1]
+        .as_f64()
+        .unwrap();
+    assert!((yaw - 1.875).abs() < 1e-6, "expected yaw 1.875, got {yaw}");
 }

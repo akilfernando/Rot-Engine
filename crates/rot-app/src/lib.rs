@@ -6,7 +6,10 @@ pub use rot_render::{
     player_view_projection, transform_camera_output_projection, transform_camera_projection,
 };
 mod native_actions;
-pub use native_actions::NativeActionInput;
+pub use native_actions::{
+    action_source_hint, captured_modifier, conflicting_modifiers, escape_pressed, mouse_button,
+    NativeActionInput,
+};
 
 mod host;
 pub mod hud;
@@ -371,10 +374,20 @@ pub trait Application: 'static {
             .iter()
             .filter_map(|(input, pressed)| match input {
                 rot_scene::input::PhysicalInput::Key(key) => Some((*key, *pressed)),
-                rot_scene::input::PhysicalInput::PrimaryMouse => None,
+                rot_scene::input::PhysicalInput::Mouse(_) => None,
             })
             .collect::<Vec<_>>();
         self.action_input(true, &keys)
+    }
+    fn action_native_frame(
+        &mut self,
+        frame: &rot_scene::input::NativeInputFrame,
+    ) -> Result<(), String> {
+        self.action_physical_input(&frame.transitions)
+    }
+    /// When present the game uses pointer input, even with an empty action map.
+    fn game_cursor_settings(&self) -> Option<rot_scene::input::CursorSettings> {
+        None
     }
     /// Must not evaluate scripts or block. Pause/error/reset revoke pending input.
     fn cancel_action_input(&mut self) {}

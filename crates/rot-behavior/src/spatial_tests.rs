@@ -56,6 +56,8 @@ fn fixture(source: &str) -> (Scene, Authoring) {
             kind: ActionKind::Axis1d {
                 negative: Vec::new(),
                 positive: Vec::new(),
+                mouse: None,
+                sensitivity: 1.0,
             },
         },
     );
@@ -65,7 +67,9 @@ fn fixture(source: &str) -> (Scene, Authoring) {
 fn frame(value: i8) -> ActionFrame {
     ActionFrame(BTreeMap::from([(
         "move".into(),
-        ActionValue::Axis1d { value },
+        ActionValue::Axis1d {
+            value: value.into(),
+        },
     )]))
 }
 

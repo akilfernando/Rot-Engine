@@ -344,7 +344,7 @@ fn button_animators_use_independent_playback_speeds_and_source_clip_endpoints() 
             label: None,
             kind: ActionKind::Button {
                 keys: vec![InputKey::F],
-                primary_mouse: false,
+                mouse_buttons: vec![],
             },
         },
     );
@@ -451,7 +451,7 @@ fn button_animators_wait_restart_per_placement_and_keep_the_clock_on_rejection()
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![key],
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             },
         );

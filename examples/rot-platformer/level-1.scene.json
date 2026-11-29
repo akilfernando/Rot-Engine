@@ -5603,6 +5603,26 @@
           ]
         }
       },
+      "look_x": {
+        "label": "Orbit Horizontally",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "mouse": "x",
+          "sensitivity": 0.005
+        }
+      },
+      "look_y": {
+        "label": "Orbit Vertically",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "mouse": "y",
+          "sensitivity": 0.005
+        }
+      },
       "move_x": {
         "label": "Move X",
         "kind": {
@@ -5629,6 +5649,23 @@
             "s",
             "arrow_down"
           ]
+        }
+      },
+      "run": {
+        "label": "Run",
+        "kind": {
+          "type": "button",
+          "keys": ["left_shift", "right_shift"]
+        }
+      },
+      "zoom": {
+        "label": "Zoom",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "mouse": "scroll",
+          "sensitivity": 0.75
         }
       }
     },

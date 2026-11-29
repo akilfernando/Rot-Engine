@@ -271,7 +271,7 @@ mod tests {
                     label: None,
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![],
-                        primary_mouse: false,
+                        mouse_buttons: vec![],
                     },
                 }),
             )
