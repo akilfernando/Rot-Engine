@@ -5,6 +5,12 @@ use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{component_scene::ProjectPlayerEdit, SceneError};
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BuildScenesHistory {
+    pub(super) build_scenes: BuildScenesProfile,
+}
+
 pub(super) struct BuildScenesSettings {
     observed: Observation,
     scenes: Vec<(String, String)>,
@@ -23,9 +29,11 @@ pub(super) fn publish(
         .build_scenes_profile_with(scenes)
         .map_err(SceneError::Invalid)?;
     let encode = |profile: &BuildScenesProfile| {
-        serde_json::to_vec(profile)
-            .map(Into::into)
-            .map_err(|e| SceneError::Invalid(e.to_string()))
+        serde_json::to_vec(&BuildScenesHistory {
+            build_scenes: profile.clone(),
+        })
+        .map(Into::into)
+        .map_err(|e| SceneError::Invalid(e.to_string()))
     };
     let edit = ProjectPlayerEdit {
         before: encode(&before)?,

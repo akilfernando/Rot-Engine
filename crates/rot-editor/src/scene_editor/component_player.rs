@@ -22,12 +22,13 @@ pub(super) fn publish_history(
         serde_json::from_slice(bytes).map_err(|error| SceneError::Invalid(error.to_string()))
     };
     if let Ok(before) =
-        serde_json::from_slice::<super::super::project_startup::BuildScenesProfile>(&edit.before)
+        serde_json::from_slice::<super::component_build_scenes::BuildScenesHistory>(&edit.before)
     {
-        let after = serde_json::from_slice(&edit.after)
-            .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        let after: super::component_build_scenes::BuildScenesHistory =
+            serde_json::from_slice(&edit.after)
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
         observed
-            .replace_build_scenes_profile(&before, &after)
+            .replace_build_scenes_profile(&before.build_scenes, &after.build_scenes)
             .map_err(SceneError::Invalid)?;
         return Ok(false);
     }
