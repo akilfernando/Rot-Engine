@@ -369,6 +369,7 @@ fn event_fields(ui: &mut egui::Ui, state: &mut AnimatorState, clips: &[ClipChoic
                             let mut name = event.name.clone();
                             let width = (ui.available_width()
                                 - ui_kit::tokens::MIN_HIT
+                                - ui_kit::tokens::SPACE_XS
                                 - ui.spacing().item_spacing.x)
                                 .max(0.0);
                             let response = component_field::text(ui, &mut name, |edit| {
