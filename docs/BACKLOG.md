@@ -86,7 +86,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-EXIT](briefs/P4-EXIT.md) | Sample game complete, reviewed, played by the user | M | open |
+| [P4-EXIT](briefs/P4-EXIT.md) | Sample game complete, reviewed, played by the user | M | in progress — Codex, 2026-11-30 |
 
 ## Next
 
