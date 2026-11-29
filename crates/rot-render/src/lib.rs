@@ -1495,6 +1495,11 @@ pub fn allocate_viewport(
         && visible.height() >= 160.0;
     let mut gizmo = None;
     let mut stats_anchor = None;
+    if navigation.player_view && navigation.show_controls && navigation.show_stats {
+        // The editor keeps an open Stats readout over Play after hiding Scene tools.
+        ui.ctx().set_sublayer(layer, overlay_layer);
+        stats_anchor = Some(visible.min + egui::vec2(8.0, 8.0));
+    }
     // View options float in the viewport's top-left corner (UX-STANDARDS §3).
     // Drawn after the surface so they sit on top for input.
     if navigation.show_controls && !navigation.player_view {
@@ -2458,23 +2463,21 @@ fn render_draw_scene(
         );
         painter.galley(position, galley, ui.visuals().warn_fg_color);
     }
-    if !navigation.player_view {
-        if let Some(gizmo) = gizmo {
-            paint_gizmo(
-                &ui.painter().with_clip_rect(rect),
-                ui.visuals(),
-                camera,
-                gizmo,
-                navigation.wording,
-            );
-        }
-        let painter = ui.ctx().layer_painter(overlay_layer).with_clip_rect(rect);
-        if let (true, Some(anchor)) = (navigation.show_stats, stats_anchor) {
-            paint_stats(&painter, ui.visuals(), anchor, navigation, triangles);
-            // Live numbers at a few updates per second; nothing while closed.
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(250));
-        }
+    if let Some(gizmo) = gizmo {
+        paint_gizmo(
+            &ui.painter().with_clip_rect(rect),
+            ui.visuals(),
+            camera,
+            gizmo,
+            navigation.wording,
+        );
+    }
+    let painter = ui.ctx().layer_painter(overlay_layer).with_clip_rect(rect);
+    if let (true, Some(anchor)) = (navigation.show_stats, stats_anchor) {
+        paint_stats(&painter, ui.visuals(), anchor, navigation, triangles);
+        // Live numbers at a few updates per second; nothing while closed.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
     }
     ViewportInteraction {
         receipt,
@@ -6015,7 +6018,14 @@ mod tests {
     // and the Stats overlay, driven by in-process egui events.
     #[test]
     fn unity_navigation_box_select_gizmo_and_stats() {
-        let scene = Scene::demo();
+        let mut scene = Scene::demo();
+        scene.player_view = Some(rot_scene::PlayerView {
+            anchor: rot_scene::PlayerAnchor::Fixed { position: [0.; 3] },
+            yaw: 0.,
+            pitch: 0.,
+            distance: 8.,
+            vertical_fov_degrees: 60.,
+        });
         let meshes = BTreeMap::new();
         let front = CameraState {
             target: [0.0; 3],
@@ -6298,6 +6308,15 @@ mod tests {
         assert!(text.contains("Triangles") && text.contains("36"), "{text}");
         assert!(text.contains("4.0 ms") && text.contains("250"), "{text}");
         assert!(delay <= std::time::Duration::from_millis(250), "{delay:?}");
+        navigation.player_view = true;
+        let (text, _) = idle(&mut navigation);
+        assert!(text.contains("4.0 ms"), "Stats during editor Play: {text}");
+        navigation.show_controls = false;
+        let (text, _) = idle(&mut navigation);
+        assert!(
+            !text.contains("Triangles"),
+            "the packaged player has no editor controls"
+        );
     }
 
     #[test]
