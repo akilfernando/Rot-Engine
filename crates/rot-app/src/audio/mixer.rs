@@ -9,11 +9,14 @@ use kira::{
         streaming::{Decoder, StreamingSoundData, StreamingSoundHandle},
         PlaybackState, Region, Sound, SoundData,
     },
-    track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle},
+    track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
-use rot_scene::component_audio::{AudioFrame, AudioPose, AudioSource};
+use rot_scene::{
+    audio_mixer::{AudioMixerState, MASTER_BUS, UI_BUS},
+    component_audio::{AudioFrame, AudioPose, AudioSource},
+};
 use std::{
     collections::BTreeMap,
     sync::{atomic::Ordering, Arc},
@@ -45,6 +48,7 @@ pub(super) enum Route {
 
 pub(super) struct VoiceRequest {
     pub managed: Option<String>,
+    pub bus: String,
     pub route: Route,
     pub values: Values,
 }
@@ -206,8 +210,8 @@ impl Voice {
         });
     }
 
-    fn pause(&mut self, globally_paused: bool) {
-        if globally_paused || self.paused {
+    fn pause(&mut self) {
+        if self.paused {
             self.apply(|voice| voice.pause(Tween::default()));
         } else {
             self.apply(|voice| voice.resume(Tween::default()));
@@ -226,6 +230,107 @@ impl Voice {
     }
 }
 
+const SPATIAL_PAGE_CAPACITY: usize = 16;
+const VOLUME_TWEEN: Tween = Tween {
+    duration: Duration::from_millis(50),
+    start_time: kira::StartTime::Immediate,
+    easing: kira::Easing::Linear,
+};
+const IMMEDIATE: Tween = Tween {
+    duration: Duration::ZERO,
+    ..VOLUME_TWEEN
+};
+
+struct BusTrack {
+    track: TrackHandle,
+    spatial_pages: Vec<TrackHandle>,
+    volume: f32,
+    paused: bool,
+}
+
+impl BusTrack {
+    fn new(track: TrackHandle, volume: f32, paused: bool) -> Self {
+        let mut bus = Self {
+            track,
+            spatial_pages: Vec::new(),
+            volume,
+            paused: false,
+        };
+        bus.configure(volume, paused);
+        bus
+    }
+
+    fn configure(&mut self, volume: f32, paused: bool) {
+        if self.volume != volume {
+            self.volume = volume;
+            self.track.set_volume(db(volume), VOLUME_TWEEN);
+        }
+        if self.paused != paused {
+            self.paused = paused;
+            if paused {
+                self.track.pause(IMMEDIATE);
+            } else {
+                self.track.resume(IMMEDIATE);
+            }
+        }
+    }
+
+    fn spatial_page(&mut self) -> Option<&mut TrackHandle> {
+        let index = self
+            .spatial_pages
+            .iter()
+            .position(|page| page.num_sub_tracks() < SPATIAL_PAGE_CAPACITY);
+        if let Some(index) = index {
+            return self.spatial_pages.get_mut(index);
+        }
+        let page = self
+            .track
+            .add_sub_track(
+                TrackBuilder::new()
+                    .sound_capacity(0)
+                    .sub_track_capacity(SPATIAL_PAGE_CAPACITY),
+            )
+            .ok()?;
+        self.spatial_pages.push(page);
+        self.spatial_pages.last_mut()
+    }
+
+    fn play_spatial(
+        &mut self,
+        listener: &ListenerHandle,
+        position: [f32; 3],
+        sound: VoiceSound,
+    ) -> Option<(SpatialTrackHandle, VoiceHandle)> {
+        let mut track = self
+            .spatial_page()?
+            .add_spatial_sub_track(
+                listener,
+                Vec3::from_array(position),
+                SpatialTrackBuilder::new()
+                    .attenuation_function(None)
+                    .sound_capacity(1)
+                    .sub_track_capacity(0)
+                    .spatialization_strength(1.0),
+            )
+            .ok()?;
+        let handle = track.play(sound).ok()?;
+        Some((track, handle))
+    }
+}
+
+fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
+    mixer
+        .settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == id)
+        .map_or(1.0, |bus| bus.volume)
+}
+
+fn bus_paused(hard_paused: bool, game_paused: bool, bus: &str) -> bool {
+    hard_paused || (game_paused && bus != UI_BUS)
+}
+
 pub(super) struct Device<B: Backend = OutputStream> {
     manager: AudioManager<B>,
     listener: ListenerHandle,
@@ -233,7 +338,10 @@ pub(super) struct Device<B: Backend = OutputStream> {
     frame: Option<Arc<AudioFrame>>,
     clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
-    paused: bool,
+    buses: BTreeMap<String, BusTrack>,
+    mixer: Arc<AudioMixerState>,
+    hard_paused: bool,
+    game_paused: bool,
 }
 
 impl Device<OutputStream> {
@@ -256,7 +364,7 @@ impl<B: Backend> Device<B> {
         // let a new voice start even when a stopped voice is still retiring.
         let mut settings = AudioManagerSettings {
             backend_settings: settings,
-            main_track_builder: MainTrackBuilder::new().sound_capacity(MAX_ACTIVE_VOICES * 4),
+            main_track_builder: MainTrackBuilder::new().sound_capacity(0),
             ..AudioManagerSettings::default()
         };
         settings.capacities.sub_track_capacity = MAX_ACTIVE_VOICES * 4;
@@ -271,13 +379,18 @@ impl<B: Backend> Device<B> {
             frame: None,
             clips: BTreeMap::new(),
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
-            paused: false,
+            buses: BTreeMap::new(),
+            mixer: Arc::default(),
+            hard_paused: false,
+            game_paused: false,
         })
     }
 
     fn reap(&mut self) {
         self.voices
             .retain(|voice| voice.dry.state() != PlaybackState::Stopped);
+        self.buses
+            .retain(|id, _| self.voices.iter().any(|voice| &voice.request.bus == id));
     }
 
     pub(super) fn has_active_voice(&self) -> bool {
@@ -286,12 +399,62 @@ impl<B: Backend> Device<B> {
             .any(|voice| voice.dry.state() != PlaybackState::Stopped)
     }
 
-    pub(super) fn pause(&mut self, paused: bool) {
-        self.paused = paused;
-        self.reap();
-        for voice in &mut self.voices {
-            voice.pause(paused);
+    pub(super) fn set_mixer(
+        &mut self,
+        mixer: &Arc<AudioMixerState>,
+        hard_paused: bool,
+        game_paused: bool,
+    ) {
+        let game_paused = game_paused || mixer.paused;
+        let changed = !Arc::ptr_eq(&self.mixer, mixer);
+        if !changed && self.hard_paused == hard_paused && self.game_paused == game_paused {
+            return;
         }
+        if changed {
+            let gain = bus_volume(mixer, MASTER_BUS);
+            if gain != bus_volume(&self.mixer, MASTER_BUS) {
+                let tween = if self.buses.is_empty() {
+                    IMMEDIATE
+                } else {
+                    VOLUME_TWEEN
+                };
+                self.manager.main_track().set_volume(db(gain), tween);
+            }
+            self.mixer = Arc::clone(mixer);
+        }
+        self.hard_paused = hard_paused;
+        self.game_paused = game_paused;
+        for (id, bus) in &mut self.buses {
+            let volume = if id == MASTER_BUS {
+                1.0
+            } else {
+                bus_volume(mixer, id)
+            };
+            bus.configure(volume, bus_paused(hard_paused, game_paused, id));
+        }
+    }
+
+    fn ensure_bus(&mut self, id: &str) -> bool {
+        if self.buses.contains_key(id) {
+            return true;
+        }
+        let volume = if id == MASTER_BUS {
+            1.0
+        } else {
+            bus_volume(&self.mixer, id)
+        };
+        let Ok(track) = self.manager.add_sub_track(
+            TrackBuilder::new()
+                .volume(db(volume))
+                .sound_capacity(MAX_ACTIVE_VOICES * 2)
+                .sub_track_capacity(MAX_ACTIVE_VOICES / 4),
+        ) else {
+            return false;
+        };
+        let paused = bus_paused(self.hard_paused, self.game_paused, id);
+        self.buses
+            .insert(id.into(), BusTrack::new(track, volume, paused));
+        true
     }
 
     pub(super) fn frame(&mut self, frame: Option<&Arc<AudioFrame>>, listener: Option<AudioPose>) {
@@ -334,10 +497,11 @@ impl<B: Backend> Device<B> {
                         .data
                         .sound(voice.request.values, wet, voice.dry.position(), None)
                 {
-                    voice.spatial =
-                        play_spatial(&mut self.manager, &self.listener, position, sound);
+                    if let Some(bus) = self.buses.get_mut(&voice.request.bus) {
+                        voice.spatial = bus.play_spatial(&self.listener, position, sound);
+                    }
                 }
-                if self.paused || voice.paused {
+                if voice.paused {
                     if let Some((_, sound)) = &mut voice.spatial {
                         sound.pause(Tween::default());
                     }
@@ -361,7 +525,7 @@ impl<B: Backend> Device<B> {
     pub(super) fn pause_source(&mut self, id: &str) {
         if let Some(voice) = self.source(id) {
             voice.paused = true;
-            voice.pause(false);
+            voice.pause();
         }
     }
 
@@ -369,7 +533,7 @@ impl<B: Backend> Device<B> {
         if let Some(voice) = self.source(id) {
             if voice.paused && voice.dry.state() != PlaybackState::Stopped {
                 voice.paused = false;
-                voice.pause(false);
+                voice.pause();
                 return true;
             }
         }
@@ -406,7 +570,7 @@ impl<B: Backend> Device<B> {
         &mut self,
         id: &str,
         clip: &ResolvedSound,
-        request: VoiceRequest,
+        mut request: VoiceRequest,
     ) -> OutputStatus {
         self.reap();
         if self.voices.len() == MAX_ACTIVE_VOICES {
@@ -421,6 +585,13 @@ impl<B: Backend> Device<B> {
             };
             self.voices.swap_remove(index).stop();
         }
+        if self.mixer.settings.route(&request.bus) != request.bus {
+            request.bus = MASTER_BUS.into();
+        }
+        if !self.ensure_bus(&request.bus) {
+            return OutputStatus::VoiceLimit;
+        }
+        let bus = self.buses.get_mut(&request.bus).expect("live bus track");
         let data = match clip {
             ResolvedSound::Decoded(clip) => VoiceData::Static(
                 self.clips
@@ -453,15 +624,14 @@ impl<B: Backend> Device<B> {
             let Ok(wet_sound) = data.sound(request.values, wet, 0.0, None) else {
                 return OutputStatus::Unavailable;
             };
-            let Some(voice) = play_spatial(&mut self.manager, &self.listener, position, wet_sound)
-            else {
+            let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound) else {
                 return OutputStatus::VoiceLimit;
             };
             Some(voice)
         } else {
             None
         };
-        let dry_handle = match self.manager.play(dry_sound) {
+        let dry_handle = match bus.track.play(dry_sound) {
             Ok(handle) => handle,
             Err(error) => {
                 if let Some((_, handle)) = &mut spatial {
@@ -487,27 +657,6 @@ impl<B: Backend> Device<B> {
         });
         OutputStatus::Ready
     }
-}
-
-fn play_spatial<B: Backend>(
-    manager: &mut AudioManager<B>,
-    listener: &ListenerHandle,
-    position: [f32; 3],
-    sound: VoiceSound,
-) -> Option<(SpatialTrackHandle, VoiceHandle)> {
-    let mut track = manager
-        .add_spatial_sub_track(
-            listener,
-            Vec3::from_array(position),
-            SpatialTrackBuilder::new()
-                .attenuation_function(None)
-                .sound_capacity(1)
-                .sub_track_capacity(0)
-                .spatialization_strength(1.0),
-        )
-        .ok()?;
-    let handle = track.play(sound).ok()?;
-    Some((track, handle))
 }
 
 fn spatial_enabled(route: &Route, frame: Option<&AudioFrame>) -> bool {
@@ -557,7 +706,10 @@ fn db(gain: f32) -> Decibels {
 mod tests {
     use super::*;
     use kira::backend::Renderer;
-    use rot_scene::component_audio::Emitter;
+    use rot_scene::{
+        audio_mixer::{MUSIC_BUS, SFX_BUS},
+        component_audio::Emitter,
+    };
 
     struct RecordingBackend(Option<Renderer>);
 
@@ -576,19 +728,27 @@ mod tests {
     }
 
     impl RecordingBackend {
-        fn stereo_energy(&mut self) -> [f32; 2] {
+        fn record(&mut self, samples: &mut [f32]) {
             let renderer = self.0.as_mut().unwrap();
-            let mut samples = [0.0; 2048];
             renderer.on_start_processing();
-            renderer.process(&mut samples, 2);
-            samples[1024..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .fold([0.0; 2], |energy, sample| {
-                    [energy[0] + sample[0].powi(2), energy[1] + sample[1].powi(2)]
-                })
+            renderer.process(samples, 2);
         }
+
+        fn stereo_energy(&mut self) -> [f32; 2] {
+            let mut samples = [0.0; 2048];
+            self.record(&mut samples);
+            energy(&samples[1024..])
+        }
+    }
+
+    fn energy(samples: &[f32]) -> [f32; 2] {
+        samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .fold([0.0; 2], |energy, sample| {
+                [energy[0] + sample[0].powi(2), energy[1] + sample[1].powi(2)]
+            })
     }
 
     fn clip() -> ResolvedSound {
@@ -599,6 +759,191 @@ mod tests {
                 .map(|frame| [((frame as f32 * 0.172).sin() * 0.1); 2])
                 .collect(),
         }))
+    }
+
+    fn channel_tone(channel: usize, period: usize) -> ResolvedSound {
+        ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+            channels: 2,
+            sample_rate: 8_000,
+            frames: (0..8_000)
+                .map(|frame| {
+                    let mut stereo = [0.0; 2];
+                    stereo[channel] =
+                        (std::f32::consts::TAU * (frame % period) as f32 / period as f32).sin()
+                            * 0.1;
+                    stereo
+                })
+                .collect(),
+        }))
+    }
+
+    fn request(bus: &str, managed: Option<&str>, route: Route) -> VoiceRequest {
+        VoiceRequest {
+            managed: managed.map(str::to_owned),
+            bus: bus.into(),
+            route,
+            values: Values {
+                volume: 1.0,
+                pitch: 1.0,
+                looping: managed.is_some(),
+            },
+        }
+    }
+
+    #[test]
+    fn recording_buses_fade_on_their_own_and_master_scales_ui() {
+        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        assert_eq!(
+            device.play(
+                "music",
+                &channel_tone(0, 40),
+                request(MUSIC_BUS, Some("music"), Route::Flat(None))
+            ),
+            OutputStatus::Ready
+        );
+        assert_eq!(
+            device.play(
+                "ui",
+                &channel_tone(1, 20),
+                request(UI_BUS, Some("ui"), Route::Flat(None))
+            ),
+            OutputStatus::Ready
+        );
+        let baseline = device.manager.backend_mut().stereo_energy();
+        assert!(baseline.iter().all(|energy| *energy > 1.));
+        let mut mixer = Arc::new(AudioMixerState::default());
+        Arc::make_mut(&mut mixer).settings.buses[1].volume = 0.5;
+        device.set_mixer(&mixer, false, false);
+        let mut transition = [0.0; 960];
+        device.manager.backend_mut().record(&mut transition);
+        let early = energy(&transition[..160]);
+        let late = energy(&transition[800..]);
+        assert!(early[0] > late[0] * 2.0, "early {early:?}, late {late:?}");
+        assert!((early[1] - late[1]).abs() < 0.01, "{early:?} vs {late:?}");
+        let half_music = device.manager.backend_mut().stereo_energy();
+        assert!((half_music[0] / baseline[0] - 0.25).abs() < 0.02);
+        assert!((half_music[1] / baseline[1] - 1.0).abs() < 0.02);
+
+        Arc::make_mut(&mut mixer).settings.buses[0].volume = 0.5;
+        device.set_mixer(&mixer, false, false);
+        let half_master = device.manager.backend_mut().stereo_energy();
+        for (scaled, original) in half_master.into_iter().zip(half_music) {
+            assert!((scaled / original - 0.25).abs() < 0.02);
+        }
+    }
+
+    #[test]
+    fn recording_pause_freezes_master_direct_and_allows_only_live_ui() {
+        let mut device = Device::<RecordingBackend>::new(()).unwrap();
+        let mut mixer = Arc::new(AudioMixerState::default());
+        assert_eq!(
+            device.play(
+                "direct",
+                &channel_tone(0, 40),
+                request("deleted", Some("direct"), Route::Flat(None))
+            ),
+            OutputStatus::Ready
+        );
+        assert_eq!(device.voices[0].request.bus, MASTER_BUS);
+        assert!(device.manager.backend_mut().stereo_energy()[0] > 1.0);
+        device.set_mixer(&mixer, false, true);
+        assert_eq!(
+            device.play(
+                "click",
+                &channel_tone(1, 20),
+                request(UI_BUS, None, Route::Flat(None))
+            ),
+            OutputStatus::Ready
+        );
+        let energy = device.manager.backend_mut().stereo_energy();
+        assert_eq!(energy[0], 0.0);
+        assert!(energy[1] > 1.0);
+        let position = device.source("direct").unwrap().dry.position();
+        device.manager.backend_mut().stereo_energy();
+        assert_eq!(device.source("direct").unwrap().dry.position(), position);
+
+        device.set_mixer(&mixer, true, true);
+        assert_eq!(device.manager.backend_mut().stereo_energy(), [0.; 2]);
+        Arc::make_mut(&mut mixer).paused = true;
+        device.set_mixer(&mixer, false, false);
+        let energy = device.manager.backend_mut().stereo_energy();
+        assert_eq!(energy[0], 0.0);
+        assert!(energy[1] > 1.0);
+        Arc::make_mut(&mut mixer).paused = false;
+        device.set_mixer(&mixer, false, false);
+        assert!(device.manager.backend_mut().stereo_energy()[0] > 1.0);
+        device.manager.backend_mut().stereo_energy();
+        assert!(device.source("direct").unwrap().dry.position() > position);
+
+        device.pause_source("direct");
+        device.manager.backend_mut().stereo_energy();
+        device.set_mixer(&mixer, true, false);
+        device.manager.backend_mut().stereo_energy();
+        device.set_mixer(&mixer, false, false);
+        assert_eq!(device.manager.backend_mut().stereo_energy()[0], 0.0);
+        assert!(device.resume_source("direct"));
+        assert!(device.manager.backend_mut().stereo_energy()[0] > 1.0);
+    }
+
+    #[test]
+    fn paused_output_defers_managed_non_ui_and_drops_blocked_one_shots() {
+        use super::super::Output;
+        use rot_scene::component_audio::SourceAction;
+        let mut output = Output {
+            frame: Some(Arc::new(AudioFrame {
+                listener: None,
+                emitters: [("music", MUSIC_BUS), ("ui", UI_BUS)]
+                    .into_iter()
+                    .map(|(id, bus)| {
+                        (
+                            id.into(),
+                            Emitter {
+                                position: [0.; 3],
+                                source: Arc::new(AudioSource {
+                                    clip: Some("unloaded".into()),
+                                    bus: bus.into(),
+                                    ..AudioSource::default()
+                                }),
+                            },
+                        )
+                    })
+                    .collect(),
+            })),
+            ..Default::default()
+        };
+        let mut mixer = Arc::new(AudioMixerState::default());
+        output.set_mixer(&mixer, true);
+        output.command("music", SourceAction::OneShot(1.0));
+        assert_eq!(output.status(), OutputStatus::Idle);
+        output.command("music", SourceAction::Play);
+        output.command("ui", SourceAction::OneShot(1.0));
+        assert_eq!(output.status(), OutputStatus::MissingAsset);
+        assert_eq!(
+            output
+                .pending_plays
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["music"]
+        );
+        output.pause(true);
+        output.command("ui", SourceAction::Play);
+        assert!(output.pending_plays.contains("ui"));
+        output.pause(false);
+        assert!(!output.pending_plays.contains("ui"));
+        assert!(output.pending_plays.contains("music"));
+        output.set_mixer(&mixer, false);
+        assert!(output.pending_plays.is_empty());
+
+        Arc::make_mut(&mut mixer)
+            .settings
+            .buses
+            .retain(|bus| bus.id != UI_BUS);
+        output.set_mixer(&mixer, true);
+        assert!(
+            output.bus_paused(UI_BUS),
+            "removed UI must route to paused Master"
+        );
     }
 
     #[test]
@@ -636,6 +981,7 @@ mod tests {
                         &sound,
                         VoiceRequest {
                             managed: None,
+                            bus: rot_scene::audio_mixer::SFX_BUS.into(),
                             route: Route::Flat(None),
                             values: Values {
                                 volume: 1.0,
@@ -734,6 +1080,7 @@ mod tests {
                 &clip(),
                 VoiceRequest {
                     managed: Some("music".into()),
+                    bus: rot_scene::audio_mixer::SFX_BUS.into(),
                     route: Route::Source("music".into()),
                     values: Values {
                         volume: 1.0,
@@ -750,6 +1097,21 @@ mod tests {
         let [left_far, right_far] = device.manager.backend_mut().stereo_energy();
         assert!(right_far > left_far * 2.0, "{left_far}, {right_far}");
         assert!(left_far + right_far < 0.4 * (left_near + right_near));
+        let mut mixer = Arc::new(AudioMixerState::default());
+        Arc::make_mut(&mut mixer).settings.buses[2].volume = 0.5;
+        device.set_mixer(&mixer, false, false);
+        let audio = device.manager.backend_mut().stereo_energy();
+        assert!((audio[1] / right_far - 0.25).abs() < 0.03);
+        assert!(device.buses.contains_key(SFX_BUS));
+
+        let mut mixed = frame([8.0, 0.0, -2.0]);
+        let emitter = Arc::make_mut(&mut mixed).emitters.get_mut("music").unwrap();
+        Arc::make_mut(&mut emitter.source).spatial_blend = 0.5;
+        device.frame(Some(&mixed), Some(pose));
+        assert!(device.manager.backend_mut().stereo_energy()[0] > 0.01);
+        Arc::make_mut(&mut mixer).settings.buses[2].volume = 0.0;
+        device.set_mixer(&mixer, false, false);
+        assert_eq!(device.manager.backend_mut().stereo_energy(), [0.0; 2]);
     }
 
     #[test]
@@ -762,6 +1124,7 @@ mod tests {
                 &clip,
                 VoiceRequest {
                     managed: Some(name.into()),
+                    bus: rot_scene::audio_mixer::SFX_BUS.into(),
                     route: Route::Flat(None),
                     values: Values {
                         volume,

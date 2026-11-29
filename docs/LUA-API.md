@@ -274,7 +274,7 @@ new Play session restores the authored volumes and clears the script pause.
 | --- | --- |
 | `host.audio.set_bus_volume(name, volume)` | Stage a linear gain from 0 to 1. Use the current display name. Names are case-sensitive. |
 | `host.audio.bus_volume(name)` | Read the committed gain. A write in the same callback leaves the getter unchanged until commit. |
-| `host.audio.set_paused(paused)` | Stage a Boolean pause for the game audio mixer. |
+| `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.

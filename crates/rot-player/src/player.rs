@@ -882,13 +882,13 @@ impl Application for PlayerApp {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
+        self.audio
+            .frame(runtime.draw_frame(), std::time::Instant::now());
         self.audio.set_mixer(
             runtime.audio_mixer(),
             runtime.ui_session().paused || runtime.time_scale() == 0.0,
         );
         self.audio.pause(!self.host_running);
-        self.audio
-            .frame(runtime.draw_frame(), std::time::Instant::now());
         if let Some(batch) = runtime.audio_batch() {
             self.audio.consume_frame(
                 batch.commit_revision,

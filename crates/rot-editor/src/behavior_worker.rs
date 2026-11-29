@@ -1305,11 +1305,11 @@ impl Execution {
             return;
         }
         if let Some(runtime) = &self.runtime {
+            self.audio.frame(runtime.draw_frame(), Instant::now());
             self.audio.set_mixer(
                 runtime.audio_mixer(),
                 runtime.ui_session().paused || runtime.time_scale() == 0.0,
             );
-            self.audio.frame(runtime.draw_frame(), Instant::now());
             if let Some(batch) = runtime.audio_batch() {
                 self.audio.consume_frame(
                     batch.commit_revision,

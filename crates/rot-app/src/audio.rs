@@ -1,7 +1,7 @@
 //! Cross-platform device output for committed cues and Audio Source commands.
 use rot_assets::ResolvedSound;
 use rot_scene::{
-    audio_mixer::AudioMixerState,
+    audio_mixer::{AudioMixerState, SFX_BUS, UI_BUS},
     component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction},
     SceneDrawFrame,
 };
@@ -42,7 +42,6 @@ pub struct Output {
     sounds: Sounds,
     guard: Option<PlaybackGuard>,
     last_commit: Option<u64>,
-    paused: bool,
     hard_paused: bool,
     game_paused: bool,
     mixer: Arc<AudioMixerState>,
@@ -74,40 +73,47 @@ impl Output {
 
     /// Host pause also covers the debugger and single-step.
     pub fn pause(&mut self, paused: bool) {
-        self.hard_paused = paused;
-        self.sync_pause();
+        if self.hard_paused != paused {
+            self.hard_paused = paused;
+            self.sync_mixer(true);
+        }
     }
 
     pub fn set_mixer(&mut self, mixer: &Arc<AudioMixerState>, game_paused: bool) {
         let changed = !Arc::ptr_eq(&self.mixer, mixer);
+        let pause_changed =
+            (self.game_paused || self.mixer.paused) != (game_paused || mixer.paused);
         if changed {
             self.mixer = Arc::clone(mixer);
         }
-        if changed || self.game_paused != game_paused {
-            self.game_paused = game_paused;
-            self.sync_pause();
+        self.game_paused = game_paused;
+        if changed || pause_changed {
+            self.sync_mixer(pause_changed);
         }
     }
 
-    fn sync_pause(&mut self) {
+    fn sync_mixer(&mut self, pause_changed: bool) {
         let paused = self.hard_paused || self.game_paused || self.mixer.paused;
-        if self.paused == paused {
-            return;
-        }
-        self.paused = paused;
         if let Some(device) = self.device.as_mut() {
-            device.pause(paused);
-            self.status = Some(if paused {
-                OutputStatus::Paused
-            } else {
-                OutputStatus::Ready
-            });
+            device.set_mixer(&self.mixer, self.hard_paused, self.game_paused);
+            if pause_changed {
+                self.status = Some(if paused {
+                    OutputStatus::Paused
+                } else {
+                    OutputStatus::Ready
+                });
+            }
         }
-        if !paused {
+        if pause_changed && !self.hard_paused {
             for id in std::mem::take(&mut self.pending_plays) {
                 self.play_source(&id, None);
             }
         }
+    }
+
+    fn bus_paused(&self, bus: &str) -> bool {
+        self.hard_paused
+            || ((self.game_paused || self.mixer.paused) && self.mixer.settings.route(bus) != UI_BUS)
     }
 
     pub fn frame(&mut self, frame: &SceneDrawFrame, presented_at: Instant) {
@@ -172,7 +178,7 @@ impl Output {
         for command in commands {
             self.command(&command.source_id, command.action);
         }
-        if self.paused {
+        if self.bus_paused(SFX_BUS) {
             return;
         }
         for (id, gain, pan, position) in cues {
@@ -183,6 +189,7 @@ impl Output {
                 id,
                 VoiceRequest {
                     managed: None,
+                    bus: SFX_BUS.into(),
                     route: position.map_or(Route::Flat(pan.map(|p| p as f32)), Route::Point),
                     values: Values {
                         volume: gain as f32,
@@ -196,11 +203,8 @@ impl Output {
 
     fn command(&mut self, id: &str, action: SourceAction) {
         match action {
-            SourceAction::Play if self.paused => {
-                self.pending_plays.insert(id.into());
-            }
             SourceAction::Play => self.play_source(id, None),
-            SourceAction::OneShot(gain) if !self.paused => self.play_source(id, Some(gain)),
+            SourceAction::OneShot(gain) => self.play_source(id, Some(gain)),
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {
@@ -234,7 +238,6 @@ impl Output {
                     device.set_source(id, *values);
                 }
             }
-            SourceAction::OneShot(_) => {}
         }
     }
 
@@ -245,6 +248,13 @@ impl Output {
         let Some(clip) = emitter.source.clip.clone() else {
             return;
         };
+        if self.bus_paused(&emitter.source.bus) {
+            if one_shot.is_none() {
+                self.pending_plays.insert(id.into());
+            }
+            return;
+        }
+        let bus = emitter.source.bus.clone();
         let mut values = self
             .values
             .get(id)
@@ -267,6 +277,7 @@ impl Output {
             &clip,
             VoiceRequest {
                 managed,
+                bus,
                 route: Route::Source(id.to_owned()),
                 values,
             },
@@ -286,6 +297,7 @@ impl Output {
                 self.unavailable = true;
                 return;
             };
+            device.set_mixer(&self.mixer, self.hard_paused, self.game_paused);
             device.frame(self.frame.as_ref(), self.listener);
             self.device = Some(device);
         }
@@ -460,6 +472,7 @@ mod audition {
             clip,
             VoiceRequest {
                 managed: None,
+                bus: rot_scene::audio_mixer::MASTER_BUS.into(),
                 route: Route::Flat(None),
                 values: Values {
                     volume: gain as f32,
