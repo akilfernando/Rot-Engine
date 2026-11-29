@@ -1745,6 +1745,121 @@ mod tests {
     }
 
     #[test]
+    fn canopy_title_continues_to_saved_course_and_restores_jump() {
+        use rot_scene::game_ui::UiInput;
+        use rot_scene::input::{BindingCommand, CaptureTarget};
+        use serde_json::json;
+        use std::{fs, path::Path};
+
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+        let mut title =
+            ComponentScene::read_json(fs::File::open(example.join("title.scene.json")).unwrap())
+                .unwrap();
+        let script = |id: &str, path: &str| ScriptFile {
+            asset_id: id.into(),
+            path: path.into(),
+            text: fs::read_to_string(example.join(path)).unwrap(),
+        };
+        title
+            .bake_script_assets(
+                [("menus-lua".into(), script("menus-lua", "Assets/menus.lua"))].into(),
+            )
+            .unwrap();
+        title.script_modules.insert(
+            "Assets/Scripts/progress.lua".into(),
+            script("platformer-progress-lua", "Assets/Scripts/progress.lua"),
+        );
+
+        let mut keys = KeyEventAccumulator::new(title.actions.clone()).unwrap();
+        keys.binding_command(BindingCommand::Capture(CaptureTarget {
+            action: "jump".into(),
+            slot: 1,
+        }));
+        keys.key_event(InputKey::J, true);
+        let captured = keys.take_devices().binding_change.unwrap();
+        let saved_jump = captured.bindings.saved_override("jump").unwrap();
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let store = SaveStore::for_game(&root.join("data"), "Canopy Crossing").unwrap();
+        let save = json!({
+            "highest_unlocked": 3,
+            "rot.settings": {"bindings": {"jump": saved_jump}},
+        });
+        store
+            .write("default", &Default::default(), save.as_object().unwrap())
+            .unwrap();
+
+        // The title and menu coroutine are the checked-in sample. The course
+        // package needs only its real identity and compatible Jump definition.
+        let course_dir = root.join("scenes/1");
+        fs::create_dir_all(&course_dir).unwrap();
+        let mut course =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("amber-summit")).unwrap())
+                .unwrap();
+        course
+            .actions
+            .insert("jump".into(), title.actions["jump"].clone());
+        course.save_new(course_dir.join("scene.json")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        fs::write(
+            course_dir.join("app.json"),
+            serde_json::to_vec(&json!({
+                "format": "rot-application", "version": 5, "title": "Amber Summit",
+                "scene": "scene.json", "meshes": {}, "texture_roles": {},
+                "tick_nanos": dt.as_nanos() as u64
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let catalog = SceneCatalog::new(vec![
+            BuildScene {
+                scene_id: "canopy-title".into(),
+                file: "title.scene.json".into(),
+                manifest: "app.json".into(),
+            },
+            BuildScene {
+                scene_id: "amber-summit".into(),
+                file: "level-3.scene.json".into(),
+                manifest: "scenes/1/app.json".into(),
+            },
+        ])
+        .unwrap();
+        let mut app = PlayerApp::from_component_scene(
+            "Canopy Crossing".into(),
+            Box::new(title),
+            MeshMap::new(),
+            TextureMap::new(),
+            dt,
+        )
+        .unwrap();
+        app.set_catalog(ResourceRoot::new(&root).unwrap(), catalog);
+        app.set_save_store(store);
+        let mut run = rot_app::Runtime::new(app, dt).unwrap();
+        run.reset().unwrap();
+        assert_eq!(
+            run.app().content().draw_frame().ui().unwrap().overrides["title-play-label-ui_text"]
+                .text
+                .as_deref(),
+            Some("Continue")
+        );
+        let jump = |app: &PlayerApp| {
+            app.action_keys
+                .effective_bindings()
+                .sources("jump")
+                .unwrap()[0]
+                .id()
+        };
+        assert_eq!(jump(run.app()), "key:j");
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click("title-play".into()), Default::default())
+            .unwrap();
+        run.step().unwrap();
+        assert_eq!(run.app().scene_id(), "amber-summit");
+        assert_eq!(jump(run.app()), "key:j");
+    }
+
+    #[test]
     fn native_start_keeps_source_until_ready_and_presents_target_tick_zero() {
         let temp = tempfile::tempdir().unwrap();
         let root = ResourceRoot::new(temp.path()).unwrap();
