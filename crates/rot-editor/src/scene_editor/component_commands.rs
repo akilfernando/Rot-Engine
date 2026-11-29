@@ -403,6 +403,7 @@ mod tests {
     fn every_registered_command_has_a_menu_item() {
         let workspace = include_str!("component_workspace.rs");
         let dock = include_str!("component_dock.rs");
+        let chrome = include_str!("component_chrome.rs");
         let slice = |text: &'static str, from: &str, to: &str| {
             let start = text.find(from).unwrap_or_else(|| panic!("missing {from}"));
             let end = start
@@ -413,18 +414,17 @@ mod tests {
         };
         let menus = [
             slice(
-                workspace,
+                chrome,
                 "Text::ComponentFileMenu.plain()",
                 "let marker = if self.session.is_dirty()",
             ),
             slice(workspace, "fn create_menu(", "fn add_component("),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
+            slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
+            slice(chrome, "fn viewport_shortcut(", "fn status_progress("),
         ]
         .join("\n");
         for action in Action::ALL {
-            if action == Action::ScriptDebugger {
-                continue; // U-06 builds the window, then adds its Window menu item.
-            }
             assert!(
                 menus.contains(&format!("Action::{action:?}")),
                 "{action:?} has no menu item"

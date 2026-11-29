@@ -40,6 +40,8 @@ pub(super) enum Action {
     Save,
     SaveAs,
     Export,
+    BuildAndRun,
+    RefreshAssets,
     Undo,
     Redo,
     Copy,
@@ -47,6 +49,7 @@ pub(super) enum Action {
     Paste,
     Duplicate,
     Delete,
+    SelectTool,
     Move,
     Rotate,
     Scale,
@@ -130,12 +133,14 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 87] = [
         Self::New,
         Self::Open,
         Self::Save,
         Self::SaveAs,
         Self::Export,
+        Self::BuildAndRun,
+        Self::RefreshAssets,
         Self::Undo,
         Self::Redo,
         Self::Copy,
@@ -143,6 +148,7 @@ impl Action {
         Self::Paste,
         Self::Duplicate,
         Self::Delete,
+        Self::SelectTool,
         Self::Move,
         Self::Rotate,
         Self::Scale,
@@ -224,6 +230,8 @@ impl Action {
             Self::Save => Text::LabelSave.plain(),
             Self::SaveAs => Text::LabelSaveAs.plain(),
             Self::Export => Text::LabelExport.plain(),
+            Self::BuildAndRun => Text::ComponentBuildRun.plain(),
+            Self::RefreshAssets => Text::LabelAssetsRefresh.plain(),
             Self::Undo => Text::LabelUndo.plain(),
             Self::Redo => Text::LabelRedo.plain(),
             Self::Copy => Text::LabelCopy.plain(),
@@ -231,6 +239,7 @@ impl Action {
             Self::Paste => Text::LabelPaste.plain(),
             Self::Duplicate => Text::LabelDuplicate.plain(),
             Self::Delete => Text::MaterialDelete.plain(),
+            Self::SelectTool => Text::ComponentSelectTool.plain(),
             Self::Move => Text::LabelMove.plain(),
             Self::Rotate => Text::LabelRotate.plain(),
             Self::Scale => Text::LabelScale.plain(),
@@ -312,6 +321,8 @@ impl Action {
             Self::Save => "Save scene",
             Self::SaveAs => "Save scene as",
             Self::Export => "Export application",
+            Self::BuildAndRun => "Build and run",
+            Self::RefreshAssets => "Refresh assets",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Copy => "Copy",
@@ -319,6 +330,7 @@ impl Action {
             Self::Paste => "Paste",
             Self::Duplicate => "Duplicate",
             Self::Delete => "Delete",
+            Self::SelectTool => "Select tool",
             Self::Move => "Move tool",
             Self::Rotate => "Rotate tool",
             Self::Scale => "Scale tool",
@@ -504,6 +516,7 @@ impl Default for Preferences {
             (Action::Paste, Key::V, true, false),
             (Action::Duplicate, Key::D, true, false),
             (Action::Delete, Key::Delete, false, false),
+            (Action::SelectTool, Key::Q, false, false),
             (Action::Move, Key::W, false, false),
             (Action::Rotate, Key::E, false, false),
             (Action::Scale, Key::R, false, false),
@@ -579,6 +592,8 @@ impl Default for Preferences {
                 )
                 .chain(
                     [
+                        Action::BuildAndRun,
+                        Action::RefreshAssets,
                         Action::PlaceSelectionOnGround,
                         Action::CreateCube,
                         Action::CreateSphere,

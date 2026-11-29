@@ -23,6 +23,15 @@ and an `Assets/` folder. Open the project again from the hub or open its
 `scene.json` directly. **Basic 3D** starts with a ground plane, cube, sun,
 and Game Camera.
 
+The top right shows the open project and scene. An asterisk marks unsaved
+changes. Use **Layout** to switch the dock arrangement. The connection icon
+opens **AI Connection**. The bottom bar shows the latest message and any
+running build or import. Click a warning or error count to open **Console**.
+
+Choose **File → Open Recent** to switch to a previously opened scene.
+The **Component** menu and **Add Component** in the Inspector open the same
+component picker for the selected object.
+
 For AI-assisted editing, call `scene_inspect` first. Its first page identifies
 the open project and scene, the active object, and up to 16 selected object
 IDs. It reports the full selection count even when a selected object is on
@@ -906,7 +915,7 @@ Inspector focused, Escape cancels its draft and keeps the filter.
 validation still applies when you select a result.
 
 Press **Ctrl+D** to duplicate the selection, or choose **Duplicate** in
-**Object**, the Hierarchy row menu, or the command palette. Each selected
+**Edit**, the Hierarchy row menu, or the command palette. Each selected
 root is copied beside its original, and the copies become selected. A selected
 child is copied with its selected ancestor. Local transforms, materials, and
 assets are preserved. Internal object references point to the copies, and
@@ -914,8 +923,9 @@ external references retain their original targets. Place another instance
 from **Assets** to duplicate a linked prefab. The entire duplicate is one
 Undo step.
 
-Use **Move Tool** (W), **Rotate Tool** (E), and **Scale Tool** (R) in the
-viewport toolbar. **World** uses scene axes and **Local** uses the active
+Use **Select** (Q), **Move** (W), **Rotate** (E), and **Scale** (R) in the
+top toolbar. In a narrow window these tools sit under **»**. The Scene
+view also lists them under **Tools**. **World** uses scene axes and **Local** uses the active
 root's orientation. **Center** uses the selection center, **Active** uses
 the active root, and **Individual** transforms each selected root about
 its own origin. When you select a parent and child together, the child
@@ -932,11 +942,11 @@ Drag a selected row to move the selection together, or set its **Parent**
 in Inspector. Edit **Enabled**, individual
 Transform axes, or properties of shared components, then choose **Apply**.
 A dash or **Mixed** marks values that differ. An expression such as `+=1`
-adds 1 to each object's own numeric value. **Object → Delete** removes selected objects
+adds 1 to each object's own numeric value. **Edit → Delete** removes selected objects
 and their children together. **Edit → Undo** and **Redo** work until you close
 the scene.
 
-Use the eye and padlock beside a Hierarchy row to hide it in the viewport or
+Hover a Hierarchy row to see the eye and padlock. Use them to hide it in the viewport or
 block viewport picking. Children inherit both settings. The **Object** menu
 applies either setting to the selection. You can still select objects in the
 Hierarchy and edit them in the Inspector. These settings are saved on this

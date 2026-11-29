@@ -1427,6 +1427,33 @@ pub fn allocate_viewport(
     selected: &[&str],
     navigation: &mut NavigationOptions,
 ) -> ViewportSurface {
+    allocate_viewport_with_menus(ui, scene, selected, navigation, None)
+}
+
+/// Optional editor commands and remappable shortcut hints for the viewport overlay.
+pub struct ViewportMenus<'a> {
+    pub shortcut: &'a dyn Fn(ViewportShortcut) -> String,
+    pub extra: &'a mut dyn FnMut(&mut egui::Ui),
+    pub projection_label: &'a str,
+    pub cycle_shading_label: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub enum ViewportShortcut {
+    Projection,
+    Preset(ViewPreset),
+    Shading(ShadingMode),
+    CycleShading,
+    CaptureCamera,
+}
+
+pub fn allocate_viewport_with_menus(
+    ui: &mut egui::Ui,
+    scene: &Scene,
+    selected: &[&str],
+    navigation: &mut NavigationOptions,
+    mut menus: Option<ViewportMenus<'_>>,
+) -> ViewportSurface {
     let navigation_enabled = navigation.enabled && !navigation.player_view;
     let camera_id = ui.scope_id().with(("rot-3d-camera", &scene.id));
     let error_id = camera_id.with("fit-error");
@@ -1524,19 +1551,44 @@ pub fn allocate_viewport(
         let ui = &mut overlay;
         ui.spacing_mut().item_spacing.x = 4.0;
         let wording = navigation.wording;
+        let shortcut = |command| {
+            menus
+                .as_ref()
+                .map_or_else(String::new, |menus| (menus.shortcut)(command))
+        };
+        let projection = if camera.orthographic {
+            wording.orthographic
+        } else {
+            wording.perspective
+        };
+        let projection_hint = shortcut(ViewportShortcut::Projection);
         {
-            if ui
-                .add_enabled(
-                    navigation_enabled,
-                    egui::Button::new(if camera.orthographic {
-                        wording.orthographic
+            let changed = if let Some(menus) = &menus {
+                let menu = ui.menu_button(projection, |ui| {
+                    if ui
+                        .add_enabled(
+                            navigation_enabled,
+                            egui::Button::new(menus.projection_label)
+                                .shortcut_text(projection_hint),
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        true
                     } else {
-                        wording.perspective
-                    }),
+                        false
+                    }
+                });
+                menu.response.on_hover_text(wording.projection_hint);
+                menu.inner
+            } else {
+                Some(
+                    ui.add_enabled(navigation_enabled, egui::Button::new(projection))
+                        .on_hover_text(wording.projection_hint)
+                        .clicked(),
                 )
-                .on_hover_text(wording.projection_hint)
-                .clicked()
-            {
+            };
+            if changed == Some(true) {
                 camera.orthographic = !camera.orthographic;
             }
             ui.menu_button(wording.presets, |ui| {
@@ -1552,7 +1604,11 @@ pub fn allocate_viewport(
                 ];
                 for (label, preset) in wording.preset_labels.into_iter().zip(presets) {
                     if ui
-                        .add_enabled(navigation_enabled, egui::Button::new(label))
+                        .add_enabled(
+                            navigation_enabled,
+                            egui::Button::new(label)
+                                .shortcut_text(shortcut(ViewportShortcut::Preset(preset))),
+                        )
                         .clicked()
                     {
                         camera.set_preset(preset);
@@ -1611,15 +1667,28 @@ pub fn allocate_viewport(
                     for &mode in group {
                         let label = wording.shading_labels[mode.id() as usize];
                         if ui
-                            .add(egui::Button::selectable(
-                                navigation.shading_mode == mode,
-                                label,
-                            ))
+                            .add(
+                                egui::Button::selectable(navigation.shading_mode == mode, label)
+                                    .shortcut_text(shortcut(ViewportShortcut::Shading(mode))),
+                            )
                             .clicked()
                         {
                             navigation.shading_mode = mode;
                             ui.close();
                         }
+                    }
+                }
+                if let Some(menus) = &menus {
+                    ui.separator();
+                    if ui
+                        .add(
+                            egui::Button::new(menus.cycle_shading_label)
+                                .shortcut_text(shortcut(ViewportShortcut::CycleShading)),
+                        )
+                        .clicked()
+                    {
+                        navigation.shading_mode = navigation.shading_mode.next();
+                        ui.close();
                     }
                 }
             })
@@ -1634,6 +1703,9 @@ pub fn allocate_viewport(
                 .clicked()
             {
                 navigation.show_stats = !navigation.show_stats;
+            }
+            if let Some(menus) = &mut menus {
+                (menus.extra)(ui);
             }
             stats_anchor = Some(egui::pos2(origin.x, ui.min_rect().bottom() + 6.0));
         }

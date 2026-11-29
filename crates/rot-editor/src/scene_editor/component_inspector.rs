@@ -2772,9 +2772,19 @@ impl ComponentPicker {
         owner: &ObjectNode,
         assets: Option<&rot_assets::AssetStore>,
     ) -> Option<AddComponent> {
+        self.show_with_label(ui, Text::ComponentAdd, owner, assets)
+    }
+
+    pub(super) fn show_with_label(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: Text,
+        owner: &ObjectNode,
+        assets: Option<&rot_assets::AssetStore>,
+    ) -> Option<AddComponent> {
         let mut add = None;
         let mut enter_script_picker = false;
-        let result = ui.menu_button(Text::ComponentAdd.plain(), |ui| {
+        let result = ui.menu_button(label.plain(), |ui| {
             if self.picking_script {
                 ui.label(Text::ChooseScript.plain());
             }

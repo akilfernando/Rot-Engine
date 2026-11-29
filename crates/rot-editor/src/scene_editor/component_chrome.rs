@@ -1,0 +1,666 @@
+//! Menus, the toolbar, and the status bar around the docked editor.
+use super::*;
+use crate::console::Level;
+use crate::strings::tr;
+use crate::ui_kit::tokens::*;
+
+const COMPACT_WIDTH: f32 = 1_100.0;
+const TOOL_ACTIONS: [(Icon, Action); 4] = [
+    (Icon::Select, Action::SelectTool),
+    (Icon::Move, Action::Move),
+    (Icon::Rotate, Action::Rotate),
+    (Icon::Scale, Action::Scale),
+];
+
+impl ComponentWorkspace {
+    pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui, blocked: bool, transform_active: bool) {
+        egui::Panel::top("component_menu").show(ui, |ui| {
+            if transform_active {
+                ui.disable();
+            }
+            egui::MenuBar::new().ui(ui, |ui| {
+                editor_theme::text_menu(ui, Text::ComponentFileMenu.plain(), |ui| {
+                    self.menu_action(ui, Action::New);
+                    self.menu_action(ui, Action::Open);
+                    self.open_recent_menu(ui);
+                    self.menu_action(ui, Action::Save);
+                    self.menu_action(ui, Action::SaveAs);
+                    ui.separator();
+                    self.menu_action(ui, Action::NewProject);
+                    self.menu_action(ui, Action::OpenProject);
+                    #[cfg(target_os = "linux")]
+                    {
+                        ui.separator();
+                        self.menu_action(ui, Action::Export);
+                        self.menu_action(ui, Action::BuildAndRun);
+                    }
+                    ui.separator();
+                    self.menu_action(ui, Action::Quit);
+                });
+                editor_theme::text_menu(ui, Text::ComponentEditMenu.plain(), |ui| {
+                    self.menu_action(ui, Action::Undo);
+                    self.menu_action(ui, Action::Redo);
+                    ui.separator();
+                    ui.add_enabled_ui(!blocked && !self.selection.is_empty(), |ui| {
+                        self.menu_action(ui, Action::Cut);
+                        self.menu_action(ui, Action::Copy);
+                    });
+                    ui.add_enabled_ui(!blocked && self.object_clip.is_some(), |ui| {
+                        self.menu_action(ui, Action::Paste);
+                    });
+                    ui.separator();
+                    ui.add_enabled_ui(self.selected_index.is_some(), |ui| {
+                        self.menu_action(ui, Action::Duplicate);
+                        self.menu_action(ui, Action::Rename);
+                        self.menu_action(ui, Action::Delete);
+                    });
+                    ui.separator();
+                    self.menu_action(ui, Action::SelectAll);
+                    ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
+                        self.menu_action(ui, Action::Frame);
+                    });
+                    self.menu_action(ui, Action::FindObjects);
+                    ui.separator();
+                    self.menu_action(ui, Action::Play);
+                    self.menu_action(ui, Action::Pause);
+                    self.menu_action(ui, Action::Step);
+                    ui.separator();
+                    self.menu_action(ui, Action::ProjectSettings);
+                    self.menu_action(ui, Action::InputActions);
+                    self.menu_action(ui, Action::Preferences);
+                    ui.separator();
+                    if ui
+                        .add_enabled(
+                            !blocked && !self.authored_edit_pending(),
+                            egui::Button::new(Text::SceneDisplay.plain()),
+                        )
+                        .clicked()
+                    {
+                        self.begin_display();
+                        ui.close();
+                    }
+                    self.menu_action(ui, Action::CommandPalette);
+                });
+                editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
+                    #[cfg(target_os = "linux")]
+                    ui.add_enabled_ui(
+                        !blocked
+                            && self.asset_picker.is_none()
+                            && self.asset_import.is_none()
+                            && self.ai_asset_write.is_none(),
+                        |ui| {
+                            self.menu_action(ui, Action::ImportAsset);
+                        },
+                    );
+                    #[cfg(target_os = "linux")]
+                    ui.add_enabled_ui(
+                        !blocked && self.asset_import.is_none() && self.ai_asset_write.is_none(),
+                        |ui| {
+                            ui.menu_button(Text::ComponentCreate.plain(), |ui| {
+                                if ui.button(Text::AssetNewFolderCommand.plain()).clicked() {
+                                    self.asset_browser.open_new_folder();
+                                    ui.close();
+                                }
+                                if ui.button(Text::AssetNewLuaScript.plain()).clicked() {
+                                    self.asset_browser
+                                        .open_new_script(self.asset_browser.import_folder());
+                                    ui.close();
+                                }
+                                if ui.button(Text::AssetNewMaterial.plain()).clicked() {
+                                    self.asset_browser
+                                        .open_new_material(self.asset_browser.import_folder());
+                                    ui.close();
+                                }
+                            });
+                        },
+                    );
+                    #[cfg(target_os = "linux")]
+                    ui.add_enabled_ui(!blocked, |ui| self.menu_action(ui, Action::RefreshAssets));
+                    self.menu_action(ui, Action::FindContent);
+                });
+                editor_theme::text_menu(ui, Text::ComponentObjectMenu.plain(), |ui| {
+                    self.create_menu(ui);
+                    ui.add_enabled_ui(
+                        !blocked && !self.authored_edit_pending() && !self.runtime.in_play_mode(),
+                        |ui| self.menu_action(ui, Action::GameUi),
+                    );
+                    ui.separator();
+                    ui.add_enabled_ui(!blocked && !self.selection.is_empty(), |ui| {
+                        self.menu_action(ui, Action::GroupSelection);
+                    });
+                    ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
+                        self.menu_action(ui, Action::PlaceSelectionOnGround);
+                    });
+                    self.menu_action(ui, Action::SetGameCameraFromView);
+                    let objects = &self.session.scene().objects;
+                    if let Some(index) = objects
+                        .iter()
+                        .position(|object| self.selection.contains(&object.id))
+                    {
+                        if let Some(destination) =
+                            sibling_move_items(ui, objects, index, &self.selection)
+                        {
+                            let id = objects[index].id.clone();
+                            self.move_in_hierarchy(Some(&id), destination);
+                        }
+                    }
+                    self.view_menu(ui);
+                });
+                ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
+                    if let Some(kind) = self.draft.as_ref().and_then(|draft| {
+                        self.component_menu_picker.show_with_label(
+                            ui,
+                            Text::ComponentMenu,
+                            draft,
+                            self.assets.as_ref(),
+                        )
+                    }) {
+                        self.add_component(kind);
+                    } else if self.draft.is_none() {
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new(Text::ComponentMenu.plain()).frame(false),
+                        );
+                    }
+                });
+                editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {
+                    self.window_panel_items(ui);
+                    ui.separator();
+                    self.menu_action(ui, Action::NextPanel);
+                    self.menu_action(ui, Action::PreviousPanel);
+                    self.menu_action(ui, Action::FocusRuntime);
+                    ui.separator();
+                    #[cfg(unix)]
+                    self.menu_action(ui, Action::AiConnection);
+                    self.menu_action(ui, Action::PlayChecks);
+                    ui.add_enabled_ui(false, |ui| self.menu_action(ui, Action::ScriptDebugger));
+                    self.menu_action(ui, Action::RecoveryCheckpoints);
+                    self.runtime.play_options_menu(
+                        ui,
+                        blocked,
+                        self.assets.as_ref(),
+                        Some(&self.workspace.prefs.external_editor),
+                    );
+                    ui.separator();
+                    self.layout_menu(ui, Text::Layouts);
+                });
+                let help_menu =
+                    editor_theme::text_menu(ui, Text::ComponentHelpMenu.plain(), |ui| {
+                        self.menu_action(ui, Action::Documentation);
+                        self.menu_action(ui, Action::KeyboardShortcuts);
+                        self.runtime.game_controls_menu_item(ui);
+                        self.menu_action(ui, Action::About);
+                    });
+                self.runtime.input_help_menu_response(&help_menu);
+                let marker = if self.session.is_dirty() || self.draft_dirty() {
+                    "*"
+                } else {
+                    ""
+                };
+                let label = self
+                    .path
+                    .file_name()
+                    .and_then(|file| file.to_str())
+                    .and_then(|file| file.strip_suffix(".scene.json"))
+                    .unwrap_or(&self.session.scene().id);
+                let project = project_directory(&self.path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(Text::Project.plain());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let title = format!("{project} · {label}{marker}");
+                    ui.add(egui::Label::new(&title).truncate())
+                        .on_hover_text(title);
+                });
+            });
+        });
+    }
+
+    fn open_recent_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(Text::OpenRecentScenes.plain(), |ui| {
+            let recent = &self.workspace.prefs.recent;
+            if recent.is_empty() {
+                ui.weak(Text::NoRecentScenes.plain());
+            }
+            for path in recent {
+                let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                let label = file.strip_suffix(".scene.json").unwrap_or(file);
+                if ui
+                    .add_enabled(path != &self.path, egui::Button::new(label))
+                    .on_hover_text(path.display().to_string())
+                    .clicked()
+                {
+                    self.open_path = Some(path.to_string_lossy().into_owned());
+                    self.open_focused = false;
+                    self.error = None;
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    pub(super) fn can_add_components(&self, blocked: bool) -> bool {
+        !blocked
+            && self.draft.is_some()
+            && (!self.runtime.in_play_mode() || self.edit_scene_during_play)
+    }
+
+    pub(super) fn main_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        blocked: bool,
+        transform_active: bool,
+        ai: Option<&crate::scene_editor::ai_indicator::AiStatus>,
+    ) {
+        let assets_loading = self.assets_loading();
+        egui::Panel::top("component_play")
+            .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+            .exact_size(TOOLBAR_HEIGHT)
+            .show(ui, |ui| {
+                if transform_active {
+                    ui.disable();
+                }
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), TOOLBAR_HEIGHT),
+                    egui::Sense::hover(),
+                );
+                let part = |left: f32, right: f32, id| {
+                    egui::UiBuilder::new()
+                        .id_salt(id)
+                        .max_rect(egui::Rect::from_min_max(
+                            egui::pos2(left, rect.top()),
+                            egui::pos2(right, rect.bottom()),
+                        ))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center))
+                };
+                let playback_width = 4.0 * CONTROL_HEIGHT + 3.0 * SPACE_XS;
+                let playback_left = rect.center().x - playback_width / 2.0;
+                let playback_right = rect.center().x + playback_width / 2.0;
+                ui.scope_builder(part(rect.left() + SPACE_S, playback_left, "tools"), |ui| {
+                    ui.add_enabled_ui(!blocked && !self.runtime.in_play_mode(), |ui| {
+                        if rect.width() < COMPACT_WIDTH {
+                            let overflow = egui::containers::menu::MenuButton::new("»")
+                                .ui(ui, |ui| {
+                                    self.tool_actions_menu(ui);
+                                    ui.separator();
+                                    self.transform_options(ui);
+                                })
+                                .0
+                                .on_hover_text(Text::ToolbarOverflow.plain());
+                            editor_theme::paint_focus_ring(ui, &overflow);
+                        } else {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
+                            for (icon, action) in TOOL_ACTIONS {
+                                if icon
+                                    .button(
+                                        ui,
+                                        true,
+                                        Some(self.tool_selected(action)),
+                                        action.label(),
+                                        &self.workspace.shortcut_hint(action),
+                                    )
+                                    .clicked()
+                                {
+                                    self.command(action);
+                                }
+                            }
+                            self.transform_options(ui);
+                        }
+                    });
+                });
+                ui.scope_builder(part(playback_left, playback_right, "playback"), |ui| {
+                    self.runtime.controls_for_source(
+                        ui,
+                        RuntimeSource::Components(
+                            &self.session,
+                            self.startup_project
+                                .as_ref()
+                                .ok()
+                                .map(|project| (project, self.path.as_path())),
+                        ),
+                        RUNTIME_GENERATION,
+                        blocked || assets_loading || transform_active || self.draft_dirty(),
+                        self.assets.as_ref(),
+                        Some(&self.workspace),
+                        || self.sound_audition.stop(),
+                    );
+                });
+                let layout_width = 140.0;
+                let right = rect.right() - SPACE_S;
+                let left = right - layout_width - CONTROL_HEIGHT - SPACE_XS;
+                ui.scope_builder(part(left, right, "workspace_controls"), |ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_XS;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(layout_width, TOOLBAR_HEIGHT),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            let layout =
+                                egui::containers::menu::MenuButton::new(Text::Layout.plain())
+                                    .ui(ui, |ui| self.layout_items(ui))
+                                    .0
+                                    .on_hover_text(Text::Layouts.plain());
+                            editor_theme::paint_focus_ring(ui, &layout);
+                        },
+                    );
+                    #[cfg(unix)]
+                    if let Some(ai) = ai {
+                        if ai
+                            .indicator(ui, &self.workspace.shortcut_hint(Action::AiConnection))
+                            .clicked()
+                        {
+                            self.command_from_ui(ui.ctx(), Action::AiConnection);
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    let _ = ai;
+                });
+            });
+    }
+
+    /// Leave room for the bar before docking. Create its controls after the
+    /// dock, so forward tab traversal reaches them after the editor panes.
+    pub(super) fn reserve_status_bar(ui: &mut egui::Ui) -> egui::Rect {
+        egui::Panel::bottom("component_status")
+            .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+            .exact_size(CONTROL_HEIGHT + SPACE_XS)
+            .show(ui, |ui| ui.max_rect())
+            .inner
+    }
+
+    fn log_frame_messages(&mut self, ctx: &egui::Context) {
+        self.console.drain_engine_log();
+        if let Some(frame) = self.runtime.displayed_frame() {
+            let commit = (frame.key, frame.commit_revision);
+            if !frame.script_logs.is_empty() && self.last_script_log_commit != Some(commit) {
+                self.last_script_log_commit = Some(commit);
+                for log in frame.script_logs.iter() {
+                    let level = match log.level {
+                        rot_behavior::ScriptLogLevel::Info => Level::Info,
+                        rot_behavior::ScriptLogLevel::Warning => Level::Warning,
+                    };
+                    self.console.push(
+                        level,
+                        "Script",
+                        format!("[{}] {}", log.object_id, log.message),
+                    );
+                }
+            }
+        }
+        let rename_error = self
+            .hierarchy_rename
+            .as_ref()
+            .and_then(|draft| draft.error.as_deref());
+        let script_error = self
+            .runtime
+            .diagnostic
+            .as_ref()
+            .map(|error| error.message.as_str());
+        let prefab_error = self
+            .prefab_feedback
+            .as_ref()
+            .map(|feedback| feedback.detail());
+        for (slot, source, level, message) in [
+            (
+                "inspector",
+                "Inspector",
+                Level::Error,
+                self.inspector_error.as_deref(),
+            ),
+            ("scene", "Scene", Level::Error, self.error.as_deref()),
+            ("rename", "Hierarchy", Level::Error, rename_error),
+            ("asset", "Assets", Level::Error, self.asset_error.as_deref()),
+            ("prefab", "Assets", Level::Error, prefab_error),
+            ("script_error", "Script", Level::Error, script_error),
+            (
+                "import_issue",
+                "Assets",
+                Level::Warning,
+                (!self.asset_browser.issues.is_empty())
+                    .then_some(Text::AssetImportsNeedAttention.plain()),
+            ),
+            (
+                "light_limit",
+                "Scene",
+                Level::Warning,
+                self.light_budget_exceeded()
+                    .then_some(Text::ViewportLightLimit.plain()),
+            ),
+        ] {
+            self.console
+                .observe(slot, source, level, message.unwrap_or_default());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.console.observe(
+                "import",
+                "Assets",
+                Level::Error,
+                self.asset_import_error.as_deref().unwrap_or_default(),
+            );
+            let build = self.build.status();
+            self.console.observe(
+                "build_result",
+                "Build",
+                build.map_or(Level::Info, |(level, _)| level),
+                build.map(|(_, status)| tr(ctx, status)).unwrap_or_default(),
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = ctx;
+    }
+
+    pub(super) fn status_bar(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
+        self.log_frame_messages(ui.ctx());
+        let palette = editor_theme::colors(ui);
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top(),
+            egui::Stroke::new(1.0, palette.divider),
+        );
+        let inset = rect.shrink2(egui::vec2(SPACE_S, SPACE_XXS));
+        #[cfg(target_os = "linux")]
+        let build_progress = self.build.progress();
+        #[cfg(target_os = "linux")]
+        let import_progress = self.asset_import.is_some();
+        #[cfg(target_os = "linux")]
+        let progress_width =
+            230.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
+        #[cfg(not(target_os = "linux"))]
+        let progress_width = 0.0;
+        let split = (inset.right() - progress_width - 104.0).max(inset.left());
+        let slot = |id, left, right| {
+            egui::UiBuilder::new()
+                .id_salt(id)
+                .max_rect(egui::Rect::from_min_max(
+                    egui::pos2(left, inset.top()),
+                    egui::pos2(right, inset.bottom()),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center))
+        };
+        ui.scope_builder(slot("status_message", inset.left(), split), |ui| {
+            ui.set_clip_rect(inset.with_max_x(split));
+            if self
+                .prefab_feedback
+                .as_ref()
+                .is_some_and(|feedback| feedback.show(ui, &mut self.prefab_details_open))
+            {
+                self.prefab_feedback = None;
+                self.prefab_details_open = false;
+            } else if self.prefab_feedback.is_none() {
+                #[cfg(target_os = "linux")]
+                if let Some(error) = self.build.show_artifact(ui) {
+                    self.error = Some(error);
+                }
+                if let Some(entry) = self.console.latest() {
+                    match entry.level {
+                        Level::Info => ui.add(
+                            egui::Label::new(egui::RichText::new(entry.summary()).small())
+                                .truncate(),
+                        ),
+                        Level::Warning => crate::ui_kit::status_warning(ui, entry.summary()),
+                        Level::Error => crate::ui_kit::status_error(ui, entry.summary()),
+                    }
+                    .on_hover_text(&entry.text);
+                }
+            }
+        });
+        #[cfg(target_os = "linux")]
+        ui.scope_builder(
+            slot("status_progress", split, inset.right() - 104.0),
+            |ui| {
+                if let Some((status, can_cancel)) = build_progress {
+                    status_progress(ui, status);
+                    let cancel =
+                        ui.add_enabled(can_cancel, egui::Button::new(Text::BuildCancel.plain()));
+                    if cancel.on_hover_text(Text::BuildCancel.plain()).clicked() {
+                        self.build.cancel_progress();
+                    }
+                }
+                if import_progress {
+                    use std::sync::atomic::Ordering;
+                    let cancelling = self
+                        .asset_import_cancel
+                        .as_ref()
+                        .is_some_and(|cancel| cancel.load(Ordering::Acquire));
+                    status_progress(
+                        ui,
+                        if cancelling {
+                            Text::StatusImportCancelling
+                        } else {
+                            Text::ImportingAssets
+                        },
+                    );
+                    if let Some(cancel) = &self.asset_import_cancel {
+                        if ui
+                            .add_enabled(
+                                !cancelling,
+                                egui::Button::new(Text::StatusCancelImport.plain()),
+                            )
+                            .clicked()
+                        {
+                            cancel.store(true, Ordering::Release);
+                        }
+                    }
+                }
+            },
+        );
+        ui.scope_builder(
+            slot("status_counts", inset.right() - 104.0, inset.right()),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_XS;
+                for (level, icon, label, active_color) in [
+                    (Level::Warning, "⚠", Text::StatusWarnings, palette.warning),
+                    (Level::Error, "×", Text::StatusErrors, palette.error),
+                ] {
+                    let count = self.console.count(level);
+                    let color = if count > 0 {
+                        active_color
+                    } else {
+                        palette.secondary
+                    };
+                    let text = egui::RichText::new(format!("{icon} {count}"))
+                        .small()
+                        .color(color);
+                    let button = ui.add_sized(
+                        [50.0, CONTROL_HEIGHT],
+                        egui::Button::new(text).frame_when_inactive(false),
+                    );
+                    let description = format!("{} ({count})", label.plain());
+                    button.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            button.enabled(),
+                            &description,
+                        )
+                    });
+                    editor_theme::paint_focus_ring(ui, &button);
+                    if button.on_hover_text(description).clicked() {
+                        self.show_pane(Pane::Console, true);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            },
+        );
+    }
+
+    fn tool_actions_menu(&mut self, ui: &mut egui::Ui) {
+        for (_, action) in TOOL_ACTIONS {
+            self.menu_action(ui, action);
+        }
+    }
+
+    fn tool_selected(&self, action: Action) -> bool {
+        match action {
+            Action::SelectTool => {
+                !self.transform_tool.enabled && self.collider_tool.mode().is_none()
+            }
+            Action::Move => {
+                self.transform_tool.enabled && self.transform_tool.tool == Tool::Translate
+            }
+            Action::Rotate => {
+                self.transform_tool.enabled && self.transform_tool.tool == Tool::Rotate
+            }
+            Action::Scale => self.transform_tool.enabled && self.transform_tool.tool == Tool::Scale,
+            _ => false,
+        }
+    }
+}
+
+pub(super) fn viewport_tool_menu(
+    ui: &mut egui::Ui,
+    workspace: &Workspace,
+    tool: &mut Option<Action>,
+    enabled: bool,
+) {
+    ui.menu_button(Text::ViewportTools.plain(), |ui| {
+        for (_, action) in TOOL_ACTIONS {
+            if action_menu_item(ui, workspace, action, enabled) {
+                *tool = Some(action);
+            }
+        }
+    });
+}
+
+pub(super) fn viewport_shortcut(
+    workspace: &Workspace,
+    command: rot_render::ViewportShortcut,
+) -> String {
+    use rot_render::{ShadingMode, ViewPreset, ViewportShortcut};
+    let action = match command {
+        ViewportShortcut::Projection => Action::Projection,
+        ViewportShortcut::Preset(preset) => match preset {
+            ViewPreset::Front => Action::Front,
+            ViewPreset::Back => Action::Back,
+            ViewPreset::Left => Action::Left,
+            ViewPreset::Right => Action::Right,
+            ViewPreset::Top => Action::Top,
+            ViewPreset::Bottom => Action::Bottom,
+            ViewPreset::Isometric => Action::Isometric,
+            ViewPreset::Free => Action::FreeView,
+        },
+        ViewportShortcut::Shading(mode) => match mode {
+            ShadingMode::Lit => Action::ShadingLit,
+            ShadingMode::Unlit => Action::ShadingUnlit,
+            ShadingMode::Wireframe => Action::ShadingWireframe,
+            ShadingMode::Normals => Action::ShadingNormals,
+            ShadingMode::Roughness => Action::ShadingRoughness,
+            ShadingMode::Metallic => Action::ShadingMetallic,
+            ShadingMode::Albedo => Action::ShadingAlbedo,
+            ShadingMode::Ao => Action::ShadingAo,
+            ShadingMode::Depth => Action::ShadingDepth,
+            ShadingMode::Clusters => Action::ShadingClusters,
+            ShadingMode::Cascades => Action::ShadingCascades,
+        },
+        ViewportShortcut::CycleShading => Action::ShadingCycle,
+        ViewportShortcut::CaptureCamera => Action::SetGameCameraFromView,
+    };
+    workspace.shortcut_hint(action)
+}
+
+#[cfg(target_os = "linux")]
+fn status_progress(ui: &mut egui::Ui, status: Text) {
+    ui.add(egui::Spinner::new().size(ICON));
+    ui.add(egui::Label::new(egui::RichText::new(tr(ui.ctx(), status)).small()).truncate());
+}

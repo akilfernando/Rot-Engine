@@ -84,7 +84,6 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-03](briefs/U-03.md) | Standard menus, icon toolbar, readable Hierarchy, status bar | M | in progress — Codex Sol, 2026-11-29 |
 | [U-04](briefs/U-04.md) | Inspector edits apply immediately; no Apply button | M | open |
 | [U-05](briefs/U-05.md) | Game view with aspect and Maximize on Play | M | open |
 | [U-06](briefs/U-06.md) | Console opens source; Script Debugger panel | M | open |
@@ -140,4 +139,4 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`.
 - **Repair lane:** R-01, R-02, R-03.
-- **UX lane:** U-01, U-02.
+- **UX lane:** U-01, U-02, U-03.
