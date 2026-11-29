@@ -76,7 +76,11 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-All six Repair packages are complete.
+Six Repair packages are complete.
+
+| Package | Outcome | Size | Status |
+| --- | --- | --- | --- |
+| [R-07](briefs/R-07.md) | Identify imported meshes and similarly named assets | S | open |
 
 ### UX lane
 
