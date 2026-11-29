@@ -130,3 +130,11 @@ participant reports.
 | Play and recover | Play and Stop were clear from the red border. Pause was easy to miss because only the window header changed. The scripted failure was corrected and the scene ran again. The user asked for clickable error details and source navigation and reported that expanding or collapsing Last failure details dismissed Game Controls. |
 | Shared editing | ChatGPT and Rot both asked to connect, and ChatGPT requested several approvals during edits. Undo reversed later AI operations, then the user's move, then earlier AI operations. |
 | Save and reopen | Group, position and material survived reopening. Export and missing-asset recovery were outside this run. |
+
+### Human walkthrough — 2026-11-29
+
+The user completed all six editor tasks in the disposable Canopy project with
+the installed Linux editor at `f23df696`. They also confirmed hearing both
+Inspector Preview and in-game audio. Their one reported issue was the feel of
+camera look on both mouse and controller. They specified that pushing up
+should look toward the sky. The subsequent camera check used replayed input.

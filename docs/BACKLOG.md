@@ -18,11 +18,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Needs the user
 
-- **Try the editor by hand** using the six tasks in
-  [U-EXIT](briefs/U-EXIT.md). The separate sample playthrough comes at
-  [P4-EXIT](briefs/P4-EXIT.md). About 20 minutes each.
-- **Listen in Canopy Crossing.** Preview an Audio Source in the Inspector, then play the level and listen for footsteps, jumps, wind and the goal hum.
-- **Try a physical controller in Canopy Crossing.** Linux saw the GameSir Cyclone 2 USB interfaces, but exposed no usable gamepad. Confirm movement, orbit, jump and F4 rebinding.
+- The end-of-phase sample playthrough comes at [P4-EXIT](briefs/P4-EXIT.md).
 - **Veto window.** The 2026-11-27 review reordered work inside Phase 4 and
   chose designs listed under "Agent choices" in the
   [plan](PARITY-PLAN.md#7-changing-this-plan). Say so if any is wrong.
@@ -33,6 +29,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 One line each. Anyone may add. The user or a planning pass orders them.
 
+- User on 2026-11-29 wrote “Looks all good to me. One thing I noticed was that the camera look axes were both inverted but that might be intended. It was the same for both mouse and controller”. Fixed Canopy horizontal look and upward range.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
@@ -79,9 +76,7 @@ All ten Repair packages are complete.
 The editor shell that Phase 1 built and the Phase 2 cutover removed, plus
 the gaps the user named in their own walkthrough.
 
-| Package | Outcome | Size | Status |
-| --- | --- | --- | --- |
-| [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | review — user walkthrough pending, 2026-11-29 |
+All UX packages are complete. The user finished the six-task walkthrough on 2026-11-29.
 
 ### Play lane (Phase 4)
 
@@ -90,7 +85,6 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | review — `57087116`, human listening pending |
 | [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
 | [P4-10b](briefs/P4-10b.md) | Particle System | M | open |
 | [P4-10c](briefs/P4-10c.md) | Save data and settings | S | open |
@@ -117,11 +111,11 @@ Details are in `git log` and the archives:
 
 Find a package's commits with `git log --grep '^<id>'`.
 
-- **Phase 1 — Shell**, 2026-11-17 to 19. Reopened: see the UX lane.
+- **Phase 1 — Shell**, 2026-11-17 to 19. The reopened UX lane passed its exit on 2026-11-29.
 - **Phase 2 — Core**, closed 2026-11-26 (`62fe99c`).
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
-  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`.
+  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
-- **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06.
+- **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06, U-EXIT.

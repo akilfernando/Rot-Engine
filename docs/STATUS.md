@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) and [audio listening check](briefs/P4-07a.md) await the user. Next in Play is particles. See the [backlog](BACKLOG.md).
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. Next in Play is compressed audio, streaming and mixer buses (`P4-07b`).
 
 ## What a creator can do today
 
@@ -45,7 +45,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 828 Rust tests and 28 Python runner tests. The
+- The full gate passed 829 Rust tests and 28 Python runner tests. The
   default run skipped 27 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - A real Codex client authored a two-scene game. It loaded and reloaded the second
@@ -92,10 +92,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Not verified
 
-- Nothing has been tried by a person since the user's walkthrough of the
-  previous editor on 2026-11-19.
-- Windows playback and physical audibility in Inspector Preview and Play remain open.
-- Physical gamepad feel and pointer-to-display latency for gizmos.
+- Windows audio playback, physical feel of the revised Canopy look controls,
+  and measured pointer-to-display latency for gizmos.
 
 ## Installed on this machine
 

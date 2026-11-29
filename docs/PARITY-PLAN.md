@@ -54,8 +54,8 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 1 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | User walkthrough and remaining audit findings | U-EXIT |
-| Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Creator review of the new shell | U-EXIT |
+| Editor shell | 2 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Deeper cross-platform usability testing | 5A |
+| Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Larger production hierarchies | 5A |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for three components, declared script fields and reference pickers | Broader multi-object component editing | 5B |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play | Icons for lights, cameras and sounds, camera preview and surface snap | 5A |
 | Game view and Play | 2 | Game camera preview, aspect ratios, Maximize on Play, live Scene view, Play Checks, docked Script Debugger | Camera priorities and transitions | P4-09b |
@@ -69,8 +69,8 @@ small projects need. **4** parity for the common jobs.
 | Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields and a [Lua reference](LUA-API.md) | Array and nested Inspector fields | Future scripting work |
 | Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
-| Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
-| Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding, menu navigation and device-free Play Check replay | Physical gamepad walkthrough and saved bindings | P4-10c |
+| Audio | 2 | WAV sources and listeners, spatial playback, looping, volume and Inspector Preview heard on Linux | Compressed formats, streaming, mixer buses, Windows listening | P4-07b, 5A |
+| Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding, menu navigation and device-free Play Check replay | Saved bindings and broader hardware coverage | P4-10c |
 | Game UI | 2 | Anchored Canvas text, images and Lua buttons, with focus, keyboard, mouse and gamepad navigation | Layout groups, sliders, scrolling and text entry | Future UI work |
 | Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
@@ -82,7 +82,7 @@ small projects need. **4** parity for the common jobs.
 | Build and platforms | 1 | One-click Linux folder or archive with its own player | Windows (compile check only; about 320 Linux-only or Unix-only gates in the editor), macOS, cooked assets, build settings | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | Profiler, frame debugger | 5A |
 | AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.6 KB, shared Undo, screenshots, Play control, component and Lua references | An activity list; one AI app at a time | U-03 |
-| Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Creator walkthrough of the new editor | U-EXIT |
+| Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
@@ -109,8 +109,7 @@ What the review found, beyond the levels:
 ## 3. Phases
 
 **Phase 1 — Shell: the editor feels right.** Closed 2026-11-19, reopened
-2026-11-27. The UX lane (`U-01` to `U-EXIT`) restores it on the current
-editor.
+2026-11-27, and closed again after the six-task walkthrough on 2026-11-29.
 *Exit:* a Unity user completes the six-task walkthrough in the
 [editor comparison](research/EDITOR-WORKFLOW-COMPARISON.md) without help, by
 hand. Every surface passes the
