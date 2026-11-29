@@ -1,0 +1,7715 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "amber-summit",
+    "objects": [
+      {
+        "id": "platform-1",
+        "name": "Meadow · Start",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.55,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-e17df7f2a3e27a027677ef62368327dbab361da37c224816279bda4516d72bcd"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "meadow"
+          },
+          {
+            "id": "platform-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            }
+          }
+        ]
+      },
+      {
+        "id": "platform-2",
+        "name": "Fern Ledge",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.55,
+            -0.2,
+            -6.15
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.25,
+            1.0,
+            1.3
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-1dde31d06335a11e5016dd27737521627a9179a99296ee631dfff9d11782d45b"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "ledge"
+          },
+          {
+            "id": "platform-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            }
+          }
+        ]
+      },
+      {
+        "id": "platform-3",
+        "name": "Windward Rock",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.0,
+            0.22,
+            -11.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.1,
+            1.0,
+            1.09
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-1dde31d06335a11e5016dd27737521627a9179a99296ee631dfff9d11782d45b"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "ledge"
+          },
+          {
+            "id": "platform-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            },
+            "friction": 0.0
+          }
+        ]
+      },
+      {
+        "id": "platform-4",
+        "name": "Lookout · Goal",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.0,
+            -17.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            0.97
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-e17df7f2a3e27a027677ef62368327dbab361da37c224816279bda4516d72bcd"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "meadow"
+          },
+          {
+            "id": "platform-4-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            }
+          }
+        ]
+      },
+      {
+        "id": "side-island-1",
+        "name": "Side Meadow",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6.05,
+            0.05,
+            -10.8
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "side-island-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-c08e69741c7a3f87ef9d266380d807902cd94ab6341f452e9bb56614f91586a8"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "side-island"
+          },
+          {
+            "id": "side-island-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            },
+            "bounciness": 0.8
+          }
+        ]
+      },
+      {
+        "id": "player",
+        "name": "Player",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.045,
+            1.45
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "player-controller",
+            "enabled": true,
+            "type": "character_controller",
+            "radius": 0.29,
+            "height": 1.56,
+            "offset": [
+              0.0,
+              0.78,
+              0.0
+            ],
+            "step_height": 0.18,
+            "skin_width": 0.018,
+            "snap_to_ground": 0.11
+          },
+          {
+            "id": "player-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "player",
+              "source_id": "player-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          },
+          {
+            "id": "player-footsteps",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-footstep",
+            "volume": 0.56,
+            "play_on_start": false
+          },
+          {
+            "id": "player-jump",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-jump",
+            "volume": 0.55,
+            "play_on_start": false
+          }
+        ],
+        "tags": [
+          "player"
+        ]
+      },
+      {
+        "id": "follow-camera",
+        "name": "Follow Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            3.765,
+            7.65
+          ],
+          "rotation": [
+            -0.3685595,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0,
+              "clip": {
+                "near": 0.08,
+                "far": 230.0
+              }
+            }
+          },
+          {
+            "id": "follow-camera-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "follow-camera",
+              "source_id": "follow-camera-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "kill-plane",
+        "name": "Kill Plane",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -6.0,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "kill-plane-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                30.0,
+                0.22,
+                36.0
+              ]
+            }
+          },
+          {
+            "id": "kill-plane-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "kill-plane",
+              "source_id": "game-lua",
+              "enabled": true,
+              "properties": {
+                "coin": {
+                  "type": "prefab_ref",
+                  "value": "coin-prefab"
+                },
+                "counter": {
+                  "type": "object_ref",
+                  "value": "hud-coins"
+                },
+                "hearts": {
+                  "type": "object_ref",
+                  "value": "hud-hearts-fill"
+                },
+                "level_complete": {
+                  "type": "object_ref",
+                  "value": "hud-complete"
+                },
+                "stage_name": {
+                  "type": "text",
+                  "value": "Amber Summit"
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "hazard"
+        ]
+      },
+      {
+        "id": "goal-camera",
+        "name": "Goal Camera",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            3.6,
+            4.9,
+            -13.0
+          ],
+          "rotation": [
+            -0.445,
+            0.802,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "goal-overlook",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 52.0
+            },
+            "priority": -10
+          }
+        ]
+      },
+      {
+        "id": "goal",
+        "name": "Summit Flag",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.5,
+            0.55,
+            -18.9
+          ],
+          "rotation": [
+            0.0,
+            -0.75,
+            0.0
+          ],
+          "scale": [
+            1.4,
+            1.4,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "goal-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-02dca7385cd0acff94117463da652b3869e735063ae799cb6d12c00b738d3b65"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "summit-flag"
+          },
+          {
+            "id": "goal-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.42,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.6
+            }
+          },
+          {
+            "id": "goal-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "goal",
+              "source_id": "goal-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          },
+          {
+            "id": "goal-hum",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-goal-hum",
+            "volume": 0.65,
+            "looping": true,
+            "spatial_blend": 1,
+            "min_distance": 2,
+            "max_distance": 14,
+            "rolloff": "linear"
+          }
+        ]
+      },
+      {
+        "id": "bonus-coin-anchor",
+        "name": "Bonus Coin Anchor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [],
+        "tags": [
+          "bonus-coin-anchor"
+        ]
+      },
+      {
+        "id": "coin-01",
+        "name": "Coin 01",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.39,
+            0.55
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-7a3ce5ef5243aa72300b990c3dd7fde8b232ee6a15088eba59488906ec2bb1f0",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-39f8f5d2ca73435ab865c7eea1c9d7cf150efc9b3ee09d695e90e36e00e65e55",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-01",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-304dd1e9f0a67a3bf4c167ce2aa7bcfc85b0741d3c106479ab862e11b649c8da",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-01",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-b6c34d2e768df3f4a5305bf1ef8fa7578a33f535ae59f813416d3f99cdee5996",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-79a1640f107f5ebab99e03819b718562eccbf1be897dc60099764842dbdade60"
+          }
+        ]
+      },
+      {
+        "id": "coin-02",
+        "name": "Coin 02",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.39,
+            -0.45
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-5d416485fd32237f02ecdc069d882ef4f401474183b199556584a678f5c75aa7",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-0b09503dc850cdfeb7ee3e66f7bd5a864ab03c0c312f53ff3f427992c5758856",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-02",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-03f825a6455e177a58032bf7fb4418927e7ed520e1243f751e0bfa4d4b1506b3",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-02",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-64eea782a00cca983eba47163d7b792b6f6a9b1b27e441802422f3c268222047",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-53d43489d6167915d968a3280abb8a885d54a643b80b5a5dfe259a6a778dbb04"
+          }
+        ]
+      },
+      {
+        "id": "coin-03",
+        "name": "Coin 03",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.39,
+            -1.45
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-7011ee95c13098fecbb565bb28086e254533026ee7cd1e20d9739f36e9888b41",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-4327e58e76900f58465bba7a70411c9e120708d605d138ebcfacdff5818f3f34",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-03",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-37fe5ad6d7a3828a3d1467111cbf13e9817e4dc3faa3e79763571faa6675474c",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-03",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-6e2c7fb97a0e3a278efc4823032fe3841a77bae31cff502e5d7ae24b98ff87aa",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-37bbffa62045c32a9843e0f9a255d24125b6301012927b7f800effc415ce49cc"
+          }
+        ]
+      },
+      {
+        "id": "coin-04",
+        "name": "Coin 04",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.55,
+            0.74,
+            -5.85
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-e79f831226fc7dc54cca93101728ad03a9910396cbd5db6e640d3d6b6b7c8f29",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-c1f8344b7a68d0d22d7ca09472bda185259996d5a1381f0e98af00b49116fac6",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-04",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-5c94ea200288e85be1c9b4b7496abe4ed40acea17d43013f4eaeda7bf3c90933",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-04",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-2338af366e43444e3d4e8c81b0f6e8e13a3bd1186bff847274712af1d999e5bc",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-04def7bb73bfd33616ce4564fac17e10379e7df37efdc0677a924e7aa00ac9a1"
+          }
+        ]
+      },
+      {
+        "id": "coin-05",
+        "name": "Coin 05",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.55,
+            0.74,
+            -7.25
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-faddd1c07b327c2d5e57f705349ebe2a95d484103c41078b026e04b368572b83",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-14e80524420d7057df9972b9cc21e990a07480b360b183889c28583a238876c4",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-05",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-74a851627bd3b79b163bb6a68580f37f6f32ff701f64c3b1173ae8e79c779750",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-05",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-7ec9f3167aed129d72c45a54094df51d27b05297ed3b2fe58563b4a64736c75d",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-1f9a501183c4cd31e2da7ea55fec7062193589582631572a12682afb47ffa621"
+          }
+        ]
+      },
+      {
+        "id": "coin-06",
+        "name": "Coin 06",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.43,
+            1.16,
+            -10.6
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-df2b8e2d74a2ec9d0f65531df03f815ff4c3f64cecc02ad70714a8ed55bb4e43",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-f6ef40b0593836c0f8e41da113c9fbc0837cee19c72c5c54160b296070e7f23f",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-06",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-7f13deaf59c6e72ba17d8d73202eb769ffbb4bb5b1bab3f3c7e602ecadffcf6e",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-06",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-96139104c457d93df7e0c0ab455e9b56455b6a73909659c24b672b90c84513c6",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-a422b884e5e99a2771d6e2eeef89727499d5bc8af0dd65bb046fb12f2e95c548"
+          }
+        ]
+      },
+      {
+        "id": "coin-07",
+        "name": "Coin 07",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.75,
+            1.16,
+            -11.75
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-807284021936fc34953a2f3015fefd6817a2fe5cc883cec8144546d6f8e56081",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-28640dcb87e300f3417cff3080aaedeb51b9f452d446419b624aacbc6ad702b9",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-07",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-8803655a257363042b9c83a60af33deb321e8d7dae84b4fbfdbe92f77f6373f1",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-07",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-5b95309259607a22f36433b9cefde56531c0c7eafce0fa5fe47ca4f3537a03a7",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-8dbba7e5a45e23bb5ed60c8cf9d1df6047e185f9e39e93441c87fe84a615fca1"
+          }
+        ]
+      },
+      {
+        "id": "coin-08",
+        "name": "Coin 08",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.18,
+            1.16,
+            -12.66
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-1ac8762f514b7b250d611a7f205845f8e86a982983316e4f5571f26702b4ea1a",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-a1f58efa45ff4396a1b2643adb2452d74bcfb04ebc2019c2084888e223431e19",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-08",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-8bdc58b976d1b86496c9028239859dd0db2afa3d640d80cf814c893b21029bbb",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-08",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-136d2fa2979697a029b58daa31fe9cc43356d9b0a364f837125c764a2c9a822f",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-26d4f243cdd915bcadf7f495df275ca931435a4945cb19fbcebb1bb157e44ac6"
+          }
+        ]
+      },
+      {
+        "id": "coin-09",
+        "name": "Coin 09",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.94,
+            -16.1
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-3b9d7606aa3dc1f8b9128641f508839a59b32d4e137847a5fb444ccaa9387a15",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-63b4b12bb4d5934333f307ac6702c6ae30ce2ffc74cc675e820e4e6e285cc5b2",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-09",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-00ae9eedeb61f8c99cb2e059a1e15b50d0539a478271cf6e2cdfaaac0cc0db5f",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-09",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-6f161e3ff9f4fab844afabce36a844da31a10769d6cd46a671ddc75761f5b4bf",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-0680a19388f8efd2ee0722102d1a96b7f8a543e590bac372f857895f6081d3f5"
+          }
+        ]
+      },
+      {
+        "id": "coin-10",
+        "name": "Coin 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.25,
+            0.94,
+            -17.7
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-40c5b015d9eb547faa31800d92fa56295a9f52333eccb0d977f0e042bd781ad5",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "prefab-c2766f7689066155d34f96bb25b4a6293049621137362091ba413dcd65beee86",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-10",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-4f6be07c2740575d057722ff871534dd888396c43d297d9e0b0f501de2b4dac6",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-10",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-c79e98b149fb669518948bcb31731112155e183fcd525debcffde842b7620444",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-0f7cb23d457a006cc344e57cd2d51bfa2dc908e15d36229949df3c3f74de33e7"
+          }
+        ]
+      },
+      {
+        "id": "lighting",
+        "name": "Lighting",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": "lighting",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.93,
+            -0.66,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.84
+            ],
+            "intensity": 2.35,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "dressing",
+        "name": "Scenery",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "grass-01",
+        "name": "Grass 01",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -1.94,
+            0.0,
+            1.5
+          ],
+          "rotation": [
+            0.0,
+            0.81,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.15,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-01-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-02",
+        "name": "Grass 02",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            1.89,
+            0.0,
+            1.69
+          ],
+          "rotation": [
+            0.0,
+            1.62,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.3,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-02-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-03",
+        "name": "Grass 03",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -1.84,
+            0.0,
+            -1.74
+          ],
+          "rotation": [
+            0.0,
+            2.43,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.0,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-03-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-04",
+        "name": "Grass 04",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            1.85,
+            0.0,
+            -1.84
+          ],
+          "rotation": [
+            0.0,
+            3.24,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.15,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-04-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-05",
+        "name": "Grass 05",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            0.05,
+            0.35,
+            -5.3
+          ],
+          "rotation": [
+            0.0,
+            4.05,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.3,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-05-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-06",
+        "name": "Grass 06",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            3.02,
+            0.35,
+            -7.56
+          ],
+          "rotation": [
+            0.0,
+            4.86,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.0,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-06-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-07",
+        "name": "Grass 07",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            0.35,
+            0.77,
+            -11.5
+          ],
+          "rotation": [
+            0.0,
+            5.67,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.15,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-07-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-08",
+        "name": "Grass 08",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -3.7,
+            0.55,
+            -15.9
+          ],
+          "rotation": [
+            0.0,
+            6.48,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.3,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-08-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-09",
+        "name": "Grass 09",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            0.05,
+            0.55,
+            -15.78
+          ],
+          "rotation": [
+            0.0,
+            7.29,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.0,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-09-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-10",
+        "name": "Grass 10",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -3.8,
+            0.55,
+            -18.85
+          ],
+          "rotation": [
+            0.0,
+            8.1,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.15,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-10-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "grass-11",
+        "name": "Grass 11",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -6.05,
+            0.6,
+            -10.85
+          ],
+          "rotation": [
+            0.0,
+            8.91,
+            0.0
+          ],
+          "scale": [
+            0.95,
+            1.3,
+            0.95
+          ]
+        },
+        "components": [
+          {
+            "id": "grass-11-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-6b7ba935fa49889a5ddacf10f4ec1fdd315bb7f9b72d3040ef4b5ffba6c9ee14"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "grass"
+          }
+        ]
+      },
+      {
+        "id": "cloud-01",
+        "name": "Cloud 01",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -12.0,
+            1.2,
+            -20.0
+          ],
+          "rotation": [
+            0.0,
+            0.88,
+            0.0
+          ],
+          "scale": [
+            7.4,
+            2.146,
+            3.552
+          ]
+        },
+        "components": [
+          {
+            "id": "cloud-01-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-21792ad07071738eafbd6e12f057fc658ab65ca7f670edb34e503d8362a003eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "cloud"
+          }
+        ]
+      },
+      {
+        "id": "cloud-02",
+        "name": "Cloud 02",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            15.0,
+            -0.95,
+            -16.5
+          ],
+          "rotation": [
+            0.0,
+            1.76,
+            0.0
+          ],
+          "scale": [
+            7.0,
+            2.03,
+            3.36
+          ]
+        },
+        "components": [
+          {
+            "id": "cloud-02-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-21792ad07071738eafbd6e12f057fc658ab65ca7f670edb34e503d8362a003eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "cloud"
+          }
+        ]
+      },
+      {
+        "id": "cloud-03",
+        "name": "Cloud 03",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -15.0,
+            -1.8,
+            -2.5
+          ],
+          "rotation": [
+            0.0,
+            2.64,
+            0.0
+          ],
+          "scale": [
+            5.8,
+            1.682,
+            2.784
+          ]
+        },
+        "components": [
+          {
+            "id": "cloud-03-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-21792ad07071738eafbd6e12f057fc658ab65ca7f670edb34e503d8362a003eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "cloud"
+          }
+        ]
+      },
+      {
+        "id": "cloud-04",
+        "name": "Cloud 04",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            9.0,
+            2.6,
+            -33.0
+          ],
+          "rotation": [
+            0.0,
+            3.52,
+            0.0
+          ],
+          "scale": [
+            8.3,
+            2.407,
+            3.984
+          ]
+        },
+        "components": [
+          {
+            "id": "cloud-04-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-21792ad07071738eafbd6e12f057fc658ab65ca7f670edb34e503d8362a003eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "cloud"
+          }
+        ]
+      },
+      {
+        "id": "cloud-05",
+        "name": "Cloud 05",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -3.0,
+            -3.6,
+            -30.0
+          ],
+          "rotation": [
+            0.0,
+            4.4,
+            0.0
+          ],
+          "scale": [
+            6.4,
+            1.856,
+            3.072
+          ]
+        },
+        "components": [
+          {
+            "id": "cloud-05-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-21792ad07071738eafbd6e12f057fc658ab65ca7f670edb34e503d8362a003eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "cloud"
+          }
+        ]
+      },
+      {
+        "id": "cloud-06",
+        "name": "Cloud 06",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            15.0,
+            -1.4,
+            4.0
+          ],
+          "rotation": [
+            0.0,
+            5.28,
+            0.0
+          ],
+          "scale": [
+            9.0,
+            2.61,
+            4.32
+          ]
+        },
+        "components": [
+          {
+            "id": "cloud-06-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-21792ad07071738eafbd6e12f057fc658ab65ca7f670edb34e503d8362a003eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "cloud"
+          }
+        ]
+      },
+      {
+        "id": "camera-obstacle",
+        "name": "Stone Overhang",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -3.2,
+            2.25,
+            -8.9
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.3,
+            0.52,
+            1.05
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-obstacle-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.48,
+              0.53,
+              1.0
+            ]
+          },
+          {
+            "id": "camera-obstacle-box",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "overhang-pillar",
+        "name": "Overhang Pillar",
+        "enabled": true,
+        "parent": "dressing",
+        "transform": {
+          "translation": [
+            -4.22,
+            1.0,
+            -8.9
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.44,
+            2.9,
+            1.05
+          ]
+        },
+        "components": [
+          {
+            "id": "overhang-pillar-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.35,
+              0.4,
+              0.46,
+              1.0
+            ]
+          },
+          {
+            "id": "overhang-pillar-box",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "runner-rig",
+        "name": "Runner Rig",
+        "enabled": true,
+        "parent": "player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            3.1415927,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-animator",
+            "enabled": true,
+            "type": "animator",
+            "binding": {
+              "clip": "glb-clip-1910f6a14480be111e0e90ada00a26669a6e9b8e065eb232b9850e1cf3b555f0",
+              "looping": true,
+              "targets": {
+                "Runner": "runner-rig-node-0",
+                "Runner/Root": "runner-rig-node-1",
+                "Runner/Root/HipsCtrl": "runner-rig-node-2",
+                "Runner/Root/HipsCtrl/Hips": "runner-rig-node-3",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg": "runner-rig-node-4",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg": "runner-rig-node-5",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg/LeftFoot": "runner-rig-node-6",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg/LeftFoot/LeftToes": "runner-rig-node-7",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg/LeftFoot/LeftToes/LeftToes_end": "runner-rig-node-8",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg": "runner-rig-node-9",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg": "runner-rig-node-10",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg/RightFoot": "runner-rig-node-11",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg/RightFoot/RightToes": "runner-rig-node-12",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg/RightFoot/RightToes/RightToes_end": "runner-rig-node-13",
+                "Runner/Root/HipsCtrl/Hips/Spine": "runner-rig-node-14",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest": "runner-rig-node-15",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest": "runner-rig-node-16",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder": "runner-rig-node-17",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm": "runner-rig-node-18",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm": "runner-rig-node-19",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand": "runner-rig-node-20",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1": "runner-rig-node-21",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1/LeftHandIndex2": "runner-rig-node-22",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1/LeftHandIndex2/LeftHandIndex3": "runner-rig-node-23",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1/LeftHandIndex2/LeftHandIndex3/LeftHandIndex3_end": "runner-rig-node-24",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandThumb1": "runner-rig-node-25",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandThumb1/LeftHandThumb2": "runner-rig-node-26",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandThumb1/LeftHandThumb2/LeftHandThumb2_end": "runner-rig-node-27",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/Neck": "runner-rig-node-28",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/Neck/Head": "runner-rig-node-29",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/Neck/Head/Head_end": "runner-rig-node-30",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder": "runner-rig-node-31",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm": "runner-rig-node-32",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm": "runner-rig-node-33",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand": "runner-rig-node-34",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1": "runner-rig-node-35",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1/RightHandIndex2": "runner-rig-node-36",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1/RightHandIndex2/RightHandIndex3": "runner-rig-node-37",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1/RightHandIndex2/RightHandIndex3/RightHandIndex3_end": "runner-rig-node-38",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandThumb1": "runner-rig-node-39",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandThumb1/RightHandThumb2": "runner-rig-node-40",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandThumb1/RightHandThumb2/RightHandThumb2_end": "runner-rig-node-41",
+                "Runner/Root/LeftFootCtrl": "runner-rig-node-42",
+                "Runner/Root/LeftFootCtrl/LeftFootRollCtrl": "runner-rig-node-43",
+                "Runner/Root/LeftFootCtrl/LeftFootRollCtrl/LeftFootRollCtrl_end": "runner-rig-node-44",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll": "runner-rig-node-45",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll/LeftToeRoll": "runner-rig-node-46",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll/LeftToeRoll/LeftFootIK": "runner-rig-node-47",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll/LeftToeRoll/LeftFootIK/LeftFootIK_end": "runner-rig-node-48",
+                "Runner/Root/LeftFootCtrl/LeftKneeCtrl": "runner-rig-node-49",
+                "Runner/Root/LeftFootCtrl/LeftKneeCtrl/LeftKneeCtrl_end": "runner-rig-node-50",
+                "Runner/Root/RightFootCtrl": "runner-rig-node-51",
+                "Runner/Root/RightFootCtrl/RightFootRollCtrl": "runner-rig-node-52",
+                "Runner/Root/RightFootCtrl/RightFootRollCtrl/RightFootRollCtrl_end": "runner-rig-node-53",
+                "Runner/Root/RightFootCtrl/RightHeelRoll": "runner-rig-node-54",
+                "Runner/Root/RightFootCtrl/RightHeelRoll/RightToeRoll": "runner-rig-node-55",
+                "Runner/Root/RightFootCtrl/RightHeelRoll/RightToeRoll/RightFootIK": "runner-rig-node-56",
+                "Runner/Root/RightFootCtrl/RightHeelRoll/RightToeRoll/RightFootIK/RightFootIK_end": "runner-rig-node-57",
+                "Runner/Root/RightFootCtrl/RightKneeCtrl": "runner-rig-node-58",
+                "Runner/Root/RightFootCtrl/RightKneeCtrl/RightKneeCtrl_end": "runner-rig-node-59",
+                "Runner/Root/characterMedium": "runner-rig-node-60"
+              }
+            },
+            "state_machine": {
+              "entry_state": "Idle",
+              "parameters": {
+                "grounded": {
+                  "type": "bool",
+                  "default": true
+                },
+                "speed": {
+                  "type": "float",
+                  "default": 0.0
+                }
+              },
+              "states": [
+                {
+                  "name": "Idle",
+                  "clip": "glb-clip-1910f6a14480be111e0e90ada00a26669a6e9b8e065eb232b9850e1cf3b555f0",
+                  "looping": true
+                },
+                {
+                  "name": "Run",
+                  "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86",
+                  "looping": true
+                },
+                {
+                  "name": "Jump",
+                  "clip": "glb-clip-dd3cb1fffa4b4101eaf8c58bf0fec6344c1610239fec46de9be3f6721778e993",
+                  "looping": false
+                }
+              ],
+              "transitions": [
+                {
+                  "from": "Idle",
+                  "to": "Jump",
+                  "duration": 0.1,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_false",
+                      "parameter": "grounded"
+                    }
+                  ]
+                },
+                {
+                  "from": "Run",
+                  "to": "Jump",
+                  "duration": 0.1,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_false",
+                      "parameter": "grounded"
+                    }
+                  ]
+                },
+                {
+                  "from": "Jump",
+                  "to": "Run",
+                  "duration": 0.1,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_true",
+                      "parameter": "grounded"
+                    },
+                    {
+                      "op": "float_greater",
+                      "parameter": "speed",
+                      "value": 0.15
+                    }
+                  ]
+                },
+                {
+                  "from": "Jump",
+                  "to": "Idle",
+                  "duration": 0.1,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_true",
+                      "parameter": "grounded"
+                    }
+                  ]
+                },
+                {
+                  "from": "Idle",
+                  "to": "Run",
+                  "duration": 0.1,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_true",
+                      "parameter": "grounded"
+                    },
+                    {
+                      "op": "float_greater",
+                      "parameter": "speed",
+                      "value": 0.15
+                    }
+                  ]
+                },
+                {
+                  "from": "Run",
+                  "to": "Idle",
+                  "duration": 0.1,
+                  "has_exit_time": false,
+                  "exit_time": 1.0,
+                  "conditions": [
+                    {
+                      "op": "is_true",
+                      "parameter": "grounded"
+                    },
+                    {
+                      "op": "float_less",
+                      "parameter": "speed",
+                      "value": 0.15
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-0",
+        "name": "Runner",
+        "enabled": true,
+        "parent": "runner-rig",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            0.41,
+            0.41,
+            0.41
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-1",
+        "name": "Root",
+        "enabled": true,
+        "parent": "runner-rig-node-0",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-2",
+        "name": "HipsCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            -0.00022340874,
+            1.5641721,
+            0.031240255
+          ],
+          "rotation": [
+            -2.8124342e-07,
+            -0.00018603037,
+            -3.1387064
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-3",
+        "name": "Hips",
+        "enabled": true,
+        "parent": "runner-rig-node-2",
+        "transform": {
+          "translation": [
+            0.0004645999,
+            0.32195124,
+            -5.128152e-08
+          ],
+          "rotation": [
+            2.6499154e-07,
+            -0.00018603075,
+            3.1387064
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-4",
+        "name": "LeftUpLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-3",
+        "transform": {
+          "translation": [
+            0.20152918,
+            0.05846333,
+            8.3280185e-08
+          ],
+          "rotation": [
+            -3.1035328,
+            0.039555818,
+            0.13972338
+          ],
+          "scale": [
+            1.0000018,
+            1.0000018,
+            1.0000018
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-5",
+        "name": "LeftLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-4",
+        "transform": {
+          "translation": [
+            -2.005254e-08,
+            0.5261741,
+            -8.1490725e-10
+          ],
+          "rotation": [
+            0.23180254,
+            0.05491845,
+            0.09231232
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-6",
+        "name": "LeftFoot",
+        "enabled": true,
+        "parent": "runner-rig-node-5",
+        "transform": {
+          "translation": [
+            -3.259629e-09,
+            0.6088115,
+            2.750312e-08
+          ],
+          "rotation": [
+            -1.1757547,
+            -0.14467953,
+            -0.0484935
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-7",
+        "name": "LeftToes",
+        "enabled": true,
+        "parent": "runner-rig-node-6",
+        "transform": {
+          "translation": [
+            -1.3737008e-08,
+            0.30125386,
+            -1.07102096e-07
+          ],
+          "rotation": [
+            -2.5305758,
+            0.1057956,
+            -3.0665848
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-8",
+        "name": "LeftToes_end",
+        "enabled": true,
+        "parent": "runner-rig-node-7",
+        "transform": {
+          "translation": [
+            8.351861e-09,
+            0.21323624,
+            -4.773028e-09
+          ],
+          "rotation": [
+            -1.4988485e-08,
+            -1.9642687e-06,
+            1.06953895e-08
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-9",
+        "name": "RightUpLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-3",
+        "transform": {
+          "translation": [
+            -0.20152915,
+            0.05846333,
+            8.349134e-08
+          ],
+          "rotation": [
+            -3.1035151,
+            0.050138686,
+            -0.13630919
+          ],
+          "scale": [
+            1.0000063,
+            1.0000063,
+            1.0000063
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-10",
+        "name": "RightLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-9",
+        "transform": {
+          "translation": [
+            7.799827e-09,
+            0.5261741,
+            -2.7939677e-09
+          ],
+          "rotation": [
+            0.22352804,
+            0.033662394,
+            -0.09240893
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-11",
+        "name": "RightFoot",
+        "enabled": true,
+        "parent": "runner-rig-node-10",
+        "transform": {
+          "translation": [
+            -1.5832484e-08,
+            0.60881126,
+            3.6729034e-08
+          ],
+          "rotation": [
+            -1.1854966,
+            0.17072783,
+            -0.01361093
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-12",
+        "name": "RightToes",
+        "enabled": true,
+        "parent": "runner-rig-node-11",
+        "transform": {
+          "translation": [
+            -4.5634806e-08,
+            0.30125377,
+            -1.3038516e-08
+          ],
+          "rotation": [
+            -2.535742,
+            -0.031732354,
+            3.0724416
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-13",
+        "name": "RightToes_end",
+        "enabled": true,
+        "parent": "runner-rig-node-12",
+        "transform": {
+          "translation": [
+            -9.604264e-10,
+            0.21323551,
+            -1.9790605e-09
+          ],
+          "rotation": [
+            -1.623994e-08,
+            -9.953511e-07,
+            -1.8916682e-10
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-14",
+        "name": "Spine",
+        "enabled": true,
+        "parent": "runner-rig-node-3",
+        "transform": {
+          "translation": [
+            3.4879447e-10,
+            0.3219515,
+            7.1041355e-09
+          ],
+          "rotation": [
+            -0.122161105,
+            -2.3059375e-08,
+            -1.930412e-08
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-15",
+        "name": "Chest",
+        "enabled": true,
+        "parent": "runner-rig-node-14",
+        "transform": {
+          "translation": [
+            7.1298314e-12,
+            0.2870486,
+            2.7888811e-09
+          ],
+          "rotation": [
+            0.023789791,
+            1.9906562e-08,
+            2.232871e-08
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-16",
+        "name": "UpperChest",
+        "enabled": true,
+        "parent": "runner-rig-node-15",
+        "transform": {
+          "translation": [
+            1.6704128e-11,
+            0.3052766,
+            3.7250085e-09
+          ],
+          "rotation": [
+            0.0983712,
+            5.404337e-10,
+            -9.828749e-11
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-17",
+        "name": "LeftShoulder",
+        "enabled": true,
+        "parent": "runner-rig-node-16",
+        "transform": {
+          "translation": [
+            0.08828005,
+            0.28108191,
+            0.06496108
+          ],
+          "rotation": [
+            -2.0052845,
+            -1.5086719,
+            0.14039658
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-18",
+        "name": "LeftArm",
+        "enabled": true,
+        "parent": "runner-rig-node-17",
+        "transform": {
+          "translation": [
+            1.8626451e-09,
+            0.25880164,
+            1.0046642e-07
+          ],
+          "rotation": [
+            1.6908,
+            1.3639694,
+            1.6586944
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-19",
+        "name": "LeftForeArm",
+        "enabled": true,
+        "parent": "runner-rig-node-18",
+        "transform": {
+          "translation": [
+            3.663081e-07,
+            0.47077498,
+            -1.8626451e-09
+          ],
+          "rotation": [
+            0.09371432,
+            0.024610976,
+            0.012060582
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-20",
+        "name": "LeftHand",
+        "enabled": true,
+        "parent": "runner-rig-node-19",
+        "transform": {
+          "translation": [
+            2.3283064e-08,
+            0.5272283,
+            3.7252903e-09
+          ],
+          "rotation": [
+            -2.226858,
+            1.4856051,
+            -2.2194433
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-21",
+        "name": "LeftHandIndex1",
+        "enabled": true,
+        "parent": "runner-rig-node-20",
+        "transform": {
+          "translation": [
+            0.0,
+            0.13859968,
+            2.2468157e-07
+          ],
+          "rotation": [
+            0.11452529,
+            -0.15484944,
+            -0.008595889
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-22",
+        "name": "LeftHandIndex2",
+        "enabled": true,
+        "parent": "runner-rig-node-21",
+        "transform": {
+          "translation": [
+            -8.009374e-08,
+            0.112821124,
+            2.0791776e-07
+          ],
+          "rotation": [
+            0.16394322,
+            0.13360156,
+            0.009706988
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-23",
+        "name": "LeftHandIndex3",
+        "enabled": true,
+        "parent": "runner-rig-node-22",
+        "transform": {
+          "translation": [
+            0.0,
+            0.10213089,
+            2.2235326e-07
+          ],
+          "rotation": [
+            0.061984804,
+            -0.061083253,
+            -0.00010834918
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-24",
+        "name": "LeftHandIndex3_end",
+        "enabled": true,
+        "parent": "runner-rig-node-23",
+        "transform": {
+          "translation": [
+            1.9790605e-09,
+            0.13049906,
+            1.5155092e-07
+          ],
+          "rotation": [
+            1.7137515e-06,
+            -1.679189e-06,
+            5.332906e-08
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-25",
+        "name": "LeftHandThumb1",
+        "enabled": true,
+        "parent": "runner-rig-node-20",
+        "transform": {
+          "translation": [
+            -0.06514836,
+            0.050981157,
+            0.0024457602
+          ],
+          "rotation": [
+            1.6767017,
+            1.3661224,
+            2.8572223
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-26",
+        "name": "LeftHandThumb2",
+        "enabled": true,
+        "parent": "runner-rig-node-25",
+        "transform": {
+          "translation": [
+            1.0058284e-07,
+            0.10586759,
+            -1.6763806e-08
+          ],
+          "rotation": [
+            0.40517327,
+            -0.028008379,
+            0.0022692098
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-27",
+        "name": "LeftHandThumb2_end",
+        "enabled": true,
+        "parent": "runner-rig-node-26",
+        "transform": {
+          "translation": [
+            -2.2351742e-07,
+            0.13225968,
+            7.4505806e-08
+          ],
+          "rotation": [
+            1.3951094e-06,
+            -6.5304366e-06,
+            3.6098022e-06
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-28",
+        "name": "Neck",
+        "enabled": true,
+        "parent": "runner-rig-node-16",
+        "transform": {
+          "translation": [
+            -1.403016e-11,
+            0.2708645,
+            4.9240927e-09
+          ],
+          "rotation": [
+            0.15338185,
+            1.010749e-09,
+            1.84715e-10
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-29",
+        "name": "Head",
+        "enabled": true,
+        "parent": "runner-rig-node-28",
+        "transform": {
+          "translation": [
+            -2.700976e-11,
+            0.27800944,
+            4.4703615e-08
+          ],
+          "rotation": [
+            -0.14840668,
+            -9.1920943e-10,
+            1.6894798e-11
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-30",
+        "name": "Head_end",
+        "enabled": true,
+        "parent": "runner-rig-node-29",
+        "transform": {
+          "translation": [
+            -3.280812e-11,
+            1.00441,
+            -1.8627593e-09
+          ],
+          "rotation": [
+            -2.0954758e-09,
+            7.546047e-17,
+            8.925694e-17
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-31",
+        "name": "RightShoulder",
+        "enabled": true,
+        "parent": "runner-rig-node-16",
+        "transform": {
+          "translation": [
+            -0.08828007,
+            0.28108191,
+            0.06496108
+          ],
+          "rotation": [
+            -2.995323,
+            -1.1740811,
+            -1.4110199
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-32",
+        "name": "RightArm",
+        "enabled": true,
+        "parent": "runner-rig-node-31",
+        "transform": {
+          "translation": [
+            1.6856939e-07,
+            0.25880167,
+            2.7986243e-07
+          ],
+          "rotation": [
+            -2.9135418,
+            -0.4845474,
+            3.0869431
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-33",
+        "name": "RightForeArm",
+        "enabled": true,
+        "parent": "runner-rig-node-32",
+        "transform": {
+          "translation": [
+            -5.7742e-08,
+            0.47077498,
+            -1.1816155e-08
+          ],
+          "rotation": [
+            0.0010171365,
+            -0.009593478,
+            0.094174765
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-34",
+        "name": "RightHand",
+        "enabled": true,
+        "parent": "runner-rig-node-33",
+        "transform": {
+          "translation": [
+            1.1175871e-08,
+            0.52722794,
+            1.8044375e-07
+          ],
+          "rotation": [
+            0.01638209,
+            0.0012033838,
+            -0.06607889
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-35",
+        "name": "RightHandIndex1",
+        "enabled": true,
+        "parent": "runner-rig-node-34",
+        "transform": {
+          "translation": [
+            1.21071935e-08,
+            0.13859993,
+            -9.4342977e-07
+          ],
+          "rotation": [
+            -0.114529245,
+            -0.15484197,
+            0.008596555
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-36",
+        "name": "RightHandIndex2",
+        "enabled": true,
+        "parent": "runner-rig-node-35",
+        "transform": {
+          "translation": [
+            -5.5879354e-09,
+            0.11282139,
+            9.336509e-08
+          ],
+          "rotation": [
+            -0.16393928,
+            0.13359654,
+            -0.0097059775
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-37",
+        "name": "RightHandIndex3",
+        "enabled": true,
+        "parent": "runner-rig-node-36",
+        "transform": {
+          "translation": [
+            7.450581e-09,
+            0.102131,
+            1.0933727e-06
+          ],
+          "rotation": [
+            -0.061992947,
+            -0.061078478,
+            0.00010831422
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-38",
+        "name": "RightHandIndex3_end",
+        "enabled": true,
+        "parent": "runner-rig-node-37",
+        "transform": {
+          "translation": [
+            -2.3283064e-10,
+            0.13049895,
+            -1.2599048e-07
+          ],
+          "rotation": [
+            -4.4636607e-08,
+            7.814378e-09,
+            9.966193e-10
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-39",
+        "name": "RightHandThumb1",
+        "enabled": true,
+        "parent": "runner-rig-node-34",
+        "transform": {
+          "translation": [
+            -0.06391931,
+            0.050981283,
+            -0.01283056
+          ],
+          "rotation": [
+            -2.3221164,
+            -1.0804048,
+            -2.7380402
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-40",
+        "name": "RightHandThumb2",
+        "enabled": true,
+        "parent": "runner-rig-node-39",
+        "transform": {
+          "translation": [
+            -2.5331974e-07,
+            0.10586753,
+            3.7252903e-09
+          ],
+          "rotation": [
+            -0.38684133,
+            -0.025982738,
+            0.1349321
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-41",
+        "name": "RightHandThumb2_end",
+        "enabled": true,
+        "parent": "runner-rig-node-40",
+        "transform": {
+          "translation": [
+            2.682209e-07,
+            0.13225967,
+            5.9604645e-08
+          ],
+          "rotation": [
+            2.749278e-06,
+            9.160486e-06,
+            2.91319e-06
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-42",
+        "name": "LeftFootCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            0.302855,
+            0.19320479,
+            -0.14881
+          ],
+          "rotation": [
+            0.36301258,
+            1.5707958,
+            -2.7785802
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-43",
+        "name": "LeftFootRollCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-42",
+        "transform": {
+          "translation": [
+            2.4546111e-08,
+            -1.4169571e-07,
+            1.1944139e-08
+          ],
+          "rotation": [
+            -1.3258177,
+            1.5707959,
+            -2.8966138
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-44",
+        "name": "LeftFootRollCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-43",
+        "transform": {
+          "translation": [
+            2.3031857e-08,
+            0.29276672,
+            -2.6817424e-09
+          ],
+          "rotation": [
+            -2.4618625e-08,
+            1.2872326e-07,
+            -5.747232e-14
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-45",
+        "name": "LeftHeelRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-42",
+        "transform": {
+          "translation": [
+            0.070852615,
+            0.17990138,
+            -0.022240425
+          ],
+          "rotation": [
+            -3.1256208,
+            -1.5390763,
+            -1.5876758
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-46",
+        "name": "LeftToeRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-45",
+        "transform": {
+          "translation": [
+            -0.028664293,
+            0.30693287,
+            0.001042
+          ],
+          "rotation": [
+            -0.0073559787,
+            -0.030864421,
+            -2.9364514
+          ],
+          "scale": [
+            1.0000015,
+            1.0000015,
+            1.0000015
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-47",
+        "name": "LeftFootIK",
+        "enabled": true,
+        "parent": "runner-rig-node-46",
+        "transform": {
+          "translation": [
+            -0.0018213406,
+            0.24152172,
+            0.18005
+          ],
+          "rotation": [
+            -2.494694,
+            -0.12949246,
+            -0.0896867
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-48",
+        "name": "LeftFootIK_end",
+        "enabled": true,
+        "parent": "runner-rig-node-47",
+        "transform": {
+          "translation": [
+            -3.5390258e-08,
+            0.3012543,
+            1.21071935e-08
+          ],
+          "rotation": [
+            -4.4936357e-08,
+            -8.959323e-07,
+            1.0803344e-07
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-49",
+        "name": "LeftKneeCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-42",
+        "transform": {
+          "translation": [
+            -0.6179579,
+            -0.5867008,
+            0.025887137
+          ],
+          "rotation": [
+            0.48332688,
+            1.5707955,
+            -2.6582658
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-50",
+        "name": "LeftKneeCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-49",
+        "transform": {
+          "translation": [
+            -7.078471e-09,
+            0.33681574,
+            1.8133417e-08
+          ],
+          "rotation": [
+            1.2807445e-07,
+            6.4048464e-15,
+            -1.769651e-07
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-51",
+        "name": "RightFootCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            -0.30237263,
+            0.19320479,
+            -0.14881
+          ],
+          "rotation": [
+            0.36297864,
+            1.5707958,
+            -2.778614
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-52",
+        "name": "RightFootRollCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-51",
+        "transform": {
+          "translation": [
+            1.1773508e-08,
+            -1.535904e-07,
+            -1.7858184e-08
+          ],
+          "rotation": [
+            -1.1659046,
+            1.5707959,
+            -2.7367008
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-53",
+        "name": "RightFootRollCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-52",
+        "transform": {
+          "translation": [
+            -6.7704637e-09,
+            0.29276675,
+            7.0990955e-09
+          ],
+          "rotation": [
+            7.716371e-08,
+            1.2872326e-07,
+            -5.443022e-14
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-54",
+        "name": "RightHeelRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-51",
+        "transform": {
+          "translation": [
+            0.07085262,
+            0.17990142,
+            0.022240406
+          ],
+          "rotation": [
+            3.125442,
+            -1.5393538,
+            -1.5555692
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-55",
+        "name": "RightToeRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-54",
+        "transform": {
+          "translation": [
+            0.02867283,
+            0.3069329,
+            -0.0007691276
+          ],
+          "rotation": [
+            0.0055070147,
+            -0.030966617,
+            2.936451
+          ],
+          "scale": [
+            1.0000019,
+            1.0000019,
+            1.0000019
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-56",
+        "name": "RightFootIK",
+        "enabled": true,
+        "parent": "runner-rig-node-55",
+        "transform": {
+          "translation": [
+            0.0018214445,
+            0.24152179,
+            0.18005005
+          ],
+          "rotation": [
+            -2.4988158,
+            0.07648222,
+            0.049615633
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-57",
+        "name": "RightFootIK_end",
+        "enabled": true,
+        "parent": "runner-rig-node-56",
+        "transform": {
+          "translation": [
+            -2.339948e-08,
+            0.3012543,
+            2.7939677e-09
+          ],
+          "rotation": [
+            -1.0384248e-07,
+            4.1164463e-07,
+            -7.450603e-09
+          ],
+          "scale": [
+            0.9999999,
+            0.9999999,
+            0.9999999
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-58",
+        "name": "RightKneeCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-51",
+        "transform": {
+          "translation": [
+            -0.6179579,
+            -0.58670086,
+            -0.029198164
+          ],
+          "rotation": [
+            0.48332685,
+            1.5707955,
+            -2.6582658
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-59",
+        "name": "RightKneeCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-58",
+        "transform": {
+          "translation": [
+            -7.078473e-09,
+            0.33681574,
+            6.5408194e-08
+          ],
+          "rotation": [
+            1.2806132e-07,
+            6.402099e-15,
+            -1.769651e-07
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-60",
+        "name": "characterMedium",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-60-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-7a3e0b06e857e6d9af96678d42c6904d1f211514bb4e41d31a1f98477b0ac8e4"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "runner-rig-material-0"
+          },
+          {
+            "id": "runner-rig-node-60-skin",
+            "enabled": true,
+            "type": "skin",
+            "joints": [
+              "runner-rig-node-2",
+              "runner-rig-node-3",
+              "runner-rig-node-4",
+              "runner-rig-node-5",
+              "runner-rig-node-6",
+              "runner-rig-node-7",
+              "runner-rig-node-8",
+              "runner-rig-node-9",
+              "runner-rig-node-10",
+              "runner-rig-node-11",
+              "runner-rig-node-12",
+              "runner-rig-node-13",
+              "runner-rig-node-14",
+              "runner-rig-node-15",
+              "runner-rig-node-16",
+              "runner-rig-node-17",
+              "runner-rig-node-18",
+              "runner-rig-node-19",
+              "runner-rig-node-20",
+              "runner-rig-node-21",
+              "runner-rig-node-22",
+              "runner-rig-node-23",
+              "runner-rig-node-24",
+              "runner-rig-node-25",
+              "runner-rig-node-26",
+              "runner-rig-node-27",
+              "runner-rig-node-28",
+              "runner-rig-node-29",
+              "runner-rig-node-30",
+              "runner-rig-node-31",
+              "runner-rig-node-32",
+              "runner-rig-node-33",
+              "runner-rig-node-34",
+              "runner-rig-node-35",
+              "runner-rig-node-36",
+              "runner-rig-node-37",
+              "runner-rig-node-38",
+              "runner-rig-node-39",
+              "runner-rig-node-40",
+              "runner-rig-node-41",
+              "runner-rig-node-42",
+              "runner-rig-node-43",
+              "runner-rig-node-44",
+              "runner-rig-node-45",
+              "runner-rig-node-46",
+              "runner-rig-node-47",
+              "runner-rig-node-48",
+              "runner-rig-node-49",
+              "runner-rig-node-50",
+              "runner-rig-node-51",
+              "runner-rig-node-52",
+              "runner-rig-node-53",
+              "runner-rig-node-54",
+              "runner-rig-node-55",
+              "runner-rig-node-56",
+              "runner-rig-node-57",
+              "runner-rig-node-58",
+              "runner-rig-node-59"
+            ],
+            "inverse_bind_matrices": [
+              [
+                -2.4390144,
+                0.007039368,
+                0.00045373224,
+                -0.0,
+                -0.007039366,
+                -2.4390144,
+                1.0436878e-06,
+                0.0,
+                0.00045373413,
+                -3.113375e-07,
+                2.4390244,
+                -0.0,
+                0.0042852005,
+                1.5641667,
+                -0.031240625,
+                1.0
+              ],
+              [
+                2.4390244,
+                -6.7965383e-10,
+                -1.2777293e-09,
+                -0.0,
+                -2.3917544e-09,
+                2.439025,
+                3.9736753e-07,
+                0.0,
+                4.259101e-10,
+                -3.5188336e-07,
+                2.4390244,
+                -0.0,
+                -0.0002411884,
+                -1.2422214,
+                -0.0312402,
+                1.0
+              ],
+              [
+                2.4133546,
+                0.33580148,
+                -0.1083655,
+                -0.0,
+                0.33941308,
+                -2.4140165,
+                0.07847945,
+                0.0,
+                -0.09645508,
+                -0.09273367,
+                -2.435351,
+                0.0,
+                -0.37941375,
+                1.2607565,
+                -0.0016939231,
+                1.0
+              ],
+              [
+                2.4363127,
+                0.11474873,
+                -0.0009837358,
+                -0.0,
+                0.11095901,
+                -2.3504405,
+                0.6418364,
+                0.0,
+                0.029243432,
+                -0.6411696,
+                -2.353058,
+                -0.0,
+                -0.3095232,
+                0.74163175,
+                -0.19428524,
+                1.0
+              ],
+              [
+                2.4023783,
+                0.41353858,
+                0.07970257,
+                -0.0,
+                0.31495366,
+                -1.4577297,
+                -1.9299395,
+                0.0,
+                -0.27959347,
+                1.9112425,
+                -1.4892337,
+                -0.0,
+                -0.34031153,
+                0.18073224,
+                0.052120198,
+                1.0
+              ],
+              [
+                -2.4214613,
+                0.29184678,
+                0.011667793,
+                -0.0,
+                0.00011413192,
+                -0.09652382,
+                2.437113,
+                -0.0,
+                0.29208624,
+                2.4195747,
+                0.09581445,
+                -0.0,
+                0.34093446,
+                -0.12838976,
+                -0.018265486,
+                1.0
+              ],
+              [
+                -2.4214613,
+                0.2918468,
+                0.011672555,
+                -0.0,
+                0.000118919685,
+                -0.09652386,
+                2.437113,
+                -0.0,
+                0.29208642,
+                2.419575,
+                0.09581392,
+                -0.0,
+                0.34093446,
+                -0.34162602,
+                -0.018266154,
+                1.0
+              ],
+              [
+                2.4133239,
+                -0.33580592,
+                -0.10841032,
+                -0.0,
+                -0.33100852,
+                -2.4140155,
+                0.108589284,
+                0.0,
+                -0.122224554,
+                -0.09273203,
+                -2.4341898,
+                -0.0,
+                0.3772529,
+                1.260822,
+                -0.035677306,
+                1.0
+              ],
+              [
+                2.436284,
+                -0.11475801,
+                -0.0010163569,
+                -0.0,
+                -0.11043117,
+                -2.3504388,
+                0.641927,
+                0.0,
+                -0.031156728,
+                -0.64116544,
+                -2.3530307,
+                -0.0,
+                0.30887818,
+                0.7416529,
+                -0.19453897,
+                1.0
+              ],
+              [
+                2.4023535,
+                -0.4135235,
+                0.07967002,
+                -0.0,
+                -0.18635318,
+                -1.4577328,
+                -1.9465654,
+                0.0,
+                0.37767792,
+                1.911239,
+                -1.4674276,
+                -0.0,
+                0.33562964,
+                0.18081607,
+                0.074540935,
+                1.0
+              ],
+              [
+                -2.4214358,
+                -0.29182476,
+                0.011689732,
+                -0.0,
+                0.023382654,
+                -0.096528366,
+                2.436999,
+                -0.0,
+                -0.29115018,
+                2.4195702,
+                0.09862607,
+                -0.0,
+                -0.34061158,
+                -0.12832879,
+                -0.014978036,
+                1.0
+              ],
+              [
+                -2.4214358,
+                -0.29182476,
+                0.011692139,
+                -0.0,
+                0.023385078,
+                -0.09652841,
+                2.436999,
+                -0.0,
+                -0.2911501,
+                2.4195702,
+                0.0986264,
+                -0.0,
+                -0.34061155,
+                -0.34156427,
+                -0.0149777,
+                1.0
+              ],
+              [
+                2.4390244,
+                5.3066994e-08,
+                -5.143682e-08,
+                -0.0,
+                -4.947497e-08,
+                2.420848,
+                0.29721376,
+                0.0,
+                5.666829e-08,
+                -0.29721367,
+                2.4208477,
+                -0.0,
+                -0.00024115926,
+                -1.548709,
+                -0.22161351,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.4614683e-09,
+                -2.8502756e-09,
+                -0.0,
+                -1.3370636e-09,
+                2.4272332,
+                0.2395436,
+                0.0,
+                1.8411401e-09,
+                -0.23954359,
+                2.4272325,
+                -0.0,
+                -0.00024119584,
+                -1.8405099,
+                -0.17788261,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.3663123e-09,
+                -1.4047471e-09,
+                -0.0,
+                -1.705088e-09,
+                2.4390252,
+                5.972612e-07,
+                0.0,
+                5.529261e-10,
+                -6.1543346e-07,
+                2.4390244,
+                -0.0,
+                -0.00024119555,
+                -2.1528833,
+                0.03372068,
+                1.0
+              ],
+              [
+                0.14993562,
+                2.3300812,
+                0.7050405,
+                -0.0,
+                0.02119034,
+                -0.70759904,
+                2.3340304,
+                0.0,
+                2.4343195,
+                -0.13735583,
+                -0.06374252,
+                -0.0,
+                -0.057767637,
+                0.62332314,
+                -2.3539605,
+                1.0
+              ],
+              [
+                -0.21606968,
+                2.428603,
+                0.06361813,
+                -0.0,
+                -2.429417,
+                -0.21574177,
+                -0.015290425,
+                0.0,
+                -0.009597771,
+                -0.0647222,
+                2.438147,
+                -0.0,
+                2.3794007,
+                -0.12523319,
+                -0.010629026,
+                1.0
+              ],
+              [
+                -0.18827331,
+                2.4258857,
+                -0.16874518,
+                -0.0,
+                -2.4307294,
+                -0.19263898,
+                -0.057354804,
+                0.0,
+                -0.0703736,
+                0.16374367,
+                2.4325042,
+                -0.0,
+                2.3715825,
+                -0.61745197,
+                0.10599102,
+                1.0
+              ],
+              [
+                0.013319058,
+                2.4333646,
+                -0.16554786,
+                -0.0,
+                0.19515489,
+                -0.16608298,
+                -2.4255261,
+                0.0,
+                -2.4311683,
+                -9.062097e-07,
+                -0.19560881,
+                -0.0,
+                -0.1498949,
+                -1.1708753,
+                2.3563778,
+                1.0
+              ],
+              [
+                -0.03303986,
+                2.3988898,
+                -0.43940705,
+                -0.0,
+                -0.17986892,
+                -0.44064763,
+                -2.3921375,
+                0.0,
+                -2.4321587,
+                -2.7701466e-07,
+                0.18287821,
+                -0.0,
+                0.22645262,
+                -1.0336318,
+                2.4839547,
+                1.0
+              ],
+              [
+                0.0488652,
+                2.295641,
+                -0.8224899,
+                -0.0,
+                0.13614655,
+                -0.8239406,
+                -2.2916005,
+                0.0,
+                -2.4347317,
+                -4.3916966e-08,
+                -0.14465022,
+                -0.0,
+                -0.117478944,
+                -0.7267221,
+                2.6445684,
+                1.0
+              ],
+              [
+                -0.0016833227,
+                2.2401996,
+                -0.96454567,
+                -0.0,
+                -0.0039096354,
+                -0.9645474,
+                -2.2401965,
+                0.0,
+                -2.439021,
+                -1.7313421e-07,
+                0.004256599,
+                -0.0,
+                0.044268172,
+                -0.6633174,
+                2.6930635,
+                1.0
+              ],
+              [
+                -0.0016848228,
+                2.2401977,
+                -0.96454936,
+                -0.0,
+                -0.0039134487,
+                -0.9645511,
+                -2.2401948,
+                0.0,
+                -2.439021,
+                -3.5788105e-08,
+                0.004260694,
+                -0.0,
+                0.04427265,
+                -0.79381156,
+                2.6930645,
+                1.0
+              ],
+              [
+                0.29824865,
+                0.8660762,
+                2.2604873,
+                -0.0,
+                2.3273566,
+                -0.7290311,
+                -0.027752833,
+                0.0,
+                0.66581064,
+                2.1603854,
+                -0.91557103,
+                -0.0,
+                -2.3579383,
+                0.09470482,
+                -1.2133698,
+                1.0
+              ],
+              [
+                0.3633997,
+                1.6827002,
+                1.7278031,
+                -0.0,
+                2.3240066,
+                -0.7114645,
+                0.20409606,
+                0.0,
+                0.6448079,
+                1.6159139,
+                -1.7093519,
+                -0.0,
+                -2.3910127,
+                -0.45740858,
+                -1.0517124,
+                1.0
+              ],
+              [
+                0.36341703,
+                1.6827013,
+                1.7277982,
+                -0.0,
+                2.3240054,
+                -0.71147263,
+                0.20408185,
+                0.0,
+                0.6448026,
+                1.6159092,
+                -1.7093581,
+                -0.0,
+                -2.3910213,
+                -0.58966094,
+                -1.051696,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.6334835e-09,
+                1.3256226e-09,
+                -0.0,
+                -1.254564e-09,
+                2.4103913,
+                -0.37263644,
+                0.0,
+                -1.9123156e-09,
+                0.37263632,
+                2.4103906,
+                -0.0,
+                -0.00024119603,
+                -2.390141,
+                0.40362772,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.5207878e-09,
+                -1.1539031e-09,
+                -0.0,
+                -1.5563719e-09,
+                2.438995,
+                -0.012133877,
+                0.0,
+                3.0963365e-10,
+                0.012133839,
+                2.4389944,
+                -0.0,
+                -0.00024119571,
+                -2.6985033,
+                0.0046715476,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.5207879e-09,
+                -1.1539029e-09,
+                -0.0,
+                -1.5563717e-09,
+                2.438995,
+                -0.012133871,
+                0.0,
+                3.0963349e-10,
+                0.012133834,
+                2.4389944,
+                -0.0,
+                -0.00024119574,
+                -3.7029133,
+                0.0046715396,
+                1.0
+              ],
+              [
+                0.14993623,
+                -2.330081,
+                0.7050403,
+                -0.0,
+                -0.93041265,
+                -0.7075987,
+                -2.1406727,
+                0.0,
+                2.2495978,
+                -0.13735603,
+                -0.93235266,
+                -0.0,
+                0.905081,
+                0.6237836,
+                2.1736226,
+                1.0
+              ],
+              [
+                0.083311684,
+                -2.4286017,
+                -0.20926449,
+                -0.0,
+                -0.20926371,
+                -0.21573909,
+                2.4204357,
+                0.0,
+                -2.428602,
+                -0.064722486,
+                -0.21573862,
+                -0.0,
+                0.23043397,
+                -0.12475528,
+                -2.3681962,
+                1.0
+              ],
+              [
+                -0.1474334,
+                -2.4258847,
+                -0.20539232,
+                0.0,
+                -0.20539299,
+                -0.19264072,
+                2.4227147,
+                0.0,
+                -2.4258845,
+                0.16374353,
+                -0.19264181,
+                -0.0,
+                0.150685,
+                -0.61697036,
+                -2.3691242,
+                1.0
+              ],
+              [
+                0.013318658,
+                -2.4333642,
+                -0.16553684,
+                -0.0,
+                -0.19513983,
+                -0.16607144,
+                2.4255276,
+                0.0,
+                -2.431169,
+                -1.0548509e-06,
+                -0.19559382,
+                -0.0,
+                0.22875926,
+                -1.1704047,
+                -2.3499935,
+                1.0
+              ],
+              [
+                -0.033038944,
+                -2.3988893,
+                -0.43940565,
+                0.0,
+                0.17986597,
+                -0.44064578,
+                2.3921378,
+                0.0,
+                -2.4321587,
+                -4.121435e-07,
+                0.182875,
+                -0.0,
+                -0.14752938,
+                -1.0331591,
+                -2.4898002,
+                1.0
+              ],
+              [
+                0.04886132,
+                -2.2956436,
+                -0.82247984,
+                -0.0,
+                -0.13613789,
+                -0.8239298,
+                2.2916038,
+                0.0,
+                -2.4347317,
+                -2.5674512e-07,
+                -0.14464095,
+                -0.0,
+                0.19645572,
+                -0.7262803,
+                -2.6397085,
+                1.0
+              ],
+              [
+                -0.0016825586,
+                -2.2401953,
+                -0.9645537,
+                -0.0,
+                0.0039075552,
+                -0.9645552,
+                2.2401922,
+                0.0,
+                -2.4390209,
+                -9.965767e-08,
+                0.004254197,
+                -0.0,
+                0.034870632,
+                -0.6628649,
+                -2.6930132,
+                1.0
+              ],
+              [
+                -0.0016825532,
+                -2.240195,
+                -0.9645537,
+                -0.0,
+                0.0039075366,
+                -0.9645552,
+                2.240192,
+                0.0,
+                -2.4390209,
+                -9.733513e-08,
+                0.004254177,
+                -0.0,
+                0.03487065,
+                -0.79336375,
+                -2.6930127,
+                1.0
+              ],
+              [
+                0.29824078,
+                -0.86607856,
+                2.2604866,
+                -0.0,
+                2.2549124,
+                -0.729031,
+                -0.5768252,
+                0.0,
+                0.8804914,
+                2.1603847,
+                0.7115569,
+                -0.0,
+                -1.9626067,
+                0.09487436,
+                1.7829605,
+                1.0
+              ],
+              [
+                0.23768896,
+                -1.682705,
+                1.7495277,
+                -0.0,
+                2.1206381,
+                -0.7114638,
+                -0.9723978,
+                0.0,
+                1.1812031,
+                1.6159092,
+                1.3937131,
+                -0.0,
+                -1.8992683,
+                -0.45707923,
+                1.792973,
+                1.0
+              ],
+              [
+                0.23766804,
+                -1.6827013,
+                1.7495347,
+                -0.0,
+                2.1206453,
+                -0.71147287,
+                -0.9723766,
+                0.0,
+                1.1811954,
+                1.61591,
+                1.3937198,
+                -0.0,
+                -1.8992869,
+                -0.58932847,
+                1.7929574,
+                1.0
+              ],
+              [
+                -1.2696307e-06,
+                -3.1237704e-07,
+                -2.4390247,
+                0.0,
+                -7.097445e-07,
+                -2.4390247,
+                3.694565e-13,
+                0.0,
+                -2.4390247,
+                7.0974477e-07,
+                1.2696308e-06,
+                -0.0,
+                -0.14880982,
+                0.19320488,
+                0.30285513,
+                1.0
+              ],
+              [
+                2.439025,
+                -4.2472173e-08,
+                2.1622578e-08,
+                -0.0,
+                2.9075446e-07,
+                -9.580262e-07,
+                2.4390252,
+                0.0,
+                -2.528482e-13,
+                -2.439025,
+                -9.580266e-07,
+                -0.0,
+                -0.30285507,
+                -0.14880997,
+                -0.19320501,
+                1.0
+              ],
+              [
+                2.439025,
+                -4.247204e-08,
+                3.3558177e-07,
+                -0.0,
+                -2.3204827e-08,
+                -1.0180715e-06,
+                2.4390252,
+                0.0,
+                9.685894e-15,
+                -2.439025,
+                -1.018072e-06,
+                -0.0,
+                -0.30285507,
+                -0.4415767,
+                -0.19320503,
+                1.0
+              ],
+              [
+                -2.4377975,
+                0.0012368392,
+                0.07734341,
+                -0.0,
+                0.07734196,
+                -0.0022326263,
+                2.437797,
+                -0.0,
+                0.0013069228,
+                2.439023,
+                0.0021922826,
+                -0.0,
+                0.3246277,
+                0.21950974,
+                -0.023408292,
+                1.0
+              ],
+              [
+                2.3876696,
+                -0.4978156,
+                9.732813e-07,
+                -0.0,
+                2.7368117e-08,
+                -5.3648307e-07,
+                2.439025,
+                0.0,
+                -0.49781546,
+                -2.3876805,
+                -6.0377175e-07,
+                -0.0,
+                -0.32867244,
+                0.15765841,
+                -0.0131550785,
+                1.0
+              ],
+              [
+                2.402377,
+                0.4135444,
+                0.07969114,
+                -0.0,
+                0.31495354,
+                -1.4577279,
+                -1.929943,
+                0.0,
+                -0.27959785,
+                1.9112433,
+                -1.4892327,
+                -0.0,
+                -0.34031215,
+                0.18073137,
+                0.052121997,
+                1.0
+              ],
+              [
+                2.4023771,
+                0.41354418,
+                0.07968903,
+                -0.0,
+                0.31495166,
+                -1.457728,
+                -1.9299433,
+                0.0,
+                -0.27959898,
+                1.9112431,
+                -1.4892322,
+                -0.0,
+                -0.3403121,
+                -0.12052289,
+                0.052122276,
+                1.0
+              ],
+              [
+                2.4390247,
+                -5.508675e-07,
+                -7.752813e-08,
+                -0.0,
+                8.632446e-07,
+                2.4390247,
+                7.0974426e-07,
+                -0.0,
+                7.752781e-08,
+                -7.097446e-07,
+                2.4390247,
+                -0.0,
+                -0.27696854,
+                -0.77990556,
+                -0.46914792,
+                1.0
+              ],
+              [
+                2.4390247,
+                -1.1924526e-07,
+                -7.752809e-08,
+                -0.0,
+                4.3162234e-07,
+                2.4390247,
+                3.9736756e-07,
+                -0.0,
+                7.7527915e-08,
+                -3.9736784e-07,
+                2.4390247,
+                -0.0,
+                -0.27696833,
+                -1.1167215,
+                -0.46914777,
+                1.0
+              ],
+              [
+                -1.2696307e-06,
+                -3.1234507e-07,
+                -2.4390247,
+                0.0,
+                -7.0971254e-07,
+                -2.4390247,
+                3.6943988e-13,
+                0.0,
+                -2.4390247,
+                7.097128e-07,
+                1.2696308e-06,
+                -0.0,
+                -0.14881013,
+                0.19320479,
+                -0.3023726,
+                1.0
+              ],
+              [
+                2.439025,
+                -8.4944894e-08,
+                2.1590635e-08,
+                -0.0,
+                2.9075446e-07,
+                -1.2062761e-06,
+                2.4390252,
+                0.0,
+                -2.8244185e-13,
+                -2.439025,
+                -1.2062761e-06,
+                -0.0,
+                0.30237266,
+                -0.14880995,
+                -0.19320501,
+                1.0
+              ],
+              [
+                2.439025,
+                -8.4944745e-08,
+                3.3554986e-07,
+                -0.0,
+                -2.3204827e-08,
+                -1.0180718e-06,
+                2.4390252,
+                0.0,
+                9.685931e-15,
+                -2.439025,
+                -1.018072e-06,
+                -0.0,
+                0.30237266,
+                -0.4415767,
+                -0.19320494,
+                1.0
+              ],
+              [
+                -2.4378195,
+                -0.0012370571,
+                0.07666701,
+                -0.0,
+                0.076667815,
+                -0.0022324964,
+                2.437819,
+                -0.0,
+                -0.0011659563,
+                2.4390237,
+                0.0022702776,
+                -0.0,
+                -0.3249759,
+                0.21951002,
+                -0.0028885906,
+                1.0
+              ],
+              [
+                2.3876674,
+                0.49781552,
+                6.291666e-07,
+                -0.0,
+                4.830479e-07,
+                -2.6908893e-07,
+                2.439025,
+                0.0,
+                0.4978152,
+                -2.3876812,
+                -2.7663154e-07,
+                -0.0,
+                0.32819986,
+                0.15755987,
+                -0.013154858,
+                1.0
+              ],
+              [
+                2.4023745,
+                -0.4135457,
+                0.0796931,
+                -0.0,
+                -0.18635973,
+                -1.4577268,
+                -1.9465711,
+                0.0,
+                0.37767747,
+                1.9112439,
+                -1.4674287,
+                -0.0,
+                0.33563426,
+                0.18081306,
+                0.07454457,
+                1.0
+              ],
+              [
+                2.4023745,
+                -0.4135457,
+                0.079694025,
+                -0.0,
+                -0.18635891,
+                -1.4577267,
+                -1.9465714,
+                0.0,
+                0.37767807,
+                1.911244,
+                -1.4674283,
+                -0.0,
+                0.3356342,
+                -0.12044126,
+                0.074544705,
+                1.0
+              ],
+              [
+                2.4390247,
+                -5.508995e-07,
+                -7.752813e-08,
+                -0.0,
+                8.632446e-07,
+                2.4390247,
+                7.097122e-07,
+                -0.0,
+                7.752781e-08,
+                -7.097126e-07,
+                2.4390247,
+                -0.0,
+                0.2731739,
+                -0.7799057,
+                -0.46914786,
+                1.0
+              ],
+              [
+                2.4390247,
+                -1.1927723e-07,
+                -7.752809e-08,
+                -0.0,
+                4.3162234e-07,
+                2.4390247,
+                3.9736756e-07,
+                -0.0,
+                7.7527915e-08,
+                -3.9736784e-07,
+                2.4390247,
+                -0.0,
+                0.2731741,
+                -1.1167215,
+                -0.4691477,
+                1.0
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "game-hud",
+        "name": "Game HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-hud-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "hud-player",
+        "name": "Player HUD",
+        "enabled": true,
+        "parent": "game-hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-player-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              0,
+              1
+            ],
+            "offset_min": [
+              34,
+              -175
+            ],
+            "offset_max": [
+              368,
+              -34
+            ]
+          },
+          {
+            "id": "hud-player-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.045,
+              0.07,
+              0.09,
+              0.91
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hud-coins",
+        "name": "Coin Counter",
+        "enabled": true,
+        "parent": "hud-player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-coins-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              20,
+              -66
+            ],
+            "offset_max": [
+              -20,
+              -10
+            ]
+          },
+          {
+            "id": "hud-coins-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Coins: 0 / 10",
+            "font_size": 37,
+            "align_x": "left",
+            "color": [
+              1,
+              0.89,
+              0.56,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "hud-heart-background",
+        "name": "Empty Hearts",
+        "enabled": true,
+        "parent": "hud-player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-heart-background-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              20,
+              13
+            ],
+            "offset_max": [
+              216,
+              77
+            ]
+          },
+          {
+            "id": "hud-heart-background-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.35,
+              0.43,
+              0.5,
+              1
+            ],
+            "texture": "hud-hearts"
+          }
+        ]
+      },
+      {
+        "id": "hud-hearts-fill",
+        "name": "Health Hearts",
+        "enabled": true,
+        "parent": "hud-player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-hearts-fill-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              20,
+              13
+            ],
+            "offset_max": [
+              216,
+              77
+            ]
+          },
+          {
+            "id": "hud-hearts-fill-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              1,
+              0.32,
+              0.4,
+              1
+            ],
+            "texture": "hud-hearts",
+            "fill": 1,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "hud-complete",
+        "name": "Level Complete Card",
+        "enabled": false,
+        "parent": "game-hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-complete-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -335,
+              -61
+            ],
+            "offset_max": [
+              335,
+              61
+            ]
+          },
+          {
+            "id": "hud-complete-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.045,
+              0.07,
+              0.09,
+              0.93
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hud-complete-text",
+        "name": "Level Complete",
+        "enabled": true,
+        "parent": "hud-complete",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-complete-text-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              18,
+              10
+            ],
+            "offset_max": [
+              -18,
+              -10
+            ]
+          },
+          {
+            "id": "hud-complete-text-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Trail Complete",
+            "font_size": 61,
+            "color": [
+              1,
+              0.89,
+              0.56,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "ambience",
+        "name": "Level Ambience",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "level-ambience",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-ambience",
+            "volume": 0.49,
+            "looping": true
+          }
+        ]
+      },
+      {
+        "id": "pause-menu-controls",
+        "name": "Menu Controls",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-menu-controls-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "pause-menu-controls",
+              "source_id": "menus-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "pause-canvas",
+        "name": "Paused Canvas",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720,
+            "sort_order": 90
+          }
+        ]
+      },
+      {
+        "id": "pause-shade",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": "pause-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-shade-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "pause-shade-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.024,
+              0.064,
+              0.071,
+              0.78
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pause-card",
+        "name": "Menu Card",
+        "enabled": true,
+        "parent": "pause-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-card-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              -229
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "pause-card-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.055,
+              0.14,
+              0.16,
+              0.98
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pause-accent",
+        "name": "Title Accent",
+        "enabled": true,
+        "parent": "pause-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-accent-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              225
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "pause-accent-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pause-heading",
+        "name": "Heading",
+        "enabled": true,
+        "parent": "pause-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-heading-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -274,
+              108
+            ],
+            "offset_max": [
+              274,
+              185
+            ]
+          },
+          {
+            "id": "pause-heading-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Amber Summit · Paused",
+            "font_size": 43,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "pause-resume",
+        "name": "Resume",
+        "enabled": true,
+        "parent": "pause-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-resume-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -4
+            ],
+            "offset_max": [
+              177,
+              48
+            ]
+          },
+          {
+            "id": "pause-resume-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "pause-resume-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pause-resume-label",
+        "name": "Resume Label",
+        "enabled": true,
+        "parent": "pause-resume",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-resume-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "pause-resume-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Resume",
+            "font_size": 27,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "pause-options",
+        "name": "Options",
+        "enabled": true,
+        "parent": "pause-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-options-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -70
+            ],
+            "offset_max": [
+              177,
+              -18
+            ]
+          },
+          {
+            "id": "pause-options-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "pause-options-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pause-options-label",
+        "name": "Options Label",
+        "enabled": true,
+        "parent": "pause-options",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-options-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "pause-options-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Options",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "pause-quit",
+        "name": "Quit",
+        "enabled": true,
+        "parent": "pause-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-quit-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -136
+            ],
+            "offset_max": [
+              177,
+              -84
+            ]
+          },
+          {
+            "id": "pause-quit-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "pause-quit-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pause-quit-label",
+        "name": "Quit Label",
+        "enabled": true,
+        "parent": "pause-quit",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pause-quit-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "pause-quit-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Quit",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-canvas",
+        "name": "Options Canvas",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720,
+            "sort_order": 90
+          }
+        ]
+      },
+      {
+        "id": "options-shade",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": "options-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-shade-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-shade-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.024,
+              0.064,
+              0.071,
+              0.78
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-card",
+        "name": "Menu Card",
+        "enabled": true,
+        "parent": "options-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-card-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              -229
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "options-card-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.055,
+              0.14,
+              0.16,
+              0.98
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-accent",
+        "name": "Title Accent",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-accent-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              225
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "options-accent-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-heading",
+        "name": "Heading",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-heading-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -274,
+              108
+            ],
+            "offset_max": [
+              274,
+              185
+            ]
+          },
+          {
+            "id": "options-heading-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Options",
+            "font_size": 43,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-binding",
+        "name": "Jump Binding",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-binding-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -269,
+              55
+            ],
+            "offset_max": [
+              269,
+              109
+            ]
+          },
+          {
+            "id": "options-binding-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Jump  ·  SPACE",
+            "font_size": 24,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-rebind",
+        "name": "Change Jump",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-rebind-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -17
+            ],
+            "offset_max": [
+              177,
+              35
+            ]
+          },
+          {
+            "id": "options-rebind-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "options-rebind-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-rebind-label",
+        "name": "Change Jump Label",
+        "enabled": true,
+        "parent": "options-rebind",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-rebind-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-rebind-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Change Jump",
+            "font_size": 27,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-back",
+        "name": "Back",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-back-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -83
+            ],
+            "offset_max": [
+              177,
+              -31
+            ]
+          },
+          {
+            "id": "options-back-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "options-back-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-back-label",
+        "name": "Back Label",
+        "enabled": true,
+        "parent": "options-back",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-back-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-back-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Back",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "cloud": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-32d07ae209522aeb3e0034404f34ce42e2bb47dd5d4f47097b772143acc7e83d",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "grass": {
+        "name": "colormap",
+        "tint": [
+          0.94,
+          0.78,
+          0.53
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-8878dc338bcca410c74aadba6c68b838f1a7a84aa4f8f816ad61d5f89e1eb1ba",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "ledge": {
+        "name": "colormap",
+        "tint": [
+          0.99,
+          0.76,
+          0.59
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-e0522a7614c8e6b7b1825329492fda0b1b590355103bca78d8002f949e1e5a68",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "meadow": {
+        "name": "colormap",
+        "tint": [
+          0.98,
+          0.82,
+          0.6
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-1d82514f075b91dec42ec574ac4f651742afce2c4942707e6e4dc4b2f4bbc892",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "runner-rig-material-0": {
+        "name": "skin",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-4c721e9be093e711a152a894a42d46c3b57432e5f56e90ba5de050adc9c911d5",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        }
+      },
+      "side-island": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-90533ce3762418d31e06706a23b9d912b1912b6c0c3454f7eb0e126b91ac7bcc",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "summit-flag": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-6fc40ca553a77591af3cd63d57283dbb4c426920c0515473adda6bde61bd3d1a",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-04def7bb73bfd33616ce4564fac17e10379e7df37efdc0677a924e7aa00ac9a1": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-0680a19388f8efd2ee0722102d1a96b7f8a543e590bac372f857895f6081d3f5": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-0f7cb23d457a006cc344e57cd2d51bfa2dc908e15d36229949df3c3f74de33e7": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-1f9a501183c4cd31e2da7ea55fec7062193589582631572a12682afb47ffa621": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-26d4f243cdd915bcadf7f495df275ca931435a4945cb19fbcebb1bb157e44ac6": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-37bbffa62045c32a9843e0f9a255d24125b6301012927b7f800effc415ce49cc": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-53d43489d6167915d968a3280abb8a885d54a643b80b5a5dfe259a6a778dbb04": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-79a1640f107f5ebab99e03819b718562eccbf1be897dc60099764842dbdade60": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-8dbba7e5a45e23bb5ed60c8cf9d1df6047e185f9e39e93441c87fe84a615fca1": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-a422b884e5e99a2771d6e2eeef89727499d5bc8af0dd65bb046fb12f2e95c548": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      }
+    },
+    "background": [
+      0.83,
+      0.61,
+      0.46
+    ],
+    "ambient": {
+      "color": [
+        0.85,
+        0.94,
+        1.0
+      ],
+      "intensity": 0.85
+    },
+    "actions": {
+      "jump": {
+        "label": "Jump",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      },
+      "look_x": {
+        "label": "Orbit Horizontally",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "mouse": "x",
+          "sensitivity": 0.005
+        }
+      },
+      "look_y": {
+        "label": "Orbit Vertically",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "mouse": "y",
+          "sensitivity": 0.005
+        }
+      },
+      "look_stick_x": {
+        "label": "Right Stick Horizontal",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "gamepad": "right_x"
+        }
+      },
+      "look_stick_y": {
+        "label": "Right Stick Vertical",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "gamepad": "right_y"
+        }
+      },
+      "move_x": {
+        "label": "Move X",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "a",
+            "arrow_left"
+          ],
+          "positive": [
+            "d",
+            "arrow_right"
+          ],
+          "gamepad": "left_x"
+        }
+      },
+      "move_z": {
+        "label": "Move Z",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "w",
+            "arrow_up"
+          ],
+          "positive": [
+            "s",
+            "arrow_down"
+          ],
+          "gamepad": "left_y"
+        }
+      },
+      "rebind_jump": {
+        "label": "Change Jump Control",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "f4"
+          ]
+        }
+      },
+      "run": {
+        "label": "Run",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "left_shift",
+            "right_shift"
+          ]
+        }
+      },
+      "zoom": {
+        "label": "Zoom",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "mouse": "scroll",
+          "sensitivity": 0.75
+        }
+      }
+    },
+    "gameplay_camera": "game-camera",
+    "prefabs": {
+      "coin-01": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-01",
+            "components": {
+              "coin-script": "prefab-39f8f5d2ca73435ab865c7eea1c9d7cf150efc9b3ee09d695e90e36e00e65e55",
+              "coin-sensor": "prefab-7a3ce5ef5243aa72300b990c3dd7fde8b232ee6a15088eba59488906ec2bb1f0"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-304dd1e9f0a67a3bf4c167ce2aa7bcfc85b0741d3c106479ab862e11b649c8da",
+            "components": {
+              "coin-renderer": "prefab-b6c34d2e768df3f4a5305bf1ef8fa7578a33f535ae59f813416d3f99cdee5996"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-79a1640f107f5ebab99e03819b718562eccbf1be897dc60099764842dbdade60"
+        }
+      },
+      "coin-02": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-02",
+            "components": {
+              "coin-script": "prefab-0b09503dc850cdfeb7ee3e66f7bd5a864ab03c0c312f53ff3f427992c5758856",
+              "coin-sensor": "prefab-5d416485fd32237f02ecdc069d882ef4f401474183b199556584a678f5c75aa7"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-03f825a6455e177a58032bf7fb4418927e7ed520e1243f751e0bfa4d4b1506b3",
+            "components": {
+              "coin-renderer": "prefab-64eea782a00cca983eba47163d7b792b6f6a9b1b27e441802422f3c268222047"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-53d43489d6167915d968a3280abb8a885d54a643b80b5a5dfe259a6a778dbb04"
+        }
+      },
+      "coin-03": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-03",
+            "components": {
+              "coin-script": "prefab-4327e58e76900f58465bba7a70411c9e120708d605d138ebcfacdff5818f3f34",
+              "coin-sensor": "prefab-7011ee95c13098fecbb565bb28086e254533026ee7cd1e20d9739f36e9888b41"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-37fe5ad6d7a3828a3d1467111cbf13e9817e4dc3faa3e79763571faa6675474c",
+            "components": {
+              "coin-renderer": "prefab-6e2c7fb97a0e3a278efc4823032fe3841a77bae31cff502e5d7ae24b98ff87aa"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-37bbffa62045c32a9843e0f9a255d24125b6301012927b7f800effc415ce49cc"
+        }
+      },
+      "coin-04": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-04",
+            "components": {
+              "coin-script": "prefab-c1f8344b7a68d0d22d7ca09472bda185259996d5a1381f0e98af00b49116fac6",
+              "coin-sensor": "prefab-e79f831226fc7dc54cca93101728ad03a9910396cbd5db6e640d3d6b6b7c8f29"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-5c94ea200288e85be1c9b4b7496abe4ed40acea17d43013f4eaeda7bf3c90933",
+            "components": {
+              "coin-renderer": "prefab-2338af366e43444e3d4e8c81b0f6e8e13a3bd1186bff847274712af1d999e5bc"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-04def7bb73bfd33616ce4564fac17e10379e7df37efdc0677a924e7aa00ac9a1"
+        }
+      },
+      "coin-05": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-05",
+            "components": {
+              "coin-script": "prefab-14e80524420d7057df9972b9cc21e990a07480b360b183889c28583a238876c4",
+              "coin-sensor": "prefab-faddd1c07b327c2d5e57f705349ebe2a95d484103c41078b026e04b368572b83"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-74a851627bd3b79b163bb6a68580f37f6f32ff701f64c3b1173ae8e79c779750",
+            "components": {
+              "coin-renderer": "prefab-7ec9f3167aed129d72c45a54094df51d27b05297ed3b2fe58563b4a64736c75d"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-1f9a501183c4cd31e2da7ea55fec7062193589582631572a12682afb47ffa621"
+        }
+      },
+      "coin-06": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-06",
+            "components": {
+              "coin-script": "prefab-f6ef40b0593836c0f8e41da113c9fbc0837cee19c72c5c54160b296070e7f23f",
+              "coin-sensor": "prefab-df2b8e2d74a2ec9d0f65531df03f815ff4c3f64cecc02ad70714a8ed55bb4e43"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-7f13deaf59c6e72ba17d8d73202eb769ffbb4bb5b1bab3f3c7e602ecadffcf6e",
+            "components": {
+              "coin-renderer": "prefab-96139104c457d93df7e0c0ab455e9b56455b6a73909659c24b672b90c84513c6"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-a422b884e5e99a2771d6e2eeef89727499d5bc8af0dd65bb046fb12f2e95c548"
+        }
+      },
+      "coin-07": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-07",
+            "components": {
+              "coin-script": "prefab-28640dcb87e300f3417cff3080aaedeb51b9f452d446419b624aacbc6ad702b9",
+              "coin-sensor": "prefab-807284021936fc34953a2f3015fefd6817a2fe5cc883cec8144546d6f8e56081"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-8803655a257363042b9c83a60af33deb321e8d7dae84b4fbfdbe92f77f6373f1",
+            "components": {
+              "coin-renderer": "prefab-5b95309259607a22f36433b9cefde56531c0c7eafce0fa5fe47ca4f3537a03a7"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-8dbba7e5a45e23bb5ed60c8cf9d1df6047e185f9e39e93441c87fe84a615fca1"
+        }
+      },
+      "coin-08": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-08",
+            "components": {
+              "coin-script": "prefab-a1f58efa45ff4396a1b2643adb2452d74bcfb04ebc2019c2084888e223431e19",
+              "coin-sensor": "prefab-1ac8762f514b7b250d611a7f205845f8e86a982983316e4f5571f26702b4ea1a"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-8bdc58b976d1b86496c9028239859dd0db2afa3d640d80cf814c893b21029bbb",
+            "components": {
+              "coin-renderer": "prefab-136d2fa2979697a029b58daa31fe9cc43356d9b0a364f837125c764a2c9a822f"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-26d4f243cdd915bcadf7f495df275ca931435a4945cb19fbcebb1bb157e44ac6"
+        }
+      },
+      "coin-09": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-09",
+            "components": {
+              "coin-script": "prefab-63b4b12bb4d5934333f307ac6702c6ae30ce2ffc74cc675e820e4e6e285cc5b2",
+              "coin-sensor": "prefab-3b9d7606aa3dc1f8b9128641f508839a59b32d4e137847a5fb444ccaa9387a15"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-00ae9eedeb61f8c99cb2e059a1e15b50d0539a478271cf6e2cdfaaac0cc0db5f",
+            "components": {
+              "coin-renderer": "prefab-6f161e3ff9f4fab844afabce36a844da31a10769d6cd46a671ddc75761f5b4bf"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-0680a19388f8efd2ee0722102d1a96b7f8a543e590bac372f857895f6081d3f5"
+        }
+      },
+      "coin-10": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-10",
+            "components": {
+              "coin-script": "prefab-c2766f7689066155d34f96bb25b4a6293049621137362091ba413dcd65beee86",
+              "coin-sensor": "prefab-40c5b015d9eb547faa31800d92fa56295a9f52333eccb0d977f0e042bd781ad5"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-4f6be07c2740575d057722ff871534dd888396c43d297d9e0b0f501de2b4dac6",
+            "components": {
+              "coin-renderer": "prefab-c79e98b149fb669518948bcb31731112155e183fcd525debcffde842b7620444"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-0f7cb23d457a006cc344e57cd2d51bfa2dc908e15d36229949df3c3f74de33e7"
+        }
+      }
+    }
+  }
+}

@@ -311,6 +311,10 @@ impl Runtime {
         self.scene_flow.session_for(current_file)
     }
 
+    pub fn has_scene_request(&self) -> bool {
+        self.scene_flow.request.is_some()
+    }
+
     pub fn take_scene_request(&mut self) -> Option<SceneRequest> {
         self.scene_flow.request.take()
     }
@@ -493,6 +497,10 @@ impl Runtime {
     }
     pub fn script_logs(&self) -> &[ScriptLog] {
         &self.script_logs
+    }
+    /// Deliver this commit's console entries once, independently of render frame coalescing.
+    pub fn take_script_logs(&mut self) -> Vec<ScriptLog> {
+        std::mem::take(&mut self.script_logs)
     }
     pub fn visual_overrides_snapshot(&self) -> Option<Arc<rot_scene::RuntimeVisualOverrides>> {
         self.component_world

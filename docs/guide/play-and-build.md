@@ -66,14 +66,21 @@ pointer functions.
 
 ## Package the game on Linux
 
-1. Choose **File → Save**, then **File → Build…**.
-2. In **Build Application**, choose **Folder** as the **Output Format**.
+1. Save each scene. Open **Edit → Project Settings… → Build** and add
+   scenes to **Scenes in Build**. Put the opening scene first.
+2. Choose **File → Build…**.
+3. In **Build Application**, choose **Folder** as the **Output Format**.
    Check **Build Folder** and use a new path in a folder you can write to.
-3. Click **Build** to package the game. After **Build finished**, use
+4. Click **Build** to package the game. After **Build finished**, use
    **Open Build Folder** to find the output. Keep the whole folder
    together, and run its `application` file to start the game.
-4. To package and immediately launch it, use **Build and Run** and a new
+5. To package and immediately launch it, use **Build and Run** and a new
    output folder.
+
+A script can load a listed scene by its name or filename with
+`host.load_scene("level-2.scene.json")`. Use `host.reload_scene()` to
+restart the current scene. Keep session values such as the score in
+`host.globals`. Stopping Play returns to the original editing scene.
 
 The built game runs independently of the editor. Next, [connect an AI app](ai.md)
 if you want to edit the same project alongside it.

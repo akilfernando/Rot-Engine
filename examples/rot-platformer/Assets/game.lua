@@ -3,6 +3,7 @@ local util = require("Scripts/util")
 local player, hazard, bonus_anchor
 local score_text, heart_image, completion
 local coins = 0
+local stage_base = 0
 local health = 3
 local last_damage_frame = -1
 local reached_goal = false
@@ -35,6 +36,8 @@ end
 
 return {
     properties = {
+        stage_name = "Canopy Crossing",
+        next_scene = "",
         coin = "prefab",
         counter = "object",
         hearts = "object",
@@ -51,11 +54,25 @@ return {
         score_text = assert(assert(properties.counter):component("UiText"))
         heart_image = assert(assert(properties.hearts):component("UiImage"))
         completion = assert(properties.level_complete)
-        score_text:set_text(string.format("Coins: 0 / %d", total_coins))
+        -- Restarting the course resets its pickups and retains earlier courses.
+        if host.globals.stage ~= properties.stage_name then
+            host.globals.stage = properties.stage_name
+            host.globals.stage_base = host.globals.score or 0
+        end
+        stage_base = host.globals.stage_base
+        host.globals.score = stage_base
+        local function score_label()
+            if properties.stage_name == "Canopy Crossing" then
+                return string.format("Coins: %d / %d", coins, total_coins)
+            end
+            return string.format("Coins: %d / 30", stage_base + coins)
+        end
+        score_text:set_text(score_label())
         host.on("coin", function(_, listener)
             replace_bonus(listener, template)
             coins = coins + 1
-            local score = string.format("Coins: %d / %d", coins, total_coins)
+            listener.globals.score = stage_base + coins
+            local score = score_label()
             score_text:set_text(score)
             listener.log(score)
         end)
@@ -70,6 +87,12 @@ return {
                 completion:set_enabled(true)
                 listener.set_active_camera(goal_camera, { blend = 1 })
                 listener.log(string.format("Goal reached with %d / %d coins", coins, total_coins))
+                if properties.next_scene ~= "" then
+                    listener.start_coroutine(function()
+                        listener.wait(1.25)
+                        listener.load_scene(properties.next_scene)
+                    end)
+                end
             end
         end)
     end,

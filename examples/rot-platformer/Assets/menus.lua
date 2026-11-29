@@ -26,10 +26,10 @@ end
 
 local function toggle_pause(host)
     if page == nil then
-        host.ui.pause(true)
+        host.set_time_scale(0)
         show(host, "pause", "pause-resume")
     else
-        host.ui.pause(false)
+        host.set_time_scale(1)
         show(host, nil)
     end
 end
@@ -53,7 +53,7 @@ return {
         host.on("ui_click", function(target, h)
             local id = target.id
             if id == "title-play" then
-                h.ui.start()
+                h.load_scene("level-1.scene.json")
             elseif id == "title-options" or id == "pause-options" then
                 options_return = page
                 binding_label(h, h.bindings("jump")[1])
@@ -66,7 +66,7 @@ return {
             elseif id == "pause-resume" then
                 toggle_pause(h)
             elseif id == "title-quit" or id == "pause-quit" then
-                h.ui.quit()
+                h.quit()
             end
         end)
     end,

@@ -10,7 +10,7 @@ use eframe::egui::{self, RichText};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-const CAPACITY: usize = 2000;
+pub(crate) const CAPACITY: usize = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {

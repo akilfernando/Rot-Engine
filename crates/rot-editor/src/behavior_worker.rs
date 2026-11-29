@@ -1,6 +1,10 @@
 //! One owning VM thread. Commands/acks are bounded; rendered frames coalesce.
 //! UI calls never wait for engine setup, evaluation, queue space or thread join.
+mod scene_flow;
+use scene_flow::{handle_scene_request, transition_on_press};
+pub(super) use scene_flow::{PlayScenes, SceneVisit};
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
@@ -40,6 +44,7 @@ pub(super) struct RunKey {
 }
 #[derive(Clone, Debug)]
 pub(super) struct Frame {
+    pub scene_visit: Option<Arc<SceneVisit>>,
     pub key: RunKey,
     pub tick: u64,
     pub commit_revision: u64,
@@ -65,9 +70,12 @@ pub(super) struct Frame {
     pub capture_active: bool,
     pub active_bindings: Option<Arc<rot_scene::input::SessionBindings>>,
     pub query_observations: Option<Arc<[rot_behavior::QueryObservation]>>,
-    pub script_logs: Arc<[rot_behavior::ScriptLog]>,
 }
 impl Frame {
+    pub(crate) fn visit_number(&self) -> Option<u64> {
+        self.scene_visit.as_ref().map(|visit| visit.number)
+    }
+
     pub fn action_map(&self) -> &ActionMap {
         self.active_bindings
             .as_ref()
@@ -227,12 +235,14 @@ pub(super) enum Command {
     GameUi {
         key: RunKey,
         scene_id: String,
+        visit: Option<u64>,
         input: rot_scene::game_ui::UiInput,
     },
     ActivateHud {
         key: RunKey,
         activation: rot_behavior::HudActivation,
         expected_scene_id: String,
+        visit: Option<u64>,
         native_epoch: Option<u64>,
     },
     Dispatch {
@@ -437,7 +447,14 @@ pub(super) struct StartTransition {
     pub action_id: String,
     pub destination_file: String,
     pub target: Result<StartTarget, String>,
-    pub observation: Option<crate::scene_editor::project_startup::Observation>,
+    pub observation: Option<Arc<crate::scene_editor::project_startup::Observation>>,
+    pub sources: Option<crate::scene_editor::script_assets::ProjectSources>,
+}
+
+struct PendingLivePatch {
+    key: RunKey,
+    visit: Option<u64>,
+    patch: rot_behavior::LiveComponentPatch,
 }
 
 struct Shared {
@@ -452,8 +469,10 @@ struct Shared {
     input_settings: Mutex<InputSettings>,
     input: Mutex<Option<InputSlot>>,
     latest: Mutex<Option<Frame>>,
-    live_patch: Mutex<Option<(RunKey, rot_behavior::LiveComponentPatch)>>,
+    script_logs: Mutex<(u64, VecDeque<rot_behavior::ScriptLog>)>,
+    live_patch: Mutex<Option<PendingLivePatch>>,
     start_transition: Mutex<Option<(RunKey, StartTransition)>>,
+    play_scenes: Mutex<Option<(RunKey, PlayScenes)>>,
     audio_report: Mutex<Option<(RunKey, AudioReport)>>,
     audio_presentation: Mutex<Option<(RunKey, Instant)>>,
     debugger: Mutex<Option<(RunKey, DebugHandle)>>,
@@ -553,8 +572,10 @@ impl Worker {
             input_settings: Mutex::default(),
             input: Mutex::new(None),
             latest: Mutex::new(None),
+            script_logs: Mutex::default(),
             live_patch: Mutex::new(None),
             start_transition: Mutex::new(None),
+            play_scenes: Mutex::new(None),
             audio_report: Mutex::new(None),
             audio_presentation: Mutex::new(None),
             debugger: Mutex::new(None),
@@ -616,6 +637,15 @@ impl Worker {
         self.wake();
         Ok(self.current)
     }
+    pub fn set_play_scenes(&mut self, key: RunKey, scenes: Option<PlayScenes>) {
+        *self
+            .shared
+            .play_scenes
+            .lock()
+            .unwrap_or_else(|err| err.into_inner()) = scenes.map(|scenes| (key, scenes));
+    }
+
+    #[cfg(test)]
     pub fn set_start_transition(&mut self, key: RunKey, route: Option<StartTransition>) {
         *self
             .shared
@@ -1070,7 +1100,12 @@ impl Worker {
         }
         result
     }
-    pub fn submit_live_patch(&self, key: RunKey, patch: rot_behavior::LiveComponentPatch) -> bool {
+    pub fn submit_live_patch(
+        &self,
+        key: RunKey,
+        visit: Option<u64>,
+        patch: rot_behavior::LiveComponentPatch,
+    ) -> bool {
         if patch.is_empty() || !self.accepts(key) || self.shared.shutdown.load(Ordering::SeqCst) {
             return false;
         }
@@ -1081,11 +1116,12 @@ impl Worker {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
             match slot.as_mut() {
-                Some((existing_key, existing_patch)) if *existing_key == key => {
-                    existing_patch.merge(patch);
+                Some(pending) if pending.key == key && pending.visit == visit => {
+                    pending.patch.merge(patch);
                 }
+                Some(pending) if pending.key == key && pending.visit > visit => return false,
                 _ => {
-                    *slot = Some((key, patch));
+                    *slot = Some(PendingLivePatch { key, visit, patch });
                 }
             }
         }
@@ -1137,6 +1173,17 @@ impl Worker {
             None
         }
     }
+    pub fn take_script_logs(&self) -> VecDeque<rot_behavior::ScriptLog> {
+        let Ok(mut pending) = self.shared.script_logs.try_lock() else {
+            return VecDeque::new();
+        };
+        if pending.0 == self.current.generation {
+            std::mem::take(&mut pending.1)
+        } else {
+            VecDeque::new()
+        }
+    }
+
     pub fn present_audio(&self, key: RunKey, at: Instant) {
         if !self.accepts(key) {
             return;
@@ -1199,6 +1246,8 @@ struct Execution {
     last_input: Option<Arc<LastConsumedInput>>,
     published_queries: Option<Arc<[rot_behavior::QueryObservation]>>,
     start_transition: Option<StartTransition>,
+    play_scenes: Option<PlayScenes>,
+    scene_visit: Option<Arc<SceneVisit>>,
     ui_start: bool,
     native_hud_action_epoch: Option<u64>,
     limits: Limits,
@@ -1208,10 +1257,22 @@ struct Execution {
     teardown_logs: Vec<rot_behavior::ScriptLog>,
 }
 impl Execution {
+    fn visit_number(&self) -> Option<u64> {
+        self.scene_visit.as_ref().map(|visit| visit.number)
+    }
+
     fn game_paused(&self) -> bool {
         self.runtime
             .as_ref()
             .is_some_and(|runtime| runtime.ui_session().paused)
+    }
+
+    // A committed load or quit is serviced at the next control boundary,
+    // including a request made by on_start while it opens a paused menu.
+    fn waiting_for_menu(&self) -> bool {
+        self.runtime
+            .as_ref()
+            .is_some_and(|run| run.ui_session().paused && !run.has_scene_request())
     }
 
     fn info(&self) -> Option<RunInfo> {
@@ -1269,6 +1330,33 @@ impl Execution {
         Some(engine.stop_components(runtime))
     }
 
+    fn publish_script_logs(&mut self, shared: &Shared, key: RunKey) {
+        if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(runtime) = self.runtime.as_mut() else {
+            return;
+        };
+        if runtime.script_logs().is_empty() && self.teardown_logs.is_empty() {
+            return;
+        }
+        let mut pending = shared.script_logs.lock().unwrap_or_else(|p| p.into_inner());
+        if pending.0 != key.generation {
+            pending.0 = key.generation;
+            pending.1.clear();
+        }
+        for log in self
+            .teardown_logs
+            .drain(..)
+            .chain(runtime.take_script_logs())
+        {
+            if pending.1.len() == crate::console::CAPACITY {
+                pending.1.pop_front();
+            }
+            pending.1.push_back(log);
+        }
+    }
+
     fn stage_finish_play(&mut self) {
         if let Some((logs, error)) = self.finish_play() {
             self.teardown_logs.extend(logs);
@@ -1286,6 +1374,8 @@ impl Execution {
         self.runtime = None;
         self.teardown_logs.clear();
         self.start_transition = None;
+        self.play_scenes = None;
+        self.scene_visit = None;
         self.ui_start = false;
         self.key = None;
         self.last_input = None;
@@ -1328,6 +1418,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
     if !active(shared, info.key) || shared.cancel.load(Ordering::SeqCst) {
         return;
     }
+    execution.publish_script_logs(shared, info.key);
     let runtime = execution
         .runtime
         .as_ref()
@@ -1340,6 +1431,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
     publish_frame(
         shared,
         Frame {
+            scene_visit: execution.scene_visit.clone(),
             state: Arc::clone(
                 execution
                     .runtime
@@ -1392,13 +1484,6 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             capture_active: shared.capture_active.load(Ordering::Relaxed),
             active_bindings: Some(runtime.input_bindings()),
             query_observations,
-            script_logs: if execution.teardown_logs.is_empty() {
-                Arc::from(runtime.script_logs())
-            } else {
-                let mut logs = std::mem::take(&mut execution.teardown_logs);
-                logs.extend_from_slice(runtime.script_logs());
-                Arc::from(logs)
-            },
         },
         repaint,
     );
@@ -1438,6 +1523,8 @@ fn prepare_reset_engine(
     use std::ops::ControlFlow::{Break, Continue};
     let _ = shared.revoke_input(true);
     execution.start_transition = None;
+    execution.play_scenes = None;
+    execution.scene_visit = None;
     execution.playing = false;
     execution.due = None;
     execution.stop_audio(shared);
@@ -1587,7 +1674,11 @@ fn finish_reset(
                 .unwrap_or_else(|p| p.into_inner())
                 .take()
                 .filter(|(route_key, _)| *route_key == key)
-                .map(|(_, route)| route);
+                .map(|(_, route)| route)
+                .or_else(|| {
+                    let scenes = execution.play_scenes.as_ref()?;
+                    scenes.legacy_route(&scenes.initial_file, &scenes.initial_scene)
+                });
             execution.native_hud_action_epoch = None;
             execution.engine = Some(engine);
             execution.runtime = Some(runtime);
@@ -1649,11 +1740,25 @@ fn process(
                 };
             engine.set_collision_meshes(meshes);
             engine.set_sound_durations(rot_app::audio::sound_durations(&sounds));
-            let result = engine.reset_component_with_gamepad(
-                &scene,
-                key.authored_revision,
-                shared.gamepad_connected.load(Ordering::Relaxed),
-            );
+            execution.play_scenes = shared
+                .play_scenes
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .take()
+                .filter(|(run, _)| *run == key)
+                .map(|(_, scenes)| scenes);
+            let connected = shared.gamepad_connected.load(Ordering::Relaxed);
+            let result = match &execution.play_scenes {
+                Some(scenes) => engine.reset_component_with_session(
+                    &scene,
+                    key.authored_revision,
+                    connected,
+                    scenes.session(),
+                ),
+                None => {
+                    engine.reset_component_with_gamepad(&scene, key.authored_revision, connected)
+                }
+            };
             finish_reset(
                 execution,
                 shared,
@@ -1754,6 +1859,7 @@ fn process(
         Command::ActivateHud {
             activation,
             expected_scene_id,
+            visit,
             native_epoch,
             ..
         } => {
@@ -1781,10 +1887,11 @@ fn process(
                     "HUD activation cannot run while the debugger is stopped".into(),
                 ));
             }
+            let displayed_visit = execution.visit_number();
             let Some(runtime) = execution.runtime.as_mut() else {
                 return terminal(Err("Reset before activating a HUD button".into()));
             };
-            if runtime.scene().id != expected_scene_id {
+            if runtime.scene().id != expected_scene_id || displayed_visit != visit {
                 return terminal(Err(
                     "The displayed HUD scene changed. Inspect the current run.".into(),
                 ));
@@ -1882,9 +1989,13 @@ fn process(
             }
         }
         Command::GameUi {
-            scene_id, input, ..
+            scene_id,
+            visit,
+            input,
+            ..
         } => {
             if execution.key != Some(key)
+                || execution.visit_number() != visit
                 || execution
                     .runtime
                     .as_ref()
@@ -1947,7 +2058,7 @@ fn process(
                     .as_ref()
                     .is_none_or(|runtime| runtime.tick() != expected_tick)
                 || execution.playing
-                || execution.game_paused()
+                || execution.waiting_for_menu()
             {
                 return Some(reject(execution, key, operation, "Programmatic Step requires the exact paused run and expected tick; no state was changed."));
             }
@@ -2042,11 +2153,17 @@ fn process(
             }
             match operation {
                 Operation::Play => {
-                    execution.audio.pause(execution.game_paused());
+                    execution.audio.pause(
+                        execution.game_paused()
+                            || execution
+                                .runtime
+                                .as_ref()
+                                .is_some_and(|runtime| runtime.time_scale() == 0.0),
+                    );
                     execution.publish_audio(shared, key);
                     if !execution.playing {
                         execution.playing = true;
-                        execution.due = (!execution.game_paused())
+                        execution.due = (!execution.waiting_for_menu())
                             .then(|| Instant::now() + Duration::from_secs_f64(limits.fixed_dt));
                     }
                     let input_epoch = shared.input_epoch.load(Ordering::SeqCst);
@@ -2080,7 +2197,7 @@ fn process(
                     })
                 }
                 Operation::Step => {
-                    if execution.game_paused() {
+                    if execution.waiting_for_menu() {
                         return Some(reject(
                             execution,
                             key,
@@ -2167,139 +2284,6 @@ fn step(
     };
     step_with_admitted(execution, shared, repaint, admitted)
 }
-fn transition_on_press(
-    execution: &mut Execution,
-    shared: &Arc<Shared>,
-    repaint: &Option<Repaint>,
-    admitted: &AdmittedInput,
-    submitted_frame_hash: Option<[u8; 32]>,
-) -> Option<Event> {
-    let key = execution.key?;
-    let ui_start = std::mem::take(&mut execution.ui_start);
-    if !ui_start && !execution.start_transition.as_ref().is_some_and(|route| {
-        matches!(admitted.frame.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
-    }) {
-        return None;
-    }
-    let route = execution.start_transition.take()?;
-    let verify = || {
-        route
-            .observation
-            .as_ref()
-            .map_or(Ok(()), |value| value.verify_route_inputs())
-    };
-    let staged = route
-        .target
-        .and_then(|target| verify().map(|()| target))
-        .and_then(|target| {
-            let mut engine =
-                Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
-                    .map_err(|error| format!("{error:?}"))?;
-            engine.set_clips(target.clips);
-            engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
-            engine.set_collision_meshes(target.meshes);
-            let scene = target.runtime.into_scene();
-            let mut runtime = engine
-                .reset_component_with_gamepad(
-                    &scene,
-                    0,
-                    shared.gamepad_connected.load(Ordering::Relaxed),
-                )
-                .map_err(|error| format!("{error:?}"))?;
-            let mut keys = KeyEventAccumulator::new(scene.actions.clone())
-                .map_err(|error| error.to_string())?;
-            if let Some(command) = runtime.take_binding_command() {
-                keys.binding_command(command);
-            }
-            Ok((engine, runtime, keys, target.sounds))
-        })
-        .and_then(|target| verify().map(|()| target));
-    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
-        return None;
-    }
-    let (engine, mut runtime, keys, sounds) = match staged {
-        Ok(value) => value,
-        Err(error) => {
-            let reason = if error == crate::scene_editor::project_startup::CHANGED {
-                format!("Start Transition to {} could not use the saved scenes or route. Check Project Settings and restart Play.", route.destination_file)
-            } else {
-                format!("Start Transition to {} failed. {error} Check the saved scenes and restart Play.", route.destination_file)
-            };
-            execution.start_transition = Some(StartTransition {
-                action_id: route.action_id,
-                destination_file: route.destination_file,
-                target: Err(error),
-                observation: route.observation,
-            });
-            execution.playing = false;
-            execution.due = None;
-            let _ = shared.revoke_input(true);
-            execution.audio.pause(true);
-            return Some(Event::Error {
-                key,
-                operation: Operation::Step,
-                diagnostic: Diagnostic {
-                    code: rot_behavior::DiagnosticCode::InvalidAuthoring,
-                    phase: rot_behavior::Phase::Setup,
-                    message: reason,
-                    source_id: None,
-                    source_hash: None,
-                    binding_id: None,
-                    object_id: None,
-                    line: None,
-                },
-                last_good: execution.info(),
-            });
-        }
-    };
-    execution.stage_finish_play();
-    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
-        return None;
-    }
-    execution.stop_audio(shared);
-    execution.last_input = None;
-    execution.published_queries = None;
-    *shared.debugger.lock().unwrap_or_else(|p| p.into_inner()) = None;
-    *shared.live_patch.lock().unwrap_or_else(|p| p.into_inner()) = None;
-    {
-        let mut input = shared.input.lock().unwrap_or_else(|p| p.into_inner());
-        let slot = input.as_mut().expect("source action was admitted");
-        slot.keys.switch_start_scene(keys);
-        slot.map_identity = map_identity(slot.keys.map());
-        runtime.adopt_input_bindings(&slot.keys);
-        shared
-            .capture_active
-            .store(slot.keys.capture_active(), Ordering::Relaxed);
-    }
-    execution.engine = Some(engine);
-    execution.runtime = Some(runtime);
-    if !sounds.is_empty() {
-        let weak = Arc::downgrade(shared);
-        let guard = Arc::new(move || weak.upgrade().is_some_and(|state| active(&state, key)));
-        execution.audio.reset_scoped(sounds, Some(guard));
-        execution.audio.pause(!execution.playing);
-        execution.audio_enabled = true;
-        execution.publish_audio(shared, key);
-    }
-    let receipt = InputReceipt {
-        map_identity: admitted.map_identity,
-        frame_hash: Sha256::digest(
-            serde_json::to_vec(&admitted.frame).expect("validated input frame serializes"),
-        )
-        .into(),
-        tick: 0,
-        submitted_frame_hash,
-        input_epoch: admitted.epoch,
-        origin: admitted.origin,
-    };
-    frame(shared, execution, repaint, false);
-    Some(Event::Step {
-        key,
-        run: execution.info().expect("transition retains runtime"),
-        input: receipt,
-    })
-}
-
 fn commit_input_bindings(
     shared: &Shared,
     key: RunKey,
@@ -2340,6 +2324,7 @@ fn dispatch_game_ui(
     let epoch = shared.input_epoch.load(Ordering::SeqCst);
     let runtime = execution.runtime.as_mut()?;
     let was_paused = runtime.ui_session().paused;
+    let was_frozen = runtime.time_scale() == 0.0;
     let result = execution
         .engine
         .as_mut()?
@@ -2362,6 +2347,7 @@ fn dispatch_game_ui(
     let paused = runtime.ui_session().paused;
     let effect = runtime.take_ui_effect();
     if effect.quit {
+        execution.publish_script_logs(shared, key);
         let stop_output = execution.finish_play();
         execution.stop(shared);
         return Some(Event::State {
@@ -2371,18 +2357,23 @@ fn dispatch_game_ui(
             stop_output,
         });
     }
-    if paused != was_paused {
+    if paused != was_paused || was_frozen != (runtime.time_scale() == 0.0) {
         if let Ok(mut input) = shared.input.lock() {
             if let Some(slot) = input.as_mut().filter(|slot| slot.key == key) {
                 slot.keys.cancel();
             }
         }
-        execution.audio.pause(!execution.playing || paused);
+        execution
+            .audio
+            .pause(!execution.playing || paused || runtime.time_scale() == 0.0);
         execution.due = (execution.playing && !paused)
             .then(|| Instant::now() + Duration::from_secs_f64(execution.limits.fixed_dt));
     }
     let command = runtime.take_binding_command();
     commit_input_bindings(shared, key, epoch, devices.binding_change, command);
+    if let Some(request) = runtime.take_scene_request() {
+        return handle_scene_request(execution, shared, repaint, request, None);
+    }
     execution.publish_audio(shared, key);
     frame(shared, execution, repaint, false);
     if effect.start && execution.start_transition.is_some() {
@@ -2434,6 +2425,15 @@ fn step_with_admitted(
         }
         runtime.merge_hud_action(&mut admitted.frame);
     }
+    if let Some(request) = execution.runtime.as_mut()?.take_scene_request() {
+        return handle_scene_request(
+            execution,
+            shared,
+            repaint,
+            request,
+            Some((&admitted, submitted_frame_hash)),
+        );
+    }
     if let Some(event) =
         transition_on_press(execution, shared, repaint, &admitted, submitted_frame_hash)
     {
@@ -2443,6 +2443,7 @@ fn step_with_admitted(
         return None;
     }
     let was_playing = execution.playing;
+    let was_frozen = execution.runtime.as_ref()?.time_scale() == 0.0;
     let result = execution.engine.as_mut()?.step_with_device_input(
         execution.runtime.as_mut()?,
         &admitted.frame,
@@ -2462,6 +2463,15 @@ fn step_with_admitted(
                 admitted.devices.binding_change.take(),
                 binding_command,
             );
+            if let Some(request) = execution.runtime.as_mut()?.take_scene_request() {
+                return handle_scene_request(
+                    execution,
+                    shared,
+                    repaint,
+                    request,
+                    Some((&admitted, submitted_frame_hash)),
+                );
+            }
             let receipt = InputReceipt {
                 map_identity: admitted.map_identity,
                 frame_hash: Sha256::digest(
@@ -2492,6 +2502,10 @@ fn step_with_admitted(
             if execution.game_paused() {
                 execution.due = None;
                 execution.audio.pause(true);
+            } else if was_frozen != (execution.runtime.as_ref()?.time_scale() == 0.0) {
+                execution
+                    .audio
+                    .pause(!execution.playing || execution.runtime.as_ref()?.time_scale() == 0.0);
             }
             execution.publish_audio(shared, key);
             frame(shared, execution, repaint, false);
@@ -2555,7 +2569,9 @@ fn apply_pending_live_patch(
     let patch = {
         let mut slot = shared.live_patch.lock().unwrap_or_else(|p| p.into_inner());
         match slot.take() {
-            Some((patch_key, patch)) if patch_key == key => patch,
+            Some(pending) if pending.key == key && pending.visit == execution.visit_number() => {
+                pending.patch
+            }
             Some(_) => return None,
             None => return None,
         }
@@ -2616,6 +2632,8 @@ fn run(
         last_input: None,
         published_queries: None,
         start_transition: None,
+        play_scenes: None,
+        scene_visit: None,
         ui_start: false,
         native_hud_action_epoch: None,
         limits: limits.clone(),
@@ -2725,7 +2743,7 @@ fn run(
                         pending = Some(event);
                     }
                 }
-                if execution.playing && !execution.game_paused() {
+                if execution.playing && !execution.waiting_for_menu() {
                     execution.due = Some(next_due(
                         scheduled,
                         Instant::now(),
@@ -2865,7 +2883,7 @@ mod tests {
                     .unwrap(),
             )
             .unwrap(),
-            command_schema_hash: frame.command_schema_hash.clone().unwrap(),
+            command_schema_hash: frame.command_schema_hash.clone().unwrap_or_default(),
         }
     }
     // Distinct owner boundary: native revocation cancels queued work without
@@ -2890,6 +2908,7 @@ mod tests {
                 key,
                 activation: hud_intent(&displayed, 1, "add"),
                 expected_scene_id: displayed.scene.id.clone(),
+                visit: displayed.visit_number(),
                 native_epoch: Some(worker.native_hud_epoch().unwrap()),
             })
             .unwrap();
@@ -2910,6 +2929,7 @@ mod tests {
                 key,
                 activation: hud_intent(&displayed, 2, "fail"),
                 expected_scene_id: displayed.scene.id.clone(),
+                visit: displayed.visit_number(),
                 native_epoch: None,
             })
             .unwrap();
@@ -2927,6 +2947,7 @@ mod tests {
                 key,
                 activation: hud_intent(&displayed, 3, "add"),
                 expected_scene_id: displayed.scene.id.clone(),
+                visit: displayed.visit_number(),
                 native_epoch: None,
             })
             .unwrap();
@@ -2956,6 +2977,7 @@ mod tests {
                 key,
                 activation: hud_intent(&displayed, 3, "add"),
                 expected_scene_id: displayed.scene.id.clone(),
+                visit: displayed.visit_number(),
                 native_epoch: None,
             })
             .unwrap();
@@ -2985,6 +3007,7 @@ mod tests {
                     key,
                     activation: hud_intent(&displayed, 0, "add"),
                     expected_scene_id: displayed.scene.id.clone(),
+                    visit: displayed.visit_number(),
                     native_epoch: None,
                 }) {
                     Ok(()) => break,
@@ -3005,6 +3028,7 @@ mod tests {
                 key,
                 activation: hud_intent(&displayed, 1, "add"),
                 expected_scene_id: displayed.scene.id.clone(),
+                visit: displayed.visit_number(),
                 native_epoch: None,
             })
             .unwrap();
@@ -3262,6 +3286,7 @@ mod tests {
                         })
                     },
                     observation: None,
+                    sources: None,
                 }),
             );
             worker
@@ -3305,6 +3330,192 @@ mod tests {
             }
             close(&mut worker);
         }
+    }
+
+    #[test]
+    fn same_scene_handoff_rejects_outgoing_canvas_and_hud() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ObjectNode, ScriptFile};
+        use rot_scene::game_ui::{UiButton, UiCanvas, UiInput, UiRect};
+        use rot_scene::hud::{HudLabel, HudPanel, HudSource};
+
+        let (mut worker, pulses) = worker(Limits::default());
+        let mut scene = ComponentScene::from_legacy(
+            &rot_scene::Session::new(Scene::empty("same-scene")).unwrap(),
+        )
+        .unwrap();
+        scene.actions.clone_from(&input_fixture().1.actions);
+        scene.hud.enabled = true;
+        scene.hud.panels.push(HudPanel {
+            elements: vec![HudLabel {
+                id: "legacy".into(),
+                enabled_when: None,
+                source: HudSource::ActionButton {
+                    caption: "Legacy".into(),
+                    action_id: "fire".into(),
+                },
+            }],
+            ..Default::default()
+        });
+
+        let component = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let object = |id: &str, parent: Option<&str>, components| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            tags: Vec::new(),
+            enabled: true,
+            parent: parent.map(str::to_owned),
+            transform: Transform::default(),
+            components,
+        };
+        scene.objects.extend([
+            object(
+                "canvas",
+                None,
+                vec![component(
+                    "canvas-ui",
+                    Component::UiCanvas(UiCanvas::default()),
+                )],
+            ),
+            object(
+                "button",
+                Some("canvas"),
+                vec![
+                    component("button-rect", Component::UiRect(UiRect::default())),
+                    component("button-ui", Component::UiButton(UiButton::default())),
+                    component(
+                        "button-script",
+                        Component::Script {
+                            binding: BehaviorBinding {
+                                target: rot_scene::BindingTarget::Object("button".into()),
+                                source_id: "click".into(),
+                                enabled: true,
+                                properties: Default::default(),
+                                state_defaults: Default::default(),
+                                commands: Default::default(),
+                            },
+                            source_kind: None,
+                            movement: Default::default(),
+                        },
+                    ),
+                ],
+            ),
+        ]);
+        scene.script_files.insert(
+            "click".into(),
+            ScriptFile {
+                asset_id: "click".into(),
+                path: "Assets/Click.lua".into(),
+                text: "return {on_click=function(pose) pose.translation[1] = 2 end}".into(),
+            },
+        );
+
+        let key = worker.advance(1, 0).unwrap();
+        worker.set_start_transition(
+            key,
+            Some(StartTransition {
+                action_id: "fire".into(),
+                destination_file: "Same.scene.json".into(),
+                target: Ok(StartTarget {
+                    runtime: RuntimeScene::from_components(Box::new(scene.clone())).unwrap(),
+                    meshes: Default::default(),
+                    sounds: Default::default(),
+                    clips: Default::default(),
+                }),
+                observation: None,
+                sources: None,
+            }),
+        );
+        worker
+            .try_request(Command::ResetComponent {
+                key,
+                scene: Arc::new(scene),
+                sounds: Default::default(),
+                clips: Default::default(),
+                meshes: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+        let outgoing = worker.last_good_frame().unwrap();
+        let queue_controls = |displayed: &Frame| {
+            worker
+                .try_request(Command::GameUi {
+                    key,
+                    scene_id: displayed.scene.id.clone(),
+                    visit: displayed.visit_number(),
+                    input: UiInput::Click("button".into()),
+                })
+                .unwrap();
+            worker
+                .try_request(Command::ActivateHud {
+                    key,
+                    activation: hud_intent(displayed, 1, "legacy"),
+                    expected_scene_id: displayed.scene.id.clone(),
+                    visit: displayed.visit_number(),
+                    native_epoch: None,
+                })
+                .unwrap();
+        };
+
+        let (reached, release) = gate(&worker.shared.admission_gate);
+        worker
+            .try_request(program(key, worker.current_input_meta(key).unwrap(), 0))
+            .unwrap();
+        reached.recv_timeout(Duration::from_secs(5)).unwrap();
+        queue_controls(&outgoing);
+        release.send(()).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::HudActivation { result: Err(_), .. }
+        ));
+
+        let incoming = worker.last_good_frame().unwrap();
+        assert_eq!(incoming.key, outgoing.key);
+        assert_eq!(incoming.scene.id, outgoing.scene.id);
+        assert_ne!(incoming.visit_number(), outgoing.visit_number());
+        assert_eq!(incoming.commit_revision, 0);
+        assert_eq!(
+            incoming.component_transforms.as_deref().unwrap()[1].translation[0],
+            0.0
+        );
+
+        let (admitted, resume_controls) = gate(&worker.shared.hud_gate);
+        queue_controls(&incoming);
+        admitted.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (parked, resume_worker) = gate(&worker.shared.park_gate);
+        assert!(worker.submit_live_patch(
+            key,
+            outgoing.visit_number(),
+            rot_behavior::LiveComponentPatch {
+                transforms: [(
+                    "button".into(),
+                    Transform {
+                        translation: [99.0, 0.0, 0.0],
+                        ..Default::default()
+                    }
+                )]
+                .into(),
+                ..Default::default()
+            }
+        ));
+        resume_controls.send(()).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::HudActivation { result: Ok(_), .. }
+        ));
+        parked.recv_timeout(Duration::from_secs(5)).unwrap();
+        let acted = worker.last_good_frame().unwrap();
+        assert_eq!(acted.commit_revision, 1);
+        assert_eq!(
+            acted.component_transforms.as_deref().unwrap()[1].translation[0],
+            2.0
+        );
+        resume_worker.send(()).unwrap();
+        close(&mut worker);
     }
 
     // Unique actor boundary: a new edge after admission survives, while a busy
@@ -4413,8 +4624,8 @@ mod tests {
         let (parked, release) = gate(&worker.shared.park_gate);
         worker.wake();
         parked.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(worker.submit_live_patch(key, p1));
-        assert!(worker.submit_live_patch(key, p2));
+        assert!(worker.submit_live_patch(key, None, p1));
+        assert!(worker.submit_live_patch(key, None, p2));
         release.send(()).unwrap();
 
         let until = Instant::now() + Duration::from_secs(5);
@@ -4462,7 +4673,7 @@ mod tests {
         }
         p3.components
             .push(("box".into(), scene.objects[0].components[1].clone()));
-        assert!(worker.submit_live_patch(key, p3));
+        assert!(worker.submit_live_patch(key, None, p3));
         let until = Instant::now() + Duration::from_secs(5);
         let running = loop {
             if let Some(f) = worker.last_good_frame() {

@@ -383,41 +383,20 @@ impl ComponentWorkspace {
 
     fn log_frame_messages(&mut self, ctx: &egui::Context) {
         self.console.drain_engine_log();
-        if let Some(frame) = self.runtime.displayed_frame() {
-            let commit = (frame.key, frame.commit_revision);
-            if !frame.script_logs.is_empty() && self.last_script_log_commit != Some(commit) {
-                self.last_script_log_commit = Some(commit);
-                for log in frame.script_logs.iter() {
-                    let level = match log.level {
-                        rot_behavior::ScriptLogLevel::Info => Level::Info,
-                        rot_behavior::ScriptLogLevel::Warning => Level::Warning,
-                    };
-                    self.console.push_entry(crate::console::Entry {
-                        level,
-                        source: Text::ComponentScript.plain(),
-                        text: format!("[{}] {}", log.object_id, log.message),
-                        location: log.location.as_ref().map(|(source, line)| {
-                            self.console_location(
-                                source,
-                                *line,
-                                self.runtime.project_script_source(source),
-                            )
-                        }),
-                        repeats: 1,
-                    });
-                }
-            }
-        }
-        for log in self.runtime.take_stop_logs() {
+        for log in self.runtime.take_script_logs() {
             let level = match log.level {
                 rot_behavior::ScriptLogLevel::Info => Level::Info,
                 rot_behavior::ScriptLogLevel::Warning => Level::Warning,
             };
-            self.console.push(
+            self.console.push_entry(crate::console::Entry {
                 level,
-                "Script",
-                format!("[{}] {}", log.object_id, log.message),
-            );
+                source: Text::ComponentScript.plain(),
+                text: format!("[{}] {}", log.object_id, log.message),
+                location: log.location.as_ref().map(|(source, line)| {
+                    self.console_location(source, *line, self.runtime.project_script_source(source))
+                }),
+                repeats: 1,
+            });
         }
         let rename_error = self
             .hierarchy_rename

@@ -1,0 +1,288 @@
+use super::*;
+use crate::scene_editor::{project_startup::ProjectDirectory, script_assets::ProjectSources};
+
+#[derive(Debug)]
+pub(crate) struct SceneVisit {
+    pub number: u64,
+    pub sources: Option<ProjectSources>,
+}
+
+pub(crate) struct PlayScenes {
+    pub project: ProjectDirectory,
+    pub entries: Vec<(String, String)>,
+    pub observation: Arc<crate::scene_editor::project_startup::Observation>,
+    pub initial_file: String,
+    pub initial_scene: Arc<ComponentScene>,
+    pub assets: Option<rot_assets::PlayAssetSnapshot>,
+}
+
+impl PlayScenes {
+    pub(super) fn session(&self) -> rot_behavior::SceneSession {
+        rot_behavior::SceneSession::new(self.entries.clone(), self.initial_file.clone())
+    }
+
+    pub(super) fn legacy_route(
+        &self,
+        file: &str,
+        scene: &ComponentScene,
+    ) -> Option<StartTransition> {
+        let (action_id, destination_file, saved) = self
+            .observation
+            .active_transition(std::path::Path::new(file), scene)?;
+        let mut sources = None;
+        let target = saved.and_then(|target| {
+            crate::behavior_ui::prepare_start_target(
+                target.session.scene(),
+                self.assets.as_ref().map(AsRef::as_ref),
+            )
+            .map(|(ready, provenance)| {
+                sources = Some(provenance);
+                ready
+            })
+        });
+        Some(StartTransition {
+            action_id,
+            destination_file,
+            target,
+            observation: Some(self.observation.clone()),
+            sources,
+        })
+    }
+
+    fn prepare(&self, file: &str) -> Result<(StartTarget, ProjectSources), String> {
+        let saved;
+        let scene = if file == self.initial_file {
+            self.initial_scene.as_ref()
+        } else {
+            saved = self.project.load_play_scene(file)?;
+            if !self
+                .entries
+                .iter()
+                .any(|(key, id)| key == file && id == &saved.id)
+            {
+                return Err("Scenes in Build changed. Restart Play to use the new list.".into());
+            }
+            &saved
+        };
+        crate::behavior_ui::prepare_start_target(scene, self.assets.as_ref().map(AsRef::as_ref))
+    }
+}
+
+type ReceiptInput<'a> = Option<(&'a AdmittedInput, Option<[u8; 32]>)>;
+
+pub(super) fn handle_scene_request(
+    execution: &mut Execution,
+    shared: &Arc<Shared>,
+    repaint: &Option<Repaint>,
+    request: rot_behavior::SceneRequest,
+    input: ReceiptInput<'_>,
+) -> Option<Event> {
+    use rot_behavior::SceneRequest;
+    let key = execution.key?;
+    execution.publish_script_logs(shared, key);
+    match request {
+        SceneRequest::Quit => {
+            let stop_output = execution.finish_play();
+            execution.stop(shared);
+            Some(Event::State {
+                key,
+                state: State::Stopped,
+                last_good: None,
+                stop_output,
+            })
+        }
+        SceneRequest::Load(file) => {
+            let target = execution
+                .play_scenes
+                .as_ref()
+                .ok_or_else(|| "Open the project to load another scene.".to_owned())
+                .and_then(|scenes| scenes.prepare(&file));
+            let (target, sources) = match target {
+                Ok((target, sources)) => (Ok(target), Some(sources)),
+                Err(err) => (Err(err), None),
+            };
+            let route = StartTransition {
+                action_id: String::new(),
+                destination_file: file,
+                target,
+                observation: None,
+                sources: None,
+            };
+            install_scene(execution, shared, repaint, route, sources, input)
+        }
+    }
+}
+
+pub(super) fn transition_on_press(
+    execution: &mut Execution,
+    shared: &Arc<Shared>,
+    repaint: &Option<Repaint>,
+    admitted: &AdmittedInput,
+    submitted_frame_hash: Option<[u8; 32]>,
+) -> Option<Event> {
+    let ui_start = std::mem::take(&mut execution.ui_start);
+    if !ui_start && !execution.start_transition.as_ref().is_some_and(|route| {
+        matches!(admitted.frame.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
+    }) {
+        return None;
+    }
+    let route = execution.start_transition.take()?;
+    install_scene(
+        execution,
+        shared,
+        repaint,
+        route,
+        None,
+        Some((admitted, submitted_frame_hash)),
+    )
+}
+
+fn install_scene(
+    execution: &mut Execution,
+    shared: &Arc<Shared>,
+    repaint: &Option<Repaint>,
+    route: StartTransition,
+    sources: Option<ProjectSources>,
+    input: ReceiptInput<'_>,
+) -> Option<Event> {
+    let key = execution.key?;
+    let verify = || {
+        route
+            .observation
+            .as_ref()
+            .map_or(Ok(()), |value| value.verify_route_inputs())
+    };
+    let staged = route
+        .target
+        .and_then(|target| verify().map(|()| target))
+        .and_then(|target| {
+            let mut engine =
+                Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
+                    .map_err(|error| format!("{error:?}"))?;
+            engine.set_clips(target.clips);
+            engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
+            engine.set_collision_meshes(target.meshes);
+            let scene = target.runtime.into_scene();
+            let connected = shared.gamepad_connected.load(Ordering::Relaxed);
+            let mut runtime = match &execution.runtime {
+                Some(source) => engine.reset_component_with_session(
+                    &scene,
+                    0,
+                    connected,
+                    source.scene_session_for(route.destination_file.clone()),
+                ),
+                None => engine.reset_component_with_gamepad(&scene, 0, connected),
+            }
+            .map_err(|error| format!("{error:?}"))?;
+            let mut keys = KeyEventAccumulator::new(scene.actions.clone())
+                .map_err(|error| error.to_string())?;
+            if let Some(command) = runtime.take_binding_command() {
+                keys.binding_command(command);
+            }
+            let next_route = execution
+                .play_scenes
+                .as_ref()
+                .and_then(|scenes| scenes.legacy_route(&route.destination_file, &scene));
+            Ok((engine, runtime, keys, target.sounds, next_route))
+        })
+        .and_then(|target| verify().map(|()| target));
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let (engine, mut runtime, keys, sounds, next_route) = match staged {
+        Ok(value) => value,
+        Err(error) => {
+            let reason = if error == crate::scene_editor::project_startup::CHANGED {
+                format!("Start Transition to {} could not use the saved scenes or route. Check Project Settings and restart Play.", route.destination_file)
+            } else {
+                format!("Start Transition to {} failed. {error} Check the saved scenes and restart Play.", route.destination_file)
+            };
+            if !route.action_id.is_empty() {
+                execution.start_transition = Some(StartTransition {
+                    action_id: route.action_id,
+                    destination_file: route.destination_file,
+                    target: Err(error),
+                    observation: route.observation,
+                    sources: None,
+                });
+            }
+            execution.playing = false;
+            execution.due = None;
+            let _ = shared.revoke_input(true);
+            execution.audio.pause(true);
+            return Some(Event::Error {
+                key,
+                operation: Operation::Step,
+                diagnostic: Diagnostic {
+                    code: rot_behavior::DiagnosticCode::InvalidAuthoring,
+                    phase: rot_behavior::Phase::Setup,
+                    message: reason,
+                    source_id: None,
+                    source_hash: None,
+                    binding_id: None,
+                    object_id: None,
+                    line: None,
+                },
+                last_good: execution.info(),
+            });
+        }
+    };
+    execution.stage_finish_play();
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    execution.stop_audio(shared);
+    execution.last_input = None;
+    execution.published_queries = None;
+    *shared.debugger.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *shared.live_patch.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    {
+        let mut input = shared.input.lock().unwrap_or_else(|p| p.into_inner());
+        let slot = input.as_mut().expect("source action was admitted");
+        slot.keys.switch_start_scene(keys);
+        slot.map_identity = map_identity(slot.keys.map());
+        runtime.adopt_input_bindings(&slot.keys);
+        shared
+            .capture_active
+            .store(slot.keys.capture_active(), Ordering::Relaxed);
+    }
+    execution.start_transition = next_route;
+    let sources = sources.or(route.sources);
+    let number = execution
+        .scene_visit
+        .as_ref()
+        .map_or(1, |visit| visit.number + 1);
+    execution.scene_visit = Some(Arc::new(SceneVisit { number, sources }));
+    execution.engine = Some(engine);
+    execution.runtime = Some(runtime);
+    execution.due = (execution.playing && !execution.waiting_for_menu())
+        .then(|| Instant::now() + Duration::from_secs_f64(execution.limits.fixed_dt));
+    if !sounds.is_empty() {
+        let weak = Arc::downgrade(shared);
+        let guard = Arc::new(move || weak.upgrade().is_some_and(|state| active(&state, key)));
+        execution.audio.reset_scoped(sounds, Some(guard));
+        execution
+            .audio
+            .pause(!execution.playing || execution.runtime.as_ref()?.time_scale() == 0.0);
+        execution.audio_enabled = true;
+        execution.publish_audio(shared, key);
+    }
+    frame(shared, execution, repaint, false);
+    let (admitted, submitted_frame_hash) = input?;
+    let receipt = InputReceipt {
+        map_identity: admitted.map_identity,
+        frame_hash: Sha256::digest(
+            serde_json::to_vec(&admitted.frame).expect("validated input frame serializes"),
+        )
+        .into(),
+        tick: 0,
+        submitted_frame_hash,
+        input_epoch: admitted.epoch,
+        origin: admitted.origin,
+    };
+    Some(Event::Step {
+        key,
+        run: execution.info().expect("transition retains runtime"),
+        input: receipt,
+    })
+}

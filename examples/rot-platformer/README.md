@@ -1,8 +1,8 @@
 # Canopy Crossing
 
-Follow the coins across the floating islands to the summit flag. If you
+Follow the coins through Canopy Crossing, Fern Ravine and Amber Summit. Each course has ten coins. If you
 miss a jump, you return to the meadow and keep the coins you collected.
-When you reach the flag, the view blends to an overlook of the summit.
+Reaching a flag shows the overlook, then opens the next course with your score. The third flag completes the trail.
 
 In the Rot Engine Project Hub, choose **Open Project** and select this
 folder. The project opens `title.scene.json` and imports its assets.
@@ -29,7 +29,7 @@ course, open `level-1.scene.json`.
 After **F4**, press another key or gamepad button. The Console reports the
 new binding. **Esc** cancels a pending capture.
 
-The editor Console reports your score and logs when you reach the flag.
+The editor Console reports your score and logs when you reach each flag.
 In a standalone game these messages go to the terminal. Choose **File →
 Build…** and select a Linux output folder. Run `application` from that
 folder, then choose **Play** on the title. The folder contains everything it
@@ -75,4 +75,4 @@ Play, so the sample can be replayed with the same inputs.
 
 The **Game HUD** Canvas shows route coins and three hearts. Falling costs
 one heart and returns the player to the meadow. After the third fall the
-hearts refill after a short pause. Reaching the flag reveals **Level Complete**.
+hearts refill after a short pause. Reaching the last flag reveals **Trail Complete**.

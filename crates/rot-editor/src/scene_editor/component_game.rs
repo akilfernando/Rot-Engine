@@ -9,7 +9,7 @@ pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
     ui_painter: rot_app::hud::GameUiPainter,
     ui_navigation: rot_app::GameUiNavigation,
-    ui_source: Option<(u64, String)>,
+    ui_source: Option<(u64, Option<u64>, String)>,
     preview: Option<(u64, Result<SceneDrawFrame, rot_scene::SceneError>)>,
     pub(super) project_size: Option<PlayerWindowSize>,
     pub(super) was_in_play: bool,
@@ -189,9 +189,13 @@ impl ComponentWorkspace {
         );
         surface.set_transform_camera(camera);
         let game_locked = self.runtime.input_cursor_locked();
-        let ui_source = frame
-            .as_ref()
-            .map(|frame| (frame.key.reset_epoch, frame.scene.id.clone()));
+        let ui_source = frame.as_ref().map(|frame| {
+            (
+                frame.key.reset_epoch,
+                frame.visit_number(),
+                frame.scene.id.clone(),
+            )
+        });
         if self.game_view.ui_source != ui_source {
             self.game_view.ui_source = ui_source;
             self.game_view.ui_navigation = Default::default();
@@ -211,6 +215,7 @@ impl ComponentWorkspace {
                     scope: egui::Id::unique((
                         "component_game_hud",
                         frame.key.reset_epoch,
+                        frame.visit_number(),
                         &frame.scene.id,
                     )),
                     game_focus: self.runtime.game_keyboard_focus(),

@@ -471,7 +471,6 @@ pub(super) struct ComponentWorkspace {
     closing_tabs: Vec<egui_tiles::TileId>,
     pane_focus: Option<(Pane, Option<u64>)>,
     painted_viewport: Option<PaintedViewport>,
-    last_script_log_commit: Option<(crate::behavior_worker::RunKey, u64)>,
     open_path: Option<String>,
     new_scene: Option<component_new_scene::NewScene>,
     open_focused: bool,
@@ -725,7 +724,6 @@ impl ComponentWorkspace {
             closing_tabs: Vec::new(),
             pane_focus: None,
             painted_viewport: None,
-            last_script_log_commit: None,
             open_path: None,
             new_scene: None,
             open_focused: false,
@@ -6419,8 +6417,19 @@ mod tests {
                 text: r#"
                 return {
                     on_start = function(t, p, host)
-                        host.log("hello console")
-                        host.warn("careful now")
+                        host.globals.visits = (host.globals.visits or 0) + 1
+                        host.log("visit " .. host.globals.visits)
+                        if host.globals.visits == 1 then
+                            host.warn("careful now")
+                        else
+                            host.ui.pause(true)
+                            host.log("before quit")
+                            host.quit()
+                        end
+                    end,
+                    on_update = function(t, p, dt, host)
+                        host.log("leaving first visit")
+                        host.reload_scene()
                     end,
                 }
                 "#
@@ -6443,6 +6452,7 @@ mod tests {
                 movement: Default::default(),
             },
         });
+        scene.save_new(&path).unwrap();
         let mut editor = ComponentWorkspace::new(path, ComponentSession::new(scene).unwrap());
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
@@ -6450,18 +6460,22 @@ mod tests {
         run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
         editor.command(Action::Play);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while editor.console.count(crate::console::Level::Info) == 0
+        while editor.console.count(crate::console::Level::Info) < 4
             && std::time::Instant::now() < deadline
         {
             run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert_eq!(editor.console.count(crate::console::Level::Info), 1);
+        assert_eq!(editor.console.count(crate::console::Level::Info), 4);
         assert_eq!(editor.console.count(crate::console::Level::Warning), 1);
         let entries: Vec<_> = editor.console.entries().collect();
         assert_eq!(entries[0].source, "Script");
-        assert_eq!(entries[0].text, format!("[{owner_id}] hello console"));
+        assert_eq!(entries[0].text, format!("[{owner_id}] visit 1"));
         assert_eq!(entries[1].text, format!("[{owner_id}] careful now"));
+        assert_eq!(entries[2].text, format!("[{owner_id}] leaving first visit"));
+        assert_eq!(entries[3].text, format!("[{owner_id}] visit 2"));
+        assert_eq!(entries[4].text, format!("[{owner_id}] before quit"));
+        assert!(entries.iter().all(|entry| entry.repeats == 1));
         assert!(editor.pane_visible(Pane::Console));
         editor.command(Action::ToggleConsole);
         assert!(!editor.pane_visible(Pane::Console));

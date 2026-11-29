@@ -103,6 +103,7 @@ impl RuntimeUi {
             command_schema_hash,
         };
         let expected_scene_id = frame.scene.id.clone();
+        let visit = frame.visit_number();
         let observed_run = self.reported_run_id(key, Some(frame));
         let native_epoch = native.then(|| worker.native_hud_epoch()).transpose()?;
         // IDs are allocated once even if the bounded queue rejects admission.
@@ -112,6 +113,7 @@ impl RuntimeUi {
             key,
             activation,
             expected_scene_id,
+            visit,
             native_epoch,
         }) {
             let message = error.to_string();

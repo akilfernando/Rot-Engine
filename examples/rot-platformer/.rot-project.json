@@ -9,5 +9,23 @@
       "file": "level-1.scene.json",
       "scene_id": "canopy-crossing"
     }
-  }
+  },
+  "scenes_in_build": [
+    {
+      "file": "title.scene.json",
+      "scene_id": "canopy-title"
+    },
+    {
+      "file": "level-1.scene.json",
+      "scene_id": "canopy-crossing"
+    },
+    {
+      "file": "level-2.scene.json",
+      "scene_id": "fern-ravine"
+    },
+    {
+      "file": "level-3.scene.json",
+      "scene_id": "amber-summit"
+    }
+  ]
 }

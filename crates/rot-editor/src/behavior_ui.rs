@@ -2155,7 +2155,7 @@ pub(super) struct RuntimeUi {
     input_control: runtime_input::InputControl,
     transition_source: Option<String>,
     project_sources: crate::scene_editor::script_assets::ProjectSources,
-    transition_project_sources: crate::scene_editor::script_assets::ProjectSources,
+
     reload_asset_revision: Option<u64>,
     reload_observed: BTreeMap<String, String>,
     reload_error_source: Option<crate::scene_editor::script_assets::ProjectSource>,
@@ -2246,7 +2246,7 @@ impl<'a> RuntimeSource<'a> {
     }
 }
 
-fn prepare_start_target(
+pub(crate) fn prepare_start_target(
     scene: &rot_scene::component_scene::ComponentScene,
     assets: Option<&rot_assets::AssetStore>,
 ) -> Result<
@@ -2595,7 +2595,6 @@ impl RuntimeUi {
             self.captured = None;
             self.diagnostic = None;
             self.project_sources.clear();
-            self.transition_project_sources.clear();
         }
     }
     /// Sync component-scene edits live into an active Play session when non-structural,
@@ -2632,7 +2631,8 @@ impl RuntimeUi {
                     rot_behavior::LiveComponentPatch::from_scene_diff(prev_scene, scene)
                 {
                     let key = worker.current_key();
-                    if patch.is_empty() || worker.submit_live_patch(key, patch) {
+                    let visit = self.displayed_frame().and_then(Frame::visit_number);
+                    if patch.is_empty() || worker.submit_live_patch(key, visit, patch) {
                         self.identity = Some(next);
                         self.synced_scene = Some(Arc::new(scene.clone()));
                         self.synced_revision = Some(revision);
@@ -2654,9 +2654,10 @@ impl RuntimeUi {
         {
             return false;
         }
+        let visit = self.displayed_frame().and_then(Frame::visit_number);
         self.worker
             .as_ref()
-            .is_some_and(|worker| worker.submit_live_patch(worker.current_key(), patch))
+            .is_some_and(|worker| worker.submit_live_patch(worker.current_key(), visit, patch))
     }
 
     pub(super) fn frame_is_current(&self, frame: &Frame, authored_revision: u64) -> bool {
@@ -2716,7 +2717,6 @@ impl RuntimeUi {
                 let clips = decode_clips(!scene.animations.is_empty())?;
                 let key = self.new_run(ctx, generation, revision)?;
                 self.project_sources.clear();
-                self.transition_project_sources.clear();
                 self.transition_source = None;
                 let worker = self.worker.as_mut().unwrap();
                 worker.set_start_transition(key, None);
@@ -2740,31 +2740,30 @@ impl RuntimeUi {
                 let clips = decode_clips(!component_scene.all_animation_clip_ids().is_empty())?;
                 let key = self.new_run(ctx, generation, revision)?;
                 self.project_sources = project_sources;
-                self.transition_project_sources.clear();
                 self.synced_scene = Some(Arc::new(scene.clone()));
                 self.synced_revision = Some(revision);
-                let route = project_route.and_then(|(project, path)| {
-                    project.observe().ok().and_then(|observation| {
-                        let (action_id, destination_file, target) =
-                            observation.active_transition(path, session.scene())?;
-                        Some(crate::behavior_worker::StartTransition {
-                            action_id,
-                            destination_file,
-                            target: target.and_then(|target| {
-                                prepare_start_target(target.session.scene(), assets).map(
-                                    |(target, sources)| {
-                                        self.transition_project_sources = sources;
-                                        target
-                                    },
-                                )
-                            }),
-                            observation: Some(observation),
+                let play_scenes = match project_route {
+                    Some((project, path)) => {
+                        let observation = Arc::new(project.observe()?);
+                        let entries = observation.play_scene_list()?;
+                        path.file_name().and_then(|name| name.to_str()).map(|name| {
+                            crate::behavior_worker::PlayScenes {
+                                project: project.clone(),
+                                entries,
+                                observation,
+                                initial_file: name.to_owned(),
+                                initial_scene: self.synced_scene.as_ref().unwrap().clone(),
+                                assets: assets.map(rot_assets::AssetStore::play_snapshot),
+                            }
                         })
-                    })
-                });
-                self.transition_source = route.as_ref().map(|_| component_scene.id.clone());
-                let worker = self.worker.as_mut().unwrap();
-                worker.set_start_transition(key, route);
+                    }
+                    None => None,
+                };
+                self.transition_source = play_scenes.as_ref().map(|_| component_scene.id.clone());
+                self.worker
+                    .as_mut()
+                    .unwrap()
+                    .set_play_scenes(key, play_scenes);
                 self.captured = Some(Arc::new(rot_scene::Authoring {
                     sources: component_scene.script_sources_snapshot(),
                     actions: component_scene.actions.clone(),
@@ -2840,18 +2839,16 @@ impl RuntimeUi {
                 self.complete_reset();
             }
         } else if self.ready {
-            if self
-                .transition_source
-                .as_ref()
-                .is_some_and(|source| *source != frame.scene.id)
-            {
+            if let Some(visit) = &frame.scene_visit {
                 if self
                     .frame
                     .as_ref()
-                    .is_some_and(|old| old.scene.id != frame.scene.id)
+                    .and_then(|old| old.scene_visit.as_ref())
+                    .is_none_or(|old| old.number != visit.number)
                 {
+                    self.supersede_hud_activation("Scene visit superseded HUD activation");
                     self.status = format!("Started {}.", frame.scene.id);
-                    self.project_sources = std::mem::take(&mut self.transition_project_sources);
+                    self.project_sources = visit.sources.clone().unwrap_or_default();
                     self.clear_script_reload();
                     self.diagnostic = None;
                     self.synced_scene = None;
@@ -3163,8 +3160,15 @@ impl RuntimeUi {
             }
         }
     }
-    pub(super) fn take_stop_logs(&mut self) -> Vec<rot_behavior::ScriptLog> {
-        std::mem::take(&mut self.stop_logs)
+    pub(super) fn take_script_logs(&mut self) -> impl Iterator<Item = rot_behavior::ScriptLog> {
+        let committed = self
+            .worker
+            .as_ref()
+            .map(|worker| worker.take_script_logs())
+            .unwrap_or_default();
+        committed
+            .into_iter()
+            .chain(std::mem::take(&mut self.stop_logs))
     }
     pub fn stop(&mut self, generation: u64, revision: u64) {
         self.supersede_hud_activation("Runtime Stop superseded HUD activation");
@@ -4765,6 +4769,7 @@ mod tests {
         let old_scene = Arc::new(rot_scene::Scene::empty("old-assets"));
         let mut runtime = RuntimeUi {
             frame: Some(Frame {
+                scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,
                 commit_revision_required: false,
@@ -4789,7 +4794,6 @@ mod tests {
                 ui_session: Default::default(),
                 capture_active: false,
                 active_bindings: None,
-                script_logs: Arc::from([]),
             }),
             visible: true,
             ready: true,
@@ -4807,6 +4811,7 @@ mod tests {
         runtime.begin_reset(second);
         runtime.acknowledge_reset(first, 0);
         runtime.accept_frame(Frame {
+            scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,
             commit_revision_required: false,
@@ -4831,7 +4836,6 @@ mod tests {
             ui_session: Default::default(),
             capture_active: false,
             active_bindings: None,
-            script_logs: Arc::from([]),
         });
         assert!(runtime.reset_succeeded.is_none());
         assert!(Arc::ptr_eq(
@@ -4841,6 +4845,7 @@ mod tests {
         runtime.acknowledge_reset(second, 0);
         assert!(runtime.reset_succeeded.is_none());
         runtime.accept_frame(Frame {
+            scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,
             commit_revision_required: false,
@@ -4865,7 +4870,6 @@ mod tests {
             ui_session: Default::default(),
             capture_active: false,
             active_bindings: None,
-            script_logs: Arc::from([]),
         });
         assert_eq!(runtime.reset_succeeded, Some(second));
         assert_eq!(runtime.frame.as_ref().unwrap().key, second);

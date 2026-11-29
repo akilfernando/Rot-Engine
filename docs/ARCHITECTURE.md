@@ -30,6 +30,11 @@ The editor's Play and the shipped player run the same runtime.
   and live edits and receives draw frames.
 - **Shipped game:** `rot-player/src/player.rs` reads `app.json` and the scene
   from the build folder and drives the same `Engine`.
+- **Scene changes:** Project Settings orders the scenes in a build. The export
+  writes their IDs, filenames and manifests to `scenes-in-build.json`.
+  `rot-behavior/src/scene_flow.rs` commits Lua requests and session globals.
+  The player prepares the next scene on a worker. The editor loads saved
+  destinations on its behavior worker and retains the open editing document.
 - **Script prefab references:** `script_prefab_assets.rs` resolves stable
   prefab IDs and their dependencies for Play, Play Checks and Build.
   `component_topology.rs` materializes each instance and

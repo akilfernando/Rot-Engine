@@ -98,6 +98,7 @@ impl RuntimeUi {
             if let Err(error) = worker.try_request(crate::behavior_worker::Command::GameUi {
                 key: frame.key,
                 scene_id: frame.scene.id.clone(),
+                visit: frame.visit_number(),
                 input: input.clone(),
             }) {
                 self.status = error.to_string();
@@ -327,10 +328,7 @@ impl RuntimeUi {
             && self.current_run() == Some(frame.key)
             && frame.key.generation == generation
             && (frame.key.authored_revision == revision || self.synced_revision == Some(revision))
-            && (self
-                .transition_source
-                .as_ref()
-                .is_some_and(|id| id != &frame.scene.id)
+            && (frame.scene_visit.is_some()
                 || (captured.actions == *source.actions() && source.bindings_match(captured)))
     }
 
@@ -922,6 +920,7 @@ mod tests {
                     .into();
                 runtime.visible = true;
                 runtime.frame = Some(Frame {
+                    scene_visit: None,
                     commit_revision: 0,
                     last_step_commit_revision: None,
                     commit_revision_required: false,
@@ -945,7 +944,6 @@ mod tests {
                     ui_session: Default::default(),
                     capture_active: false,
                     active_bindings: None,
-                    script_logs: Arc::from([]),
                     query_observations: Some(Arc::from([
                         QueryObservation {
                             binding_id: "motion".into(),

@@ -468,6 +468,14 @@
                 "level_complete": {
                   "type": "object_ref",
                   "value": "hud-complete"
+                },
+                "stage_name": {
+                  "type": "text",
+                  "value": "Canopy Crossing"
+                },
+                "next_scene": {
+                  "type": "text",
+                  "value": "level-2.scene.json"
                 }
               }
             },

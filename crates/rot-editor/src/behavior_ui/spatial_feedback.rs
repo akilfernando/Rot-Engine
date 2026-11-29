@@ -329,6 +329,7 @@ mod tests {
         let mut runtime = RuntimeUi {
             visible: true,
             frame: Some(Frame {
+                scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,
                 commit_revision_required: false,
@@ -352,7 +353,6 @@ mod tests {
                 ui_session: Default::default(),
                 capture_active: false,
                 active_bindings: None,
-                script_logs: Arc::from([]),
                 query_observations: Some(Arc::from([observation])),
             }),
             ..Default::default()

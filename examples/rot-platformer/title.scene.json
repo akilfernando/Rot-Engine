@@ -386,7 +386,7 @@
             "id": "title-subtitle-ui_text",
             "type": "ui_text",
             "enabled": true,
-            "text": "Collect 10 coins and reach the flag",
+            "text": "Follow the coins through three courses",
             "font_size": 21,
             "color": [
               0.71,

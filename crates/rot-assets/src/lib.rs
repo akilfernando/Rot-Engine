@@ -580,6 +580,15 @@ pub struct AssetStore {
     infos: BTreeMap<String, Arc<AssetInfo>>,
 }
 
+/// Accepted assets for a Play worker. Payloads are shared with the editor.
+pub struct PlayAssetSnapshot(AssetStore);
+
+impl AsRef<AssetStore> for PlayAssetSnapshot {
+    fn as_ref(&self) -> &AssetStore {
+        &self.0
+    }
+}
+
 /// Read-only export authority for the selected, accepted asset sources. Capture
 /// is filesystem-free; workers read only matching source bytes and never open
 /// an AssetStore, acquire a project lock, rebuild caches or accept source edits.
@@ -982,8 +991,23 @@ impl AssetStore {
             .map(|(id, mesh)| (id.clone(), mesh.as_ref().clone()))
             .collect()
     }
-    /// Cheap immutable snapshots. Unchanged assets retain their Arc identity
-    /// across unrelated imports/refreshes/renames and failed mutations.
+    /// Capture accepted metadata and shared payloads for off-thread scene loads.
+    pub fn play_snapshot(&self) -> PlayAssetSnapshot {
+        PlayAssetSnapshot(Self {
+            identity: self.identity.clone(),
+            root: self.root.clone(),
+            registry: self.registry.clone(),
+            baseline: self.baseline.clone(),
+            meshes: self.meshes.clone(),
+            textures: self.textures.clone(),
+            sounds: self.sounds.clone(),
+            scripts: self.scripts.clone(),
+            clips: self.clips.clone(),
+            infos: self.infos.clone(),
+        })
+    }
+
+    /// Unchanged meshes retain their Arc identity across refreshes.
     pub fn mesh_snapshots(&self) -> BTreeMap<String, Arc<Mesh>> {
         self.meshes.clone()
     }

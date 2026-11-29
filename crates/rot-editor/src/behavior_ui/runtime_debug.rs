@@ -162,14 +162,14 @@ impl RuntimeUi {
     }
     pub(super) fn reported_run_id(&self, key: RunKey, frame: Option<&Frame>) -> String {
         let id = run_id(key);
-        if frame.filter(|frame| frame.key == key).is_some_and(|frame| {
-            self.transition_source
-                .as_ref()
-                .is_some_and(|source| source != &frame.scene.id)
-        }) {
-            format!("{id}:destination")
-        } else {
-            id
+        match frame
+            .filter(|frame| frame.key == key)
+            .and_then(|frame| frame.scene_visit.as_ref())
+            .map(|visit| visit.number)
+        {
+            None => id,
+            Some(1) => format!("{id}:destination"),
+            Some(number) => format!("{id}:destination-{number}"),
         }
     }
 
@@ -195,7 +195,6 @@ impl RuntimeUi {
             let project_ids = self
                 .project_sources
                 .iter()
-                .chain(self.transition_project_sources.iter())
                 .filter(|(_, source)| source.asset_id == point.source_id)
                 .map(|(id, source)| {
                     if id.contains('/') {
@@ -760,8 +759,8 @@ impl RuntimeUi {
             }
             if let Some(frame) = &self.frame {
                 report["runtime_scene_id"] = json!(frame.scene.id);
-                if let Some(source) = &self.transition_source {
-                    report["transition_phase"] = json!(if source == &frame.scene.id {
+                if self.transition_source.is_some() {
+                    report["transition_phase"] = json!(if frame.scene_visit.is_none() {
                         "source"
                     } else {
                         "destination"
