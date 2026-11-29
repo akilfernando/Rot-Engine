@@ -540,7 +540,7 @@ fn legacy_initial_framing_can_coexist_with_an_undesignated_camera() {
     let manifest_path = directory.path().join("app.json");
     let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
     manifest["initial_camera"] = json!({
-        "target":[0,0,0], "yaw":0.25, "pitch":0.5, "distance":8, "orthographic":false
+        "target":[0.0,0.0,0.0], "yaw":0.25, "pitch":0.5, "distance":8.0, "orthographic":false
     });
     fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let scene_path = directory.path().join("scene.json");
