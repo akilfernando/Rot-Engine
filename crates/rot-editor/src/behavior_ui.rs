@@ -2051,6 +2051,7 @@ enum Request {
         scene: Arc<rot_scene::component_scene::ComponentScene>,
         sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>,
         clips: Arc<rot_behavior::Clips>,
+        meshes: rot_behavior::CollisionMeshes,
     },
     Play(RunKey),
     Pause(RunKey),
@@ -2094,11 +2095,13 @@ impl Request {
                 scene,
                 sounds,
                 clips,
+                meshes,
             } => VmCommand::ResetComponent {
                 key: *key,
                 scene: Arc::clone(scene),
                 sounds: sounds.clone(),
                 clips: clips.clone(),
+                meshes: Arc::clone(meshes),
             },
             Self::Play(key) => VmCommand::Play { key: *key },
             Self::Pause(key) => VmCommand::Pause { key: *key },
@@ -2300,6 +2303,11 @@ fn prepare_start_target(
             runtime,
             sounds: sound_snapshots,
             clips,
+            meshes: Arc::new(
+                assets
+                    .map(rot_assets::AssetStore::mesh_snapshots)
+                    .unwrap_or_default(),
+            ),
         },
         provenance,
     ))
@@ -2753,6 +2761,11 @@ impl RuntimeUi {
                     scene: component_scene,
                     sounds,
                     clips,
+                    meshes: Arc::new(
+                        assets
+                            .map(rot_assets::AssetStore::mesh_snapshots)
+                            .unwrap_or_default(),
+                    ),
                 });
                 self.finish_reset_submission(key);
                 Ok(key)

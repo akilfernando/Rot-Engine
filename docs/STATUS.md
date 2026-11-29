@@ -19,18 +19,21 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
 package in each lane: [R-05](briefs/R-05.md), [U-04](briefs/U-04.md),
-[P4-11](briefs/P4-11.md). The order is in the [backlog](BACKLOG.md).
+[P4-12a](briefs/P4-12a.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
 Create a project and scenes; build object hierarchies and prefabs; import
 OBJ, glTF, PNG and WAV; edit PBR materials, lights, shadows, sky, fog and
 post-processing; attach Lua scripts with coroutines and events; add rigid
-bodies, joints and a character controller; play imported animation through a
+bodies, joints, capsule and mesh colliders, and a character controller;
+play imported animation through a
 state machine; test in Play with live editing; build a Linux game folder.
 An approved AI app can do the scene editing through MCP and shares Undo.
 Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
+The Inspector edits collider friction and bounciness in Play, and Lua
+collision callbacks receive a world-space point, normal and impulse.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts.
 Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
@@ -57,6 +60,9 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
   limits: 10,000 logic scripts 1.53 ms p50, transform writes 1.74 ms p50
   and 1.85 ms p95, and 1,000 rigid bodies 0.71 ms p50 for the full step.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
+- The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.52 ms
+  p50 and 3.76–3.89 ms p95 per full step at steady state over five pinned
+  runs. The settling period reached 4.09 ms p95.
 - The editor shell in both themes at 1280×800, 1920×1080 and 960×1080.
   App-scoped Tab input reached the menus, toolbar, panels and status bar.
 

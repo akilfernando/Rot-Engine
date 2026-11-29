@@ -50,16 +50,11 @@
             "role": "blocker",
             "offset": [
               0.0,
-              0.275,
+              0.0,
               0.0
             ],
             "shape": {
-              "type": "box",
-              "half_extents": [
-                2.5,
-                0.275,
-                2.5
-              ]
+              "type": "mesh"
             }
           }
         ]
@@ -110,16 +105,11 @@
             "role": "blocker",
             "offset": [
               0.0,
-              0.275,
+              0.0,
               0.0
             ],
             "shape": {
-              "type": "box",
-              "half_extents": [
-                1.5,
-                0.275,
-                1.5
-              ]
+              "type": "mesh"
             }
           }
         ]
@@ -170,17 +160,13 @@
             "role": "blocker",
             "offset": [
               0.0,
-              0.275,
+              0.0,
               0.0
             ],
             "shape": {
-              "type": "box",
-              "half_extents": [
-                1.5,
-                0.275,
-                1.5
-              ]
-            }
+              "type": "mesh"
+            },
+            "friction": 0.0
           }
         ]
       },
@@ -230,16 +216,11 @@
             "role": "blocker",
             "offset": [
               0.0,
-              0.275,
+              0.0,
               0.0
             ],
             "shape": {
-              "type": "box",
-              "half_extents": [
-                2.5,
-                0.275,
-                2.5
-              ]
+              "type": "mesh"
             }
           }
         ]
@@ -290,17 +271,13 @@
             "role": "blocker",
             "offset": [
               0.0,
-              0.275,
+              0.0,
               0.0
             ],
             "shape": {
-              "type": "box",
-              "half_extents": [
-                1.0,
-                0.275,
-                1.0
-              ]
-            }
+              "type": "mesh"
+            },
+            "bounciness": 0.8
           }
         ]
       },

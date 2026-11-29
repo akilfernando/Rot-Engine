@@ -603,6 +603,7 @@ impl BuildRequest {
         let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
             .map_err(|error| asset_error(error.to_string()))?;
         engine.set_clips(clips);
+        engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
         let runtime = engine
             .reset_component(scene.scene(), 0)
             .map_err(|diagnostic| asset_error(diagnostic.message))?;
@@ -2064,6 +2065,8 @@ f 1 2 3
                         role: ColliderRole::Blocker,
                         offset: [0.; 3],
                         shape: ColliderShape::Sphere { radius: 0.25 },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 });
                 ScriptMovement::KinematicSphere

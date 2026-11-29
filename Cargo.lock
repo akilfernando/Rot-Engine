@@ -3323,6 +3323,7 @@ dependencies = [
  "glam 0.30.10",
  "mlua",
  "rapier3d-f64",
+ "rot-assets",
  "rot-scene",
  "serde",
  "serde_json",
@@ -3421,6 +3422,7 @@ version = "0.1.0"
 dependencies = [
  "fs2",
  "glam 0.30.10",
+ "rot-assets",
  "rot-support",
  "serde",
  "serde_json",

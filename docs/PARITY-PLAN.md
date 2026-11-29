@@ -67,7 +67,7 @@ small projects need. **4** parity for the common jobs.
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | It is off by default (a new scene is SDR); per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
 | Scripting | 2 | Lua files with live reload, lifecycle and physics callbacks, coroutines, events, spawn, find, component handles, Console logs and a [Lua reference](LUA-API.md) | `require`, random numbers, a clock; properties are typed by hand; no debugger panel | P4-12a, P4-12b, U-06 |
-| Physics | 2 | Rigid bodies, box and sphere colliders, sensors, five joint types, character controller, ray and shape casts, collision and trigger callbacks | Capsule and mesh colliders, friction and bounciness, layers, contact points, collider display | P4-11, P4-14 |
+| Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
 | Input | 1 | Keyboard and the left mouse button, as named button and axis actions | Mouse movement, other buttons, scroll, modifier keys, gamepad, cursor lock, rebinding in a game | P4-08a, P4-08b |
@@ -294,6 +294,7 @@ engines.
 | Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
 | 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Median p50/p95: logic 1.532/1.603 ms, transform writes 1.738/1.850 ms. Transform p50 range 1.722–1.798 ms (2026-11-29, `R-04`) |
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
+| 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.459–2.523 ms p50, 3.756–3.888 ms p95, five pinned runs. Settling p95 reached 4.091 ms (`P4-11`) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |
 | 500 game UI elements | 0.5 ms CPU | Not built (`P4-09a`) |
 

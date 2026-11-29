@@ -664,13 +664,18 @@ impl ComponentScene {
                         role,
                         offset,
                         shape,
-                    } => Collider {
-                        enabled: component.enabled,
-                        role: *role,
-                        offset: *offset,
-                        shape: *shape,
+                        friction,
+                        bounciness,
+                    } => {
+                        Collider {
+                            enabled: component.enabled,
+                            role: *role,
+                            offset: *offset,
+                            shape: *shape,
+                        }
+                        .validate()?;
+                        crate::collider::validate_collider_material(*friction, *bounciness)?;
                     }
-                    .validate()?,
                     Component::RigidBody {
                         body_type: _,
                         mass,
@@ -877,6 +882,8 @@ impl ComponentScene {
                         role: collider.role,
                         offset: collider.offset,
                         shape: collider.shape,
+                        friction: crate::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 });
             }
@@ -1841,6 +1848,18 @@ pub enum Component {
         role: ColliderRole,
         offset: [f32; 3],
         shape: ColliderShape,
+        #[serde(
+            default = "crate::collider::default_collider_friction",
+            deserialize_with = "crate::collider::deserialize_collider_coefficient",
+            skip_serializing_if = "crate::collider::is_default_collider_friction"
+        )]
+        friction: f32,
+        #[serde(
+            default,
+            deserialize_with = "crate::collider::deserialize_collider_coefficient",
+            skip_serializing_if = "is_zero_f32"
+        )]
+        bounciness: f32,
     },
     RigidBody {
         #[serde(default, skip_serializing_if = "RigidBodyType::is_dynamic")]
@@ -1986,6 +2005,16 @@ pub struct ObjectNode {
 }
 
 impl ObjectNode {
+    /// The first Mesh Renderer supplies an object's collision geometry even if hidden.
+    pub fn collider_geometry(&self) -> Option<&Geometry> {
+        self.components
+            .iter()
+            .find_map(|component| match &component.kind {
+                Component::MeshRenderer { geometry, .. } => Some(geometry),
+                _ => None,
+            })
+    }
+
     /// Eligible authored shape and composition for a stationary kinematic sensor.
     /// Callers also rule out children and self-binding.
     pub fn is_stationary_box_sensor(&self) -> bool {
@@ -2095,6 +2124,51 @@ mod tests {
             transform: Transform::default(),
             components: Vec::new(),
         }
+    }
+
+    #[test]
+    fn collider_wire_round_trips_new_shapes_and_validates_materials() {
+        use serde_json::json;
+        let make = |shape| {
+            json!({
+                "id": "body-shape", "enabled": true, "type": "collider",
+                "role": "blocker", "offset": [0.0, 0.125, 0.0], "shape": shape
+            })
+        };
+        let old = make(json!({"type": "sphere", "radius": 0.5}));
+        let component: ComponentInstance = serde_json::from_value(old.clone()).unwrap();
+        assert!(matches!(
+            component.kind,
+            Component::Collider {
+                friction: 0.5,
+                bounciness: 0.0,
+                ..
+            }
+        ));
+        assert_eq!(serde_json::to_value(component).unwrap(), old);
+
+        for shape in [
+            json!({"type": "capsule", "radius": 0.25, "height": 1.5}),
+            json!({"type": "mesh", "convex": true}),
+        ] {
+            let mut authored = make(shape);
+            authored["friction"] = json!(0.25);
+            authored["bounciness"] = json!(0.75);
+            let instance: ComponentInstance = serde_json::from_value(authored.clone()).unwrap();
+            assert_eq!(serde_json::to_value(instance).unwrap(), authored);
+        }
+
+        let mut bad = make(json!({"type": "mesh"}));
+        bad["friction"] = json!(-1.0e-50);
+        assert!(serde_json::from_value::<ComponentInstance>(bad).is_err());
+        let mut scene =
+            ComponentScene::from_legacy(&crate::Session::new(crate::Scene::demo()).unwrap())
+                .unwrap();
+        let short = make(json!({"type": "capsule", "radius": 0.75, "height": 0.5}));
+        scene.objects[0]
+            .components
+            .push(serde_json::from_value(short).unwrap());
+        assert!(scene.validate().is_err());
     }
 
     #[test]
@@ -2506,6 +2580,8 @@ mod tests {
                 role: ColliderRole::Blocker,
                 offset: [0.0; 3],
                 shape: ColliderShape::default(),
+                friction: crate::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
             },
         });
         let scene = ComponentScene {

@@ -2,7 +2,7 @@
 //! Clearance is a conservative f32 representation margin, not penetration.
 use rapier3d_f64::parry::math::{Pose, Rotation, Vector};
 use rapier3d_f64::parry::query::{self, Contact, ShapeCastHit, ShapeCastOptions, ShapeCastStatus};
-use rapier3d_f64::parry::shape::{Ball, Cuboid, Shape};
+use rapier3d_f64::parry::shape::{Ball, Capsule, Cuboid, Shape, SharedShape};
 use rot_scene::{Collider, ColliderRole, ResolvedCollider, ResolvedShape, Scene, Transform};
 use serde::Serialize;
 
@@ -78,10 +78,14 @@ impl Entry {
 pub(crate) struct ComponentColliderSlot {
     pub owner_index: usize,
     pub owner_id: String,
+    pub component_id: String,
     pub collider: Collider,
+    pub friction: f32,
+    pub bounciness: f32,
 }
 
-pub(crate) fn world_collider_transform(
+/// Resolve the primitive collider transform used by the physics solver.
+pub fn world_collider_transform(
     local: &Transform,
     world: glam::DMat4,
     rotation: glam::DQuat,
@@ -119,6 +123,9 @@ impl SpatialWorld {
     ) -> Result<Self, String> {
         let mut entries = Vec::with_capacity(colliders.len());
         for slot in colliders {
+            if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
+                continue;
+            }
             let owner = world_collider_transform(
                 &local[slot.owner_index],
                 world[slot.owner_index],
@@ -147,6 +154,9 @@ impl SpatialWorld {
         let mut entries = Vec::new();
         for object in &scene.objects {
             if let Some(collider) = object.collider {
+                if matches!(collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
+                    continue;
+                }
                 if let Some(resolved) = collider
                     .resolve(&poses.transforms[&object.id])
                     .map_err(|error| error.to_string())?
@@ -528,6 +538,7 @@ impl SpatialWorld {
         Ok((previous, next))
     }
 
+    #[cfg(test)]
     pub(crate) fn overlap(
         &self,
         probe_id: &str,
@@ -535,19 +546,46 @@ impl SpatialWorld {
         sensor_id: &str,
         cancel: &impl Fn() -> bool,
     ) -> Result<OverlapResult, String> {
+        self.overlap_with_mesh(probe_id, position, sensor_id, None, cancel)
+    }
+
+    pub(crate) fn overlap_with_mesh(
+        &self,
+        probe_id: &str,
+        position: [f64; 3],
+        sensor_id: &str,
+        mesh_sensor: Option<(Pose, SharedShape)>,
+        cancel: &impl Fn() -> bool,
+    ) -> Result<OverlapResult, String> {
         check_cancel(cancel)?;
         let probe = self.probe(probe_id)?;
         if sensor_id == probe_id {
             return Err("sensor query excludes the probe itself".into());
         }
+        let position = quantize_position(position)?;
+        let sphere = probe.at(position)?;
         let sensor = self
             .entries
             .iter()
-            .find(|entry| entry.id == sensor_id && entry.resolved.role == ColliderRole::Sensor)
-            .ok_or_else(|| format!("sensor {sensor_id} requires an enabled sensor collider"))?;
-        let position = quantize_position(position)?;
-        let sphere = probe.at(position)?;
-        let value = contact(&sphere, &sensor.resolved, 0.0, cancel)?;
+            .find(|entry| entry.id == sensor_id && entry.resolved.role == ColliderRole::Sensor);
+        let value = if let Some(sensor) = sensor {
+            contact(&sphere, &sensor.resolved, 0.0, cancel)?
+        } else if let Some((sensor_pose, mesh)) = mesh_sensor {
+            let shape = Primitive::new(sphere.shape);
+            let result = query::contact(
+                &pose(&sphere),
+                shape.shape(),
+                &sensor_pose,
+                mesh.as_ref(),
+                0.0,
+            );
+            check_cancel(cancel)?;
+            result.map_err(|error| format!("unsupported mesh contact: {error:?}"))?
+        } else {
+            return Err(format!(
+                "sensor {sensor_id} requires an enabled sensor collider"
+            ));
+        };
         if value
             .as_ref()
             .is_some_and(|contact| !finite_contact(contact))
@@ -704,6 +742,13 @@ fn effective_clearance(
                 ResolvedShape::Box { half_extents } => {
                     half_extents.into_iter().fold(0.0_f64, f64::max)
                 }
+                ResolvedShape::Capsule {
+                    radius,
+                    half_height,
+                } => radius + half_height,
+                ResolvedShape::Mesh { .. } => {
+                    unreachable!("mesh excluded from legacy primitive queries")
+                }
             };
             collider
                 .center
@@ -744,6 +789,11 @@ fn endpoint_prediction(sphere: &ResolvedCollider, target: &ResolvedCollider) -> 
     let target_radius = match target.shape {
         ResolvedShape::Sphere { radius } => radius,
         ResolvedShape::Box { half_extents } => Vector::from_array(half_extents).length(),
+        ResolvedShape::Capsule {
+            radius,
+            half_height,
+        } => radius + half_height,
+        ResolvedShape::Mesh { .. } => return None,
     };
     let centers = Vector::from_array(sphere.center) - Vector::from_array(target.center);
     let prediction = centers.length() + radius + target_radius;
@@ -769,6 +819,14 @@ fn separates_segment(
             let local = pose(target).inverse_transform_vector(normal).abs();
             Vector::from_array(half_extents).dot(local)
         }
+        ResolvedShape::Capsule {
+            radius,
+            half_height,
+        } => {
+            let local = pose(target).inverse_transform_vector(normal);
+            radius * length + half_height * local.y.abs()
+        }
+        ResolvedShape::Mesh { .. } => return false,
     };
     let start_center = Vector::from_array(start.center);
     let end_center = Vector::from_array(end.center);
@@ -787,6 +845,7 @@ fn separates_segment(
 enum Primitive {
     Sphere(Ball),
     Box(Cuboid),
+    Capsule(Capsule),
 }
 impl Primitive {
     fn new(shape: ResolvedShape) -> Self {
@@ -795,12 +854,20 @@ impl Primitive {
             ResolvedShape::Box { half_extents } => {
                 Self::Box(Cuboid::new(Vector::from_array(half_extents)))
             }
+            ResolvedShape::Capsule {
+                radius,
+                half_height,
+            } => Self::Capsule(Capsule::new_y(half_height, radius)),
+            ResolvedShape::Mesh { .. } => {
+                unreachable!("mesh excluded from legacy primitive queries")
+            }
         }
     }
     fn shape(&self) -> &dyn Shape {
         match self {
             Self::Sphere(shape) => shape,
             Self::Box(shape) => shape,
+            Self::Capsule(shape) => shape,
         }
     }
 }

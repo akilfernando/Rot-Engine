@@ -2453,7 +2453,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
         address: rot_scene::TextureAddress::Clamp,
         ..Default::default()
     };
-    assert!(primitives::cube().has_complete_uvs());
+    assert!(primitives::builtin_cube().has_complete_uvs());
     let mut fallback = cube.clone();
     fallback.mesh = Some("unavailable".into());
     let untextured =

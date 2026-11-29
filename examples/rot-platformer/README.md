@@ -26,6 +26,8 @@ See the [creator workflow](../../docs/CREATOR-WORKFLOW.md#set-up-the-editor-and-
 - **Follow Camera** keeps the course ahead in view so the directional keys
   stay aligned with the screen. Its sphere cast shortens the camera's
   distance when a blocker is behind the player.
+- The islands use the imported geometry as Mesh Colliders. Windward Rock
+  has zero friction and Side Meadow has 0.8 bounciness for rigid bodies.
 - Ten coin sensors disable their own objects on contact and play a chime.
   The Kill Plane's `game.lua` keeps score and requests a respawn. The
   Summit Flag sensor reports the finish.

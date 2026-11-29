@@ -31,6 +31,7 @@ pub use audio::{AudioBatch, AudioCue, MAX_AUDIO_REQUESTS_PER_STEP};
 pub mod debug;
 pub mod play_check;
 pub mod spatial;
+pub use spatial::world_collider_transform;
 mod state;
 pub use state::RuntimeState;
 mod lifecycle;
@@ -49,6 +50,8 @@ pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch};
 mod component_topology;
 mod lua_component;
 mod physics;
+mod physics_mesh;
+pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
 /// Limits default retains its original numerical dt for API1 callers.
@@ -504,6 +507,9 @@ struct TickInput<'a> {
     spatial: Option<&'a QueryInvocation>,
     audio: Option<&'a RefCell<Vec<AudioCue>>>,
 }
+/// Accepted mesh assets indexed by their project IDs.
+pub type CollisionMeshes = Arc<BTreeMap<String, Arc<rot_assets::Mesh>>>;
+
 /// Owned by one thread; Lua/Rc intentionally prevent Send/Sync. No scheduler is included.
 pub struct Engine {
     lua: Lua,
@@ -520,6 +526,7 @@ pub struct Engine {
     batch_active: Rc<Cell<bool>>,
     batch_last_cursor: Rc<Cell<usize>>,
     clips: Clips,
+    collision_meshes: CollisionMeshes,
     component_cache: lua_component::ComponentEngineCache,
 }
 #[derive(Debug)]
@@ -531,6 +538,11 @@ struct ResolvedAnimation {
 }
 
 impl Engine {
+    /// Supply the accepted mesh geometry for component scene physics.
+    pub fn set_collision_meshes(&mut self, meshes: CollisionMeshes) {
+        self.collision_meshes = meshes;
+    }
+
     /// Supply the accepted clip payloads by resource ID. A scene animation whose
     /// clip is absent fails Reset; clips never change inside a Runtime.
     pub fn set_clips(&mut self, clips: Clips) {
@@ -638,6 +650,7 @@ impl Engine {
             binding_count,
             tick_count,
             clips: BTreeMap::new(),
+            collision_meshes: Arc::default(),
             failure,
             debugger_armed,
             debugger: Rc::new(RefCell::new(None)),

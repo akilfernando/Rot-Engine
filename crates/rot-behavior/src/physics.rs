@@ -7,25 +7,29 @@ use rapier3d_f64::control::{
     CharacterAutostep, CharacterCollision, CharacterLength, KinematicCharacterController,
 };
 use rapier3d_f64::dynamics::{
-    CCDSolver, FixedJointBuilder, GenericJoint, ImpulseJointSet, IslandManager, LockedAxes,
-    MultibodyJointSet, PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder,
-    RigidBodyHandle, RigidBodySet, SphericalJointBuilder, SpringJointBuilder,
+    CCDSolver, CoefficientCombineRule, FixedJointBuilder, GenericJoint, ImpulseJointSet,
+    IslandManager, LockedAxes, MultibodyJointSet, PrismaticJointBuilder, RevoluteJointBuilder,
+    RigidBodyBuilder, RigidBodyHandle, RigidBodySet, SphericalJointBuilder, SpringJointBuilder,
 };
 use rapier3d_f64::geometry::{
-    ColliderBuilder, ColliderHandle, CollisionEvent, DefaultBroadPhase, NarrowPhase, Ray,
+    ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, DefaultBroadPhase,
+    NarrowPhase, Ray, SharedShape,
 };
 use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rapier3d_f64::parry::query::ShapeCastOptions;
 use rapier3d_f64::parry::shape::{Ball, Capsule, Cuboid, Shape};
+use rapier3d_f64::parry::utils::PoseOpt;
 use rapier3d_f64::pipeline::{
     ActiveEvents, CollisionPipeline, EventHandler, PhysicsPipeline, PhysicsWorld, QueryFilter,
+    QueryPipeline,
 };
 use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent};
 use rot_scene::component_scene::{Component, ComponentScene, JointKind, ObjectHierarchy};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
+use super::physics_mesh::{collider_mesh, cook_mesh};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
-use super::{same_transform, Diagnostic, DiagnosticCode, Phase};
+use super::{same_transform, CollisionMeshes, Diagnostic, DiagnosticCode, Phase};
 
 const MAX_CONTACT_EVENTS_PER_STEP: usize = 4096;
 
@@ -37,11 +41,29 @@ pub(crate) enum ContactEventKind {
     TriggerExit,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PhysicsContactEvent {
     pub(crate) owner_a: usize,
     pub(crate) owner_b: usize,
     pub(crate) kind: ContactEventKind,
+    contact: Option<ContactDetails>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ContactDetails {
+    pub(crate) point: [f64; 3],
+    pub(crate) normal: [f64; 3],
+    pub(crate) impulse: f64,
+}
+
+impl PhysicsContactEvent {
+    pub(crate) fn contact_for(&self, owner: usize) -> Option<ContactDetails> {
+        let mut contact = self.contact?;
+        if owner != self.owner_a {
+            contact.normal = contact.normal.map(|value| -value);
+        }
+        Some(contact)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,18 +90,42 @@ pub(crate) enum CastShapeSpec {
     },
 }
 
-struct EventCollector(Mutex<Vec<CollisionEvent>>);
+struct EventCollector(Mutex<Vec<(CollisionEvent, Option<ContactDetails>)>>);
+
+fn contact_details(colliders: &ColliderSet, pair: &ContactPair) -> Option<ContactDetails> {
+    let (manifold, contact) = pair.find_deepest_contact()?;
+    let a = colliders.get(pair.collider1)?;
+    let b = colliders.get(pair.collider2)?;
+    let point_a = manifold.subshape_pos1().prepend_to(a.position()) * contact.local_p1;
+    let point_b = manifold.subshape_pos2().prepend_to(b.position()) * contact.local_p2;
+    Some(ContactDetails {
+        point: ((point_a + point_b) * 0.5).to_array(),
+        normal: (-manifold.data.normal).to_array(),
+        impulse: pair.total_impulse_magnitude(),
+    })
+}
 
 impl EventHandler for EventCollector {
     fn handle_collision_event(
         &self,
         _bodies: &RigidBodySet,
-        _colliders: &rapier3d_f64::geometry::ColliderSet,
+        colliders: &ColliderSet,
         event: CollisionEvent,
-        _contact_pair: Option<&rapier3d_f64::geometry::ContactPair>,
+        pair: Option<&ContactPair>,
     ) {
+        let contact = if event.started() && !event.sensor() {
+            pair.and_then(|pair| {
+                let mut details = contact_details(colliders, pair)?;
+                if pair.collider1 != event.collider1() {
+                    details.normal = details.normal.map(|axis| -axis);
+                }
+                Some(details)
+            })
+        } else {
+            None
+        };
         if let Ok(mut queue) = self.0.lock() {
-            queue.push(event);
+            queue.push((event, contact));
         }
     }
 
@@ -127,6 +173,16 @@ pub(crate) struct CharacterMoveResult {
 }
 
 #[derive(Clone, Debug)]
+struct MeshColliderSlot {
+    owner: usize,
+    handle: ColliderHandle,
+    parent_body: Option<usize>,
+    offset: [f32; 3],
+    convex: bool,
+    basis: DMat4,
+}
+
+#[derive(Clone, Debug)]
 struct PhysicsBodySlot {
     owner_index: usize,
     component_id: String,
@@ -164,11 +220,14 @@ pub(crate) struct CharacterControllerInfo {
 
 pub(crate) struct PhysicsState {
     world: PhysicsWorld,
+    initial_queries: Option<DefaultBroadPhase>,
     body_slots: Vec<PhysicsBodySlot>,
     owner_to_body: Vec<Option<usize>>,
     component_to_body: HashMap<String, usize>,
     static_colliders: Vec<(usize, ColliderHandle)>,
+    mesh_colliders: Vec<MeshColliderSlot>,
     collider_to_owner: HashMap<ColliderHandle, usize>,
+    component_to_collider: HashMap<String, ColliderHandle>,
     cc_slots: Vec<CharacterControllerSlot>,
     component_to_cc: HashMap<String, usize>,
     bodies_with_forces: Vec<RigidBodyHandle>,
@@ -205,11 +264,14 @@ impl Clone for PhysicsState {
         );
         Self {
             world,
+            initial_queries: self.initial_queries.clone(),
             body_slots: self.body_slots.clone(),
             owner_to_body: self.owner_to_body.clone(),
             component_to_body: self.component_to_body.clone(),
             static_colliders: self.static_colliders.clone(),
+            mesh_colliders: self.mesh_colliders.clone(),
             collider_to_owner: self.collider_to_owner.clone(),
+            component_to_collider: self.component_to_collider.clone(),
             cc_slots: self.cc_slots.clone(),
             component_to_cc: self.component_to_cc.clone(),
             bodies_with_forces: self.bodies_with_forces.clone(),
@@ -281,6 +343,20 @@ fn pose_from_world(matrix: DMat4, rotation: DQuat) -> Result<Pose, String> {
     ))
 }
 
+fn mesh_pose_and_transform(world: DMat4, rotation: DQuat, offset: [f32; 3]) -> (Pose, DMat4) {
+    let center = world.transform_point3(DVec3::from_array(offset.map(f64::from)));
+    let mut basis = world;
+    basis.w_axis = glam::DVec4::W;
+    let rotation = rotation.normalize();
+    (
+        Pose::from_parts(
+            Vector::from_array(center.to_array()),
+            Rotation::from_array(rotation.to_array()),
+        ),
+        DMat4::from_quat(rotation.conjugate()) * basis,
+    )
+}
+
 fn locked_axes(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> LockedAxes {
     let mut axes = LockedAxes::empty();
     if lock_translation[0] {
@@ -313,6 +389,7 @@ impl PhysicsState {
         world_matrices: &[DMat4],
         world_rotations: &[DQuat],
         colliders: &[ComponentColliderSlot],
+        meshes: &CollisionMeshes,
         fixed_dt: f64,
         collect_events: bool,
     ) -> Result<Option<Self>, Diagnostic> {
@@ -430,8 +507,31 @@ impl PhysicsState {
             }
         }
 
+        let mut cooked_meshes = HashMap::<usize, (Pose, DMat4, bool, SharedShape)>::new();
         let mut non_sensor_counts = vec![0usize; authored_bodies.len()];
-        for slot in colliders {
+        for (index, slot) in colliders.iter().enumerate() {
+            if let rot_scene::ColliderShape::Mesh { convex } = slot.collider.shape {
+                let owner = slot.owner_index;
+                let Some(mesh) = scene.objects[owner]
+                    .collider_geometry()
+                    .and_then(|geometry| collider_mesh(geometry, meshes))
+                else {
+                    continue;
+                };
+                let convex = convex
+                    || attached_owner_to_body[owner].is_some_and(|body| {
+                        authored_bodies[body].body_type == RigidBodyType::Dynamic
+                    });
+                let (pose, basis) = mesh_pose_and_transform(
+                    world_matrices[owner],
+                    world_rotations[owner],
+                    slot.collider.offset,
+                );
+                let Some(shape) = cook_mesh(mesh, basis, convex) else {
+                    continue;
+                };
+                cooked_meshes.insert(index, (pose, basis, convex, shape));
+            }
             if slot.collider.enabled && slot.collider.role == ColliderRole::Blocker {
                 if let Some(body_idx) = attached_owner_to_body[slot.owner_index] {
                     non_sensor_counts[body_idx] += 1;
@@ -501,38 +601,64 @@ impl PhysicsState {
         }
 
         let mut collider_to_owner = HashMap::with_capacity(colliders.len() + authored_ccs.len());
+        let mut component_to_collider = HashMap::with_capacity(colliders.len());
         let mut static_colliders = Vec::new();
-        for slot in colliders {
-            let collider_transform = world_collider_transform(
-                &local[slot.owner_index],
-                world_matrices[slot.owner_index],
-                world_rotations[slot.owner_index],
-                hierarchy.parents[slot.owner_index].is_some(),
-            )
-            .map_err(|msg| Diagnostic::plain(DiagnosticCode::InvalidOutput, Phase::Setup, &msg))?;
-            let Some(resolved) = slot.collider.resolve(&collider_transform).map_err(|err| {
-                Diagnostic::plain(
-                    DiagnosticCode::InvalidOutput,
-                    Phase::Setup,
-                    &err.to_string(),
-                )
-            })?
-            else {
-                continue;
-            };
-            let collider_pose = Pose::from_parts(
-                Vector::from_array(resolved.center),
-                Rotation::from_array(resolved.rotation),
-            );
-            let mut cb = match resolved.shape {
-                ResolvedShape::Box { half_extents } => {
-                    ColliderBuilder::cuboid(half_extents[0], half_extents[1], half_extents[2])
-                }
-                ResolvedShape::Sphere { radius } => ColliderBuilder::ball(radius),
-            }
-            .sensor(resolved.role == ColliderRole::Sensor)
-            .active_events(active_events)
-            .user_data(slot.owner_index as u128);
+        let mut mesh_colliders = Vec::new();
+        for (index, slot) in colliders.iter().enumerate() {
+            let (collider_pose, builder, mesh) =
+                if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
+                    let Some((pose, basis, convex, shape)) = cooked_meshes.remove(&index) else {
+                        continue;
+                    };
+                    (pose, ColliderBuilder::new(shape), Some((basis, convex)))
+                } else {
+                    let collider_transform = world_collider_transform(
+                        &local[slot.owner_index],
+                        world_matrices[slot.owner_index],
+                        world_rotations[slot.owner_index],
+                        hierarchy.parents[slot.owner_index].is_some(),
+                    )
+                    .map_err(|msg| {
+                        Diagnostic::plain(DiagnosticCode::InvalidOutput, Phase::Setup, &msg)
+                    })?;
+                    let Some(resolved) =
+                        slot.collider.resolve(&collider_transform).map_err(|err| {
+                            Diagnostic::plain(
+                                DiagnosticCode::InvalidOutput,
+                                Phase::Setup,
+                                &err.to_string(),
+                            )
+                        })?
+                    else {
+                        continue;
+                    };
+                    let pose = Pose::from_parts(
+                        Vector::from_array(resolved.center),
+                        Rotation::from_array(resolved.rotation),
+                    );
+                    let builder = match resolved.shape {
+                        ResolvedShape::Box {
+                            half_extents: [x, y, z],
+                        } => ColliderBuilder::cuboid(x, y, z),
+                        ResolvedShape::Sphere { radius } => ColliderBuilder::ball(radius),
+                        ResolvedShape::Capsule {
+                            radius,
+                            half_height,
+                        } => ColliderBuilder::capsule_y(half_height, radius),
+                        ResolvedShape::Mesh { .. } => {
+                            unreachable!("mesh geometry is cooked separately")
+                        }
+                    };
+                    (pose, builder, None)
+                };
+            let mut cb = builder
+                .sensor(slot.collider.role == ColliderRole::Sensor)
+                .friction(f64::from(slot.friction))
+                .friction_combine_rule(CoefficientCombineRule::Min)
+                .restitution(f64::from(slot.bounciness))
+                .restitution_combine_rule(CoefficientCombineRule::Max)
+                .active_events(active_events)
+                .user_data(slot.owner_index as u128);
             if collect_events {
                 cb = cb.active_collision_types(
                     ActiveCollisionTypes::default()
@@ -541,10 +667,10 @@ impl PhysicsState {
                 );
             }
 
-            if let Some(body_idx) = attached_owner_to_body[slot.owner_index] {
+            let handle = if let Some(body_idx) = attached_owner_to_body[slot.owner_index] {
                 let authored = &authored_bodies[body_idx];
                 if authored.body_type == RigidBodyType::Dynamic {
-                    let attached_mass = if resolved.role == ColliderRole::Sensor {
+                    let attached_mass = if slot.collider.role == ColliderRole::Sensor {
                         0.0
                     } else {
                         let count = non_sensor_counts[body_idx].max(1) as f64;
@@ -554,18 +680,32 @@ impl PhysicsState {
                 }
                 let relative_pose = body_poses[body_idx].inverse() * collider_pose;
                 cb = cb.position(relative_pose);
-                let handle = physics_world.colliders.insert_with_parent(
+                physics_world.colliders.insert_with_parent(
                     cb.build(),
                     body_slots[body_idx].handle,
                     &mut physics_world.bodies,
-                );
-                collider_to_owner.insert(handle, slot.owner_index);
+                )
             } else {
                 cb = cb.position(collider_pose);
                 let handle = physics_world.colliders.insert(cb.build());
-                collider_to_owner.insert(handle, slot.owner_index);
-                static_colliders.push((slot.owner_index, handle));
+                if mesh.is_none() {
+                    static_colliders.push((slot.owner_index, handle));
+                }
+                handle
+            };
+            if let Some((basis, convex)) = mesh {
+                mesh_colliders.push(MeshColliderSlot {
+                    owner: slot.owner_index,
+                    handle,
+                    parent_body: attached_owner_to_body[slot.owner_index]
+                        .map(|index| body_slots[index].owner_index),
+                    offset: slot.collider.offset,
+                    convex,
+                    basis,
+                });
             }
+            collider_to_owner.insert(handle, slot.owner_index);
+            component_to_collider.insert(slot.component_id.clone(), handle);
         }
 
         // Build Impulse Joints attached to authored RigidBodies.
@@ -675,21 +815,28 @@ impl PhysicsState {
             });
         }
 
-        refresh_broad_phase(&mut physics_world);
-
         let has_simulation = body_slots
             .iter()
             .any(|b| b.body_type != RigidBodyType::Static)
             || !authored_joints.is_empty()
             || !cc_slots.is_empty();
 
+        let initial_queries = if has_simulation {
+            Some(initial_query_phase(&mut physics_world))
+        } else {
+            physics_world.detect_collisions(&(), &());
+            None
+        };
         Ok(Some(Self {
             world: physics_world,
+            initial_queries,
             body_slots,
             owner_to_body,
             component_to_body,
             static_colliders,
+            mesh_colliders,
             collider_to_owner,
+            component_to_collider,
             cc_slots,
             component_to_cc,
             bodies_with_forces: Vec::new(),
@@ -733,6 +880,31 @@ impl PhysicsState {
         })
     }
 
+    fn queries<'a>(&'a self, filter: QueryFilter<'a>) -> QueryPipeline<'a> {
+        let broad_phase = self
+            .initial_queries
+            .as_ref()
+            .unwrap_or(&self.world.broad_phase);
+        broad_phase.as_query_pipeline(
+            self.world.narrow_phase.query_dispatcher(),
+            &self.world.bodies,
+            &self.world.colliders,
+            filter,
+        )
+    }
+
+    pub(crate) fn mesh_sensor(&self, owner: usize) -> Option<(Pose, SharedShape)> {
+        self.mesh_colliders
+            .iter()
+            .filter(|slot| slot.owner == owner)
+            .find_map(|slot| {
+                let collider = self.world.colliders.get(slot.handle)?;
+                collider
+                    .is_sensor()
+                    .then(|| (*collider.position(), collider.shared_shape().clone()))
+            })
+    }
+
     pub(crate) fn raycast(
         &self,
         origin: [f64; 3],
@@ -767,8 +939,8 @@ impl PhysicsState {
             filter = filter.predicate(&pred);
         }
         let Some((handle, hit)) =
-            self.world
-                .cast_ray_and_get_normal(&ray, max_distance, solid, filter)
+            self.queries(filter)
+                .cast_ray_and_get_normal(&ray, max_distance, solid)
         else {
             return Ok(None);
         };
@@ -873,12 +1045,11 @@ impl PhysicsState {
             stop_at_penetration: true,
             compute_impact_geometry_on_penetration: true,
         };
-        let Some((handle, hit)) = self.world.cast_shape(
+        let Some((handle, hit)) = self.queries(filter).cast_shape(
             &pose,
             Vector::from_array(unit.to_array()),
             shape_box.as_ref(),
             options,
-            filter,
         ) else {
             return Ok(None);
         };
@@ -924,7 +1095,7 @@ impl PhysicsState {
             .exclude_rigid_body(slot.body_handle)
             .exclude_collider(slot.collider_handle)
             .exclude_sensors();
-        let queries = self.world.query_pipeline_with_filter(filter);
+        let queries = self.queries(filter);
         let mut collisions = Vec::new();
         let effective = slot.controller.move_shape(
             dt,
@@ -984,7 +1155,11 @@ impl PhysicsState {
                     .exclude_rigid_body(body_handle)
                     .exclude_collider(collider_handle)
                     .exclude_sensors();
-                let mut queries = self.world.broad_phase.as_query_pipeline_mut(
+                let broad_phase = self
+                    .initial_queries
+                    .as_ref()
+                    .unwrap_or(&self.world.broad_phase);
+                let mut queries = broad_phase.as_query_pipeline_mut(
                     self.world.narrow_phase.query_dispatcher(),
                     &mut self.world.bodies,
                     &mut self.world.colliders,
@@ -1017,6 +1192,7 @@ impl PhysicsState {
         world_matrices: &[DMat4],
         world_rotations: &[DQuat],
         colliders: &[ComponentColliderSlot],
+        meshes: &CollisionMeshes,
         fixed_dt: f64,
         collect_events: bool,
     ) -> Result<Option<Self>, Diagnostic> {
@@ -1027,6 +1203,7 @@ impl PhysicsState {
             world_matrices,
             world_rotations,
             colliders,
+            meshes,
             fixed_dt,
             collect_events,
         )?
@@ -1091,6 +1268,7 @@ impl PhysicsState {
         world_matrices: &[DMat4],
         world_rotations: &[DQuat],
         colliders: &[ComponentColliderSlot],
+        meshes: &CollisionMeshes,
         changed_owners: &[usize],
     ) -> Result<(), Diagnostic> {
         if changed_owners.is_empty() {
@@ -1157,10 +1335,73 @@ impl PhysicsState {
                 }
             }
         }
-        if !self.has_simulation {
-            refresh_broad_phase(&mut self.world);
+        for slot in &mut self.mesh_colliders {
+            if !changed_owners.contains(&slot.owner) {
+                continue;
+            }
+            let (pose, basis) = mesh_pose_and_transform(
+                world_matrices[slot.owner],
+                world_rotations[slot.owner],
+                slot.offset,
+            );
+            let Some(collider) = self.world.colliders.get_mut(slot.handle) else {
+                continue;
+            };
+            if !slot.basis.abs_diff_eq(basis, 1.0e-8) {
+                let Some(shape) = scene.objects[slot.owner]
+                    .collider_geometry()
+                    .and_then(|geometry| collider_mesh(geometry, meshes))
+                    .and_then(|mesh| cook_mesh(mesh, basis, slot.convex))
+                else {
+                    continue;
+                };
+                collider.set_shape(shape);
+                slot.basis = basis;
+            }
+            if let Some(parent) = slot.parent_body {
+                let body_pose = pose_from_world(world_matrices[parent], world_rotations[parent])
+                    .map_err(|msg| {
+                        Diagnostic::plain(DiagnosticCode::InvalidOutput, Phase::Commit, &msg)
+                    })?;
+                let relative = body_pose.inverse() * pose;
+                if collider
+                    .position_wrt_parent()
+                    .is_none_or(|current| *current != relative)
+                {
+                    collider.set_position_wrt_parent(relative);
+                }
+            } else {
+                collider.set_position(pose);
+            }
+        }
+        if self.initial_queries.is_some() {
+            self.initial_queries = Some(initial_query_phase(&mut self.world));
+        } else if !self.has_simulation {
+            self.world.detect_collisions(&(), &());
         }
         Ok(())
+    }
+
+    pub(crate) fn set_collider_material(
+        &mut self,
+        component_id: &str,
+        friction: f32,
+        bounciness: f32,
+    ) {
+        let Some(&handle) = self.component_to_collider.get(component_id) else {
+            return;
+        };
+        let Some(collider) = self.world.colliders.get_mut(handle) else {
+            return;
+        };
+        let (friction, bounciness) = (f64::from(friction), f64::from(bounciness));
+        if (collider.friction(), collider.restitution()) == (friction, bounciness) {
+            return;
+        }
+        collider.set_friction(friction);
+        collider.set_restitution(bounciness);
+        // Invalidate Rapier's cached solver contacts while reusing the cooked geometry.
+        collider.set_shape(collider.shared_shape().clone());
     }
 
     pub(super) fn apply_lua_writes(&mut self, writes: &BTreeMap<String, RigidBodyWrite>) {
@@ -1197,6 +1438,7 @@ impl PhysicsState {
     }
 
     pub(crate) fn step(&mut self, dt: f64) {
+        self.initial_queries = None;
         self.world.integration_parameters.dt = dt;
         if self.collect_events {
             let collector = EventCollector(Mutex::new(Vec::new()));
@@ -1207,7 +1449,7 @@ impl PhysicsState {
                 .expect("single-threaded event collector");
             if !raw.is_empty() {
                 let mut seen = HashSet::with_capacity(raw.len());
-                for ev in raw {
+                for (ev, mut contact) in raw {
                     if self.pending_events.len() >= MAX_CONTACT_EVENTS_PER_STEP {
                         break;
                     }
@@ -1232,10 +1474,24 @@ impl PhysicsState {
                         (owner2, owner1)
                     };
                     if seen.insert((a, b, kind)) {
+                        if let Some(contact) = &mut contact {
+                            if let Some(pair) = self
+                                .world
+                                .narrow_phase
+                                .contact_pair(ev.collider1(), ev.collider2())
+                            {
+                                contact.impulse =
+                                    contact.impulse.max(pair.total_impulse_magnitude());
+                            }
+                            if a != owner1 {
+                                contact.normal = contact.normal.map(|axis| -axis);
+                            }
+                        }
                         self.pending_events.push(PhysicsContactEvent {
                             owner_a: a,
                             owner_b: b,
                             kind,
+                            contact,
                         });
                     }
                 }
@@ -1319,20 +1575,23 @@ impl PhysicsState {
     }
 }
 
-fn refresh_broad_phase(world: &mut PhysicsWorld) {
+// The first Lua callbacks query authored poses before the first solver step.
+// A separate broad phase lets that step still discover every initial pair.
+fn initial_query_phase(world: &mut PhysicsWorld) -> DefaultBroadPhase {
     world
         .bodies
         .propagate_modified_body_positions_to_colliders(&mut world.colliders);
-    let modified = world.colliders.take_modified();
-    let mut events = Vec::new();
-    world.broad_phase.update(
+    let colliders: Vec<_> = world.colliders.iter().map(|(handle, _)| handle).collect();
+    let mut query_phase = DefaultBroadPhase::new();
+    query_phase.update(
         &world.integration_parameters,
         &world.colliders,
         &world.bodies,
-        &modified,
+        &colliders,
         &[],
-        &mut events,
+        &mut Vec::new(),
     );
+    query_phase
 }
 
 fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
@@ -1394,6 +1653,10 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 }
 
 #[cfg(test)]
+#[path = "physics_mesh_tests.rs"]
+mod mesh_tests;
+
+#[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
     use std::time::Instant;
@@ -1410,7 +1673,7 @@ mod tests {
 
     use crate::{Engine, Limits, LiveComponentPatch};
 
-    fn base_scene() -> ComponentScene {
+    pub(super) fn base_scene() -> ComponentScene {
         ComponentScene {
             id: "physics-test".into(),
             objects: Vec::new(),
@@ -1431,7 +1694,7 @@ mod tests {
         }
     }
 
-    fn box_object(
+    pub(super) fn box_object(
         id: &str,
         translation: [f32; 3],
         half_extents: [f32; 3],
@@ -1454,6 +1717,8 @@ mod tests {
                     role: ColliderRole::Blocker,
                     offset: [0.0; 3],
                     shape: ColliderShape::Box { half_extents },
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             },
         ];
@@ -1473,7 +1738,7 @@ mod tests {
         }
     }
 
-    fn rb_component(id: &str, body_type: RigidBodyType) -> ComponentInstance {
+    pub(super) fn rb_component(id: &str, body_type: RigidBodyType) -> ComponentInstance {
         ComponentInstance {
             id: id.into(),
             enabled: true,
@@ -2082,6 +2347,7 @@ return {
                 asset_id: "ev-src".into(),
                 path: "Scripts/events.lua".into(),
                 text: r#"local ticks = 0
+local entered_zone = false
 return {
     on_collision_enter = function(o, props, other, host)
         host.log("col_enter:" .. other.id)
@@ -2091,8 +2357,9 @@ return {
     end,
     on_trigger_enter = function(o, props, other, host)
         host.log("trig_enter:" .. other.id)
-        if other.id == "zone" and ticks >= 12 then
-            error("intentional trigger failure")
+        if other.id == "zone" then
+            if entered_zone then error("intentional trigger failure") end
+            entered_zone = true
         end
     end,
     on_trigger_exit = function(o, props, other, host)
@@ -2136,8 +2403,22 @@ return {
         let mut engine = Engine::new(Limits::default()).unwrap();
         let mut runtime = engine.reset_component(&scene, 0).unwrap();
         let mut seen_logs = Vec::new();
-        for _ in 0..12 {
-            engine.step(&mut runtime).unwrap();
+        let mut failed = false;
+        for _ in 0..15 {
+            let before = runtime.tick();
+            if let Err(error) = engine.step(&mut runtime) {
+                assert!(
+                    error.message.contains("intentional trigger failure"),
+                    "{error:?}"
+                );
+                assert_eq!(
+                    runtime.tick(),
+                    before,
+                    "failed contact callback must roll back"
+                );
+                failed = true;
+                break;
+            }
             for log in &runtime.script_logs {
                 seen_logs.push(log.message.clone());
             }
@@ -2159,10 +2440,7 @@ return {
             "{seen_logs:?}"
         );
 
-        // Tick 11 queued TriggerEnter:zone, so tick 12 errors inside on_trigger_enter and rolls back!
-        assert_eq!(runtime.tick(), 12);
-        assert!(engine.step(&mut runtime).is_err());
-        assert_eq!(runtime.tick(), 12);
+        assert!(failed, "reentering the zone must run its failing callback");
         assert!(
             !runtime
                 .component_world

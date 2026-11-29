@@ -507,6 +507,7 @@ impl ComponentWorkspace {
                             match kind {
                                 FitKind::Box => "Fit a Box Collider in its own component edit.",
                                 FitKind::Sphere => Text::SphereFitSingleEdit.plain(),
+                                FitKind::Capsule => Text::CapsuleFitSingleEdit.plain(),
                             }
                             .into(),
                         ));
@@ -1628,6 +1629,24 @@ impl ComponentWorkspace {
                         json!({"status":"resolved", "effective_enabled":enabled,
                             "center":world.center, "radius":radius})
                     }
+                    Ok(WorldCollider::Capsule(world)) => {
+                        let rot_scene::ResolvedShape::Capsule {
+                            radius,
+                            half_height,
+                        } = world.shape
+                        else {
+                            unreachable!("capsule")
+                        };
+                        json!({"status":"resolved", "effective_enabled":enabled, "shape":"capsule",
+                            "center":world.center, "rotation_xyzw":world.rotation,
+                            "radius":radius, "height":2.0 * (radius + half_height)})
+                    }
+                    Ok(WorldCollider::Mesh(world)) => {
+                        let geometry = self.session.scene().objects[row].collider_geometry();
+                        json!({"status":if geometry.is_some() {"resolved"} else {"missing_mesh_renderer"},
+                            "effective_enabled":enabled && geometry.is_some(), "shape":"mesh",
+                            "world_matrix":world.to_cols_array(), "geometry":geometry})
+                    }
                     Err(reason) => json!({
                         "status": match reason {
                             Text::ColliderShear | Text::ColliderSphereShear => "unsupported_shear",
@@ -1638,10 +1657,14 @@ impl ComponentWorkspace {
                         "reason": reason.plain(),
                     }),
                 };
-                if matches!(collider.shape, rot_scene::ColliderShape::Box { .. }) {
-                    response["fit_to_mesh"] = json!("Use one scene_components_edit fit_box_to_mesh with object_id and this Box Collider component_id. Include renderer_component_id for multiple same-owner Mesh Renderers and expected_asset_revision for an imported mesh. Fits indexed object-local geometry.");
-                } else {
-                    response["fit_to_mesh"] = json!("Use one scene_components_edit fit_sphere_to_mesh with object_id and this Sphere Collider component_id. Include renderer_component_id for multiple same-owner Mesh Renderers and expected_asset_revision for an imported mesh. Fits indexed object-local geometry.");
+                let fit_operation = match collider.shape {
+                    rot_scene::ColliderShape::Box { .. } => Some("fit_box_to_mesh"),
+                    rot_scene::ColliderShape::Sphere { .. } => Some("fit_sphere_to_mesh"),
+                    rot_scene::ColliderShape::Capsule { .. } => Some("fit_capsule_to_mesh"),
+                    rot_scene::ColliderShape::Mesh { .. } => None,
+                };
+                if let Some(operation) = fit_operation {
+                    response["fit_to_mesh"] = json!(format!("Use one scene_components_edit {operation} with object_id and component_id. Include renderer_component_id for multiple same-owner Mesh Renderers and expected_asset_revision for an imported mesh. Fits indexed object-local geometry."));
                 }
                 if let rot_scene::ColliderShape::Sphere { radius } = collider.shape {
                     response["collider_world"]["shape"] = json!("sphere");
@@ -3151,6 +3174,64 @@ mod tests {
             "3"
         );
         assert_eq!(editor.draft.as_ref().unwrap().transform.translation[0], 2.0);
+    }
+
+    #[test]
+    fn mcp_collider_fit_undo_and_save_keep_the_material() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let object_id = &scene.objects[0].id;
+        let token = "collider-token";
+        let added = editor.ai_command(
+            token,
+            "scene_components_edit",
+            &json!({
+                "expected_session_token": token, "expected_revision": "0", "edits": [{
+                    "operation": "add", "object_id": object_id, "component": {
+                        "id": "capsule", "enabled": true, "type": "collider",
+                        "role": "blocker", "offset": [0, 1, 0],
+                        "shape": {"type": "capsule", "radius": 0.25, "height": 1.5},
+                        "friction": 0.25, "bounciness": 0.75
+                    }
+                }]
+            }),
+        );
+        assert_eq!(added["result"]["revision"], "1", "{added}");
+        let fit = editor.ai_command(token, "scene_components_edit", &json!({
+            "expected_session_token": token, "expected_revision": "1", "edits": [{
+                "operation": "fit_capsule_to_mesh", "object_id": object_id, "component_id": "capsule"
+            }]
+        }));
+        assert_eq!(fit["result"]["revision"], "2", "{fit}");
+        let inspect = |editor: &mut ComponentWorkspace| {
+            editor.ai_command(
+                token,
+                "scene_components_inspect",
+                &json!({
+                   "object_id": object_id, "component_id": "capsule"
+                }),
+            )["result"]["component"]
+                .clone()
+        };
+        let fitted = inspect(&mut editor);
+        assert_eq!(fitted["friction"], 0.25);
+        assert_eq!(fitted["bounciness"], 0.75);
+        assert_eq!(fitted["offset"], json!([0.0, 0.0, 0.0]));
+        assert!(fitted["shape"]["radius"].as_f64().unwrap() > 0.7);
+        editor.command(Action::Save);
+        let reopened = ComponentSession::open(&path).unwrap();
+        let capsule = reopened.scene().objects[0]
+            .components
+            .iter()
+            .find(|component| component.id == "capsule")
+            .unwrap();
+        assert_eq!(serde_json::to_value(capsule).unwrap(), fitted);
+        editor.command(Action::Undo);
+        assert_eq!(inspect(&mut editor)["shape"]["radius"], 0.25);
     }
 
     #[test]

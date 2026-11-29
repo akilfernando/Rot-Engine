@@ -1,6 +1,7 @@
 //! Mixed values are a view of the selection. Only explicit edits are applied.
 use super::component_inspector::{
-    component_label, geometry_choices, geometry_name, rigid_body_type_label, TransformEdit,
+    component_label, geometry_choices, geometry_name, rigid_body_type_label, ColliderKind,
+    TransformEdit,
 };
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
@@ -273,10 +274,14 @@ struct MeshFields {
 
 struct ColliderFields {
     role: Field<ColliderRole>,
-    sphere: Field<bool>,
+    kind: Field<ColliderKind>,
     offset: Vector,
     radius: Number,
     size: Vector,
+    height: Number,
+    convex: Field<bool>,
+    friction: Number,
+    bounciness: Number,
 }
 
 struct RigidBodyFields {
@@ -288,12 +293,14 @@ struct RigidBodyFields {
     ccd: Field<bool>,
 }
 
-fn dimensions(shape: ColliderShape) -> (bool, f32, [f32; 3]) {
+fn dimensions(shape: ColliderShape) -> (f32, [f32; 3], f32, bool) {
     match shape {
-        ColliderShape::Sphere { radius } => (true, radius, [1.0; 3]),
+        ColliderShape::Sphere { radius } => (radius, [1.0; 3], 2.0, false),
         ColliderShape::Box { half_extents } => {
-            (false, 0.5, half_extents.map(|extent| extent * 2.0))
+            (0.5, half_extents.map(|extent| extent * 2.0), 2.0, false)
         }
+        ColliderShape::Capsule { radius, height } => (radius, [1.0; 3], height, false),
+        ColliderShape::Mesh { convex } => (0.5, [1.0; 3], 2.0, convex),
     }
 }
 
@@ -327,14 +334,20 @@ impl SharedComponent {
                 role,
                 offset,
                 shape,
+                friction,
+                bounciness,
             } => {
-                let (sphere, radius, size) = dimensions(*shape);
+                let (radius, size, height, convex) = dimensions(*shape);
                 Properties::Collider(Box::new(ColliderFields {
                     role: Field::new(*role),
-                    sphere: Field::new(sphere),
+                    kind: Field::new(ColliderKind::of(*shape)),
                     offset: Vector::new(*offset),
                     radius: Number::new(radius),
                     size: Vector::new(size),
+                    height: Number::new(height),
+                    convex: Field::new(convex),
+                    friction: Number::new(*friction),
+                    bounciness: Number::new(*bounciness),
                 }))
             }
             Component::RigidBody {
@@ -388,14 +401,20 @@ impl SharedComponent {
                     role,
                     offset,
                     shape,
+                    friction,
+                    bounciness,
                 },
             ) => {
-                let (sphere, radius, size) = dimensions(*shape);
+                let (radius, size, height, convex) = dimensions(*shape);
                 fields.role.observe(role);
-                fields.sphere.observe(&sphere);
+                fields.kind.observe(&ColliderKind::of(*shape));
                 fields.offset.observe(*offset);
                 fields.radius.observe(radius);
                 fields.size.observe(size);
+                fields.height.observe(height);
+                fields.convex.observe(&convex);
+                fields.friction.observe(*friction);
+                fields.bounciness.observe(*bounciness);
             }
             (
                 Properties::RigidBody(fields),
@@ -430,11 +449,17 @@ impl SharedComponent {
                 }
                 Properties::Collider(fields) => {
                     fields.role.edit.is_some()
-                        || fields.sphere.edit.is_some()
+                        || fields.kind.edit.is_some()
                         || fields.offset.dirty()
-                        || match fields.sphere.current() {
-                            Some(true) => fields.radius.dirty(),
-                            Some(false) => fields.size.dirty(),
+                        || fields.friction.dirty()
+                        || fields.bounciness.dirty()
+                        || match fields.kind.current() {
+                            Some(ColliderKind::Box) => fields.size.dirty(),
+                            Some(ColliderKind::Sphere) => fields.radius.dirty(),
+                            Some(ColliderKind::Capsule) => {
+                                fields.radius.dirty() || fields.height.dirty()
+                            }
+                            Some(ColliderKind::Mesh) => fields.convex.edit.is_some(),
                             None => false,
                         }
                 }
@@ -527,43 +552,42 @@ impl SharedComponent {
                             },
                             [ColliderRole::Blocker, ColliderRole::Sensor],
                         );
-                        fields.sphere.combo(
+                        fields.kind.combo(
                             ui,
                             Text::ComponentColliderShape,
-                            |sphere| {
-                                if *sphere {
-                                    Text::ComponentSphere
-                                } else {
-                                    Text::ComponentBox
-                                }
-                                .plain()
-                                .to_owned()
-                            },
-                            [false, true],
+                            |kind| kind.label().plain().to_owned(),
+                            ColliderKind::ALL,
                         );
                         submit |= fields
                             .offset
                             .show(ui, Text::ComponentCenter, 0.1, Some(-10_000.0..=10_000.0))
                             .submit;
-                        match fields.sphere.current() {
-                            Some(true) => {
-                                submit |=
-                                    ui_kit::property_row(ui, Text::ComponentRadius.plain(), |ui| {
-                                        fields.radius.show(
-                                            ui,
-                                            Text::ComponentRadius.plain(),
-                                            ui.available_width(),
-                                        )
-                                    });
+                        let number_row = |ui: &mut egui::Ui, label: Text, number: &mut Number| {
+                            ui_kit::property_row(ui, label.plain(), |ui| {
+                                number.show(ui, label.plain(), ui.available_width())
+                            })
+                        };
+                        match fields.kind.current() {
+                            Some(ColliderKind::Sphere | ColliderKind::Capsule) => {
+                                submit |= number_row(ui, Text::ComponentRadius, &mut fields.radius);
+                                if fields.kind.current() == Some(&ColliderKind::Capsule) {
+                                    submit |= number_row(ui, Text::ComponentHeight, &mut fields.height);
+                                }
                             }
-                            Some(false) => {
-                                submit |= fields
-                                    .size
+                            Some(ColliderKind::Box) => {
+                                submit |= fields.size
                                     .show(ui, Text::ComponentSize, 0.01, Some(0.002..=2_000.0))
                                     .submit;
                             }
+                            Some(ColliderKind::Mesh) => {
+                                ui_kit::property_row(ui, Text::ColliderConvex.plain(), |ui| {
+                                    fields.convex.checkbox(ui, "");
+                                });
+                            }
                             None => {}
                         }
+                        submit |= number_row(ui, Text::ColliderFriction, &mut fields.friction);
+                        submit |= number_row(ui, Text::ColliderBounciness, &mut fields.bounciness);
                     }
                     Properties::RigidBody(fields) => {
                         fields.body_type.combo(
@@ -647,26 +671,26 @@ impl SharedComponent {
                     role,
                     offset,
                     shape,
+                    friction,
+                    bounciness,
                 },
             ) => {
                 fields.role.write(role);
                 fields
                     .offset
                     .write(offset, Text::ComponentCenter, identity, identity)?;
-                if let Some(sphere) = fields.sphere.edit {
-                    match (*shape, sphere) {
-                        (ColliderShape::Sphere { .. }, false) => *shape = ColliderShape::default(),
-                        (ColliderShape::Box { .. }, true) => {
-                            *shape = ColliderShape::Sphere { radius: 0.5 }
-                        }
-                        _ => {}
-                    }
+                if let Some(kind) = fields
+                    .kind
+                    .edit
+                    .filter(|kind| *kind != ColliderKind::of(*shape))
+                {
+                    *shape = kind.initial_shape();
                 }
-                match (shape, fields.sphere.current()) {
-                    (ColliderShape::Sphere { radius }, Some(true)) => {
+                match (shape, fields.kind.current()) {
+                    (ColliderShape::Sphere { radius }, Some(ColliderKind::Sphere)) => {
                         *radius = fields.radius.write(*radius, Text::ComponentRadius)?;
                     }
-                    (ColliderShape::Box { half_extents }, Some(false)) => {
+                    (ColliderShape::Box { half_extents }, Some(ColliderKind::Box)) => {
                         fields.size.write(
                             half_extents,
                             Text::ComponentSize,
@@ -674,8 +698,19 @@ impl SharedComponent {
                             |size| size * 0.5,
                         )?;
                     }
+                    (ColliderShape::Capsule { radius, height }, Some(ColliderKind::Capsule)) => {
+                        *radius = fields.radius.write(*radius, Text::ComponentRadius)?;
+                        *height = fields.height.write(*height, Text::ComponentHeight)?;
+                    }
+                    (ColliderShape::Mesh { convex }, Some(ColliderKind::Mesh)) => {
+                        fields.convex.write(convex)
+                    }
                     _ => {}
                 }
+                *friction = fields.friction.write(*friction, Text::ColliderFriction)?;
+                *bounciness = fields
+                    .bounciness
+                    .write(*bounciness, Text::ColliderBounciness)?;
             }
             (
                 Properties::RigidBody(fields),

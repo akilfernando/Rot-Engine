@@ -22,9 +22,13 @@ pub(super) fn list() -> [Value; 2] {
             "material":{"type":["string","null"]},
             "role":{"enum":["blocker","sensor"]},
             "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
-            "shape":{"type":"object","properties":{
-                "type":{"enum":COLLIDER_SHAPES},"radius":{"type":"number"},
-                "half_extents":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}},
+            "shape":{"type":"object","required":["type"],"properties":{
+                "type":{"enum":COLLIDER_SHAPES},"radius":{"type":"number","minimum":0.001,"maximum":1000},
+                "height":{"type":"number","minimum":0.002,"maximum":2000},
+                "convex":{"type":"boolean","default":false},
+                "half_extents":{"type":"array","items":{"type":"number","minimum":0.001,"maximum":1000},"minItems":3,"maxItems":3}}},
+            "friction":{"type":"number","minimum":0,"maximum":1,"default":rot_scene::DEFAULT_COLLIDER_FRICTION},
+            "bounciness":{"type":"number","minimum":0,"maximum":1,"default":0},
             "view":{"type":"object","description":"Camera view: orbit, {type:transform_perspective,vertical_fov_degrees:45}, or {type:transform_orthographic,vertical_size:8,clip:{near:0.1,far:1000}}. Optional aspect_ratio."},"binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},"source_kind":{"enum":["asset"]},
             "color":{"type":"array","items":{"type":"number"}},"intensity":{"type":"number"},
             "kind":{"type":["object","string"]}
@@ -37,6 +41,7 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"aim_directional_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
         object_schema(json!({"operation":{"const":"create_and_bind_box_sensor"},"object_id":id,"component_id":id,"property_name":id,"sensor_object_id":id}),vec!["operation","object_id","component_id","property_name"]),
         object_schema(json!({"operation":{"const":"fit_box_to_mesh"},"object_id":id,"component_id":id,"renderer_component_id":id}),vec!["operation","object_id","component_id"]),
+        object_schema(json!({"operation":{"const":"fit_capsule_to_mesh"},"object_id":id,"component_id":id,"renderer_component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"fit_sphere_to_mesh"},"object_id":id,"component_id":id,"renderer_component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"set_script_number"},"object_id":id,"component_id":id,"name":id,"value":{"type":["number","null"]}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_bool"},"object_id":id,"component_id":id,"name":id,"value":{"type":["boolean","null"]}}),vec!["operation","object_id","component_id","name","value"]),
@@ -134,7 +139,11 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                         && id(&edit["property_name"])
                                         && edit.get("sensor_object_id").is_none_or(id)
                                 }
-                                Some("fit_box_to_mesh" | "fit_sphere_to_mesh") => {
+                                Some(
+                                    "fit_box_to_mesh"
+                                    | "fit_sphere_to_mesh"
+                                    | "fit_capsule_to_mesh",
+                                ) => {
                                     edits.len() == 1
                                         && exact_keys(
                                             op,

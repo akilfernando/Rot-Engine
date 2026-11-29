@@ -568,11 +568,37 @@ tick commits. Calling `host.destroy` before then cancels the pending copy.
 Spawns and removals are local to the Play session, including in a built
 game. Rot Yard's `Gate Warning Marker.lua` uses these calls on **Space**.
 
+## Colliders
+
+Add a **Collider** to an object and choose **Box**, **Sphere**, **Capsule** or
+**Mesh**. Set **Center** relative to the object. A Capsule is aligned with
+local Y. **Height** includes both rounded ends and must be at least twice
+the **Radius**. Use **Fit to Mesh** to size a Box, Sphere or Capsule from the
+indexed Mesh Renderer geometry.
+
+A Mesh Collider uses the first Mesh Renderer on the same object, even when
+that renderer is disabled. Use a triangle mesh for static level geometry and
+enable **Convex** for a dynamic object. A Dynamic Rigid Body uses the convex
+hull for its Mesh Colliders. A hull needs geometry with volume.
+
+**Friction** and **Bounciness** range from 0 to 1 and can be changed in Play.
+Friction uses the lower of the two surface values so ice can be slippery.
+Bounciness uses the higher value so a regular body can bounce off a springy
+surface. A Character Controller applies its own movement rules.
+
+Select an object to see its collider outlines in Scene view. Turn on
+**View Presets → Colliders** to see them throughout the scene. In the Scene
+gameplay camera, use **View Options → Colliders**. Lua raycasts and shapecasts
+can hit all four shapes. A sphere overlap can check any of them as a sensor.
+Collision scripts can read the impact point, normal and impulse in
+[`on_collision_enter`](LUA-API.md#script-lifecycle).
+
 ## Query colliders from Lua
 
 Call `host.sweep(probe, {dx, dy, dz})` with an object that has an enabled
 Sphere Collider. The world-space displacement tests the sphere against
-Blocker colliders. The result includes `outcome`, `target_id` when there is
+Box, Sphere, and Capsule blockers. Use `host.shapecast` for Mesh Colliders.
+The result includes `outcome`, `target_id` when there is
 a hit, and `suggested_translation` when a candidate position is available.
 Pass that world-space position and an object with an enabled Sensor Collider
 to `host.overlap(probe, position, sensor)` and read `overlapping`.

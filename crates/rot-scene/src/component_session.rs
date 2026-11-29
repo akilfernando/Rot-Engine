@@ -2446,6 +2446,8 @@ mod tests {
             role: crate::ColliderRole::Blocker,
             offset: [0.; 3],
             shape: crate::ColliderShape::default(),
+            friction: crate::DEFAULT_COLLIDER_FRICTION,
+            bounciness: 0.0,
         };
         session.put_object(5, changed).unwrap();
         assert!(session.scene().gameplay_camera.is_none());

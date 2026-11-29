@@ -336,6 +336,8 @@ impl ComponentWorkspace {
                     shape: ColliderShape::Box {
                         half_extents: [0.5; 3],
                     },
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             }],
         };
@@ -508,7 +510,7 @@ mod tests {
         assert_eq!(sensor.components.len(), 1);
         assert_eq!(result["sensor_component_id"], sensor.components[0].id);
         assert!(matches!(sensor.components[0].kind, Component::Collider {
-            role: ColliderRole::Sensor, shape: ColliderShape::Box { half_extents }, offset
+            role: ColliderRole::Sensor, shape: ColliderShape::Box { half_extents }, offset, ..
         } if half_extents == [0.5; 3] && offset == [0.; 3]));
         let mut owner_object = authored.objects[0].clone();
         let props = &mut script_binding_mut(&mut owner_object, "mover-script")

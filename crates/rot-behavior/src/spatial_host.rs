@@ -635,6 +635,7 @@ pub(super) fn install_spatial<'scope, 'env: 'scope>(
                     &object_id(&id)?,
                     position,
                     &object_id(&sensor)?,
+                    None,
                 )
             },
         )?,
@@ -825,12 +826,16 @@ impl QueryInvocation {
         id: &str,
         position: Table,
         sensor: &str,
+        mesh_sensor: Option<(
+            rapier3d_f64::math::Pose,
+            rapier3d_f64::geometry::SharedShape,
+        )>,
     ) -> mlua::Result<Table> {
         let position = query_vector(position)?;
         self.admit()?;
         let result = self
             .world()?
-            .overlap(id, position, sensor, &|| self.cancelled())
+            .overlap_with_mesh(id, position, sensor, mesh_sensor, &|| self.cancelled())
             .map_err(mlua::Error::runtime)?;
         let copied = lua.create_table()?;
         copied.raw_set("probe_id", result.probe_id.as_str())?;

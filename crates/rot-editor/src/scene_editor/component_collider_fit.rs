@@ -18,13 +18,16 @@ type FitError = (&'static str, String);
 pub(super) enum FitKind {
     Box,
     Sphere,
+    Capsule,
 }
 
 impl FitKind {
-    fn from_shape(shape: &ColliderShape) -> Self {
+    fn from_shape(shape: &ColliderShape) -> Option<Self> {
         match shape {
-            ColliderShape::Box { .. } => Self::Box,
-            ColliderShape::Sphere { .. } => Self::Sphere,
+            ColliderShape::Box { .. } => Some(Self::Box),
+            ColliderShape::Sphere { .. } => Some(Self::Sphere),
+            ColliderShape::Capsule { .. } => Some(Self::Capsule),
+            ColliderShape::Mesh { .. } => None,
         }
     }
 
@@ -32,14 +35,21 @@ impl FitKind {
         match operation.as_str()? {
             "fit_box_to_mesh" => Some(Self::Box),
             "fit_sphere_to_mesh" => Some(Self::Sphere),
+            "fit_capsule_to_mesh" => Some(Self::Capsule),
             _ => None,
         }
     }
 
-    fn shape_message(self, box_message: &'static str, sphere_message: Text) -> String {
+    fn shape_message(
+        self,
+        box_message: &'static str,
+        sphere_message: Text,
+        capsule_message: Text,
+    ) -> String {
         match self {
             Self::Box => box_message.into(),
             Self::Sphere => sphere_message.plain().into(),
+            Self::Capsule => capsule_message.plain().into(),
         }
     }
 }
@@ -74,6 +84,9 @@ impl ComponentWorkspace {
         else {
             return;
         };
+        let Some(kind) = FitKind::from_shape(shape) else {
+            return;
+        };
         let choices = owner
             .components
             .iter()
@@ -93,7 +106,7 @@ impl ComponentWorkspace {
             asset_revision: self.material_asset_revision(),
             owner: owner.id.clone(),
             collider,
-            kind: FitKind::from_shape(shape),
+            kind,
             choices,
             first_frame: true,
         };
@@ -198,6 +211,7 @@ impl ComponentWorkspace {
                 kind.shape_message(
                     "Stop Play before fitting a Box Collider.",
                     Text::SphereFitStopPlay,
+                    Text::CapsuleFitStopPlay,
                 ),
             ));
         }
@@ -223,17 +237,25 @@ impl ComponentWorkspace {
                 kind.shape_message(
                     "Choose a Box Collider on this object.",
                     Text::SphereFitChooseCollider,
+                    Text::CapsuleFitChooseCollider,
                 ),
             ))?;
         let collider = &owner.components[collider_index];
-        let role = match &collider.kind {
-            Component::Collider { role, shape, .. } if FitKind::from_shape(shape) == kind => *role,
+        let (role, friction, bounciness) = match collider.kind {
+            Component::Collider {
+                role,
+                shape,
+                friction,
+                bounciness,
+                ..
+            } if FitKind::from_shape(&shape) == Some(kind) => (role, friction, bounciness),
             _ => {
                 return Err((
                     "invalid_collider",
                     kind.shape_message(
                         "Fit to Mesh needs a Box Collider.",
                         Text::SphereFitWrongCollider,
+                        Text::CapsuleFitWrongCollider,
                     ),
                 ))
             }
@@ -256,6 +278,7 @@ impl ComponentWorkspace {
                 kind.shape_message(
                     "Add a Mesh Renderer to the Box Collider's object.",
                     Text::SphereFitNeedsMesh,
+                    Text::CapsuleFitNeedsMesh,
                 ),
             ))?;
             if renderers.next().is_some() {
@@ -310,6 +333,10 @@ impl ComponentWorkspace {
                 let (center, radius, minimum) = indexed_sphere(mesh)?;
                 (center, FittedShape::Sphere { radius, minimum })
             }
+            FitKind::Capsule => {
+                let (center, radius, height) = indexed_capsule(mesh)?;
+                (center, FittedShape::Capsule { radius, height })
+            }
         };
         let new_collider = Collider {
             enabled: collider.enabled,
@@ -318,6 +345,9 @@ impl ComponentWorkspace {
             shape: match fitted {
                 FittedShape::Box { half_extents, .. } => ColliderShape::Box { half_extents },
                 FittedShape::Sphere { radius, .. } => ColliderShape::Sphere { radius },
+                FittedShape::Capsule { radius, height } => {
+                    ColliderShape::Capsule { radius, height }
+                }
             },
         };
         new_collider
@@ -329,6 +359,8 @@ impl ComponentWorkspace {
             role,
             offset: center,
             shape: new_collider.shape,
+            friction,
+            bounciness,
         };
         let next = self
             .session
@@ -354,6 +386,10 @@ enum FittedShape {
     Sphere {
         radius: f32,
         minimum: bool,
+    },
+    Capsule {
+        radius: f32,
+        height: f32,
     },
 }
 
@@ -388,6 +424,10 @@ impl Fit {
             }
             FittedShape::Sphere { radius, .. } => {
                 result["radius"] = json!(radius);
+            }
+            FittedShape::Capsule { radius, height } => {
+                result["radius"] = json!(radius);
+                result["height"] = json!(height);
             }
         }
         result
@@ -476,6 +516,44 @@ fn indexed_sphere(mesh: &Mesh) -> Result<([f32; 3], f32, bool), FitError> {
         radius = radius.next_up();
     }
     Ok((center, radius.max(0.001), radius < 0.001))
+}
+
+fn indexed_capsule(mesh: &Mesh) -> Result<([f32; 3], f32, f32), FitError> {
+    let (min, max) = indexed_min_max(mesh)?;
+    let center = std::array::from_fn(|axis| ((min[axis] + max[axis]) * 0.5) as f32);
+    let delta = |id: u32| {
+        glam::DVec3::from_array(mesh.vertices[id as usize].position.map(f64::from))
+            - glam::DVec3::from_array(center.map(f64::from))
+    };
+    let radius = mesh
+        .indices
+        .iter()
+        .map(|&id| {
+            let v = delta(id);
+            v.x.hypot(v.z)
+        })
+        .fold(f64::from(0.001_f32), f64::max);
+    let round_up = |value: f64| {
+        let rounded = value as f32;
+        if f64::from(rounded) < value {
+            rounded.next_up()
+        } else {
+            rounded
+        }
+    };
+    let radius = round_up(radius);
+    let radius_squared = f64::from(radius).powi(2);
+    let stem_half = mesh
+        .indices
+        .iter()
+        .map(|&id| {
+            let v = delta(id);
+            let cap_height = (radius_squared - v.x * v.x - v.z * v.z).max(0.0).sqrt();
+            v.y.abs() - cap_height
+        })
+        .fold(0.0, f64::max);
+    let height = round_up(2.0 * (f64::from(radius) + stem_half));
+    Ok((center, radius, height))
 }
 
 #[cfg(test)]
@@ -600,6 +678,8 @@ mod tests {
                 role: ColliderRole::Sensor,
                 offset: [0.0; 3],
                 shape: ColliderShape::default(),
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
             },
         };
         let sphere = ComponentInstance {
@@ -609,6 +689,8 @@ mod tests {
                 role: ColliderRole::Sensor,
                 offset: [1.0; 3],
                 shape: ColliderShape::Sphere { radius: 1.0 },
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
             },
         };
         scene.objects[0]
@@ -661,6 +743,8 @@ mod tests {
             shape: ColliderShape::Box {
                 half_extents: [2.0, 2.0, 0.001],
             },
+            friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+            bounciness: 0.0,
         };
         assert_eq!(editor.session.scene(), &expected);
         args["expected_revision"] = json!("1");
@@ -718,6 +802,8 @@ mod tests {
             shape: ColliderShape::Sphere {
                 radius: 2.0_f32.sqrt().next_up() * 2.0,
             },
+            friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+            bounciness: 0.0,
         };
         assert_eq!(after_sphere, expected_sphere);
 

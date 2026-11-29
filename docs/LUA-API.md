@@ -32,12 +32,18 @@ Return a table with at least one callback. The runtime ignores callback return v
 | --- | --- |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
 | `on_update(transform, properties, dt, host)` | Runs each simulation tick. `dt` is the fixed step in seconds, normally `1/60`. |
-| `on_collision_enter(transform, properties, other, host)` | Runs when solid collider contact with `other` begins. |
+| `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
 
 Contact callbacks receive an Object handle and deliver the previous physics step's contact changes before `on_update`. The physics step records up to 4,096 contact events. `host` is read-only and its functions are available during callbacks, including event listeners and scheduled coroutines. Files returning a legacy `update` member use the older script lifecycle.
+
+In `on_collision_enter`, `contact.point` is a world-space point near the deepest
+contact. `contact.normal` points from the other collider toward this one.
+Both are 1-based three-number sequences. `contact.impulse` is the total
+normal collision impulse for the collider pair during the step. Lua
+callbacks that declare four parameters can continue to use the same signature.
 
 Edit `transform` in place to stage a local pose. It has `translation`, `rotation`, and `scale`, each a 1-based sequence of three finite numbers. Translation and rotation axes must be in `[-10000, 10000]`, and scale axes in `[0.001, 1000]`. Rotations are fixed-axis X, then Y, then Z in radians. The runtime can reuse the callback's Transform table, so copy the values you need after the callback. Physics and animation may own parts of an object's pose. Stop restores the authored scene.
 
@@ -67,8 +73,8 @@ Spawned objects become readable after the tick commits. Supported template compo
 | --- | --- |
 | `host.raycast(origin, direction, max_distance [, options])` | Finds the closest enabled collider on a world-space ray, returning a hit or `nil`. |
 | `host.shapecast(shape, origin, direction, max_distance [, options])` | Sweeps a world-space shape and returns the closest hit or `nil`. Supported query shapes are sphere, box and capsule. |
-| `host.sweep(probe, delta)` | Sweeps an Object's enabled sphere against blockers by a world-space displacement. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
-| `host.overlap(probe, position, sensor)` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
+| `host.sweep(probe, delta)` | Sweeps an Object's enabled sphere against Box, Sphere, and Capsule blockers by a world-space displacement. Use `host.shapecast` for Mesh Colliders. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
+| `host.overlap(probe, position, sensor)` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. The sensor can use any Collider shape. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
 | `host.move_and_slide(delta)` | Kinematic Sphere mode only. Moves by up to 100 units per axis and resolves up to four contacts. Call at most once per reset or tick and apply the exact `suggested_translation` to the callback's Transform while preserving rotation and scale. Returns `{outcome, suggested_translation, contacts}`. |
 | `host.sensor_crossing(name)` | Kinematic Sphere mode only. After movement, reads a named Sensor Reference for a stationary Box Sensor. Returns `{state, sensor_id, was_inside, is_inside}`. State is `entered`, `inside`, `exited` or `outside`. |
 

@@ -610,6 +610,7 @@ impl Application for PlayerApp {
         }
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
+        engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
         let result = engine.reset_component(&self.scene, 0);
         let candidate = self.report(result)?;
         emit_script_logs(&candidate);
@@ -854,6 +855,18 @@ mod tests {
             ComponentScene::read_json(fs::File::open(example.join("level-1.scene.json")).unwrap())
                 .unwrap();
         assert_eq!(scene.materials["runner-rig-material-0"].opacity, 1.0);
+        let floor = scene
+            .objects
+            .iter()
+            .find(|object| object.id == "platform-2")
+            .unwrap();
+        assert!(floor.components.iter().any(|component| matches!(
+            component.kind,
+            Component::Collider {
+                shape: rot_scene::ColliderShape::Mesh { convex: false },
+                ..
+            }
+        )));
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -1069,6 +1082,8 @@ mod tests {
                         shape: rot_scene::ColliderShape::Box {
                             half_extents: [0.5; 3],
                         },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -1138,6 +1153,8 @@ mod tests {
                     shape: rot_scene::ColliderShape::Box {
                         half_extents: [10.0, 0.5, 10.0],
                     },
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             }],
         });
@@ -1160,6 +1177,8 @@ mod tests {
                         shape: rot_scene::ColliderShape::Box {
                             half_extents: [0.5; 3],
                         },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

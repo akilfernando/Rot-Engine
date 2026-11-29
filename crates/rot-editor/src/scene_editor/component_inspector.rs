@@ -60,6 +60,8 @@ impl AddComponent {
                     role: ColliderRole::Blocker,
                     offset: [0.0; 3],
                     shape: ColliderShape::default(),
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
                 Self::RigidBody => Component::RigidBody {
                     body_type: RigidBodyType::Dynamic,
@@ -281,6 +283,11 @@ pub(super) fn mesh_renderer_heading(ordinal: Option<usize>) -> std::borrow::Cow<
     ordinal.map_or_else(|| label.into(), |index| format!("{label} {index}").into())
 }
 
+#[path = "component_collider_inspector.rs"]
+mod collider_inspector;
+use collider_inspector::{attached_body_type, collider_fields, collider_warning};
+pub(super) use collider_inspector::{collider_material_fields, ColliderKind};
+
 use super::component_workspace::component_animation_preview::{self, PreviewControls, PreviewEdit};
 
 pub(super) struct ComponentControls<'a> {
@@ -360,6 +367,8 @@ pub(super) fn components(
         .take(2)
         .count()
         == 2;
+    let has_mesh_renderer = draft.collider_geometry().is_some();
+    let collider_body_type = attached_body_type(draft, scene_objects);
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
     for (index, component) in draft.components.iter_mut().enumerate() {
@@ -473,54 +482,68 @@ pub(super) fn components(
                         role,
                         offset,
                         shape,
+                        friction,
+                        bounciness,
                     } => {
-                        if let Some((_, reason)) = collider_edit
-                            .entries
-                            .iter()
-                            .find(|(id, _)| id == &component.id)
-                        {
-                            let active = collider_edit.active.as_ref() == Some(&component.id);
-                            let response = ui.add_enabled(
-                                reason.is_none(),
-                                egui::Button::selectable(active, Text::EditCollider.plain()),
-                            );
-                            let response = if let Some(reason) = reason {
-                                response.on_disabled_hover_text(reason.plain())
-                            } else {
-                                response.on_hover_text(
-                                    match shape {
-                                        ColliderShape::Box { .. } => Text::ColliderEditHint,
-                                        ColliderShape::Sphere { .. } => {
-                                            Text::ColliderRadiusEditHint
-                                        }
-                                    }
-                                    .plain(),
-                                )
-                            };
-                            if response.clicked() {
-                                collider_request = Some(component.id.clone());
+                        if matches!(shape, ColliderShape::Box { .. } | ColliderShape::Sphere { .. }) {
+                            if let Some((_, reason)) = collider_edit
+                                .entries
+                                .iter()
+                                .find(|(id, _)| id == &component.id)
+                            {
+                                let active = collider_edit.active.as_ref() == Some(&component.id);
+                                let response = ui.add_enabled(
+                                    reason.is_none(),
+                                    egui::Button::selectable(active, Text::EditCollider.plain()),
+                                );
+                                let response = if let Some(reason) = reason {
+                                    response.on_disabled_hover_text(reason.plain())
+                                } else {
+                                    let hint = if matches!(shape, ColliderShape::Sphere { .. }) {
+                                        Text::ColliderRadiusEditHint
+                                    } else {
+                                        Text::ColliderEditHint
+                                    };
+                                    response.on_hover_text(hint.plain())
+                                };
+                                if response.clicked() {
+                                    collider_request = Some(component.id.clone());
+                                }
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                allow_collider_fit,
-                                egui::Button::new(Text::BoxFitToMesh.plain()),
-                            )
-                            .on_hover_text(match shape {
-                                ColliderShape::Box { .. } => Text::BoxFitHint,
-                                ColliderShape::Sphere { .. } => Text::SphereFitHint,
-                            }.plain())
-                            .on_disabled_hover_text(Text::ColliderFinishEdit.plain())
-                            .clicked()
-                        {
-                            fit_request = Some(component.id.clone());
+                        let fit_hint = match shape {
+                            ColliderShape::Box { .. } => Some(Text::BoxFitHint),
+                            ColliderShape::Sphere { .. } => Some(Text::SphereFitHint),
+                            ColliderShape::Capsule { .. } => Some(Text::CapsuleFitHint),
+                            ColliderShape::Mesh { .. } => None,
+                        };
+                        if let Some(hint) = fit_hint {
+                            if ui
+                                .add_enabled(
+                                    allow_collider_fit,
+                                    egui::Button::new(Text::BoxFitToMesh.plain()),
+                                )
+                                .on_hover_text(hint.plain())
+                                .on_disabled_hover_text(Text::ColliderFinishEdit.plain())
+                                .clicked()
+                            {
+                                fit_request = Some(component.id.clone());
+                            }
                         }
                         if let Some((id, hint)) = collider_fit_feedback {
                             if id == component.id.as_str() {
                                 ui.weak(hint.plain());
                             }
                         }
-                        submit |= collider_fields(ui, role, offset, shape);
+                        submit |= collider_fields(ui, role, offset, shape, friction, bounciness);
+                        if let ColliderShape::Mesh { convex } = shape {
+                            if !has_mesh_renderer {
+                                collider_warning(ui, Text::MeshColliderNeedsRenderer);
+                            }
+                            if !*convex && collider_body_type == Some(RigidBodyType::Dynamic) {
+                                collider_warning(ui, Text::MeshColliderDynamic);
+                            }
+                        }
                     }
                     Component::RigidBody {
                         body_type,
@@ -2302,79 +2325,6 @@ fn number_field(
             .on_hover_text(tooltip.plain())
     });
     enter_commits(ui, &response)
-}
-
-fn collider_fields(
-    ui: &mut egui::Ui,
-    role: &mut ColliderRole,
-    offset: &mut [f32; 3],
-    shape: &mut ColliderShape,
-) -> bool {
-    ui_kit::property_row(ui, Text::ComponentColliderRole.plain(), |ui| {
-        egui::ComboBox::from_id_salt("role")
-            .width(ui.available_width())
-            .truncate()
-            .selected_text(
-                match role {
-                    ColliderRole::Blocker => Text::ComponentBlocker,
-                    ColliderRole::Sensor => Text::ComponentSensor,
-                }
-                .plain(),
-            )
-            .show_ui(ui, |ui| {
-                ui.selectable_value(role, ColliderRole::Blocker, Text::ComponentBlocker.plain());
-                ui.selectable_value(role, ColliderRole::Sensor, Text::ComponentSensor.plain());
-            });
-    });
-    ui_kit::property_row(ui, Text::ComponentColliderShape.plain(), |ui| {
-        let sphere = matches!(shape, ColliderShape::Sphere { .. });
-        egui::ComboBox::from_id_salt("shape")
-            .width(ui.available_width())
-            .truncate()
-            .selected_text(
-                if sphere {
-                    Text::ComponentSphere
-                } else {
-                    Text::ComponentBox
-                }
-                .plain(),
-            )
-            .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(!sphere, Text::ComponentBox.plain())
-                    .clicked()
-                    && sphere
-                {
-                    *shape = ColliderShape::default();
-                }
-                if ui
-                    .selectable_label(sphere, Text::ComponentSphere.plain())
-                    .clicked()
-                    && !sphere
-                {
-                    *shape = ColliderShape::Sphere { radius: 0.5 };
-                }
-            });
-    });
-    let mut submit = vector(ui, Text::ComponentCenter, offset, 0.1, -10_000.0..=10_000.0).submit;
-    match shape {
-        ColliderShape::Sphere { radius } => {
-            let response = ui_kit::property_row(ui, Text::ComponentRadius.plain(), |ui| {
-                ui.add(
-                    egui::DragValue::new(radius)
-                        .speed(0.01)
-                        .range(0.001..=1_000.0),
-                )
-            });
-            submit |= enter_commits(ui, &response);
-        }
-        ColliderShape::Box { half_extents } => {
-            let mut size = half_extents.map(|extent| extent * 2.0);
-            submit |= vector(ui, Text::ComponentSize, &mut size, 0.01, 0.002..=2_000.0).submit;
-            *half_extents = size.map(|size| size * 0.5);
-        }
-    }
-    submit
 }
 
 #[allow(clippy::too_many_arguments)]

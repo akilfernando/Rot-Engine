@@ -806,6 +806,8 @@ mod tests {
                 role: ColliderRole::Blocker,
                 offset: [0.25, 0.1, 0.0],
                 shape: ColliderShape::Sphere { radius: 0.5 },
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
             },
         });
         scene.objects.push(ObjectNode {
@@ -962,6 +964,8 @@ mod tests {
                     shape: ColliderShape::Box {
                         half_extents: [0.5; 3],
                     },
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             });
         }

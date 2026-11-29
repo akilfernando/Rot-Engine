@@ -100,6 +100,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) authored_transforms: Arc<Vec<Transform>>,
     pose_scratch: RefCell<BlendedPoseScratch>,
     pub(crate) colliders: Arc<Vec<ComponentColliderSlot>>,
+    collision_meshes: super::CollisionMeshes,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
@@ -398,6 +399,8 @@ fn collider_slot(
         role,
         offset,
         shape,
+        friction,
+        bounciness,
     } = component.kind
     else {
         return None;
@@ -405,6 +408,9 @@ fn collider_slot(
     component.enabled.then(|| ComponentColliderSlot {
         owner_index,
         owner_id: owner_id.to_owned(),
+        component_id: component.id.clone(),
+        friction,
+        bounciness,
         collider: rot_scene::Collider {
             enabled: true,
             role,
@@ -620,6 +626,9 @@ fn validate_component_colliders(
     phase: Phase,
 ) -> Result<(), Diagnostic> {
     for slot in colliders {
+        if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
+            continue;
+        }
         let transform = world_collider_transform(
             &local[slot.owner_index],
             world[slot.owner_index],
@@ -926,6 +935,22 @@ impl Engine {
             }
         }
 
+        if !transformed_owners.is_empty() && world.hierarchy.parents.iter().any(Option::is_some) {
+            let mut dirty = vec![false; world.hierarchy.order.len()];
+            for &owner in &transformed_owners {
+                dirty[owner] = true;
+            }
+            transformed_owners.clear();
+            for &owner in &world.hierarchy.order {
+                if dirty[owner]
+                    || world.hierarchy.parents[owner].is_some_and(|parent| dirty[parent])
+                {
+                    dirty[owner] = true;
+                    transformed_owners.push(owner);
+                }
+            }
+        }
+
         let needs_scene = !patch.object_enabled.is_empty()
             || !patch.object_names.is_empty()
             || !patch.components.is_empty()
@@ -947,6 +972,7 @@ impl Engine {
         let mut staged_draw_plan: Option<Arc<ComponentDrawPlan>> = None;
         let mut staged_overrides: Option<RuntimeVisualOverrides> = None;
         let mut physics_dirty = false;
+        let mut collider_materials = Vec::new();
         let mut script_prop_updates: Vec<ScriptPropUpdate> = Vec::new();
         let mut animator_updates: Vec<(String, bool, f64)> = Vec::new();
         let mut staged_animator_states: Option<Vec<RuntimeAnimatorState>> = None;
@@ -1023,9 +1049,23 @@ impl Engine {
                     ));
                 }
                 match &updated.kind {
-                    Component::Collider { .. } => {
+                    Component::Collider {
+                        role,
+                        offset,
+                        shape,
+                        friction,
+                        bounciness,
+                    } => {
                         colliders_dirty = true;
-                        physics_dirty = true;
+                        if existing.enabled == updated.enabled
+                            && matches!(&existing.kind, Component::Collider {
+                                role: previous_role, offset: previous_offset, shape: previous_shape, ..
+                            } if (previous_role, previous_offset, previous_shape) == (role, offset, shape))
+                        {
+                            collider_materials.push((updated.id.clone(), *friction, *bounciness));
+                        } else {
+                            physics_dirty = true;
+                        }
                     }
                     Component::RigidBody { .. }
                     | Component::Joint { .. }
@@ -1037,7 +1077,18 @@ impl Engine {
                             overrides_changed = true;
                         }
                     }
-                    Component::MeshRenderer { .. } => {
+                    Component::MeshRenderer { geometry, .. } => {
+                        if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
+                            && world.colliders.iter().any(|slot| {
+                                slot.owner_index == index
+                                    && matches!(
+                                        slot.collider.shape,
+                                        rot_scene::ColliderShape::Mesh { .. }
+                                    )
+                            })
+                        {
+                            physics_dirty = true;
+                        }
                         if next_overrides.meshes.remove(&updated.id).is_some() {
                             overrides_changed = true;
                         }
@@ -1310,6 +1361,7 @@ impl Engine {
                     &next_world,
                     &next_rot,
                     eff_colliders,
+                    &world.collision_meshes,
                     self.limits.fixed_dt,
                     !world.scripts.is_empty(),
                 )?
@@ -1366,15 +1418,20 @@ impl Engine {
         }
         if let Some(next_physics) = rebuilt_physics {
             world_mut.physics = next_physics;
-        } else if !transformed_owners.is_empty() {
-            if let Some(physics) = world_mut.physics.as_ref() {
-                physics.borrow_mut().sync_modified_owners(
+        } else if let Some(physics) = world_mut.physics.as_ref() {
+            let mut physics = physics.borrow_mut();
+            for (component, friction, bounciness) in collider_materials {
+                physics.set_collider_material(&component, friction, bounciness);
+            }
+            if !transformed_owners.is_empty() {
+                physics.sync_modified_owners(
                     &world_mut.scene,
                     &world_mut.hierarchy,
                     &world_mut.local_transforms,
                     &world_mut.world_matrices,
                     &world_mut.world_rotations,
                     &world_mut.colliders,
+                    &world_mut.collision_meshes,
                     &transformed_owners,
                 )?;
             }
@@ -2448,6 +2505,7 @@ impl Engine {
                 authored_transforms,
                 pose_scratch: RefCell::new(pose_scratch),
                 colliders,
+                collision_meshes: Arc::clone(&self.collision_meshes),
                 physics: None,
                 draw_plan,
                 audio_emitters,
@@ -2502,6 +2560,7 @@ impl Engine {
                 &world.world_matrices,
                 &world.world_rotations,
                 &world.colliders,
+                &world.collision_meshes,
                 self.limits.fixed_dt,
                 !world.scripts.is_empty(),
             )? {
@@ -2871,7 +2930,14 @@ impl Engine {
                                 mods_mut.instances[slot_idx]
                                     .as_mut()
                                     .expect("checked module")
-                                    .invoke_contact_event(self, ev.kind, &original, other_id, next)
+                                    .invoke_contact_event(
+                                        self,
+                                        ev.kind,
+                                        &original,
+                                        other_id,
+                                        ev.contact_for(owner_idx),
+                                        next,
+                                    )
                             };
                             if debugger_armed {
                                 if let Some(session) = self.debugger.borrow_mut().as_mut() {
@@ -3395,6 +3461,7 @@ impl Engine {
                     &world_mut.world_matrices,
                     &world_mut.world_rotations,
                     &world_mut.colliders,
+                    &world_mut.collision_meshes,
                     self.limits.fixed_dt,
                     !world_mut.scripts.is_empty(),
                 )?
@@ -3457,6 +3524,7 @@ impl Engine {
                         &world_mut.world_matrices,
                         &world_mut.world_rotations,
                         &world_mut.colliders,
+                        &world_mut.collision_meshes,
                         &changed_owners,
                     )?;
                 }
@@ -4031,6 +4099,8 @@ mod tests {
                 role,
                 offset: [0.0; 3],
                 shape,
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
             },
         }
     }
@@ -4553,6 +4623,8 @@ mod tests {
                         role: ColliderRole::Blocker,
                         offset: [0.0; 3],
                         shape: ColliderShape::Sphere { radius: 0.25 },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 },
             ],
@@ -5065,6 +5137,8 @@ mod tests {
                     role: ColliderRole::Blocker,
                     shape: ColliderShape::Sphere { radius: 0.25 },
                     offset: [0.0; 3],
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             }],
         );
@@ -5146,6 +5220,8 @@ mod tests {
                 role,
                 shape,
                 offset: [0.0; 3],
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
             },
         };
         let box_shape = ColliderShape::Box {
@@ -5594,6 +5670,8 @@ mod tests {
                         role: ColliderRole::Blocker,
                         offset: [0.; 3],
                         shape: ColliderShape::Sphere { radius: 0.5 },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 },
                 ComponentInstance {
@@ -5605,6 +5683,8 @@ mod tests {
                         shape: ColliderShape::Box {
                             half_extents: [0.5; 3],
                         },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 },
                 ComponentInstance {
@@ -5980,6 +6060,8 @@ mod tests {
                         role: ColliderRole::Blocker,
                         offset: [0.0; 3],
                         shape: ColliderShape::Sphere { radius: 0.5 },
+                        friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                        bounciness: 0.0,
                     },
                 },
                 ComponentInstance {
@@ -6028,6 +6110,8 @@ mod tests {
                     shape: ColliderShape::Box {
                         half_extents: [0.25, 1.0, 1.0],
                     },
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             }],
         });
@@ -6049,6 +6133,8 @@ mod tests {
                     shape: ColliderShape::Box {
                         half_extents: [0.3, 1.0, 1.0],
                     },
+                    friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    bounciness: 0.0,
                 },
             }],
         });

@@ -178,6 +178,7 @@ pub(super) enum Command {
         scene: Arc<ComponentScene>,
         sounds: Sounds,
         clips: Arc<rot_behavior::Clips>,
+        meshes: rot_behavior::CollisionMeshes,
     },
     ReloadScript {
         key: RunKey,
@@ -400,6 +401,7 @@ pub(super) struct StartTarget {
     pub runtime: RuntimeScene,
     pub sounds: Sounds,
     pub clips: rot_behavior::Clips,
+    pub meshes: rot_behavior::CollisionMeshes,
 }
 
 pub(super) struct StartTransition {
@@ -1476,6 +1478,7 @@ fn process(
             scene,
             sounds,
             clips,
+            meshes,
             ..
         } => {
             let allow_audio =
@@ -1484,6 +1487,7 @@ fn process(
                     std::ops::ControlFlow::Break(event) => return event,
                 };
             let engine = execution.engine.as_mut().expect("engine constructed above");
+            engine.set_collision_meshes(meshes);
             let result = engine.reset_component(&scene, key.authored_revision);
             finish_reset(
                 execution,
@@ -1960,6 +1964,7 @@ fn transition_on_press(
                 Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
                     .map_err(|error| format!("{error:?}"))?;
             engine.set_clips(target.clips);
+            engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
             let runtime = engine
                 .reset_component(&scene, 0)
@@ -2725,6 +2730,7 @@ mod tests {
         let key = worker.advance(1, 0).unwrap();
         worker
             .try_request(Command::ResetComponent {
+                meshes: Default::default(),
                 key,
                 scene: Arc::new(scene.clone()),
                 sounds: Sounds::new(),
@@ -2851,6 +2857,7 @@ mod tests {
                         Err("Destination is missing.".into())
                     } else {
                         Ok(StartTarget {
+                            meshes: Default::default(),
                             runtime: target,
                             sounds: Default::default(),
                             clips: Default::default(),
@@ -3966,6 +3973,7 @@ mod tests {
         let key = worker.advance(1, 0).unwrap();
         worker
             .try_request(Command::ResetComponent {
+                meshes: Default::default(),
                 key,
                 scene: Arc::new(scene.clone()),
                 sounds: Default::default(),

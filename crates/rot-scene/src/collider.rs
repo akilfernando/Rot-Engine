@@ -1,4 +1,4 @@
-//! Scene-owned primitive collider data and dependency-neutral world resolution.
+//! Scene-owned collider data and dependency-neutral world resolution.
 
 use glam::{DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -14,7 +14,7 @@ pub enum ColliderRole {
     Sensor,
 }
 
-/// Local primitive dimensions, before the owning object's positive scale.
+/// Local shape and dimensions, before the owning object's positive scale.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ColliderShape {
@@ -25,6 +25,17 @@ pub enum ColliderShape {
     Box {
         #[serde(deserialize_with = "deserialize_half_extents")]
         half_extents: [f32; 3],
+    },
+    Capsule {
+        #[serde(deserialize_with = "deserialize_dimension")]
+        radius: f32,
+        /// Full tip-to-tip height along local Y.
+        #[serde(deserialize_with = "deserialize_capsule_height")]
+        height: f32,
+    },
+    Mesh {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        convex: bool,
     },
 }
 
@@ -41,6 +52,15 @@ impl ColliderShape {
         let valid = match self {
             Self::Sphere { radius } => valid_dimension(*radius),
             Self::Box { half_extents } => half_extents.iter().all(|value| valid_dimension(*value)),
+            Self::Capsule { radius, height } => {
+                if valid_dimension(*radius) && (2.0 * radius..=2000.0).contains(height) {
+                    return Ok(());
+                }
+                return Err(SceneError::Invalid(
+                    "capsule radius must be finite in 0.001..=1000 and height in twice the radius..=2000".into(),
+                ));
+            }
+            Self::Mesh { .. } => true,
         };
         if valid {
             Ok(())
@@ -120,12 +140,28 @@ impl Collider {
             ColliderShape::Box { half_extents } => ResolvedShape::Box {
                 half_extents: (scale * DVec3::from_array(half_extents.map(f64::from))).to_array(),
             },
+            ColliderShape::Capsule { radius, height } => {
+                let radius = f64::from(radius) * scale.x.max(scale.z);
+                ResolvedShape::Capsule {
+                    radius,
+                    half_height: (f64::from(height) * scale.y * 0.5 - radius).max(0.0),
+                }
+            }
+            ColliderShape::Mesh { convex } => ResolvedShape::Mesh {
+                convex,
+                scale: scale.to_array(),
+            },
         };
         let dimensions_finite = match shape {
             ResolvedShape::Sphere { radius } => radius.is_finite(),
             ResolvedShape::Box { half_extents } => {
                 half_extents.iter().all(|value| value.is_finite())
             }
+            ResolvedShape::Capsule {
+                radius,
+                half_height,
+            } => radius.is_finite() && half_height.is_finite(),
+            ResolvedShape::Mesh { scale, .. } => scale.iter().all(|value| value.is_finite()),
         };
         if !center.is_finite() || !rotation.is_finite() || !dimensions_finite {
             return Err(SceneError::Invalid(
@@ -155,6 +191,41 @@ pub struct ResolvedCollider {
 pub enum ResolvedShape {
     Sphere { radius: f64 },
     Box { half_extents: [f64; 3] },
+    Capsule { radius: f64, half_height: f64 },
+    Mesh { convex: bool, scale: [f64; 3] },
+}
+
+pub const DEFAULT_COLLIDER_FRICTION: f32 = 0.5;
+
+pub(crate) fn default_collider_friction() -> f32 {
+    DEFAULT_COLLIDER_FRICTION
+}
+
+pub(crate) fn is_default_collider_friction(value: &f32) -> bool {
+    *value == DEFAULT_COLLIDER_FRICTION
+}
+
+pub(crate) fn validate_collider_material(friction: f32, bounciness: f32) -> Result<(), SceneError> {
+    if (0.0..=1.0).contains(&friction) && (0.0..=1.0).contains(&bounciness) {
+        Ok(())
+    } else {
+        Err(SceneError::Invalid(
+            "collider friction and bounciness must be finite in 0..=1".into(),
+        ))
+    }
+}
+
+pub(crate) fn deserialize_collider_coefficient<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<f32, D::Error> {
+    let value = f64::deserialize(deserializer)?;
+    if (0.0..=1.0).contains(&value) {
+        Ok(value as f32)
+    } else {
+        Err(serde::de::Error::custom(
+            "collider material must be finite in 0..=1",
+        ))
+    }
 }
 
 fn valid_dimension(value: f32) -> bool {
@@ -168,6 +239,17 @@ fn deserialize_dimension<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f
     } else {
         Err(serde::de::Error::custom(
             "collider dimension must be finite in 0.001..=1000",
+        ))
+    }
+}
+
+fn deserialize_capsule_height<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    let value = f64::deserialize(deserializer)?;
+    if (0.002..=2000.0).contains(&value) {
+        Ok(value as f32)
+    } else {
+        Err(serde::de::Error::custom(
+            "capsule height must be finite in 0.002..=2000",
         ))
     }
 }

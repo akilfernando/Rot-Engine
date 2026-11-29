@@ -166,6 +166,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             (Component::Light { .. }, Component::Light { .. })
             | (Component::MeshRenderer { .. }, Component::MeshRenderer { .. })
             | (Component::Camera { .. }, Component::Camera { .. })
+            | (Component::Collider { .. }, Component::Collider { .. })
             | (Component::RigidBody { .. }, Component::RigidBody { .. })
             | (Component::Joint { .. }, Component::Joint { .. })
             | (Component::CharacterController { .. }, Component::CharacterController { .. })
@@ -293,6 +294,7 @@ pub(super) fn show(
                         | Component::Camera { .. }
                         | Component::Animator { .. }
                         | Component::Script { .. }
+                        | Component::Collider { .. }
                         | Component::RigidBody { .. }
                         | Component::Joint { .. }
                         | Component::CharacterController { .. }
@@ -311,6 +313,7 @@ pub(super) fn show(
                             Component::Light { .. }
                                 | Component::MeshRenderer { .. }
                                 | Component::Camera { .. }
+                                | Component::Collider { .. }
                                 | Component::RigidBody { .. }
                                 | Component::Joint { .. }
                                 | Component::CharacterController { .. }
@@ -323,6 +326,9 @@ pub(super) fn show(
                             );
                         }
                         match &mut component.kind {
+                            Component::Collider { friction, bounciness, .. } => {
+                                component_inspector::collider_material_fields(ui, friction, bounciness);
+                            }
                             Component::Light {
                                 color,
                                 intensity,
@@ -625,7 +631,6 @@ pub(super) fn show(
                                     .map_or(&[][..], |scene| &scene.objects);
                                 component_inspector::skin_fields(ui, joints, scene_objects);
                             }
-                            _ => {}
                         }
                     });
                 if *component != before_comp {

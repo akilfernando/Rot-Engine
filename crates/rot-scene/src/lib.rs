@@ -54,9 +54,14 @@ pub use player_view::{PlayerAnchor, PlayerView, ResolvedPlayerView};
 use rot_support::strict_json;
 mod surface;
 pub use authoring::*;
-pub use collider::{Collider, ColliderRole, ColliderShape, ResolvedCollider, ResolvedShape};
+mod primitives;
+pub use collider::{
+    Collider, ColliderRole, ColliderShape, ResolvedCollider, ResolvedShape,
+    DEFAULT_COLLIDER_FRICTION,
+};
 pub use lighting::*;
 pub use lighting_authoring::LightingEdit;
+pub use primitives::{builtin_cube, builtin_mesh};
 pub use surface::{
     AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
     FogMode, MaterialResponse, PostProcess, Sky, SsaoSettings, Tonemapper,

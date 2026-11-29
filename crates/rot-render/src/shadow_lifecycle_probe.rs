@@ -91,7 +91,7 @@ impl Probe {
             zero_uv,
             default_skin,
             builtins: BuiltinMeshes {
-                cube: GpuMesh::new(device, None, &primitives::cube()),
+                cube: GpuMesh::new(device, None, primitives::builtin_cube()),
                 sphere: GpuMesh::new(device, None, builtin_mesh(rot_scene::Primitive::Sphere)),
                 capsule: GpuMesh::new(device, None, builtin_mesh(rot_scene::Primitive::Capsule)),
                 cylinder: GpuMesh::new(device, None, builtin_mesh(rot_scene::Primitive::Cylinder)),

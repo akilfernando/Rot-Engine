@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 glam = "0.30"
+rot-assets = { path = "../rot-assets" }
 rot-scene = { path = "../rot-scene" }
 mlua = { version = "=0.12.2", path = "../../third_party/mlua", features = ["lua54", "vendored"] }
 rapier3d-f64 = "0.36.1"

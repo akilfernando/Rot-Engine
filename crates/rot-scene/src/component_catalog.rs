@@ -15,7 +15,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "script",
     "skin",
 ];
-pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere"];
+pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
 
 fn required(kind: &str, range: &str) -> Value {
     json!({"kind": kind, "required": true, "range": range})
@@ -42,7 +42,9 @@ pub fn catalog() -> Value {
         "collider": {
             "role": required("enum", "blocker or sensor"),
             "offset": required("vec3", coordinates),
-            "shape": required("object", "{type:box, half_extents:[x,y,z]} or {type:sphere, radius:r}; dimensions 0.001..1000")
+            "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull."),
+            "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1"),
+            "bounciness": optional("number", 0, "0..1")
         },
         "camera": {
             "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°.")
@@ -181,7 +183,12 @@ mod tests {
             Component::Collider {
                 role: ColliderRole::Sensor,
                 offset: [1.; 3],
-                shape: ColliderShape::Sphere { radius: 1. },
+                shape: ColliderShape::Capsule {
+                    radius: 1.,
+                    height: 3.,
+                },
+                friction: 0.15,
+                bounciness: 0.8,
             },
             Component::Joint {
                 kind: JointKind::Hinge,
@@ -242,10 +249,17 @@ mod tests {
             half_extents: [1.; 3],
         };
         let sphere_shape = ColliderShape::Sphere { radius: 1. };
-        let shape_names = [box_shape, sphere_shape].map(|shape| {
+        let capsule = ColliderShape::Capsule {
+            radius: 1.,
+            height: 3.,
+        };
+        let mesh = ColliderShape::Mesh { convex: true };
+        let shape_names = [box_shape, sphere_shape, capsule, mesh].map(|shape| {
             let name = match shape {
                 ColliderShape::Box { .. } => "box",
                 ColliderShape::Sphere { .. } => "sphere",
+                ColliderShape::Capsule { .. } => "capsule",
+                ColliderShape::Mesh { .. } => "mesh",
             };
             assert_eq!(serde_json::to_value(shape).unwrap()["type"], name);
             name

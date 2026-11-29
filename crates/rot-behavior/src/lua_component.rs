@@ -511,12 +511,16 @@ fn build_host_table(
                 let probe = probe.borrow::<ObjectHandle>()?;
                 let sensor = sensor.borrow::<ObjectHandle>()?;
                 let binding_id = snapshot.active_binding_id();
+                let mesh_sensor = sensor
+                    .index_in(&snapshot)
+                    .and_then(|owner| snapshot.physics.as_ref()?.borrow().mesh_sensor(owner));
                 snapshot.queries.overlap_lua(
                     lua,
                     binding_id,
                     probe.query_id(&snapshot)?,
                     position,
                     sensor.query_id(&snapshot)?,
+                    mesh_sensor,
                 )
             },
         )?,
@@ -3950,6 +3954,7 @@ impl Module {
         kind: ContactEventKind,
         transform: &Transform,
         other_object_id: &str,
+        contact: Option<super::physics::ContactDetails>,
         attempted_tick: u64,
     ) -> Result<Option<Transform>, Diagnostic> {
         let callback = match kind {
@@ -3972,7 +3977,28 @@ impl Module {
                     id: other_object_id.to_owned(),
                 })?
             };
-            callback.call::<()>((tr.clone(), &self.props, other_handle, &self.host))?;
+            if kind == ContactEventKind::CollisionEnter {
+                let details = contact
+                    .map(|contact| -> mlua::Result<Table> {
+                        let details = engine.lua.create_table_with_capacity(0, 3)?;
+                        details
+                            .raw_set("point", engine.lua.create_sequence_from(contact.point)?)?;
+                        details
+                            .raw_set("normal", engine.lua.create_sequence_from(contact.normal)?)?;
+                        details.raw_set("impulse", contact.impulse)?;
+                        Ok(details)
+                    })
+                    .transpose()?;
+                callback.call::<()>((
+                    tr.clone(),
+                    &self.props,
+                    other_handle,
+                    &self.host,
+                    details,
+                ))?;
+            } else {
+                callback.call::<()>((tr.clone(), &self.props, other_handle, &self.host))?;
+            }
             Ok(tr)
         };
         let output =
