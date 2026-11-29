@@ -15,6 +15,9 @@ mod instancing;
 mod khronos_probe;
 mod lighting_gpu;
 mod material_gpu;
+#[cfg(test)]
+mod particle_probe;
+mod particles;
 mod post_gpu;
 mod primitives;
 pub use primitives::{builtin_cube, builtin_mesh};
@@ -1207,6 +1210,7 @@ struct DrawScene<'a> {
     matrices: Option<&'a [Mat4]>,
     skin_matrices: &'a [Mat4],
     skin_ranges: &'a [(u32, u32)],
+    particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
     unpickable: Option<&'a BTreeSet<String>>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
 }
@@ -1219,6 +1223,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             matrices: None,
             skin_matrices: &[],
             skin_ranges: &[],
+            particles: None,
             unpickable: None,
             transform_camera: None,
         }
@@ -2118,6 +2123,7 @@ pub fn render_viewport_draw_frame(
             matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
             skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
             skin_ranges: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_ranges),
+            particles: frame.particles(),
             transform_camera: surface.transform_camera.or(frame.transform_camera()),
             ..frame.scene().into()
         },
@@ -2478,7 +2484,12 @@ fn render_draw_scene(
                 _ => None,
             })
     };
-    let (groups, culled_objects, triangles) = build_draw_groups(
+    let PreparedDraws {
+        groups,
+        particles,
+        culled_objects,
+        triangles,
+    } = build_draw_groups(
         &draw,
         scene,
         meshes,
@@ -2496,6 +2507,7 @@ fn render_draw_scene(
     let show_editor_grid = navigation.show_editor_grid && !navigation.player_view;
     let receipt = if allow_solid_sdr
         && scene.objects.is_empty()
+        && particles.is_none()
         && scene.display.is_legacy()
         && scene.sky.is_none()
         && !show_editor_grid
@@ -2515,6 +2527,7 @@ fn render_draw_scene(
             SceneCallback {
                 receipt: receipt.clone(),
                 groups,
+                particles,
                 skin_matrices: draw.skin_matrices.to_vec(),
                 camera: view_projection.to_cols_array(),
                 inv_camera,
@@ -2600,6 +2613,20 @@ fn render_draw_scene(
     }
 }
 
+struct PreparedDraws {
+    groups: Vec<DrawGroup>,
+    particles: Option<ParticleDraws>,
+    culled_objects: usize,
+    triangles: u64,
+}
+
+struct ParticleDraws {
+    snapshot: Arc<rot_scene::particles::ParticleFrame>,
+    draws: Vec<particles::Draw>,
+    // Mesh draws are coalesced only when adjacent in this order.
+    transparent: Vec<particles::TransparentDraw>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_draw_groups(
     draw: &DrawScene<'_>,
@@ -2611,7 +2638,7 @@ fn build_draw_groups(
     view_projection: Mat4,
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
-) -> (Vec<DrawGroup>, usize, u64) {
+) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
     let mut mesh_bounds: BTreeMap<&str, Option<(Vec3, Vec3)>> = BTreeMap::new();
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
@@ -2622,6 +2649,13 @@ fn build_draw_groups(
     let mut triangles = 0u64;
     let eye_vec = Vec3::from_slice(&camera_eye_mode[..3]);
     let is_perspective = camera_eye_mode[3] > 0.5;
+    let transparent_depth = |world_pos: Vec3| {
+        if is_perspective {
+            (world_pos - eye_vec).length_squared()
+        } else {
+            -world_pos.dot(eye_vec)
+        }
+    };
     let make_instance = |object: &Object,
                          matrix: Mat4,
                          skin_range: (u32, u32),
@@ -2846,11 +2880,7 @@ fn build_draw_groups(
         );
         if alpha_mode == rot_scene::AlphaMode::Blend {
             let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
-            let depth = if is_perspective {
-                (world_pos - eye_vec).length_squared()
-            } else {
-                -world_pos.dot(eye_vec)
-            };
+            let depth = transparent_depth(world_pos);
             blended.push((
                 depth,
                 order_idx,
@@ -2889,16 +2919,30 @@ fn build_draw_groups(
             group
         })
         .collect();
+    use particles::TransparentDraw;
+    let particle_draws =
+        particles::draws(draw.particles.map(Arc::as_ref), textures, transparent_depth);
+    let mut transparent = Vec::new();
+    let mut particle_cursor = particle_draws.iter().enumerate().peekable();
     if !blended.is_empty() {
         blended.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        for (_, _, key, primitive, binding, double_sided, mesh, instance) in blended {
-            let same_last = groups.last().is_some_and(|last| {
-                last.alpha_mode == rot_scene::AlphaMode::Blend
-                    && last.key.as_deref() == key
-                    && last.primitive == primitive
-                    && last.double_sided == double_sided
-                    && last.binding.as_borrowed() == binding
-            });
+        for (depth, _, key, primitive, binding, double_sided, mesh, instance) in blended {
+            // Mesh Hierarchy order and particle snapshot order both remain stable at ties.
+            while particle_cursor
+                .peek()
+                .is_some_and(|(_, draw)| draw.depth.total_cmp(&depth).is_gt())
+            {
+                let (index, _) = particle_cursor.next().expect("peeked particle draw");
+                transparent.push(TransparentDraw::Particles(index));
+            }
+            let same_last = !matches!(transparent.last(), Some(TransparentDraw::Particles(_)))
+                && groups.last().is_some_and(|last| {
+                    last.alpha_mode == rot_scene::AlphaMode::Blend
+                        && last.key.as_deref() == key
+                        && last.primitive == primitive
+                        && last.double_sided == double_sided
+                        && last.binding.as_borrowed() == binding
+                });
             if same_last {
                 let last = groups.last_mut().expect("checked");
                 last.instances.push(instance);
@@ -2918,11 +2962,29 @@ fn build_draw_groups(
                 group.range = offset..offset + 1;
                 group.visible_range = group.range.clone();
                 offset += 1;
+                if !particle_draws.is_empty() {
+                    transparent.push(TransparentDraw::Mesh(groups.len()));
+                }
                 groups.push(group);
             }
         }
     }
-    (groups, culled_objects, triangles)
+    transparent.extend(particle_cursor.map(|(index, _)| TransparentDraw::Particles(index)));
+    triangles += particle_draws
+        .iter()
+        .map(|draw| u64::from(draw.range.end - draw.range.start) * 2)
+        .sum::<u64>();
+    let particles = (!particle_draws.is_empty()).then(|| ParticleDraws {
+        snapshot: Arc::clone(draw.particles.expect("particle draws require a snapshot")),
+        draws: particle_draws,
+        transparent,
+    });
+    PreparedDraws {
+        groups,
+        particles,
+        culled_objects,
+        triangles,
+    }
 }
 
 // Built-in primitives resolve to shared engine geometry. The cube stays None so
@@ -3521,6 +3583,7 @@ struct Resources {
     lighting: LightingGpu,
     shadows: shadow_gpu::ShadowGpu,
     post: post_gpu::PostGpu,
+    particles: Option<particles::ParticleGpu>,
     builtin_appearance: bool,
     instances: wgpu::Buffer,
     instance_uploads: instancing::InstanceUploadTracker,
@@ -3799,6 +3862,7 @@ impl Resources {
             lighting,
             shadows,
             post,
+            particles: None,
             builtin_appearance: true,
             instances,
             instance_uploads: instancing::InstanceUploadTracker::default(),
@@ -4697,6 +4761,7 @@ impl DrawGroup {
 struct SceneCallback {
     receipt: FrameReceipt,
     groups: Vec<DrawGroup>,
+    particles: Option<ParticleDraws>,
     skin_matrices: Vec<Mat4>,
     camera: [f32; 16],
     inv_camera: [f32; 16],
@@ -4744,9 +4809,14 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         // The unique frame claim precedes maintenance: a duplicate callback
         // cannot treat an extra layout pass as a queue-submission boundary.
         let maintenance_failed = r.arm_assets(queue, &self.context).is_err();
-        let material_plan = r
-            .materials
-            .plan(device, self.groups.iter().map(DrawGroup::material_inputs));
+        let material_plan = r.materials.plan(
+            device,
+            self.groups.iter().map(DrawGroup::material_inputs).chain(
+                self.particles.iter().flat_map(|particles| {
+                    particles.draws.iter().map(particles::Draw::material_inputs)
+                }),
+            ),
+        );
         let mesh_plan = r.assets.plan_mesh(&r.meshes, &self.groups);
         let assets_changed = material_plan.changed(&r.materials) || mesh_plan.changed(&r.meshes);
         let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { .. });
@@ -4973,6 +5043,24 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 (self.inv_camera, self.camera_eye_mode),
             );
         }
+        let particles_ready = self.particles.as_ref().is_some_and(|particles| {
+            r.particles
+                .get_or_insert_with(|| {
+                    particles::ParticleGpu::new(device, &r.materials.layout, &r.lighting.layout)
+                })
+                .prepare(
+                    device,
+                    queue,
+                    &particles.snapshot,
+                    &particles.draws,
+                    particles::Camera::from_view(
+                        Mat4::from_cols_array(&self.camera_view),
+                        self.camera,
+                        self.camera_eye_mode,
+                    ),
+                    (format, samples),
+                )
+        });
         let grid = self.show_editor_grid.then(|| {
             let slot = if applied_hdr {
                 r.editor_grid_hdr.entry(samples).or_insert_with(|| {
@@ -5111,14 +5199,45 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 pass.set_bind_group(0, &r.camera_bind, &[]);
                 pass.draw(0..editor_grid::VERTICES, 0..1);
             }
-            if self
+            let bind_mesh = |pass: &mut wgpu::RenderPass<'_>| {
+                pass.set_bind_group(0, &r.camera_bind, &[]);
+                pass.set_bind_group(2, &r.lighting.bind, &[]);
+                pass.set_bind_group(3, r.shadows.bind(), &[]);
+            };
+            if let Some(particles) = &self.particles {
+                use particles::TransparentDraw;
+                let mut mesh_bound = false;
+                for draw in &particles.transparent {
+                    match *draw {
+                        TransparentDraw::Mesh(index) => {
+                            if !mesh_bound {
+                                bind_mesh(&mut pass);
+                                mesh_bound = true;
+                            }
+                            draw_group(&mut pass, &self.groups[index]);
+                        }
+                        TransparentDraw::Particles(index) if particles_ready => {
+                            r.particles
+                                .as_ref()
+                                .expect("prepared particle pipeline")
+                                .draw(
+                                    &mut pass,
+                                    &particles.draws[index],
+                                    &r.materials,
+                                    &r.lighting.bind,
+                                    (format, samples),
+                                );
+                            mesh_bound = false;
+                        }
+                        TransparentDraw::Particles(_) => {}
+                    }
+                }
+            } else if self
                 .groups
                 .iter()
                 .any(|g| g.alpha_mode == rot_scene::AlphaMode::Blend)
             {
-                pass.set_bind_group(0, &r.camera_bind, &[]);
-                pass.set_bind_group(2, &r.lighting.bind, &[]);
-                pass.set_bind_group(3, r.shadows.bind(), &[]);
+                bind_mesh(&mut pass);
                 for group in self
                     .groups
                     .iter()
@@ -5293,7 +5412,12 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             .iter()
             .filter(|group| !group.visible_range.is_empty())
             .count()
-            + usize::from(self.show_editor_grid);
+            + usize::from(self.show_editor_grid)
+            + self
+                .particles
+                .as_ref()
+                .filter(|_| particles_ready)
+                .map_or(0, |particles| particles.draws.len());
         metrics.objects = self
             .groups
             .iter()
@@ -5649,7 +5773,12 @@ mod tests {
         camera.set_preset(ViewPreset::Front);
         let (view, projection, _) = camera.matrices(16. / 9.);
         let draw = DrawScene::from(&scene);
-        let (no_shadow_groups, culled_no_shadow, triangles) = build_draw_groups(
+        let PreparedDraws {
+            groups: no_shadow_groups,
+            culled_objects: culled_no_shadow,
+            triangles,
+            ..
+        } = build_draw_groups(
             &draw,
             &scene,
             &BTreeMap::new(),
@@ -5667,7 +5796,12 @@ mod tests {
         assert_eq!(no_shadow_groups[0].range, 0..1);
         assert_eq!(no_shadow_groups[0].visible_range, 0..1);
 
-        let (shadow_groups, culled_shadow, triangles_shadow) = build_draw_groups(
+        let PreparedDraws {
+            groups: shadow_groups,
+            culled_objects: culled_shadow,
+            triangles: triangles_shadow,
+            ..
+        } = build_draw_groups(
             &draw,
             &scene,
             &BTreeMap::new(),

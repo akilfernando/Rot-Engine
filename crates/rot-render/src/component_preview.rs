@@ -37,6 +37,7 @@ pub struct ComponentPreview {
     scene: Arc<Scene>,
     matrices: Vec<Mat4>,
     skin: Option<Box<PreviewSkin>>,
+    particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
@@ -86,6 +87,11 @@ impl ComponentPreview {
         scene.sky = sky;
         scene.fog = fog;
         scene.post_process = post_process;
+    }
+
+    /// Replace the transient Scene-view particle draw snapshot.
+    pub fn set_particles(&mut self, particles: Option<Arc<rot_scene::particles::ParticleFrame>>) {
+        self.particles = particles;
     }
 
     pub fn draw_matrices(&self) -> &[Mat4] {
@@ -268,6 +274,7 @@ impl ComponentPreview {
         DrawScene {
             scene: &self.scene,
             prepared: None,
+            particles: self.particles.as_ref(),
             matrices: Some(&self.matrices),
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
             skin_ranges: self.skin.as_deref().map_or(&[][..], |s| &s.skin_ranges),
@@ -658,6 +665,7 @@ pub fn project_editor_with_world(
             scene: Arc::new(scene),
             matrices,
             skin,
+            particles: None,
             unpickable,
             light_budget_exceeded,
             transform_camera,
@@ -990,6 +998,7 @@ mod tests {
         let draw = DrawScene {
             scene: preview.scene(),
             prepared: None,
+            particles: None,
             matrices: Some(&preview.matrices),
             skin_matrices: &[],
             skin_ranges: &[],

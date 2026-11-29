@@ -115,6 +115,7 @@ fn shading_debug_views_gpu_probe() {
             .run_pass(egui::RawInput::default(), |_| {})
             .drop_without_applying_deltas();
         let cb = SceneCallback {
+            particles: None,
             background: Some(BackgroundColor::new([0.0, 0.0, 0.0]).unwrap()),
             skin_matrices: Vec::new(),
             sky: None,

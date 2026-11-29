@@ -548,6 +548,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         response: [0.; 4],
     };
     let first = SceneCallback {
+        particles: None,
         background: None,
         skin_matrices: Vec::new(),
         sky: None,
@@ -592,6 +593,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         prepared: AtomicBool::new(false),
     };
     let second = SceneCallback {
+        particles: None,
         background: None,
         skin_matrices: Vec::new(),
         sky: None,
@@ -1010,6 +1012,7 @@ fn verify_asset_submission_backpressure(
             }],
         });
         SceneCallback {
+            particles: None,
             background: None,
             skin_matrices: Vec::new(),
             sky: None,

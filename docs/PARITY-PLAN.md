@@ -294,7 +294,7 @@ engines.
 | 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Paired medians (p50/p95) before and after `P4-12b`: logic 1.577/1.656 to 1.565/1.642 ms, transform writes 1.796/1.891 to 1.765/1.873 ms (2026-11-29) |
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
 | 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
-| 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |
+| 100,000 live particles | 2 ms CPU, 1 ms GPU | Release p50/p95 CPU step and extraction 1.125/1.346 ms. Offscreen Vulkan GPU scene pass 0.160/0.160 ms across three runs, 1080p at 1× MSAA on RTX 4060 Laptop GPU, one system with two-pixel billboards (`P4-10b`) |
 | 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
 
 How to stay inside them:

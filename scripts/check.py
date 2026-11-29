@@ -189,6 +189,7 @@ GPU_PROBES = (
     "phase3b_interior_exit_gate_probe",
     "shader_rejection_preserves_renderable_pipeline",
     "gpu_skinning_probe",
+    "particle_billboard_probe",
     "sun_shadow_gpu_retirement_lifecycle_probe",
     "sun_shadow_depth_readback_probe",
 )

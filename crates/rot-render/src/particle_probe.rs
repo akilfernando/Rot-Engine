@@ -1,0 +1,445 @@
+//! Offscreen checks through the runtime viewport, shared scene pass and composite.
+use super::*;
+use rot_scene::{
+    component_scene::{CameraClip, TransformCameraPose, TransformProjection},
+    particles::{DrawParticle, DrawParticleSystem, ParticleBlend, ParticleFrame},
+    BackgroundColor, SceneDrawFrame,
+};
+use std::time::Duration;
+
+struct Harness {
+    render: egui_wgpu::RenderState,
+    metrics: MetricsHandle,
+    context: egui::Context,
+    size: [u32; 2],
+    target: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl Harness {
+    fn new(size: [u32; 2], requested_samples: u32) -> Self {
+        let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+        setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
+        configure_setup(&mut setup);
+        let instance = wgpu::Instance::new(setup.instance_descriptor);
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
+                .unwrap();
+        let mut renderer = egui_wgpu::Renderer::new(&device, COLOR, Default::default());
+        let samples = supported_samples(&adapter, &device, requested_samples);
+        let mut resources = Resources::new(&device, &queue, COLOR, samples);
+        if let Some(samples) = supported_hdr_samples(&adapter, &device, requested_samples) {
+            resources.enable_hdr(&device, samples);
+        }
+        let metrics = Arc::clone(&resources.metrics);
+        renderer.callback_resources.insert(resources);
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Particle probe composite"),
+            size: extent(size),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOR,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        Self {
+            render: egui_wgpu::RenderState {
+                adapter,
+                available_adapters: Vec::new(),
+                instance,
+                device,
+                queue,
+                target_format: COLOR,
+                renderer: Arc::new(egui::mutex::RwLock::new(renderer)),
+            },
+            metrics,
+            context: egui::Context::default(),
+            size,
+            target,
+            view,
+        }
+    }
+
+    fn draw(
+        &self,
+        frame: &SceneDrawFrame,
+        textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+        read_pixels: bool,
+    ) -> Vec<u8> {
+        let Self {
+            render,
+            context,
+            size,
+            ..
+        } = self;
+        let device = &render.device;
+        let queue = &render.queue;
+        let rect =
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
+        maintain_assets(render, context).unwrap();
+        let mut navigation = NavigationOptions {
+            show_controls: false,
+            player_view: true,
+            shading_mode: if frame.scene().objects.is_empty() {
+                ShadingMode::Lit
+            } else {
+                ShadingMode::Unlit
+            },
+            ..Default::default()
+        };
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                    surface.allow_solid_sdr();
+                    surface.set_transform_camera(Some(TransformCameraPose {
+                        eye: [0.0, 0.0, 5.0],
+                        forward: [0.0, 0.0, -1.0],
+                        up: [0.0, 1.0, 0.0],
+                        projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+                        aspect_ratio: None,
+                        clip: Some(CameraClip {
+                            near: 0.1,
+                            far: Some(100.0),
+                        }),
+                    }));
+                    render_viewport_draw_frame(
+                        ui,
+                        frame,
+                        &[],
+                        &BTreeMap::new(),
+                        textures,
+                        &mut navigation,
+                        surface,
+                    );
+                });
+            },
+        );
+        let jobs = context.tessellate(output.shapes, output.pixels_per_point);
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: *size,
+            pixels_per_point: output.pixels_per_point,
+        };
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut renderer = render.renderer.write();
+        for (id, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                renderer.update_texture(device, queue, *id, delta);
+            }
+        }
+        let extra = renderer.update_buffers(device, queue, &mut encoder, &jobs, &screen);
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Particle probe composite"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                })
+                .forget_lifetime();
+            renderer.render(&mut pass, &jobs, &screen);
+        }
+        for id in &output.textures_delta.free {
+            renderer.free_texture(id);
+        }
+        output.textures_delta.clear();
+        drop(renderer);
+
+        let row_bytes = size[0] * 4;
+        let padded = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let read = read_pixels.then(|| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Particle probe pixels"),
+                size: u64::from(padded) * u64::from(size[1]),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                self.target.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded),
+                        rows_per_image: Some(size[1]),
+                    },
+                },
+                extent(*size),
+            );
+            buffer
+        });
+        let submission = queue.submit(extra.into_iter().chain([encoder.finish()]));
+        let receiver = read.as_ref().map(|buffer| {
+            let (send, recv) = std::sync::mpsc::channel();
+            buffer
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |result| {
+                    send.send(result).unwrap()
+                });
+            recv
+        });
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(Duration::from_secs(15)),
+            })
+            .unwrap();
+        let (Some(buffer), Some(receiver)) = (read, receiver) else {
+            return Vec::new();
+        };
+        receiver.recv().unwrap().unwrap();
+        let mapped = buffer.slice(..).get_mapped_range().unwrap();
+        mapped
+            .chunks_exact(padded as usize)
+            .flat_map(|row| row[..row_bytes as usize].iter().copied())
+            .collect()
+    }
+
+    fn pixel(&self, image: &[u8], x: f32, y: f32) -> [i32; 3] {
+        let [width, height] = self.size;
+        let x = (width as f32 * 0.5 + height as f32 * x / 3.0) as usize;
+        let y = (height as f32 * (0.5 - y / 3.0)) as usize;
+        let index = (y * width as usize + x) * 4;
+        std::array::from_fn(|channel| i32::from(image[index + channel]))
+    }
+}
+
+fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
+    wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    }
+}
+
+fn single(
+    frame: &mut ParticleFrame,
+    position: [f32; 3],
+    color: [f32; 4],
+    blend: ParticleBlend,
+    texture: Option<&str>,
+) {
+    frame.systems.push(DrawParticleSystem {
+        start: frame.particles.len(),
+        count: 1,
+        center: position,
+        texture: texture.map(Arc::from),
+        blend,
+    });
+    frame.particles.push(DrawParticle {
+        position,
+        size: 0.72,
+        color,
+    });
+}
+
+fn billboard_scene(hdr: bool) -> Scene {
+    let mut scene = Scene::empty("particle-probe");
+    scene.background = Some(BackgroundColor::new([0.0, 0.25, 0.0]).unwrap());
+    if hdr {
+        scene.display = rot_scene::DisplayProfile::SurfaceHdr {
+            exposure_stops: 0.0,
+        };
+        scene.post_process = Some(rot_scene::PostProcess {
+            anti_aliasing: rot_scene::AntiAliasing::Msaa4x,
+            ..Default::default()
+        });
+    }
+    scene.materials.insert(
+        "glass".into(),
+        rot_scene::OpaqueMaterial {
+            alpha_mode: rot_scene::AlphaMode::Blend,
+            opacity: 0.5,
+            ..Default::default()
+        },
+    );
+    for (id, z) in [("far", -1.0), ("near", 1.0)] {
+        let mut mesh = Object::cube(id, None);
+        mesh.transform.translation = [0.0, 0.65, z];
+        mesh.transform.scale = [0.7, 0.7, 0.12];
+        mesh.color = [0.0, 1.0, 0.0, 1.0];
+        mesh.material = Some("glass".into());
+        scene.objects.push(mesh);
+    }
+    let mut cover = Object::cube("cover", None);
+    cover.transform.translation = [0.0, -0.65, 1.4];
+    cover.transform.scale = [0.7, 0.7, 0.12];
+    cover.color = [0.0, 0.0, 1.0, 1.0];
+    scene.objects.push(cover);
+    scene
+}
+
+fn comparison_particles(z: f32, occluded: bool) -> Arc<ParticleFrame> {
+    let mut frame = ParticleFrame::default();
+    let red = [1.0, 0.0, 0.0, 0.5];
+    single(
+        &mut frame,
+        [-1.25, 0.65, 0.0],
+        red,
+        ParticleBlend::Alpha,
+        None,
+    );
+    single(
+        &mut frame,
+        [1.25, 0.65, 0.0],
+        red,
+        ParticleBlend::Additive,
+        None,
+    );
+    single(&mut frame, [0.0, 0.65, z], red, ParticleBlend::Alpha, None);
+    if occluded {
+        single(
+            &mut frame,
+            [0.0, -0.65, 0.0],
+            [1.0, 0.0, 1.0, 1.0],
+            ParticleBlend::Additive,
+            None,
+        );
+    }
+    single(
+        &mut frame,
+        [1.25, -0.65, 0.0],
+        [1.0; 4],
+        ParticleBlend::Alpha,
+        Some("cyan"),
+    );
+    Arc::new(frame)
+}
+
+#[test]
+#[ignore = "offscreen Vulkan billboard and transparent ordering readback"]
+fn particle_billboard_probe() {
+    let texture = Arc::new(rot_assets::Texture {
+        role: rot_assets::TextureRole::BaseColor,
+        width: 1,
+        height: 1,
+        mips: vec![rot_assets::TextureMip {
+            width: 1,
+            height: 1,
+            bytes: vec![0, 255, 255, 128],
+        }],
+    });
+    let textures = [("cyan".into(), texture)].into();
+    for (samples, hdr) in [(1, false), (4, true)] {
+        let harness = Harness::new([256, 192], samples);
+        let mut frame = SceneDrawFrame::new(billboard_scene(hdr), None);
+        frame.set_particles(Some(comparison_particles(0.0, true)));
+        let mixed = harness.draw(&frame, &textures, true);
+        assert_eq!(
+            harness.metrics.lock().unwrap().draw_calls,
+            8,
+            "opaque mesh, two separated blended meshes, and five particle systems"
+        );
+        let alpha = harness.pixel(&mixed, -1.25, 0.65);
+        let additive = harness.pixel(&mixed, 1.25, 0.65);
+        let interleaved = harness.pixel(&mixed, 0.0, 0.65);
+        let cyan = harness.pixel(&mixed, 1.25, -0.65);
+        assert!(
+            alpha[0] > 80 && additive[0] > 80 && additive[1] - alpha[1] > 15,
+            "alpha {alpha:?}, additive {additive:?}"
+        );
+        assert!(
+            cyan[0] < 12 && cyan[2] > 80 && cyan[1] > cyan[2],
+            "cyan asset and alpha {cyan:?}"
+        );
+
+        frame.set_particles(Some(comparison_particles(-1.8, false)));
+        let behind = harness.draw(&frame, &textures, true);
+        frame.set_particles(Some(comparison_particles(1.8, false)));
+        let front = harness.draw(&frame, &textures, true);
+        let red_behind = harness.pixel(&behind, 0.0, 0.65)[0];
+        let red_front = harness.pixel(&front, 0.0, 0.65)[0];
+        assert!(
+            red_behind + 12 < interleaved[0] && interleaved[0] + 12 < red_front,
+            "blended mesh / particle / blended mesh: {red_behind}, {interleaved:?}, {red_front}"
+        );
+        assert_eq!(
+            harness.pixel(&mixed, 0.0, -0.65),
+            harness.pixel(&behind, 0.0, -0.65),
+            "opaque depth must occlude particle"
+        );
+    }
+}
+
+#[test]
+#[ignore = "release benchmark: 100,000 visible quads at 1920×1080, offscreen Vulkan"]
+fn bench_100k_particle_draw() {
+    const COUNT: usize = 100_000;
+    const WARMUP: usize = 10;
+    const SAMPLES: usize = 60;
+    let harness = Harness::new([1920, 1080], 1);
+    let adapter = harness.render.adapter.get_info();
+    let mut scene = Scene::empty("particle-draw-budget");
+    scene.background = Some(BackgroundColor::new([0.0; 3]).unwrap());
+    let mut frame = SceneDrawFrame::new(scene, None);
+    let vertical_size = 3.0;
+    let horizontal_size = vertical_size * (1920.0 / 1080.0);
+    frame.set_particles(Some(Arc::new(ParticleFrame {
+        particles: (0..COUNT)
+            .map(|index| {
+                let x = ((index % 400) as f32 + 0.5) / 400.0 - 0.5;
+                let y = ((index / 400) as f32 + 0.5) / 250.0 - 0.5;
+                DrawParticle {
+                    position: [x * horizontal_size, y * vertical_size, 0.0],
+                    size: 2.0 * vertical_size / 1080.0,
+                    color: [1.0, 0.5, 0.25, 0.85],
+                }
+            })
+            .collect(),
+        systems: vec![DrawParticleSystem {
+            start: 0,
+            count: COUNT,
+            center: [0.0; 3],
+            texture: None,
+            blend: ParticleBlend::Alpha,
+        }],
+    })));
+    for iteration in 0..(WARMUP + SAMPLES) {
+        let pixels = harness.draw(&frame, &BTreeMap::new(), iteration == 0);
+        if iteration == 0 {
+            let covered = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[0] > 32)
+                .count();
+            assert!(covered >= 80_000, "only {covered} visible pixels");
+            eprintln!("100,000 quads covered {covered} pixels above red 32");
+        }
+    }
+    let metrics = harness.metrics.lock().unwrap();
+    assert_eq!(metrics.target_size, [1920, 1080]);
+    assert_eq!(metrics.draw_calls, 1);
+    assert_eq!(metrics.sample_count, 1);
+    assert_eq!(
+        metrics.gpu_scene_us.len(),
+        SAMPLES,
+        "one complete scene timestamp per measured frame"
+    );
+    let mut times = metrics.gpu_scene_us.clone();
+    times.sort_by(f64::total_cmp);
+    eprintln!(
+        "{:?} {} ({}) · 1920×1080 · 1× MSAA · {SAMPLES} samples after {WARMUP} warm-up · p50 {:.3} ms, p95 {:.3} ms",
+        adapter.backend, adapter.name, adapter.driver_info,
+        times[SAMPLES / 2] / 1000.0,
+        times[SAMPLES * 95 / 100] / 1000.0,
+    );
+}

@@ -100,6 +100,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                 })
                 .collect();
             let callback = SceneCallback {
+                particles: None,
                 background: None,
                 skin_matrices: Vec::new(),
                 sky: None,
