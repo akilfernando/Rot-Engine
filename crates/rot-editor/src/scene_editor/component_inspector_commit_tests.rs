@@ -262,6 +262,87 @@ fn animator_playback_speed_enter_saves_one_edit() {
 }
 
 #[test]
+fn animator_threshold_keeps_order_and_escape_discards_input() {
+    use rot_scene::{
+        AnimatorBlendChild, AnimatorBlendTree, AnimatorParam, AnimatorState, AnimatorStateMachine,
+    };
+
+    let mut rig = Rig::new(|scene| {
+        let owner = scene.objects[0].id.clone();
+        let child = scene.objects[1].id.clone();
+        scene.objects[1].parent = Some(owner);
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind: Component::Animator {
+                binding: AnimationBinding {
+                    clip: "walk".into(),
+                    looping: true,
+                    targets: [("Root".into(), child)].into(),
+                },
+                start_playback: AnimatorStart::default(),
+                playback_speed: 1.0,
+                state_machine: Some(AnimatorStateMachine {
+                    entry_state: "Locomotion".into(),
+                    parameters: [("speed".into(), AnimatorParam::Float { default: 0.0 })].into(),
+                    states: vec![AnimatorState {
+                        name: "Locomotion".into(),
+                        clip: "walk".into(),
+                        blend: Some(AnimatorBlendTree {
+                            parameter: "speed".into(),
+                            children: vec![
+                                AnimatorBlendChild {
+                                    clip: "walk".into(),
+                                    threshold: 0.0,
+                                },
+                                AnimatorBlendChild {
+                                    clip: "run".into(),
+                                    threshold: 1.0,
+                                },
+                            ],
+                        }),
+                        events: Vec::new(),
+                        looping: true,
+                        speed: 1.0,
+                    }],
+                    transitions: Vec::new(),
+                }),
+            },
+        });
+    });
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::AnimatorBlendThreshold, "0");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 0);
+    rig.type_in(Text::AnimatorBlendThreshold, "2");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+    rig.type_in(Text::AnimatorBlendThreshold, "2");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    rig.assert_change(before, Text::AnimatorBlendThreshold.plain(), |scene| {
+        let Component::Animator {
+            state_machine: Some(machine),
+            ..
+        } = &scene.objects[0].components[0].kind
+        else {
+            panic!("missing state machine");
+        };
+        let children = &machine.states[0].blend.as_ref().unwrap().children;
+        assert_eq!(
+            (children[0].clip.as_str(), children[0].threshold),
+            ("walk", 0.0)
+        );
+        assert_eq!(
+            (children[1].clip.as_str(), children[1].threshold),
+            ("run", 2.0)
+        );
+    });
+}
+
+#[test]
 fn script_numeric_property_enter_saves_one_edit() {
     let mut rig = Rig::new(|scene| {
         let owner = scene.objects[0].id.clone();

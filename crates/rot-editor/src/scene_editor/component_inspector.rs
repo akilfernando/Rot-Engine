@@ -17,7 +17,10 @@ use rot_scene::{
     MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_TRANSITION_CONDITIONS,
     MAX_TRANSITION_DURATION_SECS,
 };
-use std::{collections::BTreeMap, ops::RangeInclusive};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::RangeInclusive,
+};
 
 pub(super) enum AddComponent {
     AudioSource,
@@ -851,6 +854,8 @@ pub(super) fn components(
                         && component.enabled
                         && assets.is_some_and(|store| store.clip(&binding.clip).is_some()),
                     animation_preview.filter(|preview| preview.component_id == component.id),
+                    state_machine.as_ref(),
+                    assets,
                 ) {
                     preview_edit = Some(edit);
                 }
@@ -1369,12 +1374,15 @@ fn animator_fields(
     draft_revision
 }
 
-fn sanitize_animator_name(raw: &str, fallback: &str) -> String {
+pub(super) fn sanitize_animator_name(raw: &str, fallback: &str) -> String {
     let cleaned: String = raw
         .trim()
         .chars()
         .filter(|c| !c.is_control())
-        .take(MAX_ANIMATOR_NAME_LEN)
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= MAX_ANIMATOR_NAME_LEN).then_some(c)
+        })
         .collect();
     if cleaned.trim().is_empty() {
         fallback.to_owned()
@@ -1531,6 +1539,11 @@ fn animator_state_machine_fields(
             .show(ui, |ui| {
                 let param_names: Vec<String> = sm.parameters.keys().cloned().collect();
                 let mut remove_param: Option<String> = None;
+                let blend_parameters: BTreeSet<_> = sm
+                    .states
+                    .iter()
+                    .filter_map(|state| state.blend.as_ref().map(|blend| blend.parameter.as_str()))
+                    .collect();
                 for name in &param_names {
                     let Some(param) = sm.parameters.get_mut(name) else {
                         continue;
@@ -1566,7 +1579,14 @@ fn animator_state_machine_fields(
                                 ui.weak("Trigger");
                             }
                         }
-                        if ui.small_button("×").clicked() {
+                        if ui
+                            .add_enabled(
+                                !blend_parameters.contains(name.as_str()),
+                                egui::Button::new("×"),
+                            )
+                            .on_disabled_hover_text(Text::AnimatorBlendParameterInUse.plain())
+                            .clicked()
+                        {
                             remove_param = Some(name.clone());
                         }
                     });
@@ -1589,12 +1609,19 @@ fn animator_state_machine_fields(
                         .unwrap_or_default();
                     let mut submit = false;
                     ui.horizontal(|ui| {
+                        let id = ui.next_auto_id();
+                        let cancelled = component_field::cancel(ui, id);
+                        if cancelled {
+                            new_name.clear();
+                        }
                         let edit = ui.add(
                             egui::TextEdit::singleline(&mut new_name)
+                                .id(id)
                                 .desired_width(92.0)
-                                .hint_text("param"),
+                                .hint_text(Text::AnimatorParameterNameHint.plain()),
                         );
-                        if enter_commits(ui, &edit) {
+                        component_field::remember_input(&edit);
+                        if !cancelled && enter_commits(ui, &edit) {
                             submit = true;
                         }
                         const KINDS: [&str; 4] = ["Float", "Bool", "Int", "Trigger"];
@@ -1645,6 +1672,13 @@ fn animator_state_machine_fields(
                 let mut remove_state: Option<usize> = None;
                 let mut pending_rename: Option<(usize, String)> = None;
                 let state_count = sm.states.len();
+                let float_parameters: Vec<_> = sm
+                    .parameters
+                    .iter()
+                    .filter_map(|(name, param)| {
+                        matches!(param, AnimatorParam::Float { .. }).then_some(name.as_str())
+                    })
+                    .collect();
                 for (state_idx, state) in sm.states.iter_mut().enumerate() {
                     ui.push_id(("sm_state_row", state_idx), |ui| {
                         ui.group(|ui| {
@@ -1657,36 +1691,6 @@ fn animator_state_machine_fields(
                                 if candidate != state.name {
                                     pending_rename = Some((state_idx, candidate));
                                 }
-                                let clip_label = compatible_clips
-                                    .iter()
-                                    .find(|(_, id, _)| id == &state.clip)
-                                    .map(|(n, _, dur)| format!("{n} ({dur:.2}s)"))
-                                    .unwrap_or_else(|| state.clip.clone());
-                                egui::ComboBox::from_id_salt((
-                                    component_id,
-                                    "sm_state_clip",
-                                    state_idx,
-                                ))
-                                .selected_text(clip_label)
-                                .width(104.0)
-                                .show_ui(ui, |ui| {
-                                    for (name, clip_id, dur) in &compatible_clips {
-                                        if ui
-                                            .selectable_label(
-                                                &state.clip == clip_id,
-                                                format!("{name} ({dur:.2}s)"),
-                                            )
-                                            .clicked()
-                                        {
-                                            if &state.clip != clip_id {
-                                                state.clip.clone_from(clip_id);
-                                                draft_revision =
-                                                    assets.map(rot_assets::AssetStore::revision);
-                                            }
-                                            ui.close();
-                                        }
-                                    }
-                                });
                                 if ui
                                     .add_enabled(state_count > 1, egui::Button::new("×"))
                                     .clicked()
@@ -1694,6 +1698,14 @@ fn animator_state_machine_fields(
                                     remove_state = Some(state_idx);
                                 }
                             });
+                            if super::component_animator_motion::fields(
+                                ui,
+                                state,
+                                &float_parameters,
+                                &compatible_clips,
+                            ) {
+                                draft_revision = assets.map(rot_assets::AssetStore::revision);
+                            }
                             ui.horizontal(|ui| {
                                 ui.checkbox(&mut state.looping, Text::Loop.plain());
                                 ui.label(Text::AnimatorPlaybackSpeed.plain());
@@ -1736,6 +1748,7 @@ fn animator_state_machine_fields(
                     }
                 }
                 if let Some(idx) = remove_state {
+                    draft_revision = assets.map(rot_assets::AssetStore::revision);
                     let removed = sm.states.remove(idx);
                     if sm.entry_state == removed.name {
                         sm.entry_state = sm.states[0].name.clone();
@@ -2123,6 +2136,7 @@ fn animator_state_machine_fields(
         });
     if remove_sm {
         *state_machine = None;
+        draft_revision = assets.map(rot_assets::AssetStore::revision);
     }
     draft_revision
 }

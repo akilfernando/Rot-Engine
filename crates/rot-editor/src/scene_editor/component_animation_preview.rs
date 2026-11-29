@@ -1,10 +1,13 @@
-//! Scene-only sampling of one exact authored Animator and accepted clip.
+//! Scene-only sampling of an Animator clip, with authored event markers.
+use super::super::component_animator_motion::{option, picker};
 use super::ComponentWorkspace;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use glam::{DMat4, DQuat, EulerRot};
 use rot_render::component_preview::ComponentPreview;
-use rot_scene::{component_scene::Component, Clip, LightKind, Transform};
+use rot_scene::{
+    component_scene::Component, AnimatorEvent, AnimatorStateMachine, Clip, LightKind, Transform,
+};
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
@@ -54,12 +57,54 @@ impl AdjacentKeys {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::scene_editor) enum PreviewSource {
+    #[default]
+    Binding,
+    State {
+        name: String,
+        child: Option<String>,
+    },
+}
+
+impl PreviewSource {
+    fn resolve<'a>(
+        &self,
+        binding_clip: &'a str,
+        machine: Option<&'a AnimatorStateMachine>,
+    ) -> Option<(&'a str, Vec<AnimatorEvent>)> {
+        let Self::State { name, child } = self else {
+            return Some((binding_clip, Vec::new()));
+        };
+        let state = machine?.states.iter().find(|state| state.name == *name)?;
+        let clip = match (&state.blend, child) {
+            (None, None) => state.clip.as_str(),
+            (Some(blend), Some(id)) => blend
+                .children
+                .iter()
+                .find(|child| child.clip == *id)?
+                .clip
+                .as_str(),
+            _ => return None,
+        };
+        let events = state
+            .events
+            .iter()
+            .filter(|event| event.clip.as_deref().is_none_or(|id| id == clip))
+            .cloned()
+            .collect();
+        Some((clip, events))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::scene_editor) struct PreviewControls<'a> {
     pub(in crate::scene_editor) component_id: &'a str,
     seconds: f32,
     duration: f32,
     adjacent: AdjacentKeys,
+    source: &'a PreviewSource,
+    events: &'a [AnimatorEvent],
     reveal_controls: &'a Cell<bool>,
 }
 
@@ -69,6 +114,8 @@ pub(super) struct AnimationPreview {
     pub(super) owner_id: String,
     pub(super) component_id: String,
     clip_id: String,
+    source: PreviewSource,
+    events: Vec<AnimatorEvent>,
     #[cfg_attr(not(unix), allow(dead_code))]
     model_hash: String,
     clip: Clip,
@@ -110,6 +157,7 @@ impl AnimationPreview {
         editor: &ComponentWorkspace,
         owner_id: &str,
         component_id: &str,
+        source: PreviewSource,
     ) -> Result<Self, Error> {
         let scene = editor.session.scene();
         let (owner_index, owner) = scene
@@ -129,7 +177,12 @@ impl AnimationPreview {
                 "component_not_found",
                 "Choose an exact Animator component.".into(),
             ))?;
-        let Component::Animator { binding, .. } = &component.kind else {
+        let Component::Animator {
+            binding,
+            state_machine,
+            ..
+        } = &component.kind
+        else {
             return Err(("invalid_arguments", "Choose an Animator component.".into()));
         };
         if !component.enabled || !owner.enabled {
@@ -154,11 +207,17 @@ impl AnimationPreview {
             .assets
             .as_ref()
             .ok_or(("assets_loading", "Wait for project assets.".into()))?;
-        let (model, _) = store.clip_owner(&binding.clip).ok_or((
+        let (clip_id, events) = source
+            .resolve(&binding.clip, state_machine.as_ref())
+            .ok_or((
+                "stale_preview",
+                Text::AnimatorPreviewSourceUnavailable.plain().into(),
+            ))?;
+        let (model, _) = store.clip_owner(clip_id).ok_or((
             "clip_unavailable",
             Text::AnimatorClipUnavailable.plain().into(),
         ))?;
-        let bytes = store.clip(&binding.clip).ok_or((
+        let bytes = store.clip(clip_id).ok_or((
             "clip_unavailable",
             Text::AnimatorClipUnavailable.plain().into(),
         ))?;
@@ -258,7 +317,9 @@ impl AnimationPreview {
             asset_revision: store.revision(),
             owner_id: owner_id.into(),
             component_id: component_id.into(),
-            clip_id: binding.clip.clone(),
+            clip_id: clip_id.into(),
+            source,
+            events,
             model_hash: model.hash.clone(),
             clip,
             channels,
@@ -354,6 +415,8 @@ impl AnimationPreview {
             seconds: self.seconds,
             duration: self.clip.duration(),
             adjacent: self.adjacent,
+            source: &self.source,
+            events: &self.events,
             reveal_controls: &self.reveal_controls,
         }
     }
@@ -374,6 +437,7 @@ pub(in crate::scene_editor) enum PreviewEdit {
     Start(String),
     Seek(String, f64),
     Step(String, PreviewKey),
+    Source(String, PreviewSource),
     Clear,
 }
 
@@ -383,6 +447,8 @@ pub(in crate::scene_editor) fn controls(
     component_id: &str,
     enabled: bool,
     active: Option<PreviewControls<'_>>,
+    state_machine: Option<&AnimatorStateMachine>,
+    assets: Option<&rot_assets::AssetStore>,
 ) -> Option<PreviewEdit> {
     let Some(active) = active else {
         return ui
@@ -391,18 +457,28 @@ pub(in crate::scene_editor) fn controls(
             .then(|| PreviewEdit::Start(component_id.into()));
     };
     let reveal_controls = active.reveal_controls.replace(false);
+    let source = state_machine.and_then(|machine| {
+        ui.add_enabled_ui(enabled, |ui| {
+            preview_source_picker(ui, active.source, machine, assets)
+        })
+        .inner
+    });
     let mut seconds = f64::from(active.seconds);
     let range = 0.0..=f64::from(active.duration);
     let sliding =
         ui_kit::property_row_with_label(ui, Text::AnimationPreviewTime.plain(), |ui, label| {
             ui.spacing_mut().slider_width = ui.available_width().max(28.0);
-            ui.add_enabled(
-                enabled,
-                egui::Slider::new(&mut seconds, range.clone())
-                    .smart_aim(false)
-                    .show_value(false),
-            )
-            .labelled_by(label)
+            let response = ui
+                .add_enabled(
+                    enabled,
+                    egui::Slider::new(&mut seconds, range.clone())
+                        .handle_shape(egui::style::HandleShape::Circle)
+                        .smart_aim(false)
+                        .show_value(false),
+                )
+                .labelled_by(label);
+            paint_event_marks(ui, &response, active.events);
+            response
         });
     let typing =
         ui_kit::property_row_with_label(ui, Text::AnimationPreviewSeconds.plain(), |ui, label| {
@@ -448,10 +524,127 @@ pub(in crate::scene_editor) fn controls(
             PreviewKey::Next
         };
         Some(PreviewEdit::Step(component_id.into(), key))
+    } else if let Some(source) = source {
+        Some(PreviewEdit::Source(component_id.into(), source))
     } else if sliding.changed() || typing.changed() {
         Some(PreviewEdit::Seek(component_id.into(), seconds))
     } else {
         None
+    }
+}
+
+fn preview_source_picker(
+    ui: &mut egui::Ui,
+    source: &PreviewSource,
+    machine: &AnimatorStateMachine,
+    assets: Option<&rot_assets::AssetStore>,
+) -> Option<PreviewSource> {
+    let active_state = match source {
+        PreviewSource::Binding => None,
+        PreviewSource::State { name, .. } => Some(name.as_str()),
+    };
+    let model_clip = Text::AnimatorPreviewModelClip.plain();
+    let mut selected = None;
+    picker(
+        ui,
+        "preview_state",
+        Text::AnimatorPreviewState,
+        active_state.unwrap_or(model_clip),
+        |ui| {
+            if option(ui, active_state.is_none(), model_clip) {
+                if active_state.is_some() {
+                    selected = Some(PreviewSource::Binding);
+                }
+                return true;
+            }
+            for state in &machine.states {
+                let active = active_state == Some(state.name.as_str());
+                if option(ui, active, &state.name) {
+                    if !active {
+                        selected = Some(PreviewSource::State {
+                            name: state.name.clone(),
+                            child: state
+                                .blend
+                                .as_ref()
+                                .and_then(|blend| blend.children.first())
+                                .map(|child| child.clip.clone()),
+                        });
+                    }
+                    return true;
+                }
+            }
+            false
+        },
+    );
+    if let PreviewSource::State {
+        name,
+        child: Some(id),
+    } = source
+    {
+        let blend = machine
+            .states
+            .iter()
+            .find(|state| state.name == *name)
+            .and_then(|state| state.blend.as_ref());
+        if let Some(blend) = blend {
+            let display_name = |id: &str| {
+                assets.and_then(|store| store.clip_owner(id)).map_or(
+                    Text::AnimatorPreviewSourceUnavailable.plain(),
+                    |(_, name)| name,
+                )
+            };
+            picker(
+                ui,
+                "preview_child",
+                Text::AnimatorPreviewChild,
+                display_name(id),
+                |ui| {
+                    let mut shown = std::collections::BTreeSet::new();
+                    for child in &blend.children {
+                        if shown.insert(&child.clip)
+                            && option(ui, child.clip == *id, display_name(&child.clip))
+                        {
+                            if child.clip != *id {
+                                selected = Some(PreviewSource::State {
+                                    name: name.clone(),
+                                    child: Some(child.clip.clone()),
+                                });
+                            }
+                            return true;
+                        }
+                    }
+                    false
+                },
+            );
+        }
+    }
+    selected
+}
+
+fn paint_event_marks(ui: &egui::Ui, response: &egui::Response, events: &[AnimatorEvent]) {
+    if events.is_empty() || !ui.is_rect_visible(response.rect) {
+        return;
+    }
+    // egui's circular slider knob insets both endpoints by its radius.
+    let radius = response.rect.height() / 2.5;
+    let range = response.rect.x_range().shrink(radius);
+    let bottom = response.rect.bottom();
+    let stroke = egui::Stroke::new(
+        ui_kit::tokens::SPACE_XXS,
+        ui.visuals().selection.stroke.color,
+    );
+    let mut hovered = Vec::new();
+    let pointer = response.hover_pos();
+    for event in events {
+        let x = egui::lerp(range, event.time);
+        ui.painter()
+            .vline(x, bottom - ui_kit::tokens::SPACE_XS..=bottom, stroke);
+        if pointer.is_some_and(|pos| (pos.x - x).abs() <= ui_kit::tokens::SPACE_XS) {
+            hovered.push(event.name.as_str());
+        }
+    }
+    if !hovered.is_empty() {
+        response.clone().on_hover_text(hovered.join("\n"));
     }
 }
 
@@ -538,7 +731,8 @@ impl ComponentWorkspace {
                 .expect("current preview")
                 .seek(seconds)?
         } else {
-            let mut preview = AnimationPreview::prepare(self, owner, component)?;
+            let mut preview =
+                AnimationPreview::prepare(self, owner, component, PreviewSource::Binding)?;
             preview.seek(seconds)?;
             self.animation_preview = Some(preview);
             self.collider_tool.exit();
@@ -549,6 +743,36 @@ impl ComponentWorkspace {
             self.invalidate_display_capture();
         }
         Ok(changed)
+    }
+
+    fn set_animation_preview_source(
+        &mut self,
+        owner: &str,
+        component: &str,
+        source: PreviewSource,
+    ) -> Result<bool, Error> {
+        self.animation_preview_available()?;
+        let active = self
+            .current_animation_preview()
+            .filter(|preview| preview.owner_id == owner && preview.component_id == component)
+            .ok_or((
+                "stale_preview",
+                Text::AnimatorPreviewSourceUnavailable.plain().into(),
+            ))?;
+        if active.source == source {
+            return Ok(false);
+        }
+        let phase = if active.clip.duration() > 0.0 {
+            f64::from(active.seconds) / f64::from(active.clip.duration())
+        } else {
+            0.0
+        };
+        let mut preview = AnimationPreview::prepare(self, owner, component, source)?;
+        preview.seek(phase * f64::from(preview.clip.duration()))?;
+        self.animation_preview = Some(preview);
+        #[cfg(unix)]
+        self.invalidate_display_capture();
+        Ok(true)
     }
 
     pub(super) fn apply_animation_preview_ui(&mut self, owner: &str, edit: PreviewEdit) {
@@ -566,6 +790,9 @@ impl ComponentWorkspace {
             PreviewEdit::Step(component, key) => {
                 self.step_animation_preview_key(owner, &component, key)
             }
+            PreviewEdit::Source(component, source) => {
+                self.set_animation_preview_source(owner, &component, source)
+            }
             PreviewEdit::Clear => {
                 self.clear_animation_preview();
                 return;
@@ -579,6 +806,56 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn animator_preview_source_selects_only_shared_and_selected_clip_events() {
+        let machine: AnimatorStateMachine = serde_json::from_value(json!({
+            "entry_state":"Locomotion",
+            "parameters":{"speed":{"type":"float","default":0}},
+            "states":[
+                {"name":"Locomotion","blend":{"parameter":"speed","children":[
+                    {"clip":"walk","threshold":0}, {"clip":"run","threshold":1}
+                ]},"events":[
+                    {"time":0.25,"name":"shared"},
+                    {"time":0.5,"name":"step","clip":"walk"},
+                    {"time":0.75,"name":"sprint","clip":"run"}
+                ]},
+                {"name":"Jump","clip":"jump","events":[{"time":0,"name":"takeoff"}]}
+            ]
+        }))
+        .unwrap();
+        let state = |name: &str, child: Option<&str>| PreviewSource::State {
+            name: name.into(),
+            child: child.map(str::to_owned),
+        };
+        for (source, expected_clip, expected_events) in [
+            (PreviewSource::Binding, "base", vec![]),
+            (
+                state("Locomotion", Some("walk")),
+                "walk",
+                vec!["shared", "step"],
+            ),
+            (
+                state("Locomotion", Some("run")),
+                "run",
+                vec!["shared", "sprint"],
+            ),
+            (state("Jump", None), "jump", vec!["takeoff"]),
+        ] {
+            let (clip, events) = source.resolve("base", Some(&machine)).unwrap();
+            assert_eq!(clip, expected_clip);
+            assert_eq!(
+                events
+                    .iter()
+                    .map(|event| event.name.as_str())
+                    .collect::<Vec<_>>(),
+                expected_events
+            );
+        }
+        assert!(state("Locomotion", Some("jump"))
+            .resolve("base", Some(&machine))
+            .is_none());
+    }
 
     #[test]
     fn adjacent_source_keys_are_strict_across_uneven_tracks() {

@@ -10,6 +10,7 @@ mod capture_commands;
 mod capture_timing;
 mod combo_focus;
 mod component_animation;
+mod component_animator_motion;
 #[cfg(target_os = "linux")]
 mod component_build;
 mod component_field;
