@@ -172,6 +172,91 @@ fn lua_binding_event_commits_with_input_and_a_failed_tick_does_not_capture() {
 }
 
 #[test]
+fn startup_and_reload_observe_gamepad_and_publish_only_successful_binding_commands() {
+    use rot_scene::input::{
+        BindingCommand, CaptureTarget, GamepadButton, GamepadEvent, GamepadFrame,
+        KeyEventAccumulator,
+    };
+
+    let mut scene = empty_component_scene("input-lifecycle");
+    scene.objects.push(simple_object("actor", None));
+    scene.actions = serde_json::from_value(serde_json::json!({
+        "jump": {"kind":{"type":"button","keys":["space"]}}
+    }))
+    .unwrap();
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "input",
+        "controls",
+        "Assets/controls.lua",
+        r#"return { on_start = function(_, _, h)
+            if h.gamepad_connected() then h.capture_binding("jump", 1) end
+        end }"#,
+        BTreeMap::new(),
+    );
+    let capture = BindingCommand::Capture(CaptureTarget {
+        action: "jump".into(),
+        slot: 1,
+    });
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut headless = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(headless.take_binding_command(), None);
+    let mut runtime = engine
+        .reset_component_with_gamepad(&scene, 0, true)
+        .unwrap();
+    assert_eq!(runtime.take_binding_command(), Some(capture.clone()));
+
+    let reload = |engine: &mut Engine, runtime: &mut crate::Runtime, body| {
+        let mut file = scene.script_files["controls"].clone();
+        file.text = format!("return {{ on_start = function(_, _, h) {body} end }}");
+        engine.reload_component_file(runtime, "controls", file)
+    };
+    assert!(reload(
+        &mut engine,
+        &mut runtime,
+        r#"assert(h.gamepad_connected()); h.capture_binding("jump", 1)"#
+    )
+    .unwrap());
+    assert_eq!(runtime.take_binding_command(), Some(capture.clone()));
+    let mut input = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+    input.binding_command(capture);
+    input.gamepad_frame(&GamepadFrame {
+        connected: true,
+        events: vec![GamepadEvent::Button(GamepadButton::East, true)],
+        ..Default::default()
+    });
+    let devices = input.take_devices();
+    let frame = input.take_snapshot().into_frame();
+    engine
+        .step_with_device_input(&mut runtime, &frame, None, &devices)
+        .unwrap();
+    let source =
+        |runtime: &crate::Runtime| runtime.input_bindings().sources("jump").unwrap()[0].id();
+    assert_eq!(source(&runtime), "gamepad:east");
+
+    runtime.observe_gamepad_connection(false);
+    let error = reload(
+        &mut engine,
+        &mut runtime,
+        "assert(not h.gamepad_connected()); h.reset_bindings(); error('reject replacement')",
+    )
+    .unwrap_err();
+    assert!(error.message.contains("reject replacement"));
+    assert_eq!(runtime.take_binding_command(), None);
+    assert_eq!(source(&runtime), "gamepad:east");
+    assert!(reload(
+        &mut engine,
+        &mut runtime,
+        "assert(not h.gamepad_connected()); h.reset_bindings()"
+    )
+    .unwrap());
+    assert_eq!(runtime.take_binding_command(), Some(BindingCommand::Reset));
+    assert_eq!(source(&runtime), "key:space");
+    assert_eq!(runtime.authoring_snapshot().actions, scene.actions);
+}
+
+#[test]
 fn cursor_requests_commit_atomically_and_mouse_position_is_a_tick_snapshot() {
     use rot_scene::input::{ActionFrame, CursorSettings, MousePosition};
 

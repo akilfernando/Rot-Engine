@@ -3108,12 +3108,6 @@ impl ComponentWorkspace {
         if capture {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
-        if !capture
-            && !self.runtime.in_play_mode()
-            && self.project_settings != Some(ProjectPage::InputActions)
-        {
-            return;
-        }
         let frame = ctx.cumulative_frame_nr();
         if self.gamepad_poll_frame == Some(frame) {
             return;

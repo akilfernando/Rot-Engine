@@ -26,6 +26,7 @@ pub(super) struct InputControl {
     raw_escape: bool,
     pending_motion: Option<NativeInputFrame>,
     gamepad: Option<GamepadFrame>,
+    pub(super) gamepad_connected: bool,
     settings: InputSettings,
     release_pointer_gesture: bool,
     help_open: bool,
@@ -64,6 +65,7 @@ impl RuntimeUi {
     }
 
     pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
+        self.input_control.gamepad_connected = frame.connected;
         if let Some(worker) = &self.worker {
             worker.observe_gamepad(frame.connected);
         }

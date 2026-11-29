@@ -750,6 +750,10 @@ impl KeyEventAccumulator {
         next.settings = self.settings;
         next.gamepad_connected = self.gamepad_connected;
         next.gamepad_axes = self.gamepad_axes;
+        next.axes_suppressed = std::array::from_fn(|index| {
+            self.axes_suppressed[index]
+                || self.gamepad_axes[index].abs() > self.settings.gamepad_dead_zone
+        });
         *self = next;
     }
 
@@ -853,16 +857,20 @@ impl KeyEventAccumulator {
                     self.physical_event(PhysicalInput::Gamepad(button), pressed)
                 }
                 GamepadEvent::Axis(axis, value) if value.is_finite() => {
-                    let previous = std::mem::replace(&mut self.gamepad_axes[axis as usize], value);
+                    let index = axis as usize;
+                    let previous = std::mem::replace(&mut self.gamepad_axes[index], value);
                     let magnitude = value.abs();
-                    let threshold = AXIS_CAPTURE_THRESHOLD.max(self.settings.gamepad_dead_zone);
+                    let dead_zone = self.settings.gamepad_dead_zone;
+                    if self.axes_suppressed[index] {
+                        self.axes_suppressed[index] = magnitude > dead_zone;
+                        continue;
+                    }
+                    let threshold = AXIS_CAPTURE_THRESHOLD.max(dead_zone);
                     if magnitude >= threshold
                         && previous.abs() < threshold
                         && self.offer_capture(BindingSource::GamepadAxis(axis))
                     {
-                        self.axes_suppressed[axis as usize] = true;
-                    } else if magnitude <= self.settings.gamepad_dead_zone {
-                        self.axes_suppressed[axis as usize] = false;
+                        self.axes_suppressed[index] = true;
                     }
                 }
                 GamepadEvent::Axis(..) => {}
@@ -1060,6 +1068,78 @@ mod tests {
             "jump": {"kind":{"type":"button","keys":["space"],"gamepad_buttons":["south"]}}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn scene_switch_rearms_held_sticks_and_triggers_only_after_neutral() {
+        let mut actions = gamepad_map();
+        actions.insert(
+            "zoom".into(),
+            serde_json::from_value(json!({
+                "kind":{"type":"axis1d","negative":[],"positive":[],"gamepad":"left_trigger"}
+            }))
+            .unwrap(),
+        );
+        let new_latch = || KeyEventAccumulator::new(actions.clone()).unwrap();
+        let mut input = new_latch();
+        input.set_settings(InputSettings {
+            gamepad_dead_zone: 0.3,
+        });
+        let push = |input: &mut KeyEventAccumulator, events| {
+            input.gamepad_frame(&GamepadFrame {
+                connected: true,
+                events,
+                ..Default::default()
+            });
+        };
+        let read = |input: &mut KeyEventAccumulator, id| match input.take_snapshot().get(id) {
+            Some(ActionValue::Axis1d { value }) => *value,
+            _ => panic!("expected a gamepad axis"),
+        };
+        push(
+            &mut input,
+            vec![
+                GamepadEvent::Axis(GamepadAxis::LeftX, 1.0),
+                GamepadEvent::Axis(GamepadAxis::LeftTrigger, 1.0),
+            ],
+        );
+        assert_eq!(read(&mut input, "move"), 1.0);
+        assert_eq!(read(&mut input, "zoom"), 1.0);
+
+        input.switch_scene(new_latch());
+        assert!(input.take_devices().gamepad_connected);
+        assert_eq!(read(&mut input, "move"), 0.0);
+        assert_eq!(read(&mut input, "zoom"), 0.0);
+        push(
+            &mut input,
+            vec![
+                GamepadEvent::Axis(GamepadAxis::RightX, 1.0),
+                GamepadEvent::Axis(GamepadAxis::LeftX, -1.0),
+            ],
+        );
+        assert_eq!(read(&mut input, "look"), 1.0);
+        assert_eq!(read(&mut input, "move"), 0.0);
+
+        input.switch_scene(new_latch());
+        push(
+            &mut input,
+            vec![
+                GamepadEvent::Axis(GamepadAxis::LeftX, -0.25),
+                GamepadEvent::Axis(GamepadAxis::LeftTrigger, 0.25),
+            ],
+        );
+        assert_eq!(read(&mut input, "move"), 0.0);
+        assert_eq!(read(&mut input, "zoom"), 0.0);
+        push(
+            &mut input,
+            vec![
+                GamepadEvent::Axis(GamepadAxis::LeftX, -1.0),
+                GamepadEvent::Axis(GamepadAxis::LeftTrigger, 1.0),
+            ],
+        );
+        assert_eq!(read(&mut input, "move"), -1.0);
+        assert_eq!(read(&mut input, "zoom"), 1.0);
+        assert_eq!(read(&mut input, "look"), 0.0);
     }
 
     #[test]

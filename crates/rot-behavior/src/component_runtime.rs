@@ -1879,7 +1879,10 @@ impl Engine {
                         &error.to_string(),
                     )
                 })?
-                .with_devices(Arc::clone(&runtime.input_bindings), false),
+                .with_devices(
+                    Arc::clone(&runtime.input_bindings),
+                    runtime.gamepad_connected,
+                ),
         );
         self.begin()?;
         self.begin_debug(
@@ -2013,6 +2016,7 @@ impl Engine {
         let writes = callback.finish_writes(&world.local_transforms, &mut staged_transforms);
         let edits = callback.take_topology();
         let cursor = callback.cursor_writes();
+        let binding_command = callback.take_binding_command();
         drop(callback);
         let (trial_overrides, _) =
             build_trial_overrides(&world.visual_overrides, writes.as_ref(), &modules.lookup);
@@ -2103,6 +2107,12 @@ impl Engine {
             authoring.sources.insert(id.clone(), source.clone());
         }
         cursor.apply(&mut runtime.cursor);
+        if let Some(command) = binding_command {
+            if command == BindingCommand::Reset {
+                runtime.input_bindings = Arc::new(runtime.input_bindings.reset());
+            }
+            runtime.binding_command = Some(command);
+        }
         Ok(true)
     }
 
@@ -2112,11 +2122,20 @@ impl Engine {
         scene: &ComponentScene,
         revision: u64,
     ) -> Result<Runtime, Diagnostic> {
+        self.reset_component_with_gamepad(scene, revision, false)
+    }
+
+    pub fn reset_component_with_gamepad(
+        &mut self,
+        scene: &ComponentScene,
+        revision: u64,
+        gamepad_connected: bool,
+    ) -> Result<Runtime, Diagnostic> {
         let mut candidate = super::lua_modules::ProjectModules::default();
         candidate.files.clone_from(&scene.script_modules);
         let previous =
             std::mem::replace(&mut self.project_modules, Rc::new(RefCell::new(candidate)));
-        let result = self.initialize_component(scene, revision);
+        let result = self.initialize_component(scene, revision, gamepad_connected);
         if result.is_err() {
             self.project_modules = previous;
         } else if let Some(debugger) = self.debugger.borrow_mut().as_mut() {
@@ -2129,6 +2148,7 @@ impl Engine {
         &mut self,
         scene: &ComponentScene,
         revision: u64,
+        gamepad_connected: bool,
     ) -> Result<Runtime, Diagnostic> {
         let hierarchy = Arc::new(scene.validate().map_err(|error| {
             diag(
@@ -2355,7 +2375,7 @@ impl Engine {
                             &error.to_string(),
                         )
                     })?
-                    .with_devices(Arc::clone(&input_bindings), false),
+                    .with_devices(Arc::clone(&input_bindings), gamepad_connected),
             );
             self.begin()?;
             self.begin_debug(0, 0, 0, 0, true);
@@ -2738,6 +2758,7 @@ impl Engine {
             cursor,
             input_bindings,
             binding_command,
+            gamepad_connected,
             component_world: Some(ComponentWorld {
                 scene: scene_arc.unwrap_or_else(|| Arc::new(scene.clone())),
                 hierarchy,

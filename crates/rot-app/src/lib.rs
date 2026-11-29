@@ -294,6 +294,10 @@ pub trait Application: 'static {
     fn content(&self) -> &Content;
     fn tick(&mut self, step: Step) -> Result<(), String>;
     fn reset(&mut self) -> Result<(), String>;
+    /// Called by the native host after it has reported attached input devices.
+    fn initialize_native(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// A scene switch starts a new simulation. Drop old catch-up debt so the
     /// first presented scene is its initial committed frame.
     fn take_scene_switch(&mut self) -> bool {

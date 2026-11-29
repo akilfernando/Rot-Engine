@@ -74,6 +74,7 @@ pub struct PlayerApp {
     diagnostic: Option<Diagnostic>,
     action_keys: KeyEventAccumulator,
     input_settings: InputSettings,
+    gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
     pending_input: Option<ActionFrame>,
@@ -134,6 +135,7 @@ impl PlayerApp {
             diagnostic: None,
             action_keys,
             input_settings: InputSettings::default(),
+            gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
             pending_input: None,
@@ -310,6 +312,7 @@ impl PlayerApp {
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
+        candidate.gamepad_connected = self.gamepad_connected;
         candidate.reset()?;
         candidate.content.validate()?;
         candidate.physical_input_owned = self.physical_input_owned;
@@ -599,6 +602,10 @@ impl Application for PlayerApp {
         &self.content
     }
 
+    fn initialize_native(&mut self) -> Result<(), String> {
+        self.reset()
+    }
+
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
         self.host_tick_origin = 0;
@@ -627,9 +634,13 @@ impl Application for PlayerApp {
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
-        let result = engine.reset_component(&self.scene, 0);
+        let result = engine.reset_component_with_gamepad(&self.scene, 0, self.gamepad_connected);
         let mut candidate = self.report(result)?;
         keys.set_settings(self.input_settings);
+        keys.gamepad_frame(&GamepadFrame {
+            connected: self.gamepad_connected,
+            ..Default::default()
+        });
         if let Some(command) = candidate.take_binding_command() {
             keys.binding_command(command);
         }
@@ -759,11 +770,15 @@ impl Application for PlayerApp {
             return Err("Reset or finish the supplied step before claiming input".into());
         }
         self.physical_input_owned = true;
+        if let Some(gamepad) = &frame.gamepad {
+            self.gamepad_connected = gamepad.connected;
+        }
         self.action_keys.native_frame(frame);
         Ok(())
     }
 
     fn gamepad_connection_changed(&mut self, connected: bool) {
+        self.gamepad_connected = connected;
         if !self.physical_input_owned {
             self.action_keys.gamepad_frame(&GamepadFrame {
                 connected,
@@ -818,6 +833,7 @@ impl Application for PlayerApp {
         };
         let mouse_position = self.action_keys.mouse_position();
         let mut devices = self.action_keys.take_devices();
+        devices.gamepad_connected = self.gamepad_connected;
         let mut input = supplied.unwrap_or_else(|| self.action_keys.take_snapshot().into_frame());
         if let Some(runtime) = &mut self.runtime {
             runtime.merge_hud_action(&mut input);

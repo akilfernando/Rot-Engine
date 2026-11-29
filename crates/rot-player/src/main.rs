@@ -483,7 +483,6 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         if routed {
             app.prepare_start_on_worker();
         }
-        app.reset()?;
         rot_app::run_with_deferred_scene_renderer(
             app,
             HostOptions {

@@ -1,7 +1,7 @@
 #[path = "host_window_mode.rs"]
 mod window_mode;
 use crate::creation::{PlayerWindow, PlayerWindowMode, MIN_WINDOW_SIZE};
-use crate::{egui, Application, InputFrame, Runtime};
+use crate::{egui, Application, Gamepads, InputFrame, Runtime};
 use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
 use std::{
     sync::{Arc, Mutex},
@@ -68,7 +68,7 @@ pub fn run_with_deferred_scene_renderer<A: Application>(
 }
 
 fn run_host<A: Application>(
-    app: A,
+    mut app: A,
     options: HostOptions,
     defer_scene_renderer: bool,
 ) -> Result<(), String> {
@@ -89,8 +89,6 @@ fn run_host<A: Application>(
             "Remove legacy initial camera framing when the scene owns a player view".into(),
         );
     }
-    let mut runtime = Runtime::new(app, options.tick_duration)?;
-    runtime.set_running(options.start_running);
     if log::set_logger(&DIAGNOSTICS).is_ok() {
         log::set_max_level(log::LevelFilter::Warn);
     }
@@ -120,6 +118,13 @@ fn run_host<A: Application>(
     let host_error = exit_error.clone();
     eframe::run_native(&title, native, Box::new(move |cc| {
         let render = cc.wgpu_render_state.as_ref().ok_or("Vulkan renderer unavailable")?;
+        let mut gamepads = Gamepads::default();
+        if app.keyboard_actions().is_some() {
+            app.gamepad_connection_changed(gamepads.poll().connected);
+        }
+        app.initialize_native()?;
+        let mut runtime = Runtime::new(app, options.tick_duration)?;
+        runtime.set_running(options.start_running);
         let metrics = (!defer_scene_renderer).then(|| rot_render::install(render));
         Ok(Box::new(Host {
             window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &options.player_window)),
@@ -127,7 +132,7 @@ fn run_host<A: Application>(
             action_surface_rect: None,
             action_content_rect: None,
             native_action_input: Default::default(),
-            gamepads: Default::default(),
+            gamepads,
             gamepad_frame: None,
             last_gamepad_frame: None,
             action_control_owned: false,

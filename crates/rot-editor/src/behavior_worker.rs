@@ -17,8 +17,8 @@ use rot_behavior::debug::{
 use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
 use rot_scene::component_scene::ComponentScene;
 use rot_scene::input::{
-    ActionFrame, ActionMap, ActionValue, CursorSettings, InputDevices, InputSettings,
-    KeyEventAccumulator, MousePosition, NativeInputFrame,
+    ActionFrame, ActionMap, ActionValue, BindingChange, BindingCommand, CursorSettings,
+    InputDevices, InputSettings, KeyEventAccumulator, MousePosition, NativeInputFrame,
 };
 #[cfg(test)]
 use rot_scene::input::{InputKey, PhysicalInput};
@@ -1581,7 +1581,11 @@ fn process(
                     std::ops::ControlFlow::Break(event) => return event,
                 };
             engine.set_collision_meshes(meshes);
-            let result = engine.reset_component(&scene, key.authored_revision);
+            let result = engine.reset_component_with_gamepad(
+                &scene,
+                key.authored_revision,
+                shared.gamepad_connected.load(Ordering::Relaxed),
+            );
             finish_reset(
                 execution,
                 shared,
@@ -1613,11 +1617,23 @@ fn process(
                 return None;
             }
             let engine = execution.engine.as_mut()?;
+            let input_epoch = shared.input_epoch.load(Ordering::SeqCst);
+            runtime.observe_gamepad_connection(shared.gamepad_connected.load(Ordering::Relaxed));
             let result = if source_id.starts_with("Assets/") {
                 engine.reload_project_module(runtime, source)
             } else {
                 engine.reload_component_file(runtime, &source_id, source)
             };
+            if matches!(result, Ok(true))
+                && active(shared, key)
+                && !shared.cancel.load(Ordering::SeqCst)
+            {
+                let binding_command = runtime.take_binding_command();
+                if binding_command.is_some() {
+                    commit_input_bindings(shared, key, input_epoch, None, binding_command);
+                    frame(shared, execution, repaint, false);
+                }
+            }
             Some(Event::ScriptReload {
                 key,
                 scene_id,
@@ -2075,7 +2091,11 @@ fn transition_on_press(
             engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
             let mut runtime = engine
-                .reset_component(&scene, 0)
+                .reset_component_with_gamepad(
+                    &scene,
+                    0,
+                    shared.gamepad_connected.load(Ordering::Relaxed),
+                )
                 .map_err(|error| format!("{error:?}"))?;
             let mut keys = KeyEventAccumulator::new(scene.actions.clone())
                 .map_err(|error| error.to_string())?;
@@ -2170,6 +2190,35 @@ fn transition_on_press(
     })
 }
 
+fn commit_input_bindings(
+    shared: &Shared,
+    key: RunKey,
+    epoch: u64,
+    change: Option<BindingChange>,
+    command: Option<BindingCommand>,
+) {
+    if change.is_none() && command.is_none() {
+        return;
+    }
+    let mut input = shared.input.lock().unwrap_or_else(|err| err.into_inner());
+    let Some(slot) = input.as_mut().filter(|slot| slot.key == key) else {
+        return;
+    };
+    slot.synchronize(shared.input_epoch.load(Ordering::SeqCst));
+    if let Some(change) = change {
+        slot.keys.commit_binding_change(change);
+    }
+    if let Some(command) =
+        command.filter(|cmd| *cmd == BindingCommand::Reset || slot.epoch == epoch)
+    {
+        slot.keys.binding_command(command);
+    }
+    slot.map_identity = map_identity(slot.keys.map());
+    shared
+        .capture_active
+        .store(slot.keys.capture_active(), Ordering::Relaxed);
+}
+
 fn step_with_admitted(
     execution: &mut Execution,
     shared: &Arc<Shared>,
@@ -2222,29 +2271,13 @@ fn step_with_admitted(
     match result {
         Ok(()) => {
             let binding_command = execution.runtime.as_mut()?.take_binding_command();
-            if admitted.devices.binding_change.is_some() || binding_command.is_some() {
-                let mut input = shared
-                    .input
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner());
-                if let Some(slot) = input.as_mut().filter(|slot| slot.key == key) {
-                    slot.synchronize(shared.input_epoch.load(Ordering::SeqCst));
-                    if let Some(change) = admitted.devices.binding_change.take() {
-                        slot.keys.commit_binding_change(change);
-                    }
-                    if let Some(command) = binding_command {
-                        if matches!(command, rot_scene::input::BindingCommand::Reset)
-                            || slot.epoch == admitted.epoch
-                        {
-                            slot.keys.binding_command(command);
-                        }
-                    }
-                    slot.map_identity = map_identity(slot.keys.map());
-                    shared
-                        .capture_active
-                        .store(slot.keys.capture_active(), Ordering::Relaxed);
-                }
-            }
+            commit_input_bindings(
+                shared,
+                key,
+                admitted.epoch,
+                admitted.devices.binding_change.take(),
+                binding_command,
+            );
             let receipt = InputReceipt {
                 map_identity: admitted.map_identity,
                 frame_hash: Sha256::digest(

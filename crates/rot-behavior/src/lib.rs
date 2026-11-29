@@ -294,6 +294,7 @@ pub struct Runtime {
     cursor: CursorSettings,
     input_bindings: Arc<SessionBindings>,
     binding_command: Option<BindingCommand>,
+    gamepad_connected: bool,
 }
 impl Runtime {
     pub fn input_bindings(&self) -> Arc<SessionBindings> {
@@ -302,6 +303,11 @@ impl Runtime {
 
     pub fn take_binding_command(&mut self) -> Option<BindingCommand> {
         self.binding_command.take()
+    }
+
+    /// Refresh native connection state before a lifecycle callback outside a tick.
+    pub fn observe_gamepad_connection(&mut self, connected: bool) {
+        self.gamepad_connected = connected;
     }
 
     pub fn cursor_settings(&self) -> CursorSettings {
@@ -1146,6 +1152,7 @@ impl Engine {
             draw_frame: rot_scene::SceneDrawFrame::from_snapshot(snapshot, hierarchy_draw),
             input_bindings: Arc::new(SessionBindings::new(authoring.actions.clone())),
             binding_command: None,
+            gamepad_connected: false,
             authoring: Arc::new(authoring.clone()),
             tick: 0,
             commit_revision: 0,
@@ -1213,6 +1220,7 @@ impl Engine {
         devices: &InputDevices,
     ) -> Result<(), Diagnostic> {
         if runtime.component_world.is_some() {
+            runtime.observe_gamepad_connection(devices.gamepad_connected);
             return self.step_component_with_input(runtime, input, mouse_position, devices);
         }
         let input = input

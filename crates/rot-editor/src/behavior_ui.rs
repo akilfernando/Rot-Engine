@@ -2664,6 +2664,7 @@ impl RuntimeUi {
             let ctx = ctx.clone();
             let worker = VmWorker::start(Some(Arc::new(move || ctx.request_repaint())))?;
             worker.set_input_settings(self.input_settings());
+            worker.observe_gamepad(self.input_control.gamepad_connected);
             self.worker = Some(worker);
         }
         Ok(())
