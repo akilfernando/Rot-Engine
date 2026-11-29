@@ -18,6 +18,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Needs the user
 
+- Listen through the new 16-second Trail Music loop in Canopy Crossing ([P4-07b](briefs/P4-07b.md)). Report any click or gap at the repeat.
 - The end-of-phase sample playthrough comes at [P4-EXIT](briefs/P4-EXIT.md).
 - **Veto window.** The 2026-11-27 review reordered work inside Phase 4 and
   chose designs listed under "Agent choices" in the
@@ -85,7 +86,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
+| [P4-07b](briefs/P4-07b.md) | OGG, MP3 and FLAC, streaming, mixer buses | M | review — Canopy loop listening pending |
 | [P4-10b](briefs/P4-10b.md) | Particle System | M | open |
 | [P4-10c](briefs/P4-10c.md) | Save data and settings | S | open |
 | [P4-13](briefs/P4-13.md) | Locomotion blend tree and animation events | M | open |

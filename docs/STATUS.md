@@ -17,12 +17,12 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. Next in Play is compressed audio, streaming and mixer buses (`P4-07b`).
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. The [Canopy music loop](briefs/P4-07b.md) awaits listening. Next is particles.
 
 ## What a creator can do today
 
 Create a project and scenes; build object hierarchies and prefabs; import
-OBJ, glTF, PNG and WAV; edit PBR materials, lights, shadows, sky, fog and
+OBJ, glTF, PNG, WAV, OGG, MP3 and FLAC; edit PBR materials, lights, shadows, sky, fog and
 post-processing; attach Lua scripts with shared modules, coroutines, events,
 a fixed-step clock and repeatable random numbers; add rigid
 bodies, joints, capsule and mesh colliders, and a character controller;
@@ -35,7 +35,7 @@ and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
-Editor and AI apps share Undo, breakpoints, stack frames and stepping.
+Project audio supports disk streaming and mixer buses. Editor and AI apps share Undo and script debugging.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
 with controller or keyboard and mouse. Jump with South or Space and rebind
 with F4. Collect 30 coins across three courses. Lua exposes Inspector fields,
@@ -45,8 +45,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 829 Rust tests and 28 Python runner tests. The
-  default run skipped 27 opt-in tests.
+- The full gate passed 844 Rust tests and 28 Python runner tests. The
+  default run skipped 28 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - A real Codex client authored a two-scene game. It loaded and reloaded the second
   scene with its nested globals intact in both editor Play and a relocated build.
@@ -98,7 +98,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`f23df696` on 2026-11-29. The installed editor, player and MCP adapter match
+`d4429282` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
