@@ -2022,6 +2022,24 @@ mod tests {
             &mut editor,
             vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
         );
+        assert!(
+            editor.material_draft.is_some(),
+            "Escape cancels the focused field first"
+        );
+        frame(
+            &mut editor,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        frame(
+            &mut editor,
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
         assert!(editor.material_draft.is_none());
         assert_eq!(editor.session.revision(), 3);
         let undo = editor.ai_command(

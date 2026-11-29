@@ -24,6 +24,7 @@ pub(super) fn text_with_id(
     value: &mut String,
     widget: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
 ) -> egui::Response {
+    blur_on_pointer_press(ui, id);
     let state_id = id.with("property-input");
     let mut input = ui
         .data_mut(|data| data.remove_temp::<Input<String>>(state_id))
@@ -37,12 +38,58 @@ pub(super) fn text_with_id(
         input.value.clone_from(value);
     }
     let response = ui.add(widget(egui::TextEdit::singleline(&mut input.value).id(id)));
+    remember_input(&response);
     if response.lost_focus() && !escape {
         *value = input.value;
     } else if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(state_id, input));
     }
     response
+}
+
+fn input_owner_id() -> egui::Id {
+    egui::Id::unique("property-input-owner")
+}
+
+pub(super) fn remember_input(response: &egui::Response) {
+    if response.has_focus() {
+        response
+            .ctx
+            .data_mut(|data| data.insert_temp(input_owner_id(), response.id));
+    }
+}
+
+pub(super) fn owns_input(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<egui::Id>(input_owner_id()))
+        .is_some_and(|id| {
+            ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
+        })
+}
+
+fn blur_on_pointer_press(ui: &egui::Ui, id: egui::Id) {
+    if !ui.memory(|memory| memory.has_focus(id)) {
+        return;
+    }
+    let (pointer, window_blurred) = ui.input(|input| {
+        let pointer = input
+            .pointer
+            .any_pressed()
+            .then(|| input.pointer.interact_pos())
+            .flatten();
+        let window_blurred = input
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::WindowFocused(false)));
+        (pointer, window_blurred)
+    });
+    let pressed_outside = pointer.is_some_and(|pointer| {
+        ui.ctx()
+            .read_response(id)
+            .is_some_and(|field| !field.rect.contains(pointer))
+    });
+    if window_blurred || pressed_outside {
+        ui.memory_mut(|memory| memory.surrender_focus(id));
+    }
 }
 
 pub(super) fn cancel(ui: &egui::Ui, id: egui::Id) -> bool {
@@ -116,6 +163,7 @@ pub(super) fn number_with_suffix<N: FieldNumber>(
                 .speed(speed)
                 .suffix(suffix),
         );
+        remember_input(&response);
         #[cfg(test)]
         remember_test_field(ui, label, response.id);
         if !cancelled {
@@ -144,6 +192,7 @@ pub(super) fn drag_value<'a, N: FieldNumber>(
     range: RangeInclusive<N>,
 ) -> egui::DragValue<'a> {
     let id = ui.next_auto_id();
+    blur_on_pointer_press(ui, id);
     let ctx = ui.ctx().clone();
     let formatter = ui.style().number_formatter.clone();
     let text_ctx = ctx.clone();

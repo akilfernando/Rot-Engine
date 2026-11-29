@@ -480,3 +480,36 @@ fn player_field_undo_and_redo_publish_guarded_project_settings() {
         Some(Text::PlayerWindowTitle.plain())
     );
 }
+
+#[test]
+fn object_name_commits_when_hierarchy_selection_takes_focus() {
+    let mut rig = Rig::new(|_| {});
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    let target = rig
+        .frame(vec![])
+        .into_iter()
+        .find_map(|shape| match shape.shape {
+            egui::epaint::Shape::Text(text)
+                if text.pos.x < 350.0 && text.galley.text() == "center" =>
+            {
+                Some(text.pos + text.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+        .unwrap();
+    rig.frame(vec![egui::Event::PointerMoved(target)]);
+    for pressed in [true, false] {
+        rig.frame(vec![egui::Event::PointerButton {
+            pos: target,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.selection_anchor.as_deref(), Some("center"));
+    rig.assert_change(before, Text::ComponentName.plain(), |scene| {
+        assert_eq!(scene.objects[0].name, "Renamed Left");
+    });
+}

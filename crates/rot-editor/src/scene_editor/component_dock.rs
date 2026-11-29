@@ -1140,7 +1140,7 @@ impl ComponentWorkspace {
         } else if let Some(id) = duplicated {
             self.duplicate_from_ui(Some(&id));
         } else if let Some(index) = select_and_frame {
-            self.select_and_frame_hierarchy_name(index);
+            self.select_from_panel(ui.ctx(), DeferredSelection::Frame(index));
         } else if let Some(id) = framed {
             self.error = self.frame_objects(Some(&id), None).err().map(str::to_owned);
         } else if let Some(id) = prefab.filter(|_| self.apply()) {
@@ -1148,17 +1148,16 @@ impl ComponentWorkspace {
             self.report_prefab_result(Text::PrefabSave, result);
         } else if let Some(id) = deleted {
             self.delete(Some(&id));
-        } else if let Some(selected) = selected.filter(|_| self.apply()) {
-            match selected {
-                Some((row, modifiers)) => {
-                    self.select_row(row, modifiers);
-                    if let Some(target) = selection_focus {
-                        self.hierarchy_focus = Some(target);
-                        ui.ctx().request_repaint();
-                    }
-                }
-                None => self.select(None),
-            }
+        } else if let Some(selected) = selected.filter(|_| !self.authored_edit_pending()) {
+            let selection = match selected {
+                Some((row, modifiers)) => DeferredSelection::Row {
+                    row,
+                    modifiers,
+                    focus: selection_focus,
+                },
+                None => DeferredSelection::Object(None),
+            };
+            self.select_from_panel(ui.ctx(), selection);
         }
     }
 

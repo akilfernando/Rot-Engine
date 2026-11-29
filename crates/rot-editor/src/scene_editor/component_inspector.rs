@@ -231,6 +231,7 @@ fn transform_vector(
                 },
             )
             .inner;
+        component_field::remember_input(&response);
         let drag_end = scrub.released || response.drag_stopped();
         if drag_end || (values[axis] != original && !response.dragged()) {
             component_field::note(ui, label);

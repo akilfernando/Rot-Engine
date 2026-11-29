@@ -131,6 +131,17 @@ mod component_inspector_commit_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 
+enum DeferredSelection {
+    Row {
+        row: usize,
+        modifiers: egui::Modifiers,
+        focus: Option<(usize, bool)>,
+    },
+    Objects(Vec<String>),
+    Object(Option<String>),
+    Frame(usize),
+}
+
 struct HierarchyDrag {
     revision: u64,
     object_id: String,
@@ -403,6 +414,9 @@ pub(super) struct ComponentWorkspace {
     selection: HashSet<String>,
     selection_anchor: Option<String>,
     selected_index: Option<usize>,
+    selection_after_property: Option<DeferredSelection>,
+    // The selected object's working copy also drives an active Transform scrub.
+    // Text still being edited lives with the individual control.
     draft: Option<ObjectNode>,
     animator_draft_revisions: BTreeMap<String, u64>,
     multi_draft: Option<MultiInspector>,
@@ -638,6 +652,7 @@ impl ComponentWorkspace {
             selected_index: None,
             selection: HashSet::new(),
             selection_anchor: None,
+            selection_after_property: None,
             draft: None,
             animator_draft_revisions: BTreeMap::new(),
             multi_draft: None,
@@ -1011,6 +1026,36 @@ impl ComponentWorkspace {
                 None
             }
         }
+    }
+
+    fn select_from_panel(&mut self, ctx: &egui::Context, selection: DeferredSelection) {
+        if component_field::owns_input(ctx) {
+            self.selection_after_property = Some(selection);
+        } else {
+            self.apply_panel_selection(ctx, selection);
+        }
+    }
+
+    fn apply_panel_selection(&mut self, ctx: &egui::Context, selection: DeferredSelection) {
+        match selection {
+            DeferredSelection::Row {
+                row,
+                modifiers,
+                focus,
+            } => {
+                self.select_row(row, modifiers);
+                self.hierarchy_focus = focus;
+            }
+            DeferredSelection::Objects(ids) => {
+                self.asset_browser.selected = None;
+                self.selection = ids.into_iter().collect();
+                self.selection_anchor = None;
+                self.rebuild_draft();
+            }
+            DeferredSelection::Object(id) => self.select(id),
+            DeferredSelection::Frame(index) => self.select_and_frame_hierarchy_name(index),
+        }
+        ctx.request_repaint();
     }
 
     fn select(&mut self, id: Option<String>) {
@@ -2999,12 +3044,9 @@ impl ComponentWorkspace {
             if let Some(asset) = AssetDrag::released(ui, &interaction.response) {
                 self.place_asset(&asset, None);
             } else if let Some(ids) = interaction.box_selection {
-                self.asset_browser.selected = None;
-                self.selection = ids.into_iter().collect();
-                self.selection_anchor = None;
-                self.rebuild_draft();
+                self.select_from_panel(&ctx, DeferredSelection::Objects(ids));
             } else if interaction.response.clicked() {
-                self.select(interaction.picked);
+                self.select_from_panel(&ctx, DeferredSelection::Object(interaction.picked));
             }
         }
         self.runtime.paint_play_border(ui, rect);
@@ -3488,7 +3530,11 @@ impl ComponentWorkspace {
             self.transform_tool.cancel();
         }
         if interrupted || (self.runtime.in_play_mode() && !self.edit_scene_during_play) {
-            self.inspector_scrub = None;
+            if let Some(scrub) = self.inspector_scrub.take() {
+                self.rebuild_draft();
+                self.inspector_scrub_release = viewport_transform::PointerRelease::Pending;
+                self.submit_live_transforms(scrub.originals().iter().cloned());
+            }
         }
         if self.runtime.in_play_mode() {
             self.collider_tool.exit();
@@ -3632,6 +3678,9 @@ impl ComponentWorkspace {
         #[cfg(target_os = "linux")]
         self.asset_context_frame(&ctx, blocked || transform_active);
         let viewport = self.dock_ui(ui, env, draw_viewport);
+        if let Some(selection) = self.selection_after_property.take() {
+            self.apply_panel_selection(&ctx, selection);
+        }
         self.status_bar(ui, status_rect);
         #[cfg(target_os = "linux")]
         {
