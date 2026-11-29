@@ -113,6 +113,7 @@ pub(super) struct CheckResources {
     pub(super) assets: Option<rot_assets::ExportSnapshot>,
     pub(super) prefabs: ScriptPrefabs,
     pub(super) meshes: rot_behavior::CollisionMeshes,
+    sound_durations: rot_behavior::SoundDurations,
 }
 
 pub(super) fn component_check_assets(
@@ -174,6 +175,16 @@ pub(super) fn component_check_assets(
             .values()
             .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
     );
+    sounds.extend(
+        scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::AudioSource(source) => source.clip.as_deref(),
+                _ => None,
+            }),
+    );
     let prefab_sounds: BTreeSet<_> = scene
         .runtime_prefabs
         .values()
@@ -202,6 +213,15 @@ pub(super) fn component_check_assets(
             return Err(format!("Texture {asset} needs the {role:?} import role."));
         }
     }
+    let sound_durations = sounds
+        .iter()
+        .map(|id| {
+            let clip = store
+                .sound(id)
+                .ok_or_else(|| format!("WAV {id} has no accepted audio."))?;
+            Ok(((*id).to_owned(), clip.duration_seconds()))
+        })
+        .collect::<Result<_, String>>()?;
     for (assets, kind) in [
         (scripts, rot_assets::AssetKind::Script),
         (sounds, rot_assets::AssetKind::Sound),
@@ -228,6 +248,7 @@ pub(super) fn component_check_assets(
         assets: Some(snapshot),
         prefabs,
         meshes: Arc::new(meshes),
+        sound_durations,
     })
 }
 impl Drop for Host {
@@ -494,6 +515,7 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                 assets,
                 prefabs,
                 meshes,
+                sound_durations,
             } = snapshot.resources.expect("verified resources");
             let runtime = component_check_runtime(snapshot.saved, script_sources, &prefabs)?;
             let clips = if runtime
@@ -508,12 +530,13 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                     None => Default::default(),
                 }
             };
-            let report = check::run_component_with_meshes(
+            let report = check::run_component_with_assets(
                 runtime.scene(),
                 &case,
                 identity,
                 &clips,
                 meshes,
+                sound_durations,
                 cancel,
             );
             Ok(Completion::Ran(report))

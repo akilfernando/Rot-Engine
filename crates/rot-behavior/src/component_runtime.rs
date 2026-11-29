@@ -856,6 +856,7 @@ pub struct LiveComponentPatch {
     pub object_tags: BTreeMap<String, Vec<String>>,
     pub components: Vec<(String, ComponentInstance)>,
     pub animator_params: Vec<LiveAnimatorParamPatch>,
+    pub audio_values: Vec<rot_scene::component_audio::AudioCommand>,
     pub materials: BTreeMap<String, Option<OpaqueMaterial>>,
     pub display: Option<LiveDisplayPatch>,
     pub gameplay_camera: Option<Option<String>>,
@@ -870,6 +871,7 @@ impl LiveComponentPatch {
             && self.object_tags.is_empty()
             && self.components.is_empty()
             && self.animator_params.is_empty()
+            && self.audio_values.is_empty()
             && self.materials.is_empty()
             && self.display.is_none()
             && self.gameplay_camera.is_none()
@@ -893,6 +895,7 @@ impl LiveComponentPatch {
             }
         }
         self.animator_params.extend(newer.animator_params);
+        self.audio_values.extend(newer.audio_values);
         self.materials.extend(newer.materials);
         if let Some(display) = newer.display {
             self.display = Some(display);
@@ -982,6 +985,12 @@ impl LiveComponentPatch {
                     return None;
                 }
                 match (&c_prev.kind, &c_next.kind) {
+                    (Component::AudioSource(before), Component::AudioSource(after))
+                        if before.clip != after.clip =>
+                    {
+                        // A run only owns the WAV assets captured at Reset.
+                        return None;
+                    }
                     (
                         Component::Script {
                             binding: b_prev,
@@ -1112,6 +1121,21 @@ impl Engine {
                     binding,
                     runtime.authoring.sources.get(&binding.source_id),
                 ));
+            }
+        }
+
+        use rot_scene::component_audio::SourceAction;
+        for change in &patch.audio_values {
+            let valid = match change.action {
+                SourceAction::SetVolume(value) => (0.0..=1.0).contains(&value),
+                SourceAction::SetPitch(value) => (0.1..=3.0).contains(&value),
+                SourceAction::SetLooping(_) => true,
+                _ => false,
+            };
+            if !valid {
+                return Err(invalid_commit(rot_scene::SceneError::Invalid(
+                    "Invalid live Audio Source value.".into(),
+                )));
             }
         }
 
@@ -1385,7 +1409,11 @@ impl Engine {
                             }
                         }
                     }
-                    Component::Skin { .. } | Component::UiRect(_) | Component::UiCanvas(_) => {}
+                    Component::Skin { .. }
+                    | Component::UiRect(_)
+                    | Component::UiCanvas(_)
+                    | Component::AudioSource(_)
+                    | Component::AudioListener => {}
                 }
                 *existing = updated.clone();
             }
@@ -1567,6 +1595,7 @@ impl Engine {
             && staged_scene.is_none()
             && staged_animator_states.is_none()
             && staged_animations.is_none()
+            && patch.audio_values.is_empty()
         {
             return Ok(false);
         }
@@ -1763,6 +1792,18 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
+        let commands = runtime.source_audio.commit(
+            runtime.draw_frame.audio().map(AsRef::as_ref),
+            &self.sound_durations,
+            0.0,
+            &patch.audio_values,
+        );
+        runtime.audio_batch = (!commands.is_empty()).then_some(super::AudioBatch {
+            tick: runtime.tick,
+            commit_revision: next_commit,
+            commands,
+            cues: Vec::new(),
+        });
         Ok(true)
     }
 
@@ -1958,6 +1999,7 @@ impl Engine {
                 fixed_dt: self.limits.fixed_dt,
                 fixed_frame: runtime.tick,
                 queries: &queries,
+                audio_sources: Arc::clone(&runtime.source_audio.states),
                 audio: audio_cues
                     .as_ref()
                     .map(|trial| trial.context(&runtime.authoring)),
@@ -2049,7 +2091,8 @@ impl Engine {
         let cursor = callback.cursor_writes();
         let binding_command = callback.take_binding_command();
         drop(callback);
-        drop(audio_cues);
+        let mut positioned = audio_cues.map_or_else(Vec::new, audio::CueTrial::take);
+        positioned.retain(|cue| cue.position.is_some());
         let (trial_overrides, _) =
             build_trial_overrides(&world.visual_overrides, writes.as_ref(), &modules.lookup);
         let scene_with_enabled = scene_with_write_toggles(&world.scene, writes.as_ref());
@@ -2102,6 +2145,21 @@ impl Engine {
         let camera_update =
             CameraReload::stage(camera_writes, world, runtime.draw_frame.scene().revision)
                 .map_err(invalid_commit)?;
+        let audio_command_pending = !positioned.is_empty()
+            || writes
+                .as_ref()
+                .is_some_and(|writes| !writes.audio.is_empty());
+        let next_audio_commit = audio_command_pending
+            .then(|| {
+                runtime.commit_revision.checked_add(1).ok_or_else(|| {
+                    diag(
+                        DiagnosticCode::CommitExhausted,
+                        Phase::Commit,
+                        "commit revision exhausted; Reset before continuing",
+                    )
+                })
+            })
+            .transpose()?;
         self.check_cancelled()?;
         let merged_events = Rc::try_unwrap(trial_events)
             .expect("callback dropped")
@@ -2176,6 +2234,24 @@ impl Engine {
                 runtime.input_bindings = Arc::new(runtime.input_bindings.reset());
             }
             runtime.binding_command = Some(command);
+        }
+        if let Some(commit_revision) = next_audio_commit {
+            let commands = runtime.source_audio.commit(
+                runtime.draw_frame.audio().map(AsRef::as_ref),
+                &self.sound_durations,
+                0.0,
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.audio.as_slice()),
+            );
+            runtime.commit_revision = commit_revision;
+            runtime.audio_batch =
+                (!(positioned.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
+                    commit_revision,
+                    tick: runtime.tick,
+                    commands,
+                    cues: positioned,
+                });
         }
         Ok(true)
     }
@@ -2396,8 +2472,14 @@ impl Engine {
             .any(|slot| audio::has_sound_cue(&authoring.bindings[&slot.component_id].properties));
         let audio_requests = has_sound_binding.then(audio::CueRequests::default);
         let audio_emitters = if has_sound_binding {
-            let emitters =
-                audio::emitters_component(&scripts, &authoring, draw_plan.has_transform_camera())?;
+            let has_listener = draw_frame
+                .audio()
+                .is_some_and(|frame| frame.listener.is_some());
+            let emitters = audio::emitters_component(
+                &scripts,
+                &authoring,
+                has_listener || draw_plan.has_transform_camera(),
+            )?;
             (!emitters.is_empty()).then(|| Arc::new(emitters))
         } else {
             None
@@ -2424,6 +2506,7 @@ impl Engine {
         let mut coroutines_sched = None;
         let mut host_per_slot = None;
         let mut reset_writes = None;
+        let mut reset_cues = Vec::new();
         let mut reset_logs = Vec::new();
         let mut cursor = CursorSettings::default();
         let input_bindings = Arc::new(SessionBindings::new(authoring.actions.clone()));
@@ -2578,6 +2661,7 @@ impl Engine {
                         queries: queries
                             .as_ref()
                             .expect("component callbacks can run queries"),
+                        audio_sources: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
                         coroutines: coroutines_sched.as_ref().map(Rc::clone),
@@ -2653,6 +2737,8 @@ impl Engine {
                 callback.cursor_writes().apply(&mut cursor);
                 binding_command = callback.take_binding_command();
             }
+            reset_cues = audio_cues.map_or_else(Vec::new, audio::CueTrial::take);
+            reset_cues.retain(|cue| cue.position.is_some());
             drop(queries);
             if let Some(trial) = trial_transforms {
                 let mut trial_world = Vec::with_capacity(trial.len());
@@ -2816,6 +2902,7 @@ impl Engine {
             command_schema,
             query_observations: Vec::new(),
             audio_batch: None,
+            source_audio: Default::default(),
             has_sound_binding,
             positional_emitters: None,
             kinematic_owner,
@@ -2924,6 +3011,22 @@ impl Engine {
                 }
                 world.physics = Some(physics_rc);
             }
+        }
+        let commands = runtime.source_audio.commit(
+            runtime.draw_frame.audio().map(AsRef::as_ref),
+            &self.sound_durations,
+            0.0,
+            reset_writes
+                .as_ref()
+                .map_or(&[], |writes| writes.audio.as_slice()),
+        );
+        if !(commands.is_empty() && reset_cues.is_empty()) {
+            runtime.audio_batch = Some(super::AudioBatch {
+                tick: 0,
+                commit_revision: 0,
+                commands,
+                cues: reset_cues,
+            });
         }
         Ok(runtime)
     }
@@ -3213,6 +3316,7 @@ impl Engine {
                     queries: queries
                         .as_ref()
                         .expect("component callbacks can run queries"),
+                    audio_sources: Arc::clone(&runtime.source_audio.states),
                     audio: audio_cues
                         .as_ref()
                         .map(|trial| trial.context(&runtime.authoring)),
@@ -3837,18 +3941,18 @@ impl Engine {
             if let Some(state) = &staged_state {
                 state.validate_total()?;
             }
-            let transform_camera = rebuilt
+            let draw = rebuilt
                 .as_ref()
-                .map(|population| population.draw.transform_camera())
-                .or_else(|| {
-                    staged_frames
-                        .as_ref()
-                        .map(|(_, _, draw)| draw.transform_camera())
-                })
-                .unwrap_or_else(|| runtime.transform_camera());
+                .map(|population| &population.draw)
+                .or_else(|| staged_frames.as_ref().map(|(_, _, draw)| draw))
+                .unwrap_or(&runtime.draw_frame);
+            let listener = draw
+                .audio()
+                .and_then(|frame| frame.listener)
+                .or_else(|| draw.transform_camera().map(Into::into));
             let mut cues = audio_cues.map_or_else(Vec::new, audio::CueTrial::take);
             if let Some(emitters) = &world.audio_emitters {
-                audio::resolve_cues_component(&mut cues, transform_camera, |binding_id| {
+                audio::resolve_cues_component(&mut cues, listener, |binding_id| {
                     let &old_index = emitters.get(binding_id)?;
                     let matrix = if let Some(population) = &rebuilt {
                         population
@@ -3906,11 +4010,6 @@ impl Engine {
                     return Err(err);
                 }
             };
-        runtime.audio_batch = (!cues.is_empty()).then_some(super::AudioBatch {
-            tick: next,
-            commit_revision,
-            cues,
-        });
         let world_mut = runtime
             .component_world
             .as_mut()
@@ -4070,6 +4169,21 @@ impl Engine {
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
         }
+        let commands = runtime.source_audio.commit(
+            runtime.draw_frame.audio().map(AsRef::as_ref),
+            &self.sound_durations,
+            self.limits.fixed_dt,
+            writes
+                .as_ref()
+                .map_or(&[], |writes| writes.audio.as_slice()),
+        );
+        runtime.audio_batch =
+            (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
+                tick: next,
+                commit_revision,
+                cues,
+                commands,
+            });
         runtime.tick = next;
         runtime.commit_revision = commit_revision;
         runtime.last_step_commit_revision = Some(commit_revision);

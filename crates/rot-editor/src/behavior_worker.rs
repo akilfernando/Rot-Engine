@@ -49,6 +49,9 @@ pub(super) struct Frame {
     pub authoring: Arc<Authoring>,
     pub scene: Arc<Scene>,
     pub draw_frame: Option<rot_scene::SceneDrawFrame>,
+    pub audio_enabled: bool,
+    pub audio_sources:
+        Option<Arc<std::collections::BTreeMap<String, rot_behavior::AudioSourceSnapshot>>>,
     pub component_scene: Option<Arc<ComponentScene>>,
     pub component_transforms: Option<Arc<Vec<Transform>>>,
     pub component_world_matrices: Option<Arc<Vec<glam::DMat4>>>,
@@ -444,6 +447,7 @@ struct Shared {
     live_patch: Mutex<Option<(RunKey, rot_behavior::LiveComponentPatch)>>,
     start_transition: Mutex<Option<(RunKey, StartTransition)>>,
     audio_report: Mutex<Option<(RunKey, AudioReport)>>,
+    audio_presentation: Mutex<Option<(RunKey, Instant)>>,
     debugger: Mutex<Option<(RunKey, DebugHandle)>>,
     // A generation mismatch logically clears points on New/Open. Epoch/revision
     // changes in the same document preserve the exact hash-bound configuration.
@@ -544,6 +548,7 @@ impl Worker {
             live_patch: Mutex::new(None),
             start_transition: Mutex::new(None),
             audio_report: Mutex::new(None),
+            audio_presentation: Mutex::new(None),
             debugger: Mutex::new(None),
             breakpoints: Mutex::new((0, Vec::new())),
             #[cfg(test)]
@@ -1119,6 +1124,16 @@ impl Worker {
             None
         }
     }
+    pub fn present_audio(&self, key: RunKey, at: Instant) {
+        if !self.accepts(key) {
+            return;
+        }
+        if let Ok(mut latest) = self.shared.audio_presentation.try_lock() {
+            *latest = Some((key, at));
+            self.wake();
+        }
+    }
+
     pub fn audio_report(&self, key: RunKey) -> Option<AudioReport> {
         if !self.accepts(key) {
             return None;
@@ -1192,6 +1207,27 @@ impl Execution {
             .audio_report
             .lock()
             .unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    fn publish_audio(&mut self, shared: &Shared, key: RunKey) {
+        if !self.audio_enabled || !active(shared, key) {
+            return;
+        }
+        if let Some(runtime) = &self.runtime {
+            self.audio.frame(runtime.draw_frame(), Instant::now());
+            if let Some(batch) = runtime.audio_batch() {
+                self.audio.consume_frame(
+                    batch.commit_revision,
+                    &batch.commands,
+                    batch
+                        .cues
+                        .iter()
+                        .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
+                );
+                self.audio_last_batch = Some(Arc::new(batch.clone()));
+            }
+        }
+        self.report_audio(shared, key);
     }
 
     fn report_audio(&mut self, shared: &Shared, key: RunKey) {
@@ -1309,6 +1345,11 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             authoring: Arc::clone(execution.runtime.as_ref().unwrap().authoring_snapshot()),
             scene: runtime.draw_frame().snapshot(),
             draw_frame: Some(runtime.draw_frame().clone()),
+            audio_enabled: execution.audio_enabled,
+            audio_sources: runtime
+                .draw_frame()
+                .audio()
+                .map(|_| Arc::new(runtime.audio_source_snapshots())),
             component_scene: runtime.component_scene_snapshot(),
             component_transforms: runtime.component_transform_snapshot(),
             component_world_matrices: runtime.world_matrix_snapshot(),
@@ -1473,18 +1514,16 @@ fn finish_reset(
             }
             let authoring = Arc::clone(runtime.authoring_snapshot());
             let audio_enabled = allow_audio
-                && (runtime.component_scene().is_some_and(|scene| {
-                    scene
-                        .runtime_prefabs
-                        .values()
-                        .any(|prefab| prefab.scene().sound_asset_references().uses_sound)
-                }) || authoring.bindings.values().any(|binding| {
-                    binding.enabled
-                        && binding
-                            .properties
-                            .values()
-                            .any(|value| matches!(value, rot_scene::PropertyValue::SoundRef(_)))
-                }));
+                && (runtime
+                    .component_scene()
+                    .is_some_and(|scene| scene.sound_asset_references().uses_sound)
+                    || authoring.bindings.values().any(|binding| {
+                        binding.enabled
+                            && binding
+                                .properties
+                                .values()
+                                .any(|value| matches!(value, rot_scene::PropertyValue::SoundRef(_)))
+                    }));
             let mut keys = KeyEventAccumulator::new(authoring.actions.clone())
                 .expect("Reset validated the immutable action map");
             keys.set_settings(
@@ -1581,6 +1620,7 @@ fn process(
                     std::ops::ControlFlow::Break(event) => return event,
                 };
             engine.set_collision_meshes(meshes);
+            engine.set_sound_durations(rot_app::audio::sound_durations(&sounds));
             let result = engine.reset_component_with_gamepad(
                 &scene,
                 key.authored_revision,
@@ -1632,6 +1672,7 @@ fn process(
                 if binding_command.is_some() {
                     commit_input_bindings(shared, key, input_epoch, None, binding_command);
                 }
+                execution.publish_audio(shared, key);
                 frame(shared, execution, repaint, false);
             }
             Some(Event::ScriptReload {
@@ -1944,7 +1985,7 @@ fn process(
             match operation {
                 Operation::Play => {
                     execution.audio.pause(false);
-                    execution.report_audio(shared, key);
+                    execution.publish_audio(shared, key);
                     if !execution.playing {
                         execution.playing = true;
                         execution.due =
@@ -1985,7 +2026,7 @@ fn process(
                     execution.playing = false;
                     execution.due = None;
                     execution.audio.pause(true);
-                    execution.report_audio(shared, key);
+                    execution.publish_audio(shared, key);
                     step(execution, shared, repaint)
                 }
                 _ => unreachable!(),
@@ -2088,6 +2129,7 @@ fn transition_on_press(
                 Engine::with_cancellation(execution.limits.clone(), shared.cancel.clone())
                     .map_err(|error| format!("{error:?}"))?;
             engine.set_clips(target.clips);
+            engine.set_sound_durations(rot_app::audio::sound_durations(&target.sounds));
             engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
             let mut runtime = engine
@@ -2169,7 +2211,7 @@ fn transition_on_press(
         execution.audio.reset_scoped(sounds, Some(guard));
         execution.audio.pause(!execution.playing);
         execution.audio_enabled = true;
-        execution.report_audio(shared, key);
+        execution.publish_audio(shared, key);
     }
     let receipt = InputReceipt {
         map_identity: admitted.map_identity,
@@ -2302,21 +2344,10 @@ fn step_with_admitted(
                 execution.playing = false;
                 execution.due = None;
             }
-            if execution.audio_enabled {
-                if let Some(batch) = execution.runtime.as_ref()?.audio_batch() {
-                    if execution.playing {
-                        execution.audio.consume_spatial(
-                            batch.commit_revision,
-                            batch
-                                .cues
-                                .iter()
-                                .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan)),
-                        );
-                    }
-                    execution.audio_last_batch = Some(Arc::new(batch.clone()));
-                }
-                execution.report_audio(shared, key);
+            if pause {
+                execution.audio.pause(true);
             }
+            execution.publish_audio(shared, key);
             frame(shared, execution, repaint, false);
             if pause && was_playing {
                 return Some(Event::State {
@@ -2388,6 +2419,7 @@ fn apply_pending_live_patch(
     match engine.apply_live_patch(runtime, &patch) {
         Ok(true) => {
             if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) {
+                execution.publish_audio(shared, key);
                 frame(shared, execution, repaint, false);
             }
             None
@@ -2456,6 +2488,22 @@ fn run(
             execution.due = None;
             if execution.audio_enabled {
                 execution.stop_audio(&shared);
+            }
+        }
+        let presentation = shared
+            .audio_presentation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some((key, at)) = presentation {
+            if execution.playing
+                && execution.audio_enabled
+                && execution.key == Some(key)
+                && active(&shared, key)
+            {
+                if let Some(runtime) = &execution.runtime {
+                    execution.audio.frame(runtime.draw_frame(), at);
+                }
             }
         }
         if pending

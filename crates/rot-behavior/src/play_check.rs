@@ -410,8 +410,29 @@ pub fn run_component_with_meshes(
     meshes: crate::CollisionMeshes,
     cancel: Arc<AtomicBool>,
 ) -> Report {
+    run_component_with_assets(
+        scene,
+        case,
+        identity,
+        clips,
+        meshes,
+        Default::default(),
+        cancel,
+    )
+}
+
+/// Run against the accepted mesh, animation and sound metadata used by Play.
+pub fn run_component_with_assets(
+    scene: &rot_scene::component_scene::ComponentScene,
+    case: &PlayCheck,
+    identity: CheckIdentity,
+    clips: &crate::Clips,
+    meshes: crate::CollisionMeshes,
+    sound_durations: crate::SoundDurations,
+    cancel: Arc<AtomicBool>,
+) -> Report {
     run_with_source(
-        CheckSource::Component(scene, clips, meshes),
+        CheckSource::Component(scene, clips, meshes, sound_durations),
         case,
         Ok(identity),
         cancel,
@@ -424,6 +445,7 @@ enum CheckSource<'a> {
         &'a rot_scene::component_scene::ComponentScene,
         &'a crate::Clips,
         crate::CollisionMeshes,
+        crate::SoundDurations,
     ),
 }
 
@@ -476,7 +498,7 @@ fn run_with_source(
     }
     let actions = match &source {
         CheckSource::Behavior(session, _) => &session.authoring().actions,
-        CheckSource::Component(scene, _, _) => &scene.actions,
+        CheckSource::Component(scene, _, _, _) => &scene.actions,
     };
     for (index, frame) in case.frames.iter().enumerate() {
         if let Err(error) = frame.validate_only_against(actions) {
@@ -502,7 +524,7 @@ fn run_with_source(
         return report.finish(status, message);
     }
     let (scene, runtime) = match source {
-        CheckSource::Component(component_scene, clips, meshes) => {
+        CheckSource::Component(component_scene, clips, meshes, sound_durations) => {
             let limits = Limits {
                 fixed_dt: Duration::from_nanos(current.tick_nanos).as_secs_f64(),
                 ..Limits::default()
@@ -513,6 +535,7 @@ fn run_with_source(
             };
             engine.set_clips(clips.clone());
             engine.set_collision_meshes(meshes);
+            engine.set_sound_durations(sound_durations);
             let mut runtime = match engine.reset_component(component_scene, 0) {
                 Ok(runtime) => runtime,
                 Err(failure) => return report.script_error(failure),

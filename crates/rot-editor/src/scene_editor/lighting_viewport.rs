@@ -42,7 +42,6 @@ fn screen(rect: egui::Rect, clip: DVec4) -> egui::Pos2 {
 
 /// Camera clipping uses the shared wgpu0..1 projection. Never project an anchor
 /// behind the camera or allow an offscreen icon's hit radius to leak inward.
-#[cfg(test)]
 pub(super) fn project(rect: egui::Rect, vp: DMat4, point: DVec3) -> Option<(egui::Pos2, f32)> {
     if !rect.is_positive() {
         return None;

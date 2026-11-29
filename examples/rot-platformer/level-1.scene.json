@@ -330,6 +330,22 @@
               "properties": {}
             },
             "source_kind": "asset"
+          },
+          {
+            "id": "player-footsteps",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-footstep",
+            "volume": 0.56,
+            "play_on_start": false
+          },
+          {
+            "id": "player-jump",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-jump",
+            "volume": 0.55,
+            "play_on_start": false
           }
         ],
         "tags": [
@@ -561,6 +577,18 @@
               "properties": {}
             },
             "source_kind": "asset"
+          },
+          {
+            "id": "goal-hum",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-goal-hum",
+            "volume": 0.65,
+            "looping": true,
+            "spatial_blend": 1,
+            "min_distance": 2,
+            "max_distance": 14,
+            "rolloff": "linear"
           }
         ]
       },
@@ -5731,6 +5759,38 @@
               1
             ],
             "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "ambience",
+        "name": "Level Ambience",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "level-ambience",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-ambience",
+            "volume": 0.49,
+            "looping": true
           }
         ]
       }

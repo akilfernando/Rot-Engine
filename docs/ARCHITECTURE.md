@@ -34,6 +34,10 @@ The editor's Play and the shipped player run the same runtime.
   prefab IDs and their dependencies for Play, Play Checks and Build.
   `component_topology.rs` materializes each instance and
   `component_population.rs` stages its runtime scripts and animation.
+- **Audio:** Audio Source transport and one-shot commands commit in
+  `rot-behavior`. Draw frames carry world-space emitters and the listener.
+  Editor Play and the player deliver committed commands to the shared
+  `rot-app` Kira mixer and refresh poses as frames are presented.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD.

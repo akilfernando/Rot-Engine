@@ -604,6 +604,8 @@ impl ComponentScene {
                     )));
                 }
                 match &component.kind {
+                    Component::AudioSource(source) => source.validate(&component.id)?,
+                    Component::AudioListener => {}
                     Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)
@@ -1154,10 +1156,14 @@ impl ComponentScene {
         Ok(world)
     }
 
-    /// Collect all WAV sound asset IDs referenced by authored Script bindings.
+    /// Collect all WAV sound asset IDs referenced by Audio Sources and Script bindings.
     pub fn sound_asset_references(&self) -> SoundAssetReferences {
         let mut refs = SoundAssetReferences::default();
         for component in self.objects.iter().flat_map(|object| &object.components) {
+            if let Component::AudioSource(source) = &component.kind {
+                refs.uses_sound |= source.clip.is_some();
+                refs.assets.extend(source.clip.iter().cloned());
+            }
             let Component::Script { binding, .. } = &component.kind else {
                 continue;
             };
@@ -1926,6 +1932,8 @@ pub struct ComponentInstance {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Component {
+    AudioSource(crate::component_audio::AudioSource),
+    AudioListener,
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),

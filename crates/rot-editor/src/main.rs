@@ -36,7 +36,12 @@ impl log::Log for Diagnostics {
     }
 
     fn log(&self, record: &log::Record<'_>) {
-        if self.enabled(record.metadata()) {
+        if self.enabled(record.metadata())
+            && !rot_support::platform::audio::duplicate_reactor_disconnect(
+                record.target(),
+                *record.args(),
+            )
+        {
             eprintln!("{} {}: {}", record.level(), record.target(), record.args());
             console::engine_log(
                 record.level(),

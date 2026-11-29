@@ -117,6 +117,8 @@ pub(super) fn apply(
 fn reset(item: &mut ComponentInstance) {
     item.enabled = true;
     let kind = match &mut item.kind {
+        Component::AudioSource(_) => AddComponent::AudioSource,
+        Component::AudioListener => AddComponent::AudioListener,
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,
         Component::UiText(_) => AddComponent::UiText,

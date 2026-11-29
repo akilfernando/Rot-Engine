@@ -1,5 +1,4 @@
 //! Bounded Linux application host: application-owned behavior, shared Vulkan rendering.
-#[cfg(feature = "audio-output")]
 pub mod audio;
 pub mod creation;
 pub use rot_render::{
@@ -323,6 +322,8 @@ pub trait Application: 'static {
     fn playback_changed(&mut self, _playing: bool) {}
     /// Called after a running Step and Content validation both succeed.
     fn live_step_committed(&mut self) {}
+    /// Called after a manual Step commits while playback is paused.
+    fn paused_step_committed(&mut self) {}
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {
         Ok(())
     }
@@ -502,6 +503,8 @@ impl<A: Application> Runtime<A> {
             }
             if self.running {
                 self.app.live_step_committed();
+            } else {
+                self.app.paused_step_committed();
             }
             if self.app.completed() {
                 self.set_running(false);

@@ -2011,6 +2011,33 @@ impl ComponentWorkspace {
                         .map_err(|message| ("sensor_unavailable", message))?;
                 }
             }
+            for component in &object.components {
+                let Component::AudioSource(source) = &component.kind else {
+                    continue;
+                };
+                let Some(clip) = &source.clip else {
+                    continue;
+                };
+                let retained = before.components.iter().any(|prior| {
+                    prior.id == component.id
+                        && matches!(&prior.kind,
+                        Component::AudioSource(source) if source.clip.as_ref() == Some(clip))
+                });
+                if !retained {
+                    self.require_component_asset_revision(asset_revision)?;
+                    if self
+                        .assets
+                        .as_ref()
+                        .and_then(|assets| super::component_sound::ready_sound(assets, clip))
+                        .is_none()
+                    {
+                        return Err((
+                            "sound_unavailable",
+                            format!("Select a ready WAV. Audio clip {clip} is unavailable."),
+                        ));
+                    }
+                }
+            }
             let new_textures = object.components.iter().filter_map(|component| {
                 let Component::UiImage(image) = &component.kind else {
                     return None;
@@ -2134,6 +2161,8 @@ fn component_type(component: &Component) -> &'static str {
         Component::Light { .. } => "light",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
+        Component::AudioSource(_) => "audio_source",
+        Component::AudioListener => "audio_listener",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",
@@ -2460,6 +2489,60 @@ mod tests {
         component_scene::{ComponentScene, ComponentSession},
         Scene, Session,
     };
+
+    #[test]
+    fn audio_clip_assignment_uses_audio_revision_and_survives_save_and_reopen() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir(root.join("Assets")).unwrap();
+        let wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0";
+        std::fs::write(root.join("Assets/tone.wav"), wav).unwrap();
+        let (assets, issues) = rot_assets::AssetStore::open_project(root).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let asset_id = assets.infos().next().unwrap().id.clone();
+        let revision = assets.revision().to_string();
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::empty("audio-test")).unwrap())
+            .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.assets = Some(assets);
+        editor
+            .create_object(Some("speaker"), "Speaker", None, None, Transform::default())
+            .unwrap();
+        let mut request = json!({
+            "expected_session_token": "session", "expected_revision": editor.session.revision().to_string(),
+            "edits": [
+                {"operation":"add", "object_id":"speaker", "component":{
+                    "id":"emitter", "enabled":true, "type":"audio_source",
+                    "clip": asset_id, "looping":true, "spatial_blend":1
+                }},
+                {"operation":"add", "object_id":"speaker", "component":{
+                    "id":"ears", "enabled":true, "type":"audio_listener"
+                }}
+            ]
+        });
+        let result = editor.ai_command("session", "scene_components_edit", &request);
+        assert_eq!(result["error"]["code"], "asset_revision_required");
+        request["expected_asset_revision"] = json!(revision);
+        let result = editor.ai_command("session", "scene_components_edit", &request);
+        assert_eq!(result["ok"], true, "{result}");
+        let copy = root.join("reopen.json");
+        editor.session.scene().save_new(&copy).unwrap();
+        let reopened = ComponentSession::open(&copy).unwrap();
+        assert!(reopened
+            .scene()
+            .sound_asset_references()
+            .assets
+            .contains(&asset_id));
+        assert_eq!(
+            reopened.scene().objects[0].components,
+            editor.session.scene().objects[0].components
+        );
+        editor.command(Action::Undo);
+        assert!(editor.session.scene().objects[0].components.is_empty());
+    }
 
     #[test]
     fn lua_asset_can_attach_to_an_empty_object() {

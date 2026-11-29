@@ -1,13 +1,29 @@
-//! Device output for the live application. The simulation only supplies committed cues.
+//! Cross-platform device output for committed cues and Audio Source commands.
 use rot_assets::AudioClip;
-use std::{collections::BTreeMap, sync::Arc};
+use rot_scene::{
+    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction},
+    SceneDrawFrame,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Instant,
+};
 
-#[cfg(target_os = "linux")]
-mod linux;
+mod device;
+mod mixer;
+use mixer::{Device, Route, Values, VoiceRequest};
 
 pub const MAX_ACTIVE_VOICES: usize = 64;
 pub type Sounds = BTreeMap<String, Arc<AudioClip>>;
 pub type PlaybackGuard = Arc<dyn Fn() -> bool + Send + Sync>;
+
+pub fn sound_durations(sounds: &Sounds) -> BTreeMap<String, f64> {
+    sounds
+        .iter()
+        .map(|(id, clip)| (id.clone(), clip.duration_seconds()))
+        .collect()
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,17 +44,18 @@ pub struct Output {
     paused: bool,
     status: Option<OutputStatus>,
     unavailable: bool,
-    #[cfg(target_os = "linux")]
-    device: Option<linux::Device>,
+    device: Option<Device>,
+    frame: Option<Arc<AudioFrame>>,
+    listener: Option<AudioPose>,
+    values: BTreeMap<String, Values>,
+    pending_plays: BTreeSet<String>,
 }
 
 impl Output {
-    /// Own a fresh playback lifetime for a committed Reset and asset generation.
     pub fn reset(&mut self, sounds: Sounds) {
         self.reset_scoped(sounds, None);
     }
 
-    /// The guard must be nonblocking and is checked for every device buffer.
     pub fn reset_scoped(&mut self, sounds: Sounds, guard: Option<PlaybackGuard>) {
         *self = Self {
             sounds,
@@ -56,7 +73,6 @@ impl Output {
             return;
         }
         self.paused = paused;
-        #[cfg(target_os = "linux")]
         if let Some(device) = self.device.as_mut() {
             device.pause(paused);
             self.status = Some(if paused {
@@ -65,48 +81,200 @@ impl Output {
                 OutputStatus::Ready
             });
         }
+        if !paused {
+            for id in std::mem::take(&mut self.pending_plays) {
+                self.play_source(&id, None);
+            }
+        }
     }
 
-    /// Consume each successful receipt once in this runtime generation.
-    /// Paused steps consume the receipt silently. Voices never carry over Reset.
-    pub fn consume<'a>(
-        &mut self,
-        commit_revision: u64,
-        cues: impl IntoIterator<Item = (&'a str, f64)>,
-    ) {
+    pub fn frame(&mut self, frame: &SceneDrawFrame, presented_at: Instant) {
+        self.listener = frame.audio_listener(presented_at);
+        let next = frame.audio();
+        let changed = match (&self.frame, next) {
+            (None, None) => false,
+            (Some(previous), Some(next)) => !Arc::ptr_eq(previous, next),
+            _ => true,
+        };
+        if changed {
+            self.values.retain(|id, _| {
+                let before = self.frame.as_ref().and_then(|frame| frame.emitters.get(id));
+                let after = next.and_then(|frame| frame.emitters.get(id));
+                before
+                    .zip(after)
+                    .is_some_and(|(before, after)| before.source.clip == after.source.clip)
+            });
+            self.pending_plays
+                .retain(|id| next.is_some_and(|frame| frame.emitters.contains_key(id)));
+            self.frame = next.cloned();
+        }
+        if let Some(device) = &mut self.device {
+            device.frame(next, self.listener);
+        }
+    }
+
+    /// Consume a committed tick once. Single-step one-shots stay silent while
+    /// paused, while a source started during Step is ready when Play resumes.
+    pub fn consume<'a>(&mut self, revision: u64, cues: impl IntoIterator<Item = (&'a str, f64)>) {
         self.consume_spatial(
-            commit_revision,
+            revision,
             cues.into_iter().map(|(id, gain)| (id, gain, None)),
         );
     }
 
     pub fn consume_spatial<'a>(
         &mut self,
-        commit_revision: u64,
+        revision: u64,
         cues: impl IntoIterator<Item = (&'a str, f64, Option<f64>)>,
     ) {
-        if self.last_commit.is_some_and(|last| commit_revision <= last) {
+        self.consume_frame(
+            revision,
+            &[],
+            cues.into_iter()
+                .map(|(id, gain, pan)| (id, gain, pan, None)),
+        );
+    }
+
+    pub fn consume_frame<'a>(
+        &mut self,
+        revision: u64,
+        commands: &[AudioCommand],
+        cues: impl IntoIterator<Item = (&'a str, f64, Option<f64>, Option<[f32; 3]>)>,
+    ) {
+        if self.last_commit.is_some_and(|last| revision <= last)
+            || self.guard.as_ref().is_some_and(|guard| !guard())
+        {
             return;
         }
-        self.last_commit = Some(commit_revision);
-        if self.paused || self.guard.as_ref().is_some_and(|guard| !guard()) {
+        self.last_commit = Some(revision);
+        for command in commands {
+            self.command(&command.source_id, command.action);
+        }
+        if self.paused {
             return;
         }
-        for (asset_id, gain, pan) in cues {
+        for (id, gain, pan, position) in cues {
             if pan.is_some() && gain <= 0.0 {
                 continue;
             }
-            if !self.sounds.contains_key(asset_id) {
-                self.status = Some(OutputStatus::MissingAsset);
-                continue;
-            }
-            self.play(asset_id, gain, pan);
+            self.play_voice(
+                id,
+                VoiceRequest {
+                    managed: None,
+                    route: position.map_or(Route::Flat(pan.map(|p| p as f32)), Route::Point),
+                    values: Values {
+                        volume: gain as f32,
+                        pitch: 1.0,
+                        looping: false,
+                    },
+                },
+            );
         }
     }
 
+    fn command(&mut self, id: &str, action: SourceAction) {
+        match action {
+            SourceAction::Play if self.paused => {
+                self.pending_plays.insert(id.into());
+            }
+            SourceAction::Play => self.play_source(id, None),
+            SourceAction::OneShot(gain) if !self.paused => self.play_source(id, Some(gain)),
+            SourceAction::Stop => {
+                self.pending_plays.remove(id);
+                if let Some(device) = &mut self.device {
+                    device.stop_source(id);
+                }
+            }
+            SourceAction::Pause => {
+                self.pending_plays.remove(id);
+                if let Some(device) = &mut self.device {
+                    device.pause_source(id);
+                }
+            }
+            SourceAction::SetVolume(_)
+            | SourceAction::SetPitch(_)
+            | SourceAction::SetLooping(_) => {
+                let Some(emitter) = self.frame.as_ref().and_then(|frame| frame.emitters.get(id))
+                else {
+                    return;
+                };
+                let values = self
+                    .values
+                    .entry(id.into())
+                    .or_insert_with(|| Values::from(emitter.source.as_ref()));
+                match action {
+                    SourceAction::SetVolume(volume) => values.volume = volume,
+                    SourceAction::SetPitch(pitch) => values.pitch = pitch,
+                    SourceAction::SetLooping(looping) => values.looping = looping,
+                    _ => unreachable!(),
+                }
+                if let Some(device) = &mut self.device {
+                    device.set_source(id, *values);
+                }
+            }
+            SourceAction::OneShot(_) => {}
+        }
+    }
+
+    fn play_source(&mut self, id: &str, one_shot: Option<f32>) {
+        let Some(emitter) = self.frame.as_ref().and_then(|frame| frame.emitters.get(id)) else {
+            return;
+        };
+        let Some(clip) = emitter.source.clip.clone() else {
+            return;
+        };
+        let mut values = self
+            .values
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| Values::from(emitter.source.as_ref()));
+        let managed = if let Some(gain) = one_shot {
+            values.volume *= gain;
+            values.looping = false;
+            None
+        } else {
+            if let Some(device) = &mut self.device {
+                if device.resume_source(id) {
+                    return;
+                }
+                device.stop_source(id);
+            }
+            Some(id.to_owned())
+        };
+        self.play_voice(
+            &clip,
+            VoiceRequest {
+                managed,
+                route: Route::Source(id.to_owned()),
+                values,
+            },
+        );
+    }
+
+    fn play_voice(&mut self, id: &str, request: VoiceRequest) {
+        if self.status() == OutputStatus::Unavailable {
+            return;
+        }
+        let Some(clip) = self.sounds.get(id) else {
+            self.status = Some(OutputStatus::MissingAsset);
+            return;
+        };
+        if self.device.is_none() {
+            let Ok(mut device) = Device::open(self.guard.clone()) else {
+                self.unavailable = true;
+                return;
+            };
+            device.frame(self.frame.as_ref(), self.listener);
+            self.device = Some(device);
+        }
+        self.status = self
+            .device
+            .as_mut()
+            .map(|device| device.play(id, clip, request));
+    }
+
     pub fn status(&mut self) -> OutputStatus {
-        #[cfg(target_os = "linux")]
-        if self.device.as_mut().is_some_and(linux::Device::failed) {
+        if self.device.as_mut().is_some_and(Device::failed) {
             self.device = None;
             self.unavailable = true;
         }
@@ -115,43 +283,17 @@ impl Output {
         }
         self.status.unwrap_or(OutputStatus::Idle)
     }
-
-    #[cfg(target_os = "linux")]
-    fn play(&mut self, asset_id: &str, gain: f64, pan: Option<f64>) {
-        if self.status() == OutputStatus::Unavailable {
-            return;
-        }
-        if self.device.is_none() {
-            let Ok(device) = linux::Device::open(self.guard.clone()) else {
-                self.unavailable = true;
-                return;
-            };
-            self.device = Some(device);
-        }
-        let device = self.device.as_mut().expect("opened output device");
-        self.status = Some(device.play(asset_id, &self.sounds[asset_id], gain, pan));
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn play(&mut self, _asset_id: &str, _gain: f64, _pan: Option<f64>) {
-        self.unavailable = true;
-    }
 }
-
 /// One editor preview. It opens output only on explicit request and releases
 /// the stream as soon as the voice ends or its owner cancels it.
 #[derive(Default)]
 pub struct Audition {
-    #[cfg(target_os = "linux")]
     task: Option<audition::Task>,
 }
 
 impl Audition {
     pub fn active(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        return self.task.as_ref().is_some_and(|task| task.active());
-        #[cfg(not(target_os = "linux"))]
-        false
+        self.task.as_ref().is_some_and(|task| task.active())
     }
 
     pub fn play(
@@ -168,47 +310,44 @@ impl Audition {
         gain: f64,
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<(), String> {
-        if !(0.0..=1.0).contains(&gain) {
-            return Err("Preview gain must be a finite value from 0 to 1.".into());
+        self.play_source(clip, gain, 1.0, wake)
+    }
+
+    pub fn play_source(
+        &mut self,
+        clip: Arc<AudioClip>,
+        gain: f64,
+        pitch: f32,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Result<(), String> {
+        if !(0.0..=1.0).contains(&gain) || !(0.1..=3.0).contains(&pitch) {
+            return Err("Invalid preview gain or pitch.".into());
         }
-        #[cfg(target_os = "linux")]
-        {
-            if self.task.is_some() {
-                return Err("The previous preview is still closing. Try again.".into());
-            }
-            self.task = Some(audition::Task::start(clip, gain, wake)?);
-            Ok(())
+        if self.task.is_some() {
+            return Err("The previous preview is still closing. Try again.".into());
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (clip, wake);
-            Err("WAV preview is available on Linux.".into())
-        }
+        self.task = Some(audition::Task::start(clip, gain, pitch, wake)?);
+        Ok(())
     }
 
     pub fn stop(&mut self) {
-        #[cfg(target_os = "linux")]
         if let Some(task) = &self.task {
             task.stop();
         }
     }
 
-    /// Poll only this preview's completion. No idle timer or device probes.
     pub fn poll(&mut self) -> Option<Result<(), String>> {
-        #[cfg(target_os = "linux")]
-        {
-            let result = self.task.as_ref()?.completed()?;
-            self.task = None;
-            Some(result)
-        }
-        #[cfg(not(target_os = "linux"))]
-        None
+        let result = self.task.as_ref()?.completed()?;
+        self.task = None;
+        Some(result)
     }
 }
 
-#[cfg(target_os = "linux")]
 mod audition {
-    use super::{linux, AudioClip, OutputStatus};
+    use super::{
+        mixer::{Device, Route, Values, VoiceRequest},
+        AudioClip, OutputStatus,
+    };
     use std::{
         sync::{
             atomic::{AtomicBool, Ordering},
@@ -229,6 +368,7 @@ mod audition {
         pub(super) fn start(
             clip: Arc<AudioClip>,
             gain: f64,
+            pitch: f32,
             wake: impl FnOnce() + Send + 'static,
         ) -> Result<Self, String> {
             let live = Arc::new(AtomicBool::new(true));
@@ -237,7 +377,7 @@ mod audition {
             let worker = thread::Builder::new()
                 .name("rot-wav-preview".into())
                 .spawn(move || {
-                    let mut result = audition(&worker_live, &clip, gain);
+                    let mut result = audition(&worker_live, &clip, gain, pitch);
                     if !worker_live.load(Ordering::Acquire) {
                         result = Ok(());
                     }
@@ -279,17 +419,34 @@ mod audition {
         }
     }
 
-    fn audition(live: &Arc<AtomicBool>, clip: &AudioClip, gain: f64) -> Result<(), String> {
+    fn audition(
+        live: &Arc<AtomicBool>,
+        clip: &AudioClip,
+        gain: f64,
+        pitch: f32,
+    ) -> Result<(), String> {
         if !live.load(Ordering::Acquire) {
             return Ok(());
         }
         let guard = live.clone();
-        let mut device =
-            linux::Device::open(Some(Arc::new(move || guard.load(Ordering::Acquire))))?;
+        let mut device = Device::open(Some(Arc::new(move || guard.load(Ordering::Acquire))))?;
         if !live.load(Ordering::Acquire) {
             return Ok(());
         }
-        if device.play("preview", clip, gain, None) != OutputStatus::Ready {
+        if device.play(
+            "preview",
+            clip,
+            VoiceRequest {
+                managed: None,
+                route: Route::Flat(None),
+                values: Values {
+                    volume: gain as f32,
+                    pitch,
+                    looping: false,
+                },
+            },
+        ) != OutputStatus::Ready
+        {
             return Err("The audio output could not start the preview.".into());
         }
         while live.load(Ordering::Acquire) {

@@ -28,6 +28,8 @@ mod animation_tests;
 #[cfg(test)]
 mod assembly_gate_tests;
 mod audio;
+mod source_audio;
+pub use source_audio::{AudioSourceSnapshot, SoundDurations};
 #[cfg(test)]
 mod audio_tests;
 pub use audio::{AudioBatch, AudioCue, MAX_AUDIO_REQUESTS_PER_STEP};
@@ -283,6 +285,7 @@ pub struct Runtime {
     command_schema: Option<(String, String)>,
     query_observations: Vec<QueryObservation>,
     audio_batch: Option<AudioBatch>,
+    source_audio: source_audio::SourceRuntime,
     has_sound_binding: bool,
     positional_emitters: Option<Arc<BTreeMap<String, audio::Emitter>>>,
     kinematic_owner: Option<KinematicOwner>,
@@ -493,6 +496,14 @@ impl Runtime {
     }
     /// Last fixed Step's successful audio requests. Reset and silent commits have
     /// no batch. Failed updates leave it unchanged and never authorize playback.
+    pub fn audio_source_snapshots(&self) -> BTreeMap<String, AudioSourceSnapshot> {
+        self.source_audio
+            .states
+            .iter()
+            .map(|(id, state)| (id.clone(), state.into()))
+            .collect()
+    }
+
     pub fn audio_batch(&self) -> Option<&AudioBatch> {
         self.audio_batch.as_ref()
     }
@@ -551,6 +562,7 @@ pub struct Engine {
     batch_active: Rc<Cell<bool>>,
     batch_last_cursor: Rc<Cell<usize>>,
     clips: Clips,
+    sound_durations: SoundDurations,
     collision_meshes: CollisionMeshes,
     component_cache: Rc<lua_component::ComponentEngineCache>,
     project_modules: Rc<RefCell<lua_modules::ProjectModules>>,
@@ -568,6 +580,10 @@ impl Engine {
     /// Supply the accepted mesh geometry for component scene physics.
     pub fn set_collision_meshes(&mut self, meshes: CollisionMeshes) {
         self.collision_meshes = meshes;
+    }
+
+    pub fn set_sound_durations(&mut self, durations: SoundDurations) {
+        self.sound_durations = durations;
     }
 
     /// Supply the accepted clip payloads by resource ID. A scene animation whose
@@ -677,6 +693,7 @@ impl Engine {
             binding_count,
             tick_count,
             clips: BTreeMap::new(),
+            sound_durations: SoundDurations::new(),
             collision_meshes: Arc::default(),
             failure,
             debugger_armed,
@@ -1165,6 +1182,7 @@ impl Engine {
             command_schema: lifecycle::catalog_identity(authoring)?,
             query_observations: Vec::new(),
             audio_batch: None,
+            source_audio: Default::default(),
             has_sound_binding,
             positional_emitters,
             kinematic_owner,
@@ -1388,6 +1406,7 @@ impl Engine {
             tick: next,
             commit_revision,
             cues,
+            commands: Vec::new(),
         });
         if let (Some(scene), Some(hierarchy)) = (staged, next_draw) {
             runtime.draw_frame = rot_scene::SceneDrawFrame::new(scene, hierarchy);

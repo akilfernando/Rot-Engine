@@ -1,5 +1,5 @@
 //! Component property controls. The scene session owns committed values.
-use super::component_workspace::component_game_ui;
+use super::component_workspace::{component_audio, component_game_ui};
 use super::{component_field, component_menu};
 use crate::strings::Text;
 use crate::ui_kit;
@@ -20,6 +20,8 @@ use rot_scene::{
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
 pub(super) enum AddComponent {
+    AudioSource,
+    AudioListener,
     UiCanvas,
     UiRect,
     UiText,
@@ -39,6 +41,8 @@ pub(super) enum AddComponent {
 impl AddComponent {
     fn label(&self) -> Text {
         match self {
+            Self::AudioSource => Text::AudioSource,
+            Self::AudioListener => Text::AudioListener,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -61,6 +65,8 @@ impl AddComponent {
             id,
             enabled: true,
             kind: match self {
+                Self::AudioSource => Component::AudioSource(Default::default()),
+                Self::AudioListener => Component::AudioListener,
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -304,6 +310,8 @@ fn vector(
 
 pub(super) fn component_label(component: &Component) -> Text {
     match component {
+        Component::AudioSource(_) => Text::AudioSource,
+        Component::AudioListener => Text::AudioListener,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -358,6 +366,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) allow_new_material: bool,
     pub(super) allow_light_aim: bool,
     pub(super) allow_sound_cues: bool,
+    pub(super) sound_audition:
+        &'a mut super::component_workspace::component_sound_audition::SoundAudition,
     pub(super) allow_script_properties: bool,
     pub(super) diagnostic: Option<&'a rot_behavior::Diagnostic>,
     pub(super) allow_collider_fit: bool,
@@ -402,6 +412,7 @@ pub(super) fn components(
         allow_new_material,
         allow_light_aim,
         allow_sound_cues,
+        sound_audition,
         allow_script_properties,
         diagnostic,
         collider_edit,
@@ -461,6 +472,8 @@ pub(super) fn components(
                 | Component::Light { .. }
                 | Component::Animator { .. }
                 | Component::Skin { .. }
+                | Component::AudioSource(_)
+                | Component::AudioListener
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1068,6 +1081,19 @@ pub(super) fn components(
                     }
                 }
             }
+            Component::AudioSource(source) => {
+                if let Some(target) = component_audio::source_fields(
+                    ui,
+                    &component.id,
+                    source,
+                    references,
+                    sound_audition,
+                    allow_sound_cues,
+                ) {
+                    script_reveal = Some(target);
+                }
+            }
+            Component::AudioListener => {}
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
@@ -3024,6 +3050,8 @@ impl ComponentPicker {
                 .any(|component| matches!(component.kind, Component::CharacterController { .. }));
             for kind in [
                 AddComponent::MeshRenderer,
+                AddComponent::AudioSource,
+                AddComponent::AudioListener,
                 AddComponent::Collider,
                 AddComponent::RigidBody,
                 AddComponent::Joint,

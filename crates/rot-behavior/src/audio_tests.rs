@@ -94,12 +94,14 @@ fn cue_batch_commits_at_most_once_per_successful_tick_and_rolls_back_late_failur
         AudioBatch {
             tick: 1,
             commit_revision: 1,
+            commands: Vec::new(),
             cues: vec![AudioCue {
                 binding_id: "speaker".into(),
                 property_name: "confirm".into(),
                 asset_id: "confirm-sound".into(),
                 gain: 0.25,
                 pan: None,
+                position: None,
                 range: None,
             }],
         }

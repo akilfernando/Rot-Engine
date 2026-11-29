@@ -635,6 +635,7 @@ impl Application for PlayerApp {
         }
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
+        engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
         let result = engine.reset_component_with_gamepad(&self.scene, 0, self.gamepad_connected);
         let mut candidate = self.report(result)?;
@@ -666,21 +667,34 @@ impl Application for PlayerApp {
 
     fn playback_changed(&mut self, playing: bool) {
         self.audio.pause(!playing);
+        if playing {
+            self.live_step_committed();
+        }
     }
 
     fn live_step_committed(&mut self) {
         if self.pending_start.is_some() {
             return;
         }
-        if let Some(batch) = self.runtime.as_ref().and_then(Runtime::audio_batch) {
-            self.audio.consume_spatial(
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        self.audio
+            .frame(runtime.draw_frame(), std::time::Instant::now());
+        if let Some(batch) = runtime.audio_batch() {
+            self.audio.consume_frame(
                 batch.commit_revision,
+                &batch.commands,
                 batch
                     .cues
                     .iter()
-                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan)),
+                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
             );
         }
+    }
+
+    fn paused_step_committed(&mut self) {
+        self.live_step_committed();
     }
 
     fn buffered_viewport_input(&self) -> bool {
@@ -720,6 +734,7 @@ impl Application for PlayerApp {
         rect: egui::Rect,
     ) -> Result<(), String> {
         let frame = self.content.draw_frame();
+        self.audio.frame(frame, std::time::Instant::now());
         if let Some(canvas) = frame.ui() {
             let camera = rot_app::blended_game_camera(frame, painter.ctx())
                 .or_else(|| frame.transform_camera());
@@ -823,6 +838,11 @@ impl Application for PlayerApp {
     }
 
     fn tick(&mut self, step: Step) -> Result<(), String> {
+        // A manual Step may be the initial action after Reset. Retain any
+        // persistent startup transport before the simulation replaces tick 0.
+        if self.runtime_tick() == Some(0) {
+            self.live_step_committed();
+        }
         let supplied = self.pending_input.take();
         if self.needs_reset {
             return Err("Reset before running this packaged scene".into());
@@ -1036,6 +1056,27 @@ mod tests {
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
         runtime.reset().unwrap();
 
+        use rot_scene::component_audio::SourceAction;
+        let startup = runtime.app().audio_batch().unwrap();
+        let sources = &startup.commands;
+        assert!(sources
+            .iter()
+            .any(|command| command.source_id == "level-ambience"
+                && command.action == SourceAction::Play));
+        assert!(
+            sources
+                .iter()
+                .any(|command| command.source_id == "goal-hum"
+                    && command.action == SourceAction::Play)
+        );
+        for id in [
+            "canopy-ambience",
+            "canopy-goal-hum",
+            "canopy-footstep",
+            "canopy-jump",
+        ] {
+            assert!(runtime.app().sounds.contains_key(id), "{id}");
+        }
         // Walk off the start, wait for the respawn, then run and jump north.
         // Use native key latching and single steps to keep audio output muted.
         let recording = [
@@ -1048,6 +1089,8 @@ mod tests {
         ];
         let mut recording = recording.into_iter().peekable();
         let mut sounded = false;
+        let mut footsteps = false;
+        let mut jump_sound = false;
         let mut took_off = false;
         for tick in 1..=600 {
             if let Some((_, key, pressed)) = recording.next_if(|event| event.0 == tick) {
@@ -1061,6 +1104,14 @@ mod tests {
                 .app()
                 .audio_batch()
                 .is_some_and(|batch| batch.cues.iter().any(|cue| cue.asset_id == "coin-chime"));
+            if let Some(batch) = runtime.app().audio_batch() {
+                for command in &batch.commands {
+                    if matches!(command.action, SourceAction::OneShot(_)) {
+                        footsteps |= command.source_id == "player-footsteps";
+                        jump_sound |= command.source_id == "player-jump";
+                    }
+                }
+            }
             let game = runtime.app().runtime.as_ref().unwrap();
             if tick == 35 {
                 let fall = game.object_translation("player").unwrap();
@@ -1088,6 +1139,7 @@ mod tests {
             "expected the player to stand on Fern Ledge, got {x}, {y}, {z}"
         );
         let animator = &game.animator_snapshots()[0];
+        assert!(footsteps && jump_sound);
         assert!(took_off);
         assert_eq!(animator.current_state, "Idle");
         assert_eq!(

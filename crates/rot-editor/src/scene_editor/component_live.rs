@@ -1,6 +1,8 @@
 //! Live inspection and editing of the running/paused Play snapshot (`Play Values`).
 use super::component_inspector::{self, TransformEdit};
-use super::component_workspace::{component_game_ui, viewport_transform::PointerRelease};
+use super::component_workspace::{
+    component_audio, component_game_ui, viewport_transform::PointerRelease,
+};
 use crate::behavior_worker::{Frame, RunKey};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
@@ -167,6 +169,17 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
             }
         }
     }
+    if let Some(sources) = &frame.audio_sources {
+        for component in &mut object.components {
+            if let Component::AudioSource(source) = &mut component.kind {
+                if let Some(live) = sources.get(&component.id) {
+                    source.volume = live.volume;
+                    source.pitch = live.pitch;
+                    source.looping = live.looping;
+                }
+            }
+        }
+    }
     Some(object)
 }
 
@@ -188,6 +201,8 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Joint { .. }, Component::Joint { .. })
             | (Component::CharacterController { .. }, Component::CharacterController { .. })
             | (Component::Skin { .. }, Component::Skin { .. })
+            | (Component::AudioSource(_), Component::AudioSource(_))
+            | (Component::AudioListener, Component::AudioListener)
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
             | (Component::UiText(_), Component::UiText(_))
@@ -320,12 +335,13 @@ pub(super) fn show(
                         | Component::Joint { .. }
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
+                        | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
                 );
                 if !collapsible_open {
                     return;
                 }
-                let before_comp = component.clone();
+                let mut before_comp = component.clone();
                 egui::CollapsingHeader::new(heading)
                     .id_salt(("live_header", &component.id))
                     .default_open(true)
@@ -340,7 +356,8 @@ pub(super) fn show(
                                 | Component::Joint { .. }
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
-                                | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
+                                | Component::AudioSource(_) | Component::AudioListener
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -349,6 +366,8 @@ pub(super) fn show(
                             );
                         }
                         match &mut component.kind {
+                            Component::AudioSource(source) => component_audio::values(ui, source),
+                            Component::AudioListener => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
                             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),
@@ -662,6 +681,33 @@ pub(super) fn show(
                             }
                         }
                     });
+                if let (Component::AudioSource(before), Component::AudioSource(after)) =
+                    (&mut before_comp.kind, &mut component.kind)
+                {
+                    if let Some(authored) = frame.component_scene.as_ref().and_then(|scene|
+                        scene.objects.iter().find(|object| object.id == live.id)).and_then(|object| object.components.iter()
+                            .find(|item| item.id == component.id)).and_then(|item| match &item.kind {
+                        Component::AudioSource(source) => Some(source),
+                        _ => None,
+                    }) {
+                        use rot_scene::component_audio::{AudioCommand, SourceAction};
+                        for (changed, action) in [
+                            (before.volume != after.volume, SourceAction::SetVolume(after.volume)),
+                            (before.pitch != after.pitch, SourceAction::SetPitch(after.pitch)),
+                            (before.looping != after.looping, SourceAction::SetLooping(after.looping)),
+                        ] {
+                            if changed {
+                                patch.audio_values.push(AudioCommand { source_id: component.id.clone(), action });
+                                patch_dirty = true;
+                            }
+                        }
+                        for source in [before, after] {
+                            source.volume = authored.volume;
+                            source.pitch = authored.pitch;
+                            source.looping = authored.looping;
+                        }
+                    }
+                }
                 if *component != before_comp {
                     patch.components.push((live.id.clone(), component.clone()));
                     patch_dirty = true;

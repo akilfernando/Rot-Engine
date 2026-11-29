@@ -2540,6 +2540,14 @@ impl RuntimeUi {
     pub(crate) fn displayed_frame(&self) -> Option<&Frame> {
         self.frame.as_ref().filter(|_| self.visible)
     }
+    pub(crate) fn present_audio(&self, frame: &Frame) {
+        if self.is_playing() && frame.audio_enabled {
+            if let Some(worker) = &self.worker {
+                worker.present_audio(frame.key, std::time::Instant::now());
+            }
+        }
+    }
+
     pub fn observe(
         &mut self,
         generation: u64,
@@ -4761,6 +4769,8 @@ mod tests {
                 last_step_commit_revision: None,
                 commit_revision_required: false,
                 draw_frame: None,
+                audio_enabled: false,
+                audio_sources: None,
                 component_scene: None,
                 component_transforms: None,
                 component_world_matrices: None,
@@ -4800,6 +4810,8 @@ mod tests {
             last_step_commit_revision: None,
             commit_revision_required: false,
             draw_frame: None,
+            audio_enabled: false,
+            audio_sources: None,
             component_scene: None,
             component_transforms: None,
             component_world_matrices: None,
@@ -4831,6 +4843,8 @@ mod tests {
             last_step_commit_revision: None,
             commit_revision_required: false,
             draw_frame: None,
+            audio_enabled: false,
+            audio_sources: None,
             component_scene: None,
             component_transforms: None,
             component_world_matrices: None,

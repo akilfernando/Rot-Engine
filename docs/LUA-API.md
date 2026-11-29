@@ -139,7 +139,8 @@ seed.
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
 | `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |
 | `host.destroy(object)` | Queues removal of a live or pending object and its descendants. Authored objects return on the next Play session. |
-| `host.play_sound(cue_name)` | Queues an assigned WAV Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues require an enabled active Transform Game Camera. |
+| `host.play_sound(cue_name)` | Queues an assigned WAV Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues use an enabled Audio Listener or an active Transform Game Camera. |
+| `host.play_sound_at(cue_name, position, volume?)` | Stages the cue's WAV at a fixed world position `{x, y, z}`. Volume multiplies the Sound Cue gain and defaults to 1. The current listener hears logarithmic falloff between 1 and 50 scene units. |
 
 Spawned objects become readable after the tick commits. Prefab instances
 retain their hierarchy, tags, components, and internal references. An active
@@ -234,6 +235,32 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `MeshRenderer.enabled` | Component enabled flag. |
 | `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+
+### Audio Source
+
+Use `host.self:component("AudioSource")` to get the first source, or pass the
+component ID as the second argument. Setters and transport actions publish
+when the callback's tick commits. Getters read the committed source state
+from the start of the tick.
+
+| Signature | Behavior |
+| --- | --- |
+| `AudioSource.is_playing` | True while the source transport is playing. |
+| `AudioSource.volume` | Current linear volume from 0 to 1. |
+| `AudioSource.pitch` | Current playback rate from 0.1 to 3. |
+| `AudioSource.looping` | Whether the source repeats. |
+| `AudioSource:play()` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. |
+| `AudioSource:stop()` | Stop and rewind the source. Volume, pitch and loop settings stay in effect. |
+| `AudioSource:pause()` | Pause the source at its current position. |
+| `AudioSource:set_volume(volume)` | Set linear volume from 0 to 1. |
+| `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
+| `AudioSource:set_looping(looping)` | Set whether the source repeats. |
+| `AudioSource:play_one_shot(volume?)` | Play the assigned WAV once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
+
+The first enabled Audio Listener in Hierarchy order supplies the listener
+pose. When no listener is enabled, the active Game camera supplies it. Paused manual Steps stay
+silent. When the output has 64 active voices, it can replace its quietest
+one-shot to admit a new voice.
 
 ### UI Text and Image
 

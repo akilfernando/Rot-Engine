@@ -402,7 +402,7 @@ fn field(
         | PropertyValue::SoundRef(_) => {
             let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
             let (chosen, reveal, sound) = ui_kit::property_row_with_label(ui, name, |ui, label| {
-                reference_field(ui, (name, label), kind, id, references)
+                reference_field(ui, (name, label), kind, id, references, true)
             });
             if let Some(id) = chosen {
                 *value = kind.value(id, Some(value));
@@ -418,12 +418,13 @@ fn field(
     }
 }
 
-fn reference_field(
+pub(in crate::scene_editor) fn reference_field(
     ui: &mut egui::Ui,
     (name, label): (&str, egui::Id),
     kind: ReferenceKind,
     current: Option<&str>,
     references: &References<'_>,
+    allow_edit_sound: bool,
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
     let title = display
@@ -483,7 +484,8 @@ fn reference_field(
                 chosen = Some(None);
                 ui.close();
             }
-            if matches!(kind, ReferenceKind::Sound)
+            if allow_edit_sound
+                && matches!(kind, ReferenceKind::Sound)
                 && current.is_some()
                 && ui.button(Text::ScriptEditCue.plain()).clicked()
             {
