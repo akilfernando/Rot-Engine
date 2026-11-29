@@ -35,7 +35,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
 
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
-- Idle repaints: an open scene repaints about 3 frames per 10 s.
+- Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
+  Stock Canopy and a custom button scene presented zero buffers over 30 s idle on private KWin.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -91,7 +92,6 @@ The packages below extend it in order.
 | --- | --- | --- | --- |
 | [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | review — `57087116`, human listening pending |
 | [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
-| [P4-09c](briefs/P4-09c.md) | Game UI buttons, focus, gamepad menus | M | in progress — Codex, 2026-11-29 |
 | [P4-10a](briefs/P4-10a.md) | Load scenes, pause, time scale, quit | M | open |
 | [P4-10b](briefs/P4-10b.md) | Particle System | M | open |
 | [P4-10c](briefs/P4-10c.md) | Save data and settings | S | open |
@@ -123,6 +123,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
-  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`.
+  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06.

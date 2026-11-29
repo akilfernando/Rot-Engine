@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) and [audio listening check](briefs/P4-07a.md) await the user. The next independent Play package is game UI buttons and focus. See the [backlog](BACKLOG.md).
+The [editor walkthrough](briefs/U-EXIT.md) and [audio listening check](briefs/P4-07a.md) await the user. Next in Play is loading scenes from Lua. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -34,9 +34,8 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Lua can blend cameras, update Canvas text and images, and play spatial sounds. Canopy Crossing has footsteps, jumps, wind and a goal hum.
-The toolbar opens Play, layouts and AI Connection. Console links Lua errors
-to source. The debugger and AI apps share breakpoints, frames and stepping.
+Canvas buttons support mouse, keyboard and gamepad. Canopy opens with Play, Options and Quit. Escape or Start pauses gameplay. Options rebinds Jump.
+Editor and AI apps share Undo, breakpoints, stack frames and stepping.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
 with controller or keyboard and mouse. Jump with South or Space and rebind
 with F4. Collect ten coins across four islands. Lua exposes Inspector fields,
@@ -46,15 +45,15 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 814 Rust tests and 28 Python runner tests. The
+- The full gate passed 817 Rust tests and 28 Python runner tests. The
   default run skipped 24 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- A real Codex client authored a Canvas label and an Audio Source. Native
-  Build preserved a HUD-only texture and a component-only WAV after relocation.
+- A real Codex client authored a Canvas label, button and Audio Source. Native
+  Build preserved HUD-only textures and WAVs. The button ran its Lua once for a click and once for Enter in a relocated build.
 - Native player recordings confirmed stereo direction, distance, pitch, volume,
   pause, stop, the 64-voice limit and silent stepping. Inspector Preview produced stereo PCM.
-- A 500-element Canvas with 250 labels and 250 images took 0.069 ms p50 and
-  0.076 ms p95 to lay out and paint at 1920×1080 in release.
+- A virtual gamepad navigated a grid, skipped a disabled button and activated once.
+  Paused menu input kept the simulation tick fixed. The rebound Jump worked after loading the level.
 - Virtual controllers exercised all 14 buttons and six axes in the Linux player.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
@@ -64,8 +63,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.558 ms p50 and transform writes 1.772 ms
-  p50. The full 1,000-rigid-body step took 0.70 ms p50.
+  limits: 10,000 logic scripts 1.541 ms p50 and transform writes 1.774 ms
+  p50. The full 1,000-rigid-body step took 0.71 ms p50.
   With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
   frame took 0.156 µs, up from 0.138 µs.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
@@ -81,9 +80,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   All eight declared Script types and four reference pickers were exercised.
   AI Connection keeps Inspector and Assets controls accessible at 960 px.
   Assets identifies imported nodes, filenames and types.
-  One Add Property menu handles manual Script fields and sound cues.
-  Skin and Scene Display show overflow at rest. Wheel and keyboard reached the
-  last joint and field at 960×1080 and 1600×1000.
+  Skin and Scene Display support wheel and keyboard scrolling.
 
 ## Known problems
 
@@ -99,7 +96,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`57087116` on 2026-11-29. The installed editor, player and MCP adapter match
+`89ad7d6e` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.

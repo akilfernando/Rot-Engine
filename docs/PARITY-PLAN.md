@@ -70,8 +70,8 @@ small projects need. **4** parity for the common jobs.
 | Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
-| Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding and device-free Play Check replay | Physical gamepad walkthrough, saved bindings, menu navigation | P4-09c, P4-10c |
-| Game UI | 1 | Anchored panels of text and buttons | Images, bars, free layout, focus and gamepad menus; new-style scripts cannot change HUD text | P4-09a, P4-09c |
+| Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding, menu navigation and device-free Play Check replay | Physical gamepad walkthrough and saved bindings | P4-10c |
+| Game UI | 2 | Anchored Canvas text, images and Lua buttons, with focus, keyboard, mouse and gamepad navigation | Layout groups, sliders, scrolling and text entry | Future UI work |
 | Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
 | Scenes and game flow | 1 | Several scenes per project, a startup scene, one authored title-to-level change | Loading a scene from a script, pause, time scale, quit, values kept between scenes | P4-10a |
 | Save data | 0 | | Everything | P4-10c |
@@ -296,7 +296,7 @@ engines.
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
 | 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |
-| 500 game UI elements | 0.5 ms CPU | Not built (`P4-09a`) |
+| 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
 
 How to stay inside them:
 
