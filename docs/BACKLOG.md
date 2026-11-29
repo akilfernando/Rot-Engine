@@ -81,7 +81,7 @@ The first five Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-06](briefs/R-06.md) | Keep editor controls usable beside AI Connection | S | open |
+| [R-06](briefs/R-06.md) | Keep editor controls usable beside AI Connection | S | in progress — Codex, 2026-11-29 |
 
 ### UX lane
 
