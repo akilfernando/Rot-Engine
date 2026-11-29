@@ -422,6 +422,7 @@ impl<A: Application> Host<A> {
                         } else if !ctx.input(|input| crate::escape_pressed(&input.events)) {
                             self.action_control_owned = true;
                             self.action_claim_frame = Some(ctx.cumulative_frame_nr());
+                            self.native_action_input.begin_control(&ctx);
                         }
                     }
                 }

@@ -519,6 +519,7 @@ impl RuntimeUi {
                     self.input_control.intent = None;
                     self.input_control.lease = Some(lease);
                     self.input_control.activation_frame = Some(frame);
+                    self.input_control.native.begin_control(ctx);
                     response.request_focus();
                 }
                 Ok(None) => return,
