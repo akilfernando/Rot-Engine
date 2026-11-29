@@ -230,11 +230,13 @@ fn edit_fog(ui: &mut egui::Ui, draft: &mut FogDraft) {
         });
     });
     ui_kit::property_row_with_label(ui, Text::SceneFogColor.plain(), |ui, label| {
+        let mut color = draft.fog.color;
         if ui
-            .color_edit_button_rgb(&mut draft.fog.color)
+            .color_edit_button_rgb(&mut color)
             .labelled_by(label)
             .changed()
         {
+            draft.fog.color = color;
             component_field::note(ui, Text::SceneFogColor);
         }
     });
@@ -612,7 +614,13 @@ fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
         (Text::SceneSkyGround, &mut draft.sky.ground),
     ] {
         ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
-            if ui.color_edit_button_rgb(rgb).labelled_by(label).changed() {
+            let mut color = *rgb;
+            if ui
+                .color_edit_button_rgb(&mut color)
+                .labelled_by(label)
+                .changed()
+            {
+                *rgb = color;
                 component_field::note(ui, text);
             }
         });
@@ -1043,7 +1051,15 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");
         let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
-        let scene = ComponentScene::from_legacy(&legacy).unwrap();
+        let mut scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.sky = Some(Sky {
+            zenith: [0.16, 0.24, 0.42],
+            ..Sky::daylight()
+        });
+        scene.fog = Some(Fog {
+            color: [0.14, 0.18, 0.24],
+            ..Fog::mist()
+        });
         scene.save_new(&path).unwrap();
         let authored = std::fs::read(&path).unwrap();
         assert!(
@@ -1086,6 +1102,11 @@ mod tests {
         // The Enter which opened the modal may still be in the opening frame.
         frame(&mut editor, vec![key(egui::Key::Enter)]);
         assert!(editor.display_draft.is_some());
+        assert_eq!(
+            editor.session.revision(),
+            0,
+            "opening must preserve authored colors"
+        );
         let mut close = egui::RawInput::default();
         close
             .viewports

@@ -1971,6 +1971,7 @@ impl Workspace {
                 (screen.height() - 120.0).clamp(160.0, 520.0),
             ))
             .show(ctx, |ui| {
+                ui.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
                 let before = self.prefs.clone();
                 let footer_height = ui.spacing().interact_size.y * 2.0 + 8.0;
                 let body_height = (ui.available_height() - footer_height).max(48.0);

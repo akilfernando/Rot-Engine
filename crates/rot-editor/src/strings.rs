@@ -1817,15 +1817,15 @@ editor_text! {
 
     // Scene Editor
     AssetModelPathHint => "meshes/prop.glb",
-    BaseColorSrgb => "Base color (sRGB)",
-    EmissiveMapSrgb => "Emissive map (sRGB)",
+    BaseColorSrgb => "Base Color (sRGB)",
+    EmissiveMapSrgb => "Emissive Map (sRGB)",
     FlatNormals => "Flat Normals",
     MeshNormals => "Mesh Normals",
-    MetallicMapLinear => "Metallic map (linear)",
-    NormalMapLinear => "Normal map (linear)",
-    OcclusionMapLinear => "Occlusion map (linear)",
+    MetallicMapLinear => "Metallic Map (Linear)",
+    NormalMapLinear => "Normal Map (Linear)",
+    OcclusionMapLinear => "Occlusion Map (Linear)",
     RelativePathSameExtension => "Relative path, same extension",
-    RoughnessMapLinear => "Roughness map (linear)",
+    RoughnessMapLinear => "Roughness Map (Linear)",
     Snap => "Snap",
     SnapOn => "Snap On",
 

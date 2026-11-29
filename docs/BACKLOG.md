@@ -31,6 +31,13 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 One line each. Anyone may add. The user or a planning pass orders them.
 
+- U-EXIT: Mesh Renderer shows a generated GLB mesh hash as Geometry; show the model and mesh name without scanning the catalog per frame (`inspector-mesh-collider-1280x800.png`).
+- U-EXIT: At 960 px AI Connection clips the Assets type filter and Inspector actions; keep both usable with the connection panel open (`ai-connection-960x1080.png`).
+- U-EXIT: External Tools requires entering a JSON array of arguments; provide an argument editor that preserves literal spaces and placeholders (`preferences-external-tools-1280x800.png`).
+- U-EXIT: Empty Script property groups each reserve a permanent Add button; consolidate property creation and collapse unused groups (`inspector-script-960x1080.png`).
+- U-EXIT: Distinct Sliding Gate assets have the same truncated grid caption; keep their type and full filename discoverable from the keyboard (`assets-populated-1920x1080.png`).
+- U-EXIT: Skin's list of 58 joints reads as four rows with no visible continuation until hovered; expose the scroll affordance in long lists, including Scene Display (`inspector-skin-960x1080.png`, `scene-display-1280x800.png`).
+
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Idle repaints: an open scene repaints about 3 frames per 10 s.

@@ -582,12 +582,17 @@ impl ComponentWorkspace {
             .runtime
             .in_play_mode()
             .then(|| active_view(self.dock.as_ref().unwrap()));
+        let keep_debugger =
+            self.runtime.debug_snapshot().is_some() && self.pane_active(Pane::ScriptDebugger);
         std::mem::swap(&mut self.dock, &mut self.other_dock);
         if self.dock.is_none() {
             self.dock = Some(kind.tree());
         }
         if let Some(pane) = play_view {
             activate_view(self.dock.as_mut().unwrap(), pane);
+        }
+        if keep_debugger {
+            self.show_pane(Pane::ScriptDebugger, false);
         }
         self.active_layout = kind;
         self.dock_dirty = true;
@@ -619,12 +624,16 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn active_console(&self) -> bool {
+        self.pane_active(Pane::Console)
+    }
+
+    fn pane_active(&self, pane: Pane) -> bool {
         let Some(tree) = &self.dock else {
             return false;
         };
-        tile_of(tree, Pane::Console)
+        tile_of(tree, pane)
             .filter(|id| tree.is_visible(*id))
-            .is_some_and(|console| tree.active_tiles().contains(&console))
+            .is_some_and(|tile| tree.active_tiles().contains(&tile))
     }
 
     pub(super) fn game_view_active(&self) -> bool {
