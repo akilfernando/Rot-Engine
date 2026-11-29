@@ -54,19 +54,19 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 1 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Checklist and human walkthrough | U-EXIT |
+| Editor shell | 1 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | User walkthrough and remaining audit findings | U-EXIT |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Creator review of the new shell | U-EXIT |
-| Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for three components | No object or asset reference fields for scripts | P4-12b |
+| Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for three components, declared script fields and reference pickers | Broader multi-object component editing | 5B |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play | Icons for lights, cameras and sounds, camera preview and surface snap | 5A |
 | Game view and Play | 2 | Game camera preview, aspect ratios, Maximize on Play, live Scene view, Play Checks, docked Script Debugger | Camera priorities and transitions | P4-09b |
 | Assets and import | 2 | Files-first Assets folder, stable ids, automatic reimport on Linux, OBJ, glTF and GLB with hierarchy, lights, cameras, clips and skins, PNG, WAV | FBX; JPEG, TGA and HDR files; texture compression; editable import settings; thumbnails for models and materials; morph targets, vertex colors, second UV set | 5A, 5B |
-| Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, unpack | Nested prefabs, variants, a prefab edit mode, overrides for every property, spawning from a script | P4-12b, 5B |
+| Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, a prefab edit mode, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, alpha modes, double-sided, tiling, material files | Material instances, a preview, the glTF material extensions | 5B |
 | Shaders | 0 | A developer-only command line can load one WGSL file | Any way to write a shader or build a material graph in the editor. This is a user requirement | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural sky with image-based lighting | HDRI skies, reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | It is off by default (a new scene is SDR); per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
-| Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, spawn, destroy, component handles, Console logs and a [Lua reference](LUA-API.md) | Properties are typed by hand | P4-12b |
+| Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields and a [Lua reference](LUA-API.md) | Array and nested Inspector fields | Future scripting work |
 | Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
@@ -292,7 +292,7 @@ engines.
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
 | Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
-| 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Median p50/p95: logic 1.532/1.603 ms, transform writes 1.738/1.850 ms. Transform p50 range 1.722–1.798 ms (2026-11-29, `R-04`) |
+| 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Paired medians (p50/p95) before and after `P4-12b`: logic 1.577/1.656 to 1.565/1.642 ms, transform writes 1.796/1.891 to 1.765/1.873 ms (2026-11-29) |
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
 | 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |

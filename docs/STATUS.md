@@ -17,8 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The Repair lane is complete. The editor is ready for [U-EXIT](briefs/U-EXIT.md)
-and the next Play package is [P4-12b](briefs/P4-12b.md). See the [backlog](BACKLOG.md).
+The Repair lane is complete. The [editor walkthrough](briefs/U-EXIT.md) is ready for the user. The next Play package adds [mouse look, scroll, cursor locking and modifiers](briefs/P4-08a.md).
 
 ## What a creator can do today
 
@@ -46,7 +45,9 @@ a Lua error to open its file and line. The Script Debugger and approved AI
 apps share breakpoints, stack frames, locals, Step and Continue.
 Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
 across four islands, collect ten coins and reach the flag. Collecting a coin
-removes it from Play and spawns a bonus coin in the meadow.
+removes it from Play and spawns a bonus from the same prefab. Lua scripts
+can declare Inspector fields with defaults, reference objects and assets,
+find objects by tag and spawn complete prefab hierarchies.
 
 How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
@@ -54,23 +55,21 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 771 Rust tests and 27 Python runner tests. The
+- The full gate passed 776 Rust tests and 28 Python runner tests. The
   default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - The MCP smoke covers edit, screenshot and Undo. The screenshot waits for
   the edited viewport to redraw while preserving the scene and revision guards.
-- Claude Code discovered the Rigid Body and Lua APIs, attached a body and
-  script to a disposable cube, and produced floor-hit logs in Play. It
-  also added Capsule and Mesh Colliders and saved their material values.
-  A relocated build preserved every collider field through 600 ticks.
-- The 600-tick player replay exercised a fall, respawn, a second-island
-  landing and four pickups. A replay from a moved build reached the flag
-  with all ten coins. The moved Linux player also rendered 181 frames.
+- A real Codex client assigned an object reference, renamed the target and saved.
+  After moving the coin prefab and rebuilding, the relocated game resolved
+  the reference and finished with 10/10 coins. Two spawned subtrees also
+  ran their own child scripts and resolved distinct parents.
+- The 600-tick input replay covers falling, respawning and reaching the flag.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.56 ms p50 and transform writes 1.77 ms
-  p50 and 1.89 ms p95. The full 1,000-rigid-body step took 0.70 ms p50.
+  limits: 10,000 logic scripts 1.565 ms p50 and transform writes 1.765 ms
+  p50. The full 1,000-rigid-body step took 0.70 ms p50.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
   Scrubbing a field across that selection took 1.46–1.49 ms p95.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
@@ -81,8 +80,10 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published nine-page guide in a private Firefox profile.
-- The editor shell in both themes at 1280×800, 1920×1080 and 960×1080.
-  App-scoped Tab input reached the menus, toolbar, panels and status bar.
+- The native audit covered 46 editor states at 1280×800, 1920×1080 and
+  960×1080. Integrated checks covered all eight declared property types and
+  all four reference pickers. Enter opened the focused prefab picker, and
+  Escape restored focus. Six findings remain in the [Inbox](BACKLOG.md#inbox).
 
 ## Known problems
 
@@ -99,7 +100,7 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`5e744574` on 2026-11-29. The installed editor, player and MCP adapter match
+`c2ef3e5a` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.

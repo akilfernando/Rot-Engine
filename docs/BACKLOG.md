@@ -18,8 +18,8 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Needs the user
 
-- **Try the editor by hand** when the UX lane reaches
-  [U-EXIT](briefs/U-EXIT.md), and play the sample at
+- **Try the editor by hand** using the six tasks in
+  [U-EXIT](briefs/U-EXIT.md). The separate sample playthrough comes at
   [P4-EXIT](briefs/P4-EXIT.md). About 20 minutes each.
 - **Veto window.** The 2026-11-27 review reordered work inside Phase 4 and
   chose designs listed under "Agent choices" in the
@@ -34,7 +34,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - U-EXIT: Mesh Renderer shows a generated GLB mesh hash as Geometry; show the model and mesh name without scanning the catalog per frame (`inspector-mesh-collider-1280x800.png`).
 - U-EXIT: At 960 px AI Connection clips the Assets type filter and Inspector actions; keep both usable with the connection panel open (`ai-connection-960x1080.png`).
 - U-EXIT: External Tools requires entering a JSON array of arguments; provide an argument editor that preserves literal spaces and placeholders (`preferences-external-tools-1280x800.png`).
-- U-EXIT: Empty Script property groups each reserve a permanent Add button; consolidate property creation and collapse unused groups (`inspector-script-960x1080.png`).
+- U-EXIT: Scripts without property declarations display four permanent Add buttons; consolidate manual property creation (`inspector-follow-camera-scrolled-960x1080.png`).
 - U-EXIT: Distinct Sliding Gate assets have the same truncated grid caption; keep their type and full filename discoverable from the keyboard (`assets-populated-1920x1080.png`).
 - U-EXIT: Skin's list of 58 joints reads as four rows with no visible continuation until hovered; expose the scroll affordance in long lists, including Scene Display (`inspector-skin-960x1080.png`, `scene-display-1280x800.png`).
 
@@ -86,7 +86,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | in progress — Codex, 2026-11-29 |
+| [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | review — user walkthrough pending, 2026-11-29 |
 
 ### Play lane (Phase 4)
 
@@ -95,7 +95,6 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | in progress — Codex, 2026-11-29 |
 | [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | open |
 | [P4-08b](briefs/P4-08b.md) | Gamepad and runtime rebinding | M | open |
 | [P4-09b](briefs/P4-09b.md) | Camera priority, switching and blending | S | open |
@@ -134,6 +133,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
-  `P4-11`, `P4-12a`.
+  `P4-11`, `P4-12a`, `P4-12b`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06.
