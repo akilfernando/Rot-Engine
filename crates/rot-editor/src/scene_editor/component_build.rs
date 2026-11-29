@@ -216,6 +216,7 @@ struct BuildRequest {
     script_prefabs: ScriptPrefabs,
     transition: Option<(StartupTransition, Box<BuildRequest>)>,
     catalog: Option<(SceneCatalog, Vec<(String, BuildRequest)>)>,
+    run_lifecycle: bool,
 }
 
 impl BuildRequest {
@@ -312,6 +313,7 @@ impl BuildRequest {
             script_prefabs,
             transition: None,
             catalog: None,
+            run_lifecycle: true,
         })
     }
 
@@ -639,11 +641,22 @@ impl BuildRequest {
             .map_err(|error| asset_error(error.to_string()))?;
         engine.set_clips(clips);
         engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
-        let runtime = engine
-            .reset_component(scene.scene(), 0)
-            .map_err(|diagnostic| asset_error(diagnostic.message))?;
-        rot_app::Content::from_component_frame(runtime.draw_frame().clone(), meshes, textures)
-            .map_err(asset_error)?;
+        let frame = if self.run_lifecycle {
+            engine
+                .reset_component(scene.scene(), 0)
+                .map_err(|diagnostic| asset_error(diagnostic.message))?
+                .draw_frame()
+                .clone()
+        } else {
+            for (id, source) in scene.scene().script_sources_snapshot() {
+                engine
+                    .check_source(&id, &source)
+                    .map_err(|diagnostic| asset_error(diagnostic.message))?;
+            }
+            rot_scene::ComponentDrawPlan::build_initial_frame(scene.scene(), 0)
+                .map_err(|error| asset_error(error.to_string()))?
+        };
+        rot_app::Content::from_component_frame(frame, meshes, textures).map_err(asset_error)?;
         let descriptor = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
         if descriptor.len() > rot_app::creation::MAX_DESCRIPTOR_BYTES {
             return Err(BuildFailureKind::BuildFailed
@@ -1458,6 +1471,10 @@ impl BuildUi {
                         request.transition = Some((route, Box::new(target)));
                     }
                     if let Some(scenes) = &observation.scenes {
+                        request.run_lifecycle = false;
+                        if let Some((_, target)) = request.transition.as_mut() {
+                            target.run_lifecycle = false;
+                        }
                         let mut catalog_entries = Vec::new();
                         let mut requests = Vec::new();
                         for (index, (file, scene)) in scenes.iter().enumerate() {
@@ -1480,6 +1497,7 @@ impl BuildUi {
                             if index > 0 && !reused_transition {
                                 let mut extra = BuildRequest::capture(scene, assets)?;
                                 extra.input = input;
+                                extra.run_lifecycle = false;
                                 requests.push((format!("scenes/{index}"), extra));
                             }
                         }
@@ -1791,7 +1809,37 @@ mod tests {
             ComponentSession::open(&path).unwrap()
         };
         let first = make("first", "first.scene.json");
-        make("second", "second.scene.json");
+        use rot_scene::component_scene::{
+            Component, ComponentInstance, ScriptMovement, ScriptSourceKind,
+        };
+        use rot_scene::{BehaviorBinding, BindingTarget};
+        fs::create_dir(root.join("Assets")).unwrap();
+        fs::write(root.join("Assets/destination.lua"), r#"return {on_start=function(_,_,host) assert(host.globals.note == 'from first', 'Expected the note from first') end}"#).unwrap();
+        let mut assets = AssetStore::open(&root).unwrap();
+        assets
+            .import("destination-lua", "Assets/destination.lua")
+            .unwrap();
+        let mut second = Scene::demo();
+        second.id = "second".into();
+        let mut second = ComponentScene::from_legacy(&Session::new(second).unwrap()).unwrap();
+        let object_id = second.objects[0].id.clone();
+        second.objects[0].components.push(ComponentInstance {
+            id: "destination-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(object_id),
+                    source_id: "destination-lua".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                },
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        second.save_new(&root.join("second.scene.json")).unwrap();
         let project = ProjectDirectory::capture(&root).unwrap();
         project
             .edit_build_scenes(vec![
@@ -1809,7 +1857,7 @@ mod tests {
             transition: None,
             scenes,
         }))));
-        let request = ui.capture_project_request(&first, None).unwrap();
+        let request = ui.capture_project_request(&first, Some(&assets)).unwrap();
         let player = dir.path().join(PLAYER);
         fs::write(&player, b"test player").unwrap();
         fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();

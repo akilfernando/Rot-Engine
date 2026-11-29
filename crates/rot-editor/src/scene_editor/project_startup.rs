@@ -8,7 +8,8 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 const SETTINGS: &str = ".rot-project.json";
-const LIMIT: u64 = 4096;
+const LIMIT: u64 = rot_app::creation::MAX_DESCRIPTOR_BYTES as u64;
+const MAX_BUILD_SCENES: usize = 4096;
 pub(crate) const CHANGED: &str = "Project Startup changed. Close and reopen this panel.";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -345,45 +346,17 @@ impl ProjectDirectory {
 
     /// Ordered project scenes as (direct filename, saved scene ID).
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
-        let observed = self.observe()?;
-        let settings = observed.settings_value()?;
-        let scenes = match settings.scenes_in_build {
-            Some(scenes) => scenes,
-            None => {
-                let mut scenes = Vec::new();
-                if let Some(startup) = settings.startup_scene {
-                    scenes.push(startup);
-                }
-                if let Some(route) = settings.startup_transition {
-                    scenes.push(route.target_scene);
-                }
-                scenes
-            }
-        };
-        let mut files = std::collections::HashSet::new();
-        let mut ids = std::collections::HashSet::new();
-        for scene in &scenes {
-            validate_filename(&scene.file)?;
-            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
-            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
-                return Err("Scenes in Build must have unique files and scene IDs.".into());
-            }
-        }
-        observed.verify_settings()?;
-        Ok(scenes
-            .into_iter()
-            .map(|scene| (scene.file, scene.scene_id))
-            .collect())
+        self.observe()?.play_scene_list()
     }
 
     /// Load one listed saved scene on the caller's worker thread.
     pub(crate) fn load_play_scene(&self, filename: &str) -> Result<ComponentScene, String> {
-        let scenes = self.play_scene_list()?;
+        let observed = self.observe()?;
+        let scenes = observed.play_scene_list()?;
         let (_, scene_id) = scenes
             .iter()
             .find(|(file, _)| file == filename)
             .ok_or_else(|| format!("{filename} is not in Scenes in Build."))?;
-        let observed = self.observe()?;
         let saved = Startup {
             file: filename.into(),
             scene_id: scene_id.clone(),
@@ -391,9 +364,6 @@ impl ProjectDirectory {
         let expected = observed.child_stamp(filename)?;
         let session = observed.load_saved(&saved, &expected)?;
         observed.verify_settings()?;
-        if self.play_scene_list()? != scenes {
-            return Err(CHANGED.into());
-        }
         Ok(session.scene().clone())
     }
 
@@ -404,6 +374,9 @@ impl ProjectDirectory {
             .into_iter()
             .map(|(file, scene_id)| Startup { file, scene_id })
             .collect();
+        if entries.len() > MAX_BUILD_SCENES {
+            return Err("Scenes in Build can contain at most 4096 scenes.".into());
+        }
         let mut files = std::collections::HashSet::new();
         let mut ids = std::collections::HashSet::new();
         for entry in &entries {
@@ -668,6 +641,40 @@ impl Drop for PublicationLock {
 }
 
 impl Observation {
+    pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
+        let settings = self.settings_value()?;
+        let scenes = match settings.scenes_in_build {
+            Some(scenes) => scenes,
+            None => {
+                let mut scenes = Vec::new();
+                if let Some(startup) = settings.startup_scene {
+                    scenes.push(startup);
+                }
+                if let Some(route) = settings.startup_transition {
+                    scenes.push(route.target_scene);
+                }
+                scenes
+            }
+        };
+        if scenes.len() > MAX_BUILD_SCENES {
+            return Err("Scenes in Build can contain at most 4096 scenes.".into());
+        }
+        let mut files = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for scene in &scenes {
+            validate_filename(&scene.file)?;
+            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
+            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
+                return Err("Scenes in Build must have unique files and scene IDs.".into());
+            }
+        }
+        self.verify_settings()?;
+        Ok(scenes
+            .into_iter()
+            .map(|scene| (scene.file, scene.scene_id))
+            .collect())
+    }
+
     pub(super) fn read(root: &Path) -> Result<Self, String> {
         Self::read_expected(root, None)
     }
@@ -790,7 +797,7 @@ impl Observation {
         };
         let stamp = stamp(&file)?;
         if stamp.bytes > LIMIT {
-            return Err("Startup settings must be a small regular file.".into());
+            return Err("Project settings exceed the 8 MiB size limit.".into());
         }
         let mut bytes = Vec::new();
         file.take(LIMIT + 1)
@@ -937,6 +944,9 @@ impl Observation {
         };
         if scenes.is_empty() {
             return Err("Add at least one scene to Scenes in Build.".into());
+        }
+        if scenes.len() > MAX_BUILD_SCENES {
+            return Err("Scenes in Build can contain at most 4096 scenes.".into());
         }
         let mut result = Vec::new();
         for scene in scenes {
@@ -1226,6 +1236,9 @@ impl Observation {
         bytes: &[u8],
         verify: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
+        if bytes.len() as u64 > LIMIT {
+            return Err("Project settings exceed the 8 MiB size limit.".into());
+        }
         #[cfg(unix)]
         {
             use rustix::fs::{openat, renameat, unlinkat, AtFlags, Mode, OFlags};
@@ -1596,6 +1609,28 @@ mod tests {
         std::fs::remove_file(dir.path().join("a.scene.json")).unwrap();
         changed.save_new(&dir.path().join("a.scene.json")).unwrap();
         assert!(project.load_play_scene("a.scene.json").is_err());
+    }
+
+    #[test]
+    fn large_scene_list_survives_live_write_and_hub_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = ProjectDirectory::capture(dir.path()).unwrap();
+        let mut entries = Vec::new();
+        for index in 0..80 {
+            let file = format!("long-scene-name-{index:03}.scene.json");
+            let id = format!("long-scene-id-{index:03}");
+            scene(&dir.path().join(&file), &id);
+            entries.push((file, id));
+        }
+        project.edit_build_scenes(entries.clone()).unwrap();
+        assert!(fs::metadata(dir.path().join(SETTINGS)).unwrap().len() > 4096);
+        assert_eq!(project.play_scene_list().unwrap(), entries);
+        let hub = Observation::read(dir.path()).unwrap();
+        assert_eq!(
+            hub.choice().unwrap(),
+            Some(("long-scene-name-000.scene.json", "long-scene-id-000"))
+        );
+        assert_eq!(hub.explicit_build_scenes().unwrap().unwrap().len(), 80);
     }
 
     #[test]
