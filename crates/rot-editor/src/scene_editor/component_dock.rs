@@ -1685,6 +1685,9 @@ impl ComponentWorkspace {
                             if let Some(request) = edits.sensor_binding {
                                 self.begin_sensor_binding(request);
                             }
+                            if let Some(trigger) = edits.manual_property_menu_focus {
+                                self.manual_property_menu_focus = Some(trigger);
+                            }
                             if let Some(request) = edits.script_property {
                                 self.begin_script_property(request);
                             }

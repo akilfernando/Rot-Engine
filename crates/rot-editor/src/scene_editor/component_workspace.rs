@@ -430,6 +430,7 @@ pub(super) struct ComponentWorkspace {
     multi_draft: Option<MultiInspector>,
     material_draft: Option<component_material::Draft>,
     script_property: Option<component_property::Draft>,
+    manual_property_menu_focus: Option<egui::Id>,
     script_declarations: std::cell::RefCell<component_declared_properties::Cache>,
     sound_cue: Option<component_sound::Draft>,
     sound_audition: component_sound_audition::SoundAudition,
@@ -669,6 +670,7 @@ impl ComponentWorkspace {
             multi_draft: None,
             material_draft: None,
             script_property: None,
+            manual_property_menu_focus: None,
             script_declarations: Default::default(),
             sound_cue: None,
             sound_audition: Default::default(),
@@ -3639,6 +3641,15 @@ impl ComponentWorkspace {
         };
         #[cfg(target_os = "linux")]
         self.asset_context_frame(&ctx, blocked || transform_active);
+        if let (None, None, Some(trigger), None) = (
+            &self.sound_cue,
+            &self.script_property,
+            self.manual_property_menu_focus,
+            ctx.memory(egui::Memory::top_modal_layer),
+        ) {
+            self.manual_property_menu_focus = None;
+            ctx.memory_mut(|memory| memory.request_focus(trigger));
+        }
         let viewport = self.dock_ui(ui, env, draw_viewport);
         if let Some(selection) = self.selection_after_property.take() {
             self.apply_panel_selection(&ctx, selection);
@@ -3660,6 +3671,13 @@ impl ComponentWorkspace {
         self.show_material_draft(&ctx);
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
+        // Wait for egui to release the modal layer before restoring Inspector focus.
+        if self.manual_property_menu_focus.is_some()
+            && self.sound_cue.is_none()
+            && self.script_property.is_none()
+        {
+            ctx.request_repaint();
+        }
         self.show_sensor_binding(&ctx);
         self.update_sound_audition();
         self.show_game_hud(&ctx);

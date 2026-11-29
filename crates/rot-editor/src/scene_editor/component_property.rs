@@ -12,6 +12,60 @@ pub(in crate::scene_editor) enum Kind {
     Vec3,
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::scene_editor) enum AddChoice {
+    Value(Kind),
+    SoundCue,
+}
+
+pub(in crate::scene_editor) fn add_menu(
+    ui: &mut egui::Ui,
+    values_enabled: bool,
+    cues_enabled: bool,
+) -> Option<(AddChoice, egui::Id)> {
+    let trigger = ui.add_enabled(
+        values_enabled || cues_enabled,
+        egui::Button::new(Text::ScriptAddProperty.plain()),
+    );
+    editor_theme::paint_focus_ring(ui, &trigger);
+    if trigger.gained_focus() {
+        trigger.scroll_to_me(None);
+    }
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::ScriptAddProperty, trigger.id);
+    let popup = egui::Popup::menu(&trigger).width(trigger.rect.width());
+    let popup_id = popup.get_id();
+    if !trigger.enabled() {
+        egui::Popup::close_id(ui.ctx(), popup_id);
+        return None;
+    }
+    let escape = popup.is_open() && ui.input(|input| input.key_pressed(egui::Key::Escape));
+    let mut selected = None;
+    popup.show(|ui| {
+        for (label, choice, enabled) in [
+            (Text::Number, AddChoice::Value(Kind::Number), values_enabled),
+            (Text::Boolean, AddChoice::Value(Kind::Bool), values_enabled),
+            (
+                Text::ScriptVector3,
+                AddChoice::Value(Kind::Vec3),
+                values_enabled,
+            ),
+            (Text::ScriptSoundCue, AddChoice::SoundCue, cues_enabled),
+        ] {
+            let item = ui.add_enabled(enabled, egui::Button::new(label.plain()));
+            editor_theme::paint_focus_ring(ui, &item);
+            if item.clicked() {
+                selected = Some(choice);
+                ui.close();
+            }
+        }
+    });
+    if escape && !egui::Popup::is_id_open(ui.ctx(), popup_id) {
+        trigger.request_focus();
+    }
+    selected.map(|choice| (choice, trigger.id))
+}
+
 impl Kind {
     pub(in crate::scene_editor) fn label(self) -> Text {
         match self {
@@ -182,11 +236,19 @@ impl ComponentWorkspace {
             return;
         };
         let creating = draft.original.is_none();
+        let modal = egui::Modal::new(egui::Id::unique("script-property"));
+        // Cancel the whole creation draft before a focused field handles Escape.
+        if creating
+            && ctx.memory(|memory| memory.top_modal_layer() == Some(modal.area.layer()))
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            return;
+        }
         let prior_name = draft.name.clone();
         let prior_value = draft.value.clone();
         let prior_focus = ctx.memory(|memory| memory.focused());
         let enter = !draft.focus && ctx.input(|input| input.key_pressed(egui::Key::Enter));
-        let modal = egui::Modal::new(egui::Id::unique("script-property"))
+        let modal = modal
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 48.0).clamp(220.0, 410.0));

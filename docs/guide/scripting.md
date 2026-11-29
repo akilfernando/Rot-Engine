@@ -28,6 +28,11 @@ Start with **Cube** in a **Basic 3D** project.
 4. Set `speed` to `2` in the **Script** section and press Enter. Each
    attachment can override the script's default independently.
 
+For a script without a `properties` declaration, choose **Add Property** in
+its **Script** section, then select **Number**, **Boolean**, **Vector3** or
+**Sound Cue**. The dialog creates the property on that attachment. Edit
+existing properties from their rows in the Inspector.
+
 ## Wire objects, assets and prefabs
 
 Add a field such as `target = "object"` or `projectile = "prefab"` inside

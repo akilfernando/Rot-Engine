@@ -361,6 +361,7 @@ pub(super) struct ComponentEdits {
     pub(super) light_aim: Option<String>,
     pub(super) script_reveal: Option<Reveal>,
     pub(super) script_property: Option<super::component_workspace::component_property::Request>,
+    pub(super) manual_property_menu_focus: Option<egui::Id>,
     pub(super) sound_cue: Option<super::component_workspace::component_sound::Request>,
     pub(super) sensor_binding: Option<super::component_workspace::component_sensor::Request>,
 }
@@ -398,6 +399,7 @@ pub(super) fn components(
     use super::component_workspace::component_sound::Request as SoundCueRequest;
     let mut sound_cue = None;
     let mut script_property = None;
+    let mut manual_property_menu_focus = None;
     let mut script_reveal = None;
     let mut sensor_binding = None;
     let mut material_request = None;
@@ -926,13 +928,19 @@ pub(super) fn components(
                         });
                     }
                     if declared.is_none() {
-                        use super::component_workspace::component_property::{Kind, Request};
+                        use super::component_workspace::component_property::{
+                            self, AddChoice, Kind, Request,
+                        };
                         for kind in [Kind::Number, Kind::Bool, Kind::Vec3] {
-                            ui.strong(kind.label().plain());
-                            for (name, value) in &binding.properties {
-                                if !kind.matches(value) {
-                                    continue;
-                                }
+                            let mut values = binding
+                                .properties
+                                .iter()
+                                .filter(|(_, value)| kind.matches(value))
+                                .peekable();
+                            if values.peek().is_some() {
+                                ui.strong(kind.label().plain());
+                            }
+                            for (name, value) in values {
                                 let value = match value {
                                     rot_scene::PropertyValue::Number(value) => value.to_string(),
                                     rot_scene::PropertyValue::Bool(value) => value.to_string(),
@@ -958,26 +966,22 @@ pub(super) fn components(
                                     }
                                 });
                             }
-                            if ui
-                                .add_enabled(
-                                    allow_script_properties
-                                        && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                                    egui::Button::new(kind.action(false).plain()),
-                                )
-                                .clicked()
-                            {
-                                script_property = Some(Request {
-                                    component: component.id.clone(),
-                                    name: None,
-                                    kind,
-                                });
-                            }
                         }
-                        ui.strong("Sound Cues");
-                        for (name, property) in &binding.properties {
-                            let rot_scene::PropertyValue::SoundRef(cue) = property else {
-                                continue;
-                            };
+                        let mut cues = binding
+                            .properties
+                            .iter()
+                            .filter_map(|(name, value)| {
+                                if let rot_scene::PropertyValue::SoundRef(cue) = value {
+                                    Some((name, cue))
+                                } else {
+                                    None
+                                }
+                            })
+                            .peekable();
+                        if cues.peek().is_some() {
+                            ui.strong(Text::ScriptSoundCues.plain());
+                        }
+                        for (name, cue) in cues {
                             ui.horizontal_wrapped(|ui| {
                                 ui.monospace(format!("host.play_sound({name:?})"));
                                 if let Some(wav) = cue.asset_id.as_ref() {
@@ -987,7 +991,10 @@ pub(super) fn components(
                                     ui.label(file);
                                 }
                                 if ui
-                                    .add_enabled(allow_sound_cues, egui::Button::new("Edit Cue"))
+                                    .add_enabled(
+                                        allow_sound_cues,
+                                        egui::Button::new(Text::ScriptEditManualCue.plain()),
+                                    )
                                     .on_hover_text(name)
                                     .clicked()
                                 {
@@ -998,18 +1005,35 @@ pub(super) fn components(
                                 }
                             });
                         }
-                        if ui
-                            .add_enabled(
-                                allow_sound_cues
-                                    && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                                egui::Button::new("Add Sound Cue"),
-                            )
-                            .clicked()
-                        {
-                            sound_cue = Some(SoundCueRequest {
-                                component: component.id.clone(),
-                                name: None,
-                            });
+                        let has_room = binding.properties.len() < rot_scene::MAX_PROPERTIES;
+                        let scope =
+                            egui::Id::unique(("manual-property-menu", &draft_id, &component.id));
+                        let add = ui
+                            .scope_builder(egui::UiBuilder::new().scope_id(scope), |ui| {
+                                component_property::add_menu(
+                                    ui,
+                                    allow_script_properties && has_room,
+                                    allow_sound_cues && has_room,
+                                )
+                            })
+                            .inner;
+                        if let Some((choice, trigger)) = add {
+                            manual_property_menu_focus = Some(trigger);
+                            match choice {
+                                AddChoice::Value(kind) => {
+                                    script_property = Some(Request {
+                                        component: component.id.clone(),
+                                        name: None,
+                                        kind,
+                                    });
+                                }
+                                AddChoice::SoundCue => {
+                                    sound_cue = Some(SoundCueRequest {
+                                        component: component.id.clone(),
+                                        name: None,
+                                    });
+                                }
+                            }
                         }
                     }
                     if let Some(error) = diagnostic
@@ -1046,6 +1070,7 @@ pub(super) fn components(
         mesh_reveal,
         light_aim,
         script_property,
+        manual_property_menu_focus,
         script_reveal,
         sound_cue,
         sensor_binding,

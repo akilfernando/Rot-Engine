@@ -300,6 +300,111 @@ fn script_numeric_property_enter_saves_one_edit() {
 }
 
 #[test]
+fn script_manual_property_menu_is_compact_and_keeps_keyboard_editing() {
+    use egui::Key;
+
+    let mut rig = Rig::new(|scene| {
+        let owner = scene.objects[0].id.clone();
+        scene.objects[0].components.push(
+            AddComponent::Script {
+                source: "test-script".into(),
+                owner,
+            }
+            .instance("script".into()),
+        );
+        scene.script_files.insert(
+            "test-script".into(),
+            rot_scene::component_scene::ScriptFile {
+                asset_id: "test-script".into(),
+                path: "Assets/test.lua".into(),
+                text: "return {}".into(),
+            },
+        );
+    });
+    let before = rig.editor.session.scene().clone();
+    let shapes = rig.frame(vec![]);
+    let labels: Vec<_> = shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.job.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|&&label| label == Text::ScriptAddProperty.plain())
+            .count(),
+        1
+    );
+    for label in [
+        Text::ScriptNumberProperties,
+        Text::ScriptBooleanProperties,
+        Text::ScriptVectorProperties,
+        Text::ScriptSoundCues,
+    ] {
+        assert!(!labels.contains(&label.plain()));
+    }
+
+    let trigger = component_field::test_field(&rig.ctx, Text::ScriptAddProperty).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(trigger));
+    rig.frame(vec![]);
+    for (index, dialog) in [
+        Text::ScriptNumberAdd.plain(),
+        Text::ScriptBooleanAdd.plain(),
+        Text::ScriptVectorAdd.plain(),
+        "Add Sound Cue",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rig.key(Key::Enter);
+        rig.frame(vec![]);
+        for _ in 0..=index {
+            rig.key(Key::ArrowDown);
+            rig.frame(vec![]);
+        }
+        rig.key(Key::Enter);
+        let shapes = rig.frame(vec![]);
+        assert!(
+            shapes.iter().any(|shape| matches!(
+                &shape.shape,
+                egui::Shape::Text(text) if text.galley.job.text == dialog
+            )),
+            "expected {dialog}"
+        );
+        rig.frame(vec![egui::Event::Text("discard_me".into())]);
+        rig.key(Key::Escape);
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        assert_eq!(rig.ctx.memory(|memory| memory.focused()), Some(trigger));
+        assert_eq!(rig.editor.session.revision(), 0);
+        assert_eq!(rig.editor.session.scene(), &before);
+    }
+
+    rig.key(Key::Enter);
+    rig.frame(vec![]);
+    rig.key(Key::ArrowDown);
+    rig.frame(vec![]);
+    rig.key(Key::Enter);
+    rig.frame(vec![egui::Event::Text("speed".into())]);
+    rig.type_in(Text::Value, "2.5");
+    rig.key(Key::Enter);
+    rig.frame(vec![]);
+    rig.assert_change(before, "speed", |scene| {
+        let Component::Script { binding, .. } = &scene.objects[0].components[0].kind else {
+            panic!("script")
+        };
+        assert_eq!(binding.properties["speed"], PropertyValue::Number(2.5));
+    });
+    rig.editor.command(Action::Redo);
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+}
+
+#[test]
 fn invalid_input_is_rejected_and_escape_cancels_typing() {
     let mut rig = Rig::new(|scene| {
         scene.objects[0]
