@@ -38,4 +38,23 @@ determines how it moves. A solid floor can use a Collider by itself.
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
 
+## Control which layers collide
+
+1. Open **Edit → Project Settings → Physics** and name the layers you need.
+   **Default** is available in every project.
+2. Select an object and choose its **Layer** in the Inspector. For a pickup,
+   assign **Pickup** to its sensor object and **Player** to the character.
+3. In the **Collision Matrix**, leave **Pickup** and **Player** checked.
+   Clear the other Pickup pairs, including Pickup with itself. The change
+   applies to the current Play session and is saved with the project.
+
+The matrix controls physical contacts, trigger callbacks, and Character
+Controller movement. Set `layers = {"Ground"}` in a Lua query's options
+to check only Ground. Explicit query filters work independently of which
+layer pairs collide.
+
+Deleting a named layer moves its assigned objects to Default. The editor
+shows the number of affected assignments before confirming. Use Undo to
+restore the layer and its assignments.
+
 Next, [animate a model](animation.md).
