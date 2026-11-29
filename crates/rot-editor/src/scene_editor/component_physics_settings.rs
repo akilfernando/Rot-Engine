@@ -1,6 +1,6 @@
 //! Shared history and native controls for project collision layers.
 use super::super::project_startup::{Observation, ProjectDirectory};
-use super::ComponentWorkspace;
+use super::{ComponentWorkspace, RUNTIME_GENERATION};
 use crate::{editor_theme, scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
@@ -52,11 +52,18 @@ impl ComponentWorkspace {
 
     pub(super) fn refresh_physics_settings(&mut self) -> Result<(), SceneError> {
         let observed = self.observed_physics()?;
-        self.accept_physics_settings(observed.physics_settings().map_err(SceneError::Invalid)?);
+        self.physics_settings = observed.physics_settings().map_err(SceneError::Invalid)?;
         Ok(())
     }
 
     pub(super) fn accept_physics_settings(&mut self, physics: PhysicsSettings) {
+        self.runtime.observe_physics_settings(
+            RUNTIME_GENERATION,
+            self.session.revision(),
+            self.runtime_asset_revision
+                .or_else(|| self.assets.as_ref().map(rot_assets::AssetStore::revision)),
+            physics.clone(),
+        );
         self.physics_settings = physics;
     }
 
