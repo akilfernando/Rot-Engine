@@ -285,22 +285,21 @@ impl Console {
             if std::mem::take(&mut self.focus_query) {
                 ui.memory_mut(|memory| memory.request_focus(id));
             }
-            if ui.memory(|memory| memory.has_focus(id))
+            let search = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.query)
+                        .id(id)
+                        .hint_text(Text::ConsoleSearch.plain())
+                        .desired_width(120.0),
+                )
+                .on_hover_text(Text::ConsoleSearchHint.plain());
+            if search.lost_focus()
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                && !self.query.is_empty()
             {
-                if self.query.is_empty() {
-                    ui.memory_mut(|memory| memory.surrender_focus(id));
-                } else {
-                    self.query.clear();
-                }
+                self.query.clear();
+                search.request_focus();
             }
-            ui.add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .id(id)
-                    .hint_text(Text::ConsoleSearch.plain())
-                    .desired_width(120.0),
-            )
-            .on_hover_text(Text::ConsoleSearchHint.plain());
         });
         ui.separator();
         let query = self.query.to_lowercase();
@@ -345,7 +344,7 @@ impl Console {
             );
             return None;
         }
-        let detail_height = (ui.available_height() * 0.52).max(ROW_HEIGHT * 2.0);
+        let detail_height = (ui.available_height() * 0.55).max(ROW_HEIGHT * 3.0);
         let list_height = if self.selected.is_some() {
             (ui.available_height() - detail_height - SPACE_XS).max(ROW_HEIGHT)
         } else {
