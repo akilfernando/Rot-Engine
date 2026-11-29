@@ -1407,6 +1407,7 @@ pub struct ViewportSurface {
     pub response: egui::Response,
     pub input_owned: bool,
     allow_solid_sdr: bool,
+    preview_particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     camera_id: egui::Id,
     error_id: egui::Id,
@@ -1786,6 +1787,7 @@ pub fn allocate_viewport_with_menus(
         response,
         input_owned: false,
         allow_solid_sdr: false,
+        preview_particles: None,
         transform_camera: None,
         camera_id,
         error_id,
@@ -2071,6 +2073,14 @@ impl ViewportSurface {
     /// Place the optional Stats overlay below the host's viewport controls.
     pub fn set_stats_anchor(&mut self, anchor: egui::Pos2) {
         self.stats_anchor = Some(anchor);
+    }
+
+    /// Supply the selected system's transient Scene-view snapshot.
+    pub fn set_preview_particles(
+        &mut self,
+        frame: Option<Arc<rot_scene::particles::ParticleFrame>>,
+    ) {
+        self.preview_particles = frame;
     }
 
     pub fn set_transform_camera(

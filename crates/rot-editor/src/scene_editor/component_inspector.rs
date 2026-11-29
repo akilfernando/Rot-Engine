@@ -1,5 +1,5 @@
 //! Component property controls. The scene session owns committed values.
-use super::component_workspace::{component_audio, component_game_ui};
+use super::component_workspace::{component_audio, component_game_ui, component_particles};
 use super::{component_field, component_menu};
 use crate::strings::Text;
 use crate::ui_kit;
@@ -22,6 +22,7 @@ use std::{collections::BTreeMap, ops::RangeInclusive};
 pub(super) enum AddComponent {
     AudioSource,
     AudioListener,
+    ParticleSystem,
     UiCanvas,
     UiRect,
     UiText,
@@ -44,6 +45,7 @@ impl AddComponent {
         match self {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
+            Self::ParticleSystem => Text::ParticleSystem,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -69,6 +71,7 @@ impl AddComponent {
             kind: match self {
                 Self::AudioSource => Component::AudioSource(Default::default()),
                 Self::AudioListener => Component::AudioListener,
+                Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -479,6 +482,7 @@ pub(super) fn components(
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::ParticleSystem(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1099,7 +1103,8 @@ pub(super) fn components(
                     script_reveal = Some(target);
                 }
             }
-            Component::AudioListener | Component::ParticleSystem(_) => {}
+            Component::AudioListener => {}
+            Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
@@ -3059,6 +3064,7 @@ impl ComponentPicker {
                 AddComponent::MeshRenderer,
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
+                AddComponent::ParticleSystem,
                 AddComponent::UiButton,
                 AddComponent::Collider,
                 AddComponent::RigidBody,

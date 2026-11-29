@@ -33,6 +33,8 @@ use std::path::PathBuf;
 
 #[path = "component_audio.rs"]
 pub(super) mod component_audio;
+#[path = "component_particles.rs"]
+pub(super) mod component_particles;
 
 #[path = "component_camera.rs"]
 pub(super) mod component_camera;
@@ -417,6 +419,7 @@ pub(super) struct ComponentWorkspace {
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
     audio_guides: Vec<component_audio::Guide>,
+    particle_preview: component_particles::ScenePreview,
     local_transform_copy: Option<Transform>,
     animation_preview: Option<component_animation_preview::AnimationPreview>,
     transform_tool: TransformTool,
@@ -610,6 +613,7 @@ impl ComponentWorkspace {
             preview,
             preview_world,
             audio_guides,
+            particle_preview: Default::default(),
             local_transform_copy: None,
             animation_preview: None,
             transform_tool: TransformTool::default(),
@@ -843,6 +847,9 @@ impl ComponentWorkspace {
         self.update_sound_audition();
         self.observe_runtime();
         self.runtime.poll(ctx);
+        if self.runtime.in_play_mode() {
+            self.particle_preview.clear();
+        }
         self.poll_debugger();
         self.runtime.reload_scripts(ctx, self.assets.as_ref());
     }
@@ -2177,6 +2184,7 @@ impl ComponentWorkspace {
                     &super::component_multi::ComponentAssets {
                         meshes: &self.meshes,
                         browser: &self.asset_browser,
+                        texture_store: self.assets.as_ref(),
                         materials: &self.session.scene().materials,
                         material_files: &self.material_files,
                     },
@@ -2958,6 +2966,25 @@ impl ComponentWorkspace {
         let rect = surface.rect;
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
         surface.input_owned = self.viewport_edit_active();
+        let authored = self.session.scene();
+        let particle_selection = self.selected_index.filter(|_| editing).and_then(|index| {
+            let object = authored.objects.get(index)?;
+            let mut ancestor = Some(index);
+            while let Some(index) = ancestor {
+                if !authored.objects[index].enabled {
+                    return None;
+                }
+                ancestor = self.parents[index];
+            }
+            Some((object, *self.preview_world.get(index)?))
+        });
+        self.particle_preview.draw(
+            ui,
+            &mut surface,
+            particle_selection,
+            authored.gravity,
+            blocked,
+        );
         let preview = if frame.is_some() {
             None
         } else {

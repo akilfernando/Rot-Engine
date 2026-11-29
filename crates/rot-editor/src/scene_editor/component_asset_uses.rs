@@ -23,6 +23,7 @@ enum Slot {
     Emissive,
     Occlusion,
     UiImage,
+    ParticleTexture,
 }
 
 impl Slot {
@@ -36,6 +37,7 @@ impl Slot {
             Self::Emissive => "emissive",
             Self::Occlusion => "occlusion",
             Self::UiImage => "ui_image",
+            Self::ParticleTexture => "particle_system",
         }
     }
 
@@ -48,6 +50,7 @@ impl Slot {
             Self::Emissive => Text::TextureUsesEmissive.plain(),
             Self::Occlusion => Text::TextureUsesOcclusion.plain(),
             Self::UiImage => Text::UiImage.plain(),
+            Self::ParticleTexture => Text::ParticleSystem.plain(),
         }
     }
 }
@@ -200,17 +203,25 @@ impl TextureUses {
         }
         for (owner, object) in scene.objects.iter().enumerate() {
             for (component_index, component) in object.components.iter().enumerate() {
-                if matches!(&component.kind, Component::UiImage(image) if image.texture.as_deref() == Some(asset_id))
-                {
-                    result.rows.push(Use {
-                        material: None,
-                        slot: Slot::UiImage,
-                        renderer: Some((owner, component_index)),
-                        enabled: component.enabled,
-                        effectively_enabled: component.enabled && owner_enabled[owner],
-                        prefab_owned: prefab_objects.contains(object.id.as_str()),
-                    });
-                }
+                let slot = match &component.kind {
+                    Component::UiImage(image) if image.texture.as_deref() == Some(asset_id) => {
+                        Slot::UiImage
+                    }
+                    Component::ParticleSystem(system)
+                        if system.texture.as_deref() == Some(asset_id) =>
+                    {
+                        Slot::ParticleTexture
+                    }
+                    _ => continue,
+                };
+                result.rows.push(Use {
+                    material: None,
+                    slot,
+                    renderer: Some((owner, component_index)),
+                    enabled: component.enabled,
+                    effectively_enabled: component.enabled && owner_enabled[owner],
+                    prefab_owned: prefab_objects.contains(object.id.as_str()),
+                });
             }
         }
         result

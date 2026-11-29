@@ -1388,6 +1388,7 @@ impl ComponentWorkspace {
                             &self.selection,
                             selected_index,
                             authored,
+                            self.assets.as_ref(),
                             &mut self.live_inspector,
                         )
                     })

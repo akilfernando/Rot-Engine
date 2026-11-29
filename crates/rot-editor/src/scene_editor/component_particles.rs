@@ -1,0 +1,800 @@
+//! Particle System authoring and the disposable Scene-view preview.
+use super::component_field;
+use crate::scene_editor::combo_focus::ComboFocus;
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_assets::AssetStore;
+use rot_scene::particles::{
+    Burst, ColorKey, ParticleBlend, ParticleShape, ParticleSystem, SimulationSpace,
+};
+use std::ops::RangeInclusive;
+
+const LIMIT: f32 = 1_000_000.0;
+const MIN_SECONDS: f32 = 0.001;
+
+macro_rules! property_list {
+    ($($variant:ident => $field:ident),+ $(,)?) => {
+        #[derive(Clone, Copy)]
+        enum Property { $($variant),+ }
+
+        fn difference(left: &ParticleSystem, right: &ParticleSystem) -> u32 {
+            let mut fields = 0;
+            $(if left.$field != right.$field { fields |= Property::$variant.bit(); })+
+            fields
+        }
+
+        fn apply(values: &ParticleSystem, edits: u32, target: &mut ParticleSystem) {
+            $(if edits & Property::$variant.bit() != 0 {
+                target.$field.clone_from(&values.$field);
+            })+
+        }
+    };
+}
+
+property_list! {
+    Duration => duration, Looping => looping, PlayOnStart => play_on_start,
+    MaxParticles => max_particles, Lifetime => start_lifetime, Speed => start_speed,
+    Size => start_size, Color => start_color, Gravity => gravity_modifier,
+    Space => simulation_space, Rate => emission_rate, Bursts => bursts,
+    Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
+    Texture => texture, Blend => blend,
+}
+
+impl Property {
+    fn bit(self) -> u32 {
+        1 << self as u32
+    }
+}
+
+pub(in crate::scene_editor) struct MultiFields {
+    values: ParticleSystem,
+    mixed: u32,
+    edits: u32,
+}
+
+impl MultiFields {
+    pub(in crate::scene_editor) fn new(value: &ParticleSystem) -> Self {
+        Self {
+            values: value.clone(),
+            mixed: 0,
+            edits: 0,
+        }
+    }
+
+    pub(in crate::scene_editor) fn observe(&mut self, other: &ParticleSystem) {
+        self.mixed |= difference(&self.values, other);
+    }
+
+    pub(in crate::scene_editor) fn dirty(&self) -> bool {
+        self.edits != 0
+    }
+
+    pub(in crate::scene_editor) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        assets: Option<&AssetStore>,
+    ) -> bool {
+        let changed = draw_fields(ui, &mut self.values, self.mixed & !self.edits, assets);
+        self.edits |= changed;
+        changed != 0
+    }
+
+    pub(in crate::scene_editor) fn write(&self, value: &mut ParticleSystem) {
+        apply(&self.values, self.edits, value);
+    }
+}
+
+pub(in crate::scene_editor) fn fields(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    assets: Option<&AssetStore>,
+) {
+    draw_fields(ui, value, 0, assets);
+}
+
+fn draw_fields(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    mixed: u32,
+    assets: Option<&AssetStore>,
+) -> u32 {
+    use Property::*;
+    let mixed = |property: Property| mixed & property.bit() != 0;
+    let mut edits = 0;
+    let mut record = |property: Property, changed| {
+        if changed {
+            edits |= property.bit();
+        }
+    };
+
+    ui_kit::section(ui, Text::ParticleMain.plain(), false, |ui| {
+        let shortest_duration = value
+            .bursts
+            .iter()
+            .map(|burst| burst.time)
+            .fold(MIN_SECONDS, f32::max);
+        record(
+            Duration,
+            number(
+                ui,
+                Text::ParticleDuration,
+                &mut value.duration,
+                0.1,
+                shortest_duration..=LIMIT,
+                mixed(Duration),
+                " s",
+            ),
+        );
+        record(
+            Looping,
+            checkbox(
+                ui,
+                Text::ParticleLooping,
+                &mut value.looping,
+                mixed(Looping),
+            ),
+        );
+        record(
+            PlayOnStart,
+            checkbox(
+                ui,
+                Text::ParticlePlayOnStart,
+                &mut value.play_on_start,
+                mixed(PlayOnStart),
+            ),
+        );
+        let mut count = value.max_particles as i32;
+        let changed = number(
+            ui,
+            Text::ParticleMaxParticles,
+            &mut count,
+            1.0,
+            1..=LIMIT as i32,
+            mixed(MaxParticles),
+            "",
+        );
+        value.max_particles = count as u32;
+        record(MaxParticles, changed);
+        for (property, label, values, floor, unit) in [
+            (
+                Lifetime,
+                Text::ParticleStartLifetime,
+                &mut value.start_lifetime,
+                MIN_SECONDS,
+                " s",
+            ),
+            (
+                Speed,
+                Text::ParticleStartSpeed,
+                &mut value.start_speed,
+                0.0,
+                "",
+            ),
+            (
+                Size,
+                Text::ParticleStartSize,
+                &mut value.start_size,
+                0.0,
+                "",
+            ),
+        ] {
+            record(
+                property,
+                shared_value(ui, label, mixed(property), |ui| {
+                    pair(ui, label, values, true, floor, unit)
+                }),
+            );
+        }
+        record(
+            Color,
+            shared_value(ui, Text::ParticleStartColor, mixed(Color), |ui| {
+                color(ui, Text::ParticleStartColor, &mut value.start_color)
+            }),
+        );
+        record(
+            Gravity,
+            number(
+                ui,
+                Text::ParticleGravity,
+                &mut value.gravity_modifier,
+                0.05,
+                -100.0..=100.0,
+                mixed(Gravity),
+                "",
+            ),
+        );
+        record(
+            Space,
+            choice(
+                ui,
+                Text::ParticleSimulationSpace,
+                &mut value.simulation_space,
+                mixed(Space),
+                &[
+                    (SimulationSpace::Local, Text::ParticleLocal),
+                    (SimulationSpace::World, Text::ParticleWorld),
+                ],
+            ),
+        );
+    });
+    ui_kit::section(ui, Text::ParticleEmission.plain(), false, |ui| {
+        record(
+            Rate,
+            number(
+                ui,
+                Text::ParticleRate,
+                &mut value.emission_rate,
+                0.25,
+                0.0..=LIMIT,
+                mixed(Rate),
+                " /s",
+            ),
+        );
+        record(
+            Bursts,
+            shared_value(ui, Text::ParticleBursts, mixed(Bursts), |ui| {
+                bursts(ui, &mut value.bursts, value.duration)
+            }),
+        );
+    });
+    ui_kit::section(ui, Text::ParticleShape.plain(), false, |ui| {
+        record(Shape, shape(ui, &mut value.shape, mixed(Shape)));
+    });
+    ui_kit::section(ui, Text::ParticleColorLifetime.plain(), false, |ui| {
+        record(
+            ColorLifetime,
+            shared_value(
+                ui,
+                Text::ParticleColorLifetime,
+                mixed(ColorLifetime),
+                |ui| color_keys(ui, &mut value.color_over_lifetime),
+            ),
+        );
+    });
+    ui_kit::section(ui, Text::ParticleSizeLifetime.plain(), false, |ui| {
+        record(
+            SizeLifetime,
+            shared_value(ui, Text::ParticleSizeLifetime, mixed(SizeLifetime), |ui| {
+                pair(
+                    ui,
+                    Text::ComponentSize,
+                    &mut value.size_over_lifetime,
+                    false,
+                    0.0,
+                    "",
+                )
+            }),
+        );
+    });
+    ui_kit::section(ui, Text::ParticleRenderer.plain(), false, |ui| {
+        record(
+            Texture,
+            super::component_game_ui::texture_field(ui, &mut value.texture, assets, mixed(Texture)),
+        );
+        record(
+            Blend,
+            choice(
+                ui,
+                Text::ParticleBlend,
+                &mut value.blend,
+                mixed(Blend),
+                &[
+                    (ParticleBlend::Alpha, Text::ParticleAlpha),
+                    (ParticleBlend::Additive, Text::ParticleAdditive),
+                ],
+            ),
+        );
+    });
+    edits
+}
+
+fn checkbox(ui: &mut egui::Ui, label: Text, value: &mut bool, mixed: bool) -> bool {
+    let changed = ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+        ui.add(egui::Checkbox::without_text(value).indeterminate(mixed))
+            .labelled_by(row)
+            .changed()
+    });
+    if changed {
+        component_field::note(ui, label);
+    }
+    changed
+}
+
+fn number<N: component_field::FieldNumber>(
+    ui: &mut egui::Ui,
+    label: Text,
+    value: &mut N,
+    speed: f64,
+    range: RangeInclusive<N>,
+    mixed: bool,
+    suffix: &str,
+) -> bool {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+        let (response, changed) = number_cell(ui, label, value, speed, range, mixed, suffix);
+        response.labelled_by(row);
+        changed
+    })
+}
+
+fn number_cell<N: component_field::FieldNumber>(
+    ui: &mut egui::Ui,
+    label: Text,
+    value: &mut N,
+    speed: f64,
+    range: RangeInclusive<N>,
+    mixed: bool,
+    suffix: &str,
+) -> (egui::Response, bool) {
+    if mixed {
+        let mut text = String::new();
+        let response = component_field::text(ui, &mut text, |edit| {
+            edit.hint_text(Text::ComponentMixed.plain())
+        });
+        let next = ui_kit::eval_number(&text, None)
+            .map(N::from_f64)
+            .filter(|v| range.contains(v));
+        if let Some(next) = next {
+            *value = next;
+            component_field::note(ui, label);
+        }
+        return (response, next.is_some());
+    }
+    let before = *value;
+    let response = component_field::number_with_suffix(ui, value, label, speed, range, suffix);
+    (response, before != *value)
+}
+
+fn choice<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    label: Text,
+    value: &mut T,
+    mixed: bool,
+    choices: &[(T, Text)],
+) -> bool {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+        let caption = if mixed {
+            Text::ComponentMixed
+        } else {
+            choices
+                .iter()
+                .find(|(candidate, _)| candidate == value)
+                .expect("known particle choice")
+                .1
+        };
+        let focus = ComboFocus::capture(ui, label.plain());
+        let mut changed = false;
+        let response = egui::ComboBox::from_id_salt(label.plain())
+            .width(ui.available_width())
+            .selected_text(caption.plain())
+            .show_ui(ui, |ui| {
+                for &(candidate, name) in choices {
+                    if ui
+                        .selectable_label(!mixed && *value == candidate, name.plain())
+                        .clicked()
+                    {
+                        changed = mixed || *value != candidate;
+                        *value = candidate;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(row);
+        focus.restore(ui, &response, changed);
+        if changed {
+            component_field::note(ui, label);
+        }
+        changed
+    })
+}
+
+fn shared_value(
+    ui: &mut egui::Ui,
+    label: Text,
+    mixed: bool,
+    fields: impl FnOnce(&mut egui::Ui) -> bool,
+) -> bool {
+    if mixed {
+        let changed = ui_kit::property_row(ui, label.plain(), |ui| {
+            ui_kit::button(ui, Text::ParticleUseFirst.plain())
+                .on_hover_text(Text::ComponentMixed.plain())
+                .clicked()
+        });
+        if changed {
+            component_field::note(ui, label);
+        }
+        changed
+    } else {
+        fields(ui)
+    }
+}
+
+fn pair(
+    ui: &mut egui::Ui,
+    label: Text,
+    values: &mut [f32; 2],
+    ordered: bool,
+    floor: f32,
+    units: &str,
+) -> bool {
+    let before = *values;
+    ui.push_id(label.plain(), |ui| {
+        ui_kit::property_row(ui, label.plain(), |ui| {
+            let [first, last] = values;
+            let labels = if ordered {
+                [Text::ParticleMin, Text::ParticleMax]
+            } else {
+                [Text::ParticleStart, Text::ParticleEnd]
+            };
+            ui.horizontal_wrapped(|ui| {
+                let field = |ui: &mut egui::Ui, label: Text, value: &mut f32, limits| {
+                    ui.horizontal(|ui| {
+                        let caption = ui.label(label.plain());
+                        number_cell(ui, label, value, 0.05, limits, false, units)
+                            .0
+                            .labelled_by(caption.id);
+                    });
+                };
+                field(
+                    ui,
+                    labels[0],
+                    first,
+                    floor..=if ordered { *last } else { LIMIT },
+                );
+                field(
+                    ui,
+                    labels[1],
+                    last,
+                    (if ordered { *first } else { floor })..=LIMIT,
+                );
+            });
+        });
+    });
+    before != *values
+}
+
+fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) -> bool {
+    let changed = ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+        ui.color_edit_button_rgba_unmultiplied(value)
+            .labelled_by(row)
+            .changed()
+    });
+    if changed {
+        component_field::note(ui, label);
+    }
+    changed
+}
+
+fn bursts(ui: &mut egui::Ui, values: &mut Vec<Burst>, duration: f32) -> bool {
+    let mut changed = false;
+    let mut remove = None;
+    for (index, burst) in values.iter_mut().enumerate() {
+        ui.push_id(("burst", index), |ui| {
+            changed |= number(
+                ui,
+                Text::ParticleTime,
+                &mut burst.time,
+                0.05,
+                0.0..=duration,
+                false,
+                " s",
+            );
+            let mut count = burst.count as i32;
+            changed |= number(
+                ui,
+                Text::ParticleCount,
+                &mut count,
+                1.0,
+                1..=LIMIT as i32,
+                false,
+                "",
+            );
+            burst.count = count as u32;
+            if ui_kit::button(ui, Text::ParticleRemoveBurst.plain()).clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        values.remove(index);
+        component_field::note(ui, Text::ParticleBursts);
+        changed = true;
+    }
+    if ui_kit::button(ui, Text::ParticleAddBurst.plain()).clicked() {
+        values.push(Burst {
+            time: 0.0,
+            count: 1,
+        });
+        component_field::note(ui, Text::ParticleBursts);
+        changed = true;
+    }
+    changed
+}
+
+fn shape(ui: &mut egui::Ui, shape: &mut ParticleShape, mixed: bool) -> bool {
+    use ParticleShape::{Box, Cone, Sphere};
+    let mut kind = match shape {
+        Cone { .. } => 0,
+        Sphere { .. } => 1,
+        Box { .. } => 2,
+    };
+    let mut changed = choice(
+        ui,
+        Text::ParticleShape,
+        &mut kind,
+        mixed,
+        &[
+            (0, Text::ParticleCone),
+            (1, Text::ParticleSphere),
+            (2, Text::ParticleBox),
+        ],
+    );
+    if changed {
+        *shape = match kind {
+            0 => ParticleShape::default(),
+            1 => Sphere { radius: 1.0 },
+            _ => Box { size: [1.0; 3] },
+        };
+    } else if mixed {
+        return false;
+    }
+    match shape {
+        Cone {
+            angle_degrees,
+            radius,
+        } => {
+            changed |= number(
+                ui,
+                Text::ParticleAngle,
+                angle_degrees,
+                1.0,
+                0.0..=90.0,
+                false,
+                "°",
+            );
+            changed |= number(
+                ui,
+                Text::ComponentRadius,
+                radius,
+                0.05,
+                0.0..=LIMIT,
+                false,
+                "",
+            );
+        }
+        Sphere { radius } => {
+            changed |= number(
+                ui,
+                Text::ComponentRadius,
+                radius,
+                0.05,
+                0.0..=LIMIT,
+                false,
+                "",
+            )
+        }
+        Box { size } => {
+            ui_kit::vector_row(ui, Text::ComponentSize.plain(), |ui, axis, _| {
+                let label = [
+                    Text::ComponentAxisX,
+                    Text::ComponentAxisY,
+                    Text::ComponentAxisZ,
+                ][axis];
+                let axis_color = crate::editor_theme::colors(ui).axis[axis];
+                let caption = ui.label(egui::RichText::new(label.plain()).color(axis_color));
+                let (response, committed) =
+                    number_cell(ui, label, &mut size[axis], 0.05, 0.0..=LIMIT, false, "");
+                response.labelled_by(caption.id);
+                changed |= committed;
+            });
+        }
+    }
+    changed
+}
+
+fn color_keys(ui: &mut egui::Ui, keys: &mut Vec<ColorKey>) -> bool {
+    let mut changed = false;
+    let mut remove = None;
+    let can_remove = keys.len() > 2;
+    for index in 0..keys.len() {
+        let min = index
+            .checked_sub(1)
+            .map_or(0.0, |previous| keys[previous].time.next_up());
+        let max = keys
+            .get(index + 1)
+            .map_or(1.0, |next| next.time.next_down());
+        ui.push_id(("color-key", index), |ui| {
+            changed |= number(
+                ui,
+                Text::ParticleTime,
+                &mut keys[index].time,
+                0.01,
+                min..=max,
+                false,
+                "",
+            );
+            changed |= color(ui, Text::ParticleColorKey, &mut keys[index].color);
+            if can_remove && ui_kit::button(ui, Text::ParticleRemoveKey.plain()).clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        keys.remove(index);
+        component_field::note(ui, Text::ParticleColorLifetime);
+        changed = true;
+    }
+    if keys.len() < 4 && ui_kit::button(ui, Text::ParticleAddKey.plain()).clicked() {
+        let mut candidates = Vec::with_capacity(keys.len() + 1);
+        candidates.push(ColorKey {
+            time: 0.0,
+            color: keys[0].color,
+        });
+        candidates.extend(keys.iter().copied());
+        candidates.push(ColorKey {
+            time: 1.0,
+            color: keys.last().expect("two color keys").color,
+        });
+        let (index, interval) = candidates
+            .windows(2)
+            .enumerate()
+            .max_by(|(_, a), (_, b)| (a[1].time - a[0].time).total_cmp(&(b[1].time - b[0].time)))
+            .expect("two color keys");
+        keys.insert(
+            index,
+            ColorKey {
+                time: f32::midpoint(interval[0].time, interval[1].time),
+                color: std::array::from_fn(|channel| {
+                    f32::midpoint(interval[0].color[channel], interval[1].color[channel])
+                }),
+            },
+        );
+        component_field::note(ui, Text::ParticleColorLifetime);
+        changed = true;
+    }
+    changed
+}
+
+#[derive(Default)]
+pub(super) struct ScenePreview {
+    current: Option<Preview>,
+}
+
+struct Preview {
+    owner: String,
+    runtime: rot_behavior::ParticlePreview,
+    last: std::time::Instant,
+    accumulator: f64,
+    playing: bool,
+}
+
+impl ScenePreview {
+    pub(super) fn clear(&mut self) {
+        self.current = None;
+    }
+
+    pub(super) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        surface: &mut rot_render::ViewportSurface,
+        selected: Option<(&rot_scene::component_scene::ObjectNode, glam::DMat4)>,
+        gravity: Option<[f32; 3]>,
+        blocked: bool,
+    ) {
+        use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S};
+        use std::time::{Duration, Instant};
+
+        let Some((owner, pose)) = selected else {
+            self.clear();
+            return;
+        };
+        let now = Instant::now();
+        if self.current.as_ref().is_none_or(|current| {
+            current.owner != owner.id || !current.runtime.matches(&owner.components)
+        }) {
+            self.current =
+                rot_behavior::ParticlePreview::new(&owner.components).map(|runtime| Preview {
+                    owner: owner.id.clone(),
+                    runtime,
+                    last: now,
+                    accumulator: 0.0,
+                    playing: true,
+                });
+        }
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
+        let rect = surface.rect;
+        if !rect.is_positive() {
+            return;
+        }
+        let active = current.runtime.active();
+        let shown = egui::Area::new(ui.scope_id().with("particle-preview-controls"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.left_bottom() + egui::vec2(SPACE_S, -CONTROL_HEIGHT - 2.0 * SPACE_S))
+            .constrain_to(rect)
+            .show(ui.ctx(), |ui| {
+                let panel = egui::Frame::popup(ui.style());
+                panel.show(ui, |ui| {
+                    ui.add_enabled_ui(!blocked, |ui| {
+                        ui.horizontal(|ui| {
+                            let label = if current.playing && active {
+                                Text::ParticlePreviewPause
+                            } else {
+                                Text::ParticlePreviewPlay
+                            };
+                            if ui_kit::button(ui, label.plain()).clicked() {
+                                if !active {
+                                    current.runtime.restart();
+                                    current.playing = true;
+                                } else {
+                                    current.playing = !current.playing;
+                                }
+                                current.last = now;
+                                current.accumulator = 0.0;
+                            }
+                            if ui_kit::button(ui, Text::ParticlePreviewRestart.plain()).clicked() {
+                                current.runtime.restart();
+                                current.playing = true;
+                                current.last = now;
+                                current.accumulator = 0.0;
+                            }
+                        });
+                    });
+                });
+            });
+        surface.input_owned |= ui
+            .ctx()
+            .pointer_hover_pos()
+            .is_some_and(|pointer| shown.response.rect.contains(pointer));
+        const STEP: f64 = 1.0 / 60.0;
+        let mut frame = current.runtime.advance(pose, gravity, 0.0);
+        if current.playing && current.runtime.active() {
+            current.accumulator += now
+                .duration_since(current.last)
+                .as_secs_f64()
+                .min(4.0 * STEP);
+            while current.accumulator >= STEP {
+                frame = current.runtime.advance(pose, gravity, STEP);
+                current.accumulator -= STEP;
+            }
+            if current.runtime.active() {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f64(STEP - current.accumulator));
+            }
+        }
+        current.last = now;
+        surface.set_preview_particles(frame);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn particle_multi_edit_preserves_unedited_values() {
+        let first = ParticleSystem {
+            duration: 1.0,
+            start_color: [1.0, 0.4, 0.0, 1.0],
+            ..Default::default()
+        };
+        let mut second = ParticleSystem {
+            duration: 2.0,
+            start_color: [0.0, 1.0, 1.0, 1.0],
+            ..Default::default()
+        };
+        let mut fields = MultiFields::new(&first);
+        fields.observe(&second);
+        assert_eq!(
+            fields.mixed,
+            Property::Duration.bit() | Property::Color.bit()
+        );
+        assert!(!fields.dirty());
+        fields.values.duration = 3.0;
+        fields.edits = Property::Duration.bit();
+        fields.write(&mut second);
+        assert_eq!(second.duration, 3.0);
+        assert_eq!(second.start_color, [0.0, 1.0, 1.0, 1.0]);
+    }
+}

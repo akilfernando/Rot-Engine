@@ -1,7 +1,7 @@
 //! Fixed-step particle simulation. Published frames own compact world-space draws.
 use glam::{DMat4, Mat4, Vec3};
 use rot_scene::{
-    component_scene::{Component, ComponentScene, ObjectHierarchy},
+    component_scene::{Component, ComponentInstance, ComponentScene, ObjectHierarchy},
     particles::{
         DrawParticle, DrawParticleSystem, ParticleFrame, ParticleShape, ParticleSystem,
         SimulationSpace,
@@ -447,15 +447,32 @@ impl ParticleRuntime {
         commands: &[Command],
     ) -> Option<Arc<ParticleFrame>> {
         let scene_changed = self.sync(scene, hierarchy);
-        if self.emitters.is_empty() {
-            self.frame = None;
-            return None;
-        }
         let poses_changed = !std::ptr::eq(self.poses.as_ptr(), Arc::as_ptr(poses));
         if poses_changed {
             self.poses = Arc::downgrade(poses);
         }
-        let gravity = Vec3::from_array(scene.gravity.unwrap_or([0.0, -9.81, 0.0]));
+        self.advance_emitters(
+            poses,
+            scene.gravity,
+            dt,
+            commands,
+            scene_changed || poses_changed,
+        )
+    }
+
+    fn advance_emitters(
+        &mut self,
+        poses: &[DMat4],
+        gravity: Option<[f32; 3]>,
+        dt: f64,
+        commands: &[Command],
+        redraw: bool,
+    ) -> Option<Arc<ParticleFrame>> {
+        if self.emitters.is_empty() {
+            self.frame = None;
+            return None;
+        }
+        let gravity = Vec3::from_array(gravity.unwrap_or([0.0, -9.81, 0.0]));
         let mut live = 0;
         for emitter in self.emitters.values_mut() {
             if dt > 0.0 {
@@ -502,7 +519,7 @@ impl ParticleRuntime {
 
         if live == 0 {
             self.frame = None;
-        } else if emitted || scene_changed || poses_changed || dt > 0.0 {
+        } else if emitted || redraw || dt > 0.0 {
             self.frame = None;
             let available = self
                 .frames
@@ -530,6 +547,80 @@ impl ParticleRuntime {
             }
         }
         self.frame.clone()
+    }
+}
+
+/// A disposable Scene-view simulation for one selected object's systems.
+/// This uses the same emitters and frame publication as the game runtime.
+pub struct ParticlePreview {
+    runtime: ParticleRuntime,
+    pose: Option<DMat4>,
+}
+
+impl ParticlePreview {
+    pub fn new(components: &[ComponentInstance]) -> Option<Self> {
+        let mut runtime = ParticleRuntime::default();
+        for component in components.iter().filter(|component| component.enabled) {
+            if let Component::ParticleSystem(authored) = &component.kind {
+                let mut emitter = Emitter::new(&component.id, 0, authored);
+                emitter.play();
+                set_playing(&mut runtime.playing, &component.id, true);
+                runtime.emitters.insert(component.id.clone(), emitter);
+            }
+        }
+        (!runtime.emitters.is_empty()).then_some(Self {
+            runtime,
+            pose: None,
+        })
+    }
+
+    pub fn matches(&self, components: &[ComponentInstance]) -> bool {
+        let mut count = 0;
+        for component in components.iter().filter(|component| component.enabled) {
+            if let Component::ParticleSystem(authored) = &component.kind {
+                count += 1;
+                if !self
+                    .runtime
+                    .emitters
+                    .get(&component.id)
+                    .is_some_and(|emitter| &emitter.authored == authored)
+                {
+                    return false;
+                }
+            }
+        }
+        count == self.runtime.emitters.len()
+    }
+
+    pub fn active(&self) -> bool {
+        self.runtime.frame.is_some()
+            || self.runtime.emitters.values().any(|emitter| {
+                emitter.playing
+                    && (emitter.authored.emission_rate > 0.0 || !emitter.authored.bursts.is_empty())
+            })
+    }
+
+    pub fn restart(&mut self) {
+        for (id, emitter) in &mut self.runtime.emitters {
+            emitter.particles.clear();
+            emitter.random = Random::for_id(id);
+            emitter.stop();
+            emitter.play();
+            set_playing(&mut self.runtime.playing, id, true);
+        }
+        self.runtime.frame = None;
+        self.pose = None;
+    }
+
+    pub fn advance(
+        &mut self,
+        pose: DMat4,
+        gravity: Option<[f32; 3]>,
+        dt: f64,
+    ) -> Option<Arc<ParticleFrame>> {
+        let pose_changed = self.pose.replace(pose) != Some(pose);
+        self.runtime
+            .advance_emitters(&[pose], gravity, dt, &[], pose_changed)
     }
 }
 

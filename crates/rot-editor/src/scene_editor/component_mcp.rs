@@ -2510,6 +2510,53 @@ mod tests {
     };
 
     #[test]
+    fn particle_edit_is_validated_and_uses_shared_editor_history() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let mut legacy = Scene::empty("particle-editor");
+        legacy
+            .objects
+            .push(rot_scene::Object::cube("emitter", None));
+        let scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let mut request = json!({
+            "expected_session_token":"session",
+            "expected_revision":editor.session.revision().to_string(),
+            "edits":[{
+                "operation":"add", "object_id":"emitter",
+                "component":{"id":"sparks","enabled":true,"type":"particle_system",
+                    "duration":0.0, "shape":{"type":"box","size":[1.0,2.0,3.0]}}
+            }],
+        });
+        let revision = editor.session.revision();
+        let refused = editor.ai_command("session", "scene_components_edit", &request);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(editor.session.revision(), revision);
+        request["edits"][0]["component"]["duration"] = json!(3.0);
+        let accepted = editor.ai_command("session", "scene_components_edit", &request);
+        assert_eq!(accepted["ok"], true, "{accepted}");
+        let components = &editor.session.scene().objects[0].components;
+        let particle = components.last().unwrap();
+        assert_eq!(
+            serde_json::to_value(particle).unwrap(),
+            request["edits"][0]["component"]
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+        editor.command(Action::Redo);
+        assert_eq!(
+            editor.session.scene().objects[0]
+                .components
+                .last()
+                .unwrap()
+                .id,
+            "sparks"
+        );
+    }
+
+    #[test]
     fn project_audio_edits_share_history_and_reject_crossed_profiles() {
         use rot_scene::component_audio::AudioSource;
         let project = tempfile::tempdir().unwrap();

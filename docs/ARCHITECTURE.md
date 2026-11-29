@@ -43,6 +43,11 @@ The editor's Play and the shipped player run the same runtime.
   `rot-behavior`. Draw frames carry world-space emitters and the listener.
   Editor Play and the player deliver committed commands to the shared
   `rot-app` Kira mixer and refresh poses as frames are presented.
+- **Particles:** `rot-behavior/src/particles.rs` commits CPU emission and
+  simulation after successful runtime updates. Game and the player use its
+  shared draw frame, and the selected Scene-view preview uses the same
+  simulator. `rot-render/src/particles.rs` submits each system in the
+  transparent pass with depth testing and scene fog.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. `rot-app/src/game_ui_navigation.rs`

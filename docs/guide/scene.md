@@ -38,4 +38,25 @@ Start with the **Basic 3D** project from [Getting started](getting-started.md).
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
 
+## Add a particle effect
+
+1. Select an object and choose **Add Component → Particle System** in the
+   **Inspector**. In **Main**, set the lifetime, speed, size, simulation
+   space and maximum particle count. Local particles follow the object.
+   World particles stay where they were emitted as the object moves.
+2. In **Emission**, set a rate or add timed bursts. Choose a cone, sphere
+   or box in **Shape**. Use **Color over Lifetime** and **Size over Lifetime**
+   to fade particles or change their size.
+3. In **Renderer**, choose Alpha or Additive blending and an optional
+   Base Color texture. With the default texture setting, particles render
+   as soft billboards.
+4. Select the object to preview its particle systems in **Scene**.
+   **Pause** holds the current frame and **Restart** starts the effect
+   from time zero. Use **Play** to see the effect with the rest of the
+   game. Temporary changes made in **Play Values** can be applied to the
+   scene from the Inspector.
+
+A Script can play, stop or manually emit from a
+[Particle System](../LUA-API.md#particle-system).
+
 Next, [work with assets](assets.md).

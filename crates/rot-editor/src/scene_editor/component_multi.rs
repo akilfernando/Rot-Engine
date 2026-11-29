@@ -3,7 +3,7 @@ use super::component_inspector::{
     component_label, geometry_choices, geometry_name, rigid_body_type_label, ColliderKind,
     TransformEdit,
 };
-use super::component_workspace::asset_panel::Browser;
+use super::component_workspace::{asset_panel::Browser, component_particles};
 use super::{component_field, component_menu};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
@@ -345,12 +345,14 @@ enum Properties {
     RigidBody(Box<RigidBodyFields>),
     GameUi(Box<game_ui::Fields>),
     Audio(Box<audio::Fields>),
+    Particles(Box<component_particles::MultiFields>),
     EnabledOnly,
 }
 
 pub(super) struct ComponentAssets<'a> {
     pub(super) meshes: &'a rot_app::MeshMap,
     pub(super) browser: &'a Browser,
+    pub(super) texture_store: Option<&'a rot_assets::AssetStore>,
     pub(super) materials: &'a BTreeMap<String, OpaqueMaterial>,
     pub(super) material_files: &'a BTreeMap<String, rot_assets::MaterialFile>,
 }
@@ -415,6 +417,9 @@ impl SharedComponent {
             })),
             Component::AudioSource(source) => {
                 Properties::Audio(Box::new(audio::Fields::new(source)))
+            }
+            Component::ParticleSystem(system) => {
+                Properties::Particles(Box::new(component_particles::MultiFields::new(system)))
             }
             kind => game_ui::Fields::new(kind)
                 .map(|fields| Properties::GameUi(Box::new(fields)))
@@ -492,6 +497,9 @@ impl SharedComponent {
             }
             (Properties::GameUi(fields), kind) => fields.observe(kind),
             (Properties::Audio(fields), Component::AudioSource(source)) => fields.observe(source),
+            (Properties::Particles(fields), Component::ParticleSystem(system)) => {
+                fields.observe(system)
+            }
             _ => {}
         }
     }
@@ -530,6 +538,7 @@ impl SharedComponent {
                 }
                 Properties::GameUi(fields) => fields.dirty(),
                 Properties::Audio(fields) => fields.dirty(),
+                Properties::Particles(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
     }
@@ -546,6 +555,7 @@ impl SharedComponent {
             browser: asset_browser,
             materials,
             material_files,
+            ..
         } = *assets;
         let mut edit = TransformEdit::default();
         let mut command = None;
@@ -720,6 +730,7 @@ impl SharedComponent {
                     }
                     Properties::GameUi(fields) => edit.submit |= fields.show(ui),
                     Properties::Audio(fields) => edit.submit |= fields.show(ui, mixer),
+                    Properties::Particles(fields) => edit.submit |= fields.show(ui, assets.texture_store),
                     Properties::EnabledOnly => {}
                 }
             });
@@ -828,6 +839,9 @@ impl SharedComponent {
             }
             (Properties::GameUi(fields), kind) => fields.write(kind)?,
             (Properties::Audio(fields), Component::AudioSource(source)) => fields.write(source)?,
+            (Properties::Particles(fields), Component::ParticleSystem(system)) => {
+                fields.write(system)
+            }
             (_, Component::Script { binding, .. }) if self.enabled.edit.is_some() => {
                 binding.enabled = component.enabled
             }

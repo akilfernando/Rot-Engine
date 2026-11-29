@@ -473,10 +473,19 @@ pub(in crate::scene_editor) fn image_fields(
     value: &mut UiImage,
     assets: Option<&AssetStore>,
 ) {
+    texture_field(ui, &mut value.texture, assets, false);
+    image_values(ui, value);
+}
+
+pub(in crate::scene_editor) fn texture_field(
+    ui: &mut egui::Ui,
+    texture: &mut Option<String>,
+    assets: Option<&AssetStore>,
+    mixed: bool,
+) -> bool {
     ui_kit::property_row_with_label(ui, Text::UiTexture.plain(), |ui, label| {
         use super::{asset_panel::AssetDrag, component_declared_properties::ReferenceKind};
-        let caption = value
-            .texture
+        let caption = texture
             .as_deref()
             .map(|id| {
                 assets
@@ -486,6 +495,11 @@ pub(in crate::scene_editor) fn image_fields(
                     })
             })
             .unwrap_or(Text::UiNoTexture.plain());
+        let caption = if mixed {
+            Text::ComponentMixed.plain()
+        } else {
+            caption
+        };
         let focus = ComboFocus::capture(ui, "ui-image");
         let mut chosen = false;
         let response = egui::ComboBox::from_id_salt("ui-image")
@@ -494,10 +508,10 @@ pub(in crate::scene_editor) fn image_fields(
             .selected_text(caption)
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(value.texture.is_none(), Text::UiNoTexture.plain())
+                    .selectable_label(!mixed && texture.is_none(), Text::UiNoTexture.plain())
                     .clicked()
                 {
-                    value.texture = None;
+                    *texture = None;
                     chosen = true;
                     ui.close();
                 }
@@ -511,12 +525,12 @@ pub(in crate::scene_editor) fn image_fields(
                     }) {
                         if ui
                             .selectable_label(
-                                value.texture.as_ref() == Some(&info.id),
+                                !mixed && texture.as_ref() == Some(&info.id),
                                 &info.source,
                             )
                             .clicked()
                         {
-                            value.texture = Some(info.id.clone());
+                            *texture = Some(info.id.clone());
                             chosen = true;
                             ui.close();
                         }
@@ -537,7 +551,7 @@ pub(in crate::scene_editor) fn image_fields(
                 })
             {
                 if AssetDrag::released(ui, &response).is_some() {
-                    value.texture = Some(id.to_owned());
+                    *texture = Some(id.to_owned());
                     chosen = true;
                 }
             }
@@ -545,8 +559,8 @@ pub(in crate::scene_editor) fn image_fields(
         if chosen {
             component_field::note(ui, Text::UiTexture);
         }
-    });
-    image_values(ui, value);
+        chosen
+    })
 }
 
 pub(in crate::scene_editor) fn image_play_fields(ui: &mut egui::Ui, value: &mut UiImage) {

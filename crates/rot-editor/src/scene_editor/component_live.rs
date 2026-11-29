@@ -1,7 +1,7 @@
 //! Live inspection and editing of the running/paused Play snapshot (`Play Values`).
 use super::component_inspector::{self, TransformEdit};
 use super::component_workspace::{
-    component_audio, component_game_ui, viewport_transform::PointerRelease,
+    component_audio, component_game_ui, component_particles, viewport_transform::PointerRelease,
 };
 use crate::behavior_worker::{Frame, RunKey};
 use crate::{strings::Text, ui_kit};
@@ -210,6 +210,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Joint { .. }, Component::Joint { .. })
             | (Component::CharacterController { .. }, Component::CharacterController { .. })
             | (Component::Skin { .. }, Component::Skin { .. })
+            | (Component::ParticleSystem(_), Component::ParticleSystem(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
             | (Component::AudioListener, Component::AudioListener)
             | (Component::UiCanvas(_), Component::UiCanvas(_))
@@ -257,6 +258,7 @@ pub(super) fn show(
     selection: &HashSet<String>,
     selected_index: Option<usize>,
     authored: Option<&ObjectNode>,
+    assets: Option<&rot_assets::AssetStore>,
     state: &mut LiveInspectorState,
 ) -> LiveOutcome {
     let mut outcome = LiveOutcome::default();
@@ -345,7 +347,7 @@ pub(super) fn show(
                         | Component::Joint { .. }
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
-                        | Component::AudioSource(_) | Component::AudioListener
+                        | Component::ParticleSystem(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_)
                 );
                 if !collapsible_open {
@@ -366,7 +368,7 @@ pub(super) fn show(
                                 | Component::Joint { .. }
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
-                                | Component::AudioSource(_) | Component::AudioListener
+                                | Component::ParticleSystem(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_)
                         );
                         if supports_toggle {
@@ -376,7 +378,7 @@ pub(super) fn show(
                             );
                         }
                         match &mut component.kind {
-                            Component::ParticleSystem(_) => {},
+                            Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
                             Component::AudioSource(source) => component_audio::values(ui, source),
                             Component::AudioListener => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
