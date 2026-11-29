@@ -1869,16 +1869,6 @@ impl ComponentWorkspace {
                 )?;
             }
             if !new_scripts.is_empty() {
-                if !object
-                    .components
-                    .iter()
-                    .any(|item| matches!(item.kind, Component::MeshRenderer { .. }))
-                {
-                    return Err((
-                        "script_owner_unavailable",
-                        "Add a Mesh Renderer before attaching a Lua file.".into(),
-                    ));
-                }
                 let store = self.assets.as_ref().ok_or_else(assets_unavailable)?;
                 for id in new_scripts {
                     if store.ready_script(id).is_none() {
@@ -2217,6 +2207,59 @@ mod tests {
         component_scene::{ComponentScene, ComponentSession},
         Scene, Session,
     };
+
+    #[test]
+    fn lua_asset_can_attach_to_an_empty_object() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir(root.join("Assets")).unwrap();
+        std::fs::write(
+            root.join("Assets/game.lua"),
+            "return {on_start = function() end}",
+        )
+        .unwrap();
+        let (assets, issues) = rot_assets::AssetStore::open_project(root).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let script = assets.infos().next().unwrap().id.clone();
+        let asset_revision = assets.revision().to_string();
+        let path = root.join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("test")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.assets = Some(assets);
+        editor
+            .create_object(Some("game"), "Game", None, None, Transform::default())
+            .unwrap();
+        let added = editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":asset_revision,
+                "edits":[{
+                    "operation":"add", "object_id":"game",
+                    "component":{
+                        "id":"game-script", "enabled":true, "type":"script", "source_kind":"asset",
+                        "binding":{"object_id":"game", "source_id":script, "enabled":true, "properties":{}}
+                    }
+                }]
+            }),
+        );
+        assert_eq!(added["ok"], true, "{added}");
+        let game = &editor.session.scene().objects[0];
+        assert!(matches!(
+            game.components.as_slice(),
+            [ComponentInstance {
+                kind: Component::Script { .. },
+                ..
+            }]
+        ));
+        editor.command(Action::Undo);
+        assert!(editor.session.scene().objects[0].components.is_empty());
+    }
 
     #[test]
     fn script_replace_keeps_omitted_movement_and_can_explicitly_clear() {

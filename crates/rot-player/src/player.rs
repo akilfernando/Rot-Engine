@@ -824,9 +824,136 @@ impl Application for PlayerApp {
 mod tests {
     use super::*;
     use rot_app::creation::{STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME};
-    use rot_scene::component_scene::ComponentScene;
+    use rot_scene::component_scene::{ComponentScene, ScriptFile};
     use rot_scene::input::ActionDefinition;
     use rot_scene::{Scene, Session};
+
+    #[test]
+    fn platformer_replays_a_jump_onto_the_second_platform() {
+        use std::{fs, path::Path};
+
+        fn copy_assets(source: &Path, target: &Path) {
+            fs::create_dir(target).unwrap();
+            for entry in fs::read_dir(source).unwrap() {
+                let entry = entry.unwrap();
+                let dest = target.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy_assets(&entry.path(), &dest);
+                } else {
+                    fs::copy(entry.path(), dest).unwrap();
+                }
+            }
+        }
+
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+        let temp = tempfile::tempdir().unwrap();
+        copy_assets(&example.join("Assets"), &temp.path().join("Assets"));
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene =
+            ComponentScene::read_json(fs::File::open(example.join("level-1.scene.json")).unwrap())
+                .unwrap();
+        assert_eq!(scene.materials["runner-rig-material-0"].opacity, 1.0);
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Canopy Crossing".into(),
+            Box::new(scene),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        app.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+        app.set_sounds(assets.sound_snapshots());
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+
+        // Walk off the start, wait for the respawn, then run and jump north.
+        // Use native key latching and single steps to keep audio output muted.
+        let recording = [
+            (1, InputKey::S, true),
+            (53, InputKey::S, false),
+            (195, InputKey::W, true),
+            (233, InputKey::Space, true),
+            (234, InputKey::Space, false),
+            (280, InputKey::W, false),
+        ];
+        let mut recording = recording.into_iter().peekable();
+        let mut sounded = false;
+        let mut took_off = false;
+        for tick in 1..=600 {
+            if let Some((_, key, pressed)) = recording.next_if(|event| event.0 == tick) {
+                runtime
+                    .app_mut()
+                    .action_input(true, &[(key, pressed)])
+                    .unwrap();
+            }
+            runtime.step().unwrap();
+            sounded |= runtime
+                .app()
+                .audio_batch()
+                .is_some_and(|batch| batch.cues.iter().any(|cue| cue.asset_id == "coin-chime"));
+            let game = runtime.app().runtime.as_ref().unwrap();
+            if tick == 35 {
+                let fall = game.object_translation("player").unwrap();
+                assert!(fall[1] < -0.35, "{fall:?}");
+            }
+            if tick == 194 {
+                let spawn = game.object_translation("player").unwrap();
+                assert!(
+                    (spawn[2] - 1.45).abs() < 0.05 && spawn[1].abs() < 0.05,
+                    "{spawn:?}"
+                );
+            }
+            if tick == 220 {
+                assert_eq!(game.animator_snapshots()[0].current_state, "Run");
+            }
+            if (233..=255).contains(&tick) {
+                took_off |= game.animator_snapshots()[0].current_state == "Jump";
+            }
+        }
+        let game = runtime.app().runtime.as_ref().unwrap();
+        assert_eq!(runtime.app().runtime_tick(), Some(600));
+        let [x, y, z] = game.object_translation("player").unwrap();
+        assert!(
+            x.abs() < 0.05 && (y - 0.35).abs() < 0.06 && (-7.9..-4.4).contains(&z),
+            "expected the player to stand on Fern Ledge, got {x}, {y}, {z}"
+        );
+        let animator = &game.animator_snapshots()[0];
+        assert!(took_off);
+        assert_eq!(animator.current_state, "Idle");
+        assert_eq!(
+            animator.params["grounded"],
+            rot_behavior::RuntimeParamValue::Bool(true)
+        );
+        assert!(!game
+            .draw_frame()
+            .hierarchy()
+            .unwrap()
+            .skin_matrices()
+            .is_empty());
+        let scene = game.updated_component_scene().unwrap();
+        assert!(scene
+            .objects
+            .iter()
+            .any(|object| object.id.starts_with("coin-") && !object.enabled));
+        assert!(sounded);
+    }
 
     #[test]
     fn native_start_keeps_source_until_ready_and_presents_target_tick_zero() {

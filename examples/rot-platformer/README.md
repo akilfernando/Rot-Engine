@@ -1,0 +1,42 @@
+# Canopy Crossing
+
+Follow the coins across the floating islands to the summit flag. If you
+miss a jump, you return to the meadow and keep the coins you collected.
+
+In the Rot Engine Project Hub, choose **Open Project** and select this
+folder. The project opens `level-1.scene.json` and imports its assets.
+Press **Play** and click inside the game view to give it keyboard focus.
+
+| Input | Action |
+| --- | --- |
+| **W A S D** or **arrow keys** | Run |
+| **Space** | Jump |
+
+The editor Console reports your score and logs when you reach the flag.
+In a standalone game these messages go to the terminal. Choose **File →
+Build…** and select a Linux output folder. Run `application` from that
+folder. The folder contains everything it needs and can be moved as a unit.
+See the [creator workflow](../../docs/CREATOR-WORKFLOW.md#set-up-the-editor-and-linux-player).
+
+## How it works
+
+- **Player** owns a capsule Character Controller. `player.lua` reads the
+  movement actions, applies gravity and turns the skinned **Runner Rig**.
+  The rig's Animator selects Idle, Run or Jump from `speed` and `grounded`.
+- **Follow Camera** keeps the course ahead in view so the directional keys
+  stay aligned with the screen. Its sphere cast shortens the camera's
+  distance when a blocker is behind the player.
+- Ten coin sensors disable their own objects on contact and play a chime.
+  The Kill Plane's `game.lua` keeps score and requests a respawn. The
+  Summit Flag sensor reports the finish.
+
+The sample covers one level. An on-screen score, menus, enemies, music,
+gamepad controls and additional levels are still missing.
+
+## Asset credits
+
+| Files | Source and license |
+| --- | --- |
+| `Assets/Kenney/*.glb`, `Assets/Kenney/Textures/colormap.png` | Kenney's [Starter Kit 3D Platformer](https://github.com/KenneyNL/Starter-Kit-3D-Platformer/tree/3fa8a04b1c01ab23db43123d4ce814a34c3fc7f0), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Copied from [Rot Yard](../rot-yard/README.md). |
+| `Assets/runner.glb` | Kenney's [Animated Characters 1, v1.1](https://opengameart.org/content/animated-characters-1), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Combines the medium character with its Survivor Female A texture and the source Idle, Run and Jump clips in one GLB. |
+| `Assets/Coin Chime.wav`, `Assets/*.lua` | Synthesized and authored for Canopy Crossing. Dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). |

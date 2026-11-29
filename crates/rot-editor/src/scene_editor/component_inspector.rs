@@ -2870,14 +2870,10 @@ impl ComponentPicker {
                     ui.close();
                 }
             }
-            if owner
-                .components
-                .iter()
-                .any(|component| matches!(component.kind, Component::MeshRenderer { .. }))
-                && Text::ComponentScript
-                    .plain()
-                    .to_ascii_lowercase()
-                    .contains(&search)
+            if Text::ComponentScript
+                .plain()
+                .to_ascii_lowercase()
+                .contains(&search)
                 && (ui.button(Text::ComponentScript.plain()).clicked() || submit && add.is_none())
             {
                 enter_script_picker = true;

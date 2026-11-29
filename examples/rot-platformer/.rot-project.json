@@ -1,0 +1,6 @@
+{
+  "startup_scene": {
+    "file": "level-1.scene.json",
+    "scene_id": "canopy-crossing"
+  }
+}

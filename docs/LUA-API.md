@@ -1,6 +1,6 @@
 # Rot Engine Lua API
 
-Save this as a `.lua` asset, attach it to an object as a Script, and start Play. It logs the first floor hit and logs again whenever the hit object changes. The floor needs an enabled Collider.
+Save this as a `.lua` asset, attach it to any object as a Script, and start Play. It logs the first floor hit and logs again whenever the hit object changes. The floor needs an enabled Collider.
 
 ```lua
 local last_hit
