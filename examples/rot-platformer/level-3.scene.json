@@ -287,6 +287,145 @@
         ]
       },
       {
+        "layer": 2,
+        "id": "meadow-ferry",
+        "name": "Meadow Ferry",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6.05,
+            0.25,
+            -13.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.75,
+            0.6,
+            0.76
+          ]
+        },
+        "components": [
+          {
+            "id": "meadow-ferry-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-c08e69741c7a3f87ef9d266380d807902cd94ab6341f452e9bb56614f91586a8"
+            },
+            "tint": [
+              0.64,
+              0.92,
+              1.0,
+              1.0
+            ],
+            "material": "side-island"
+          },
+          {
+            "id": "meadow-ferry-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "mesh"
+            }
+          },
+          {
+            "id": "meadow-ferry-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic"
+          },
+          {
+            "id": "meadow-ferry-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "meadow-ferry",
+              "source_id": "canopy-moving-platform-lua",
+              "enabled": true,
+              "properties": {
+                "travel": {
+                  "type": "number",
+                  "value": 2.5
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "layer": 4,
+        "id": "checkpoint",
+        "name": "Fern Ledge Checkpoint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            0.37,
+            -6.55
+          ],
+          "rotation": [
+            0.0,
+            -0.75,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "checkpoint-flag-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-02dca7385cd0acff94117463da652b3869e735063ae799cb6d12c00b738d3b65"
+            },
+            "tint": [
+              0.76,
+              0.87,
+              1.0,
+              1.0
+            ],
+            "material": "summit-flag"
+          },
+          {
+            "id": "checkpoint-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.63,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.82
+            }
+          }
+        ],
+        "tags": [
+          "checkpoint"
+        ]
+      },
+      {
         "layer": 1,
         "id": "player",
         "name": "Player",

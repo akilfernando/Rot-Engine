@@ -3,6 +3,7 @@ local fall_speed_limit = 25
 
 local controller, rig, animator, spawn_pose, camera
 local jump_audio, landing_dust
+local checkpoint
 local vertical_speed = 0
 local respawn_pending = false
 local was_grounded
@@ -15,6 +16,15 @@ return {
     },
 
     on_trigger_enter = function(transform, properties, other, host)
+        if other:has_tag("checkpoint") then
+            if checkpoint ~= other.id then
+                checkpoint = other.id
+                spawn_pose.translation = other.world_transform.translation
+                other:component("MeshRenderer"):set_tint({0.38, 1, 0.49})
+                host.log("Checkpoint reached")
+            end
+            return
+        end
         host.emit("player_trigger", other)
     end,
 
@@ -97,7 +107,8 @@ return {
 
         local dx, dz = move.translation[1], move.translation[3]
         local distance = math.sqrt(dx * dx + dz * dz)
-        animator:set_float("speed", distance / dt)
+        -- Rapier includes the ferry's motion in the resolved translation.
+        animator:set_float("speed", math.min(distance / dt, speed * math.min(length, 1)))
         animator:set_bool("grounded", move.grounded)
     end,
 }
