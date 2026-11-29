@@ -83,7 +83,8 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 - The native audit covered 46 editor states at 1280×800, 1920×1080 and
   960×1080. Integrated checks covered all eight declared property types and
   all four reference pickers. Enter opened the focused prefab picker, and
-  Escape restored focus. Six findings remain in the [Inbox](BACKLOG.md#inbox).
+  Escape restored focus. AI Connection now keeps the Assets filter and Inspector
+  options accessible at 960 px. Five findings remain in the [Inbox](BACKLOG.md#inbox).
 
 ## Known problems
 

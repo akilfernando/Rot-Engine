@@ -32,7 +32,6 @@ instructions for a package are in its brief under `docs/briefs/`.
 One line each. Anyone may add. The user or a planning pass orders them.
 
 - U-EXIT: Mesh Renderer shows a generated GLB mesh hash as Geometry; show the model and mesh name without scanning the catalog per frame (`inspector-mesh-collider-1280x800.png`).
-- U-EXIT: At 960 px AI Connection clips the Assets type filter and Inspector actions; keep both usable with the connection panel open (`ai-connection-960x1080.png`).
 - U-EXIT: External Tools requires entering a JSON array of arguments; provide an argument editor that preserves literal spaces and placeholders (`preferences-external-tools-1280x800.png`).
 - U-EXIT: Scripts without property declarations display four permanent Add buttons; consolidate manual property creation (`inspector-follow-camera-scrolled-960x1080.png`).
 - U-EXIT: Distinct Sliding Gate assets have the same truncated grid caption; keep their type and full filename discoverable from the keyboard (`assets-populated-1920x1080.png`).
@@ -77,11 +76,7 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-The first five Repair packages are complete.
-
-| Package | Outcome | Size | Status |
-| --- | --- | --- | --- |
-| [R-06](briefs/R-06.md) | Keep editor controls usable beside AI Connection | S | in progress — Codex, 2026-11-29 |
+All six Repair packages are complete.
 
 ### UX lane
 
@@ -138,5 +133,5 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
   `P4-11`, `P4-12a`, `P4-12b`.
-- **Repair lane:** R-01, R-02, R-03, R-04, R-05.
+- **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06.
