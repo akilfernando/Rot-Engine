@@ -453,7 +453,7 @@ pub fn component_resource_identity(
 pub struct ComponentResources {
     pub meshes: crate::CollisionMeshes,
     pub sound_durations: crate::SoundDurations,
-    pub physics: PhysicsSettings,
+    pub physics: Arc<PhysicsSettings>,
 }
 
 /// Run against the accepted mesh, animation and sound metadata used by Play.
@@ -594,7 +594,7 @@ fn run_with_source(
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
             let session = crate::SceneSession::new(Vec::new(), component_scene.id.clone())
-                .with_physics_settings(resources.physics);
+                .with_shared_physics_settings(resources.physics);
             let mut runtime =
                 match engine.reset_component_with_session(component_scene, 0, false, session) {
                     Ok(runtime) => runtime,

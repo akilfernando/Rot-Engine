@@ -452,7 +452,7 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
             assets, prefabs, ..
         } = snapshot.resources.as_ref().map_err(Clone::clone)?;
         let project = snapshot.project.as_ref().map_err(Clone::clone)?;
-        let physics = project.read_physics_settings()?;
+        let physics = Arc::new(project.read_physics_settings()?);
         prefabs.verify()?;
         let resource_hash = match assets {
             Some(assets) => assets
@@ -549,12 +549,12 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                 check::ComponentResources {
                     meshes,
                     sound_durations,
-                    physics: physics.clone(),
+                    physics: Arc::clone(&physics),
                 },
                 cancel,
             );
             if report.status != check::Status::Cancelled
-                && project.read_physics_settings().as_ref() != Ok(&physics)
+                && project.read_physics_settings().as_ref() != Ok(physics.as_ref())
             {
                 return Ok(Completion::Refused {
                     status: "stale",
@@ -605,7 +605,7 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                     if cancel.load(Ordering::Acquire) {
                         return Err("Check save cancelled.".into());
                     }
-                    if project.read_physics_settings()? != physics {
+                    if project.read_physics_settings()? != *physics {
                         return Err(
                             "Project collision settings changed. Capture the scene again.".into(),
                         );
