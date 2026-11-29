@@ -54,8 +54,17 @@ Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
    Watch the cube to see the change take effect.
 3. If a script fails, select the error in **Console** to read its full
    message. Double-click the row or click **Open Source** to open the
-   project file at the reported line. Set the external editor in
-   **Preferences**. Save the fix and restart **Play**.
+   project file at the reported line. Save the fix and restart **Play**.
+
+Set **Editor Executable** in **Edit → Preferences → External Tools**.
+Add one row for each argument, in the order your editor expects them.
+Use `{file}` for the script path, `{line}` for the line number and
+`{workspace}` for the project folder. If your editor expects a single
+file-and-line argument, enter `{file}:{line}` in one row. Keep paths with
+spaces in a single row and enter any literal quotes or backslashes directly.
+Tab reaches **Move Up**, **Move Down** and **Remove Argument**. Enter or
+leaving a field applies a valid edit, Escape cancels the current edit, and
+**Ctrl+S** saves the preferences.
 
 **Ctrl+F** focuses the Console search. **Escape** clears the search,
 then a second press leaves the search field. **Clear on Play** starts each Play session

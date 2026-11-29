@@ -25,7 +25,7 @@ const MAX_CONFIG_BYTES: usize = 64 * 1024;
 const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 #[cfg(test)]
 const MANIFEST_FILE: &str = "manifest.json";
-const MAX_LAUNCH_ARGS: usize = 32;
+pub(super) const MAX_LAUNCH_ARGS: usize = 32;
 const MAX_LAUNCH_BYTES: usize = 16 * 1024;
 const MAX_ARGUMENT_BYTES: usize = 4096;
 /// Generated per-source property declarations stay small; this is not the

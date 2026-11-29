@@ -1511,9 +1511,12 @@ editor_text! {
     Working => "Working…",
 
     // Workspace
-    ArgumentsJsonStringArray => "Arguments (JSON string array)",
+    ExternalEditorArguments => "Arguments",
+    ExternalEditorPlaceholders => "{file}  {line}  {workspace}",
+    ExternalArgumentNumber => "Argument {number}",
+    AddExternalArgument => "Add Argument",
     ChooseYourStyle => "Choose Your Style",
-    EditorExecutable => "Editor executable",
+    EditorExecutable => "Editor Executable",
     FlySpeed => "Fly Speed",
     Mode => "Mode",
     RemoveThisShortcut => "Remove this shortcut",

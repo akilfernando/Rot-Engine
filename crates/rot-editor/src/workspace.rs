@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod external_tools;
+
 const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
 
@@ -1065,9 +1067,7 @@ pub(super) struct Workspace {
     storage: Storage,
     dirty: bool,
     recovery_required: bool,
-    editor_executable: String,
-    editor_args: String,
-    editor_dirty: bool,
+    editor_draft: external_tools::Draft,
     /// The Preferences page on show.
     pub settings_page: SettingsPage,
     /// Keyboard focus was placed in the Preferences window.
@@ -1147,9 +1147,7 @@ impl Workspace {
             },
             dirty: false,
             recovery_required: false,
-            editor_executable: String::new(),
-            editor_args: String::new(),
-            editor_dirty: false,
+            editor_draft: external_tools::Draft::default(),
         };
         if let Some(path) = &workspace.storage.path {
             workspace.first_launch = path.symlink_metadata().is_err();
@@ -1299,92 +1297,7 @@ impl Workspace {
         self.style_preview.filter(|_| self.prefs.style.is_none())
     }
     fn reset_editor_draft(&mut self) {
-        self.editor_executable = self
-            .prefs
-            .external_editor
-            .executable
-            .to_string_lossy()
-            .into_owned();
-        self.editor_args = serde_json::to_string_pretty(&self.prefs.external_editor.args)
-            .expect("string vector is serializable");
-        self.editor_dirty = false;
-    }
-    fn apply_editor_draft(&mut self) -> Result<(), String> {
-        if !self.editor_dirty {
-            return Ok(());
-        }
-        let args: Vec<String> = serde_json::from_str(&self.editor_args).map_err(|error| {
-            format!("Editor arguments must be a JSON array of strings; draft preserved: {error}")
-        })?;
-        let config = crate::behavior_files::LaunchSpec {
-            executable: PathBuf::from(&self.editor_executable),
-            args,
-        };
-        config.validate().map_err(|error| error.to_string())?;
-        self.prefs.external_editor = config;
-        self.editor_dirty = false;
-        self.dirty = true;
-        Ok(())
-    }
-    fn editor_settings_ui(&mut self, ui: &mut egui::Ui) {
-        ui.strong(Text::ScriptEditor.plain());
-        ui.weak(Text::WorkspaceRunsWithoutAShell.plain());
-        let ids = [
-            egui::Id::unique("external-editor-executable"),
-            egui::Id::unique("external-editor-arguments"),
-        ];
-        let owns = ui.memory(|memory| ids.iter().any(|id| memory.focused() == Some(*id)));
-        let ctrl_enter = owns
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
-        let save =
-            owns && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::S));
-        let enter =
-            ui.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
-        ui.label(Text::EditorExecutable.plain());
-        let executable = ui.add(
-            egui::TextEdit::singleline(&mut self.editor_executable)
-                .id(ids[0])
-                .char_limit(4096),
-        );
-        self.editor_dirty |= executable.changed();
-        ui.label(Text::ArgumentsJsonStringArray.plain());
-        self.editor_dirty |= ui
-            .add(
-                egui::TextEdit::multiline(&mut self.editor_args)
-                    .id(ids[1])
-                    .char_limit(16 * 1024)
-                    .desired_rows(4)
-                    .desired_width(f32::INFINITY),
-            )
-            .changed();
-        // Changes apply when you leave a field or press Enter, like any other
-        // field; an invalid entry stays as typed with its error shown.
-        let left = executable.lost_focus()
-            || ui.memory(|memory| {
-                memory
-                    .focused()
-                    .is_none_or(|focused| !ids.contains(&focused))
-            }) && self.editor_dirty
-                && ui
-                    .ctx()
-                    .memory(|m| m.data.get_temp::<bool>(ids[1].with("had_focus")))
-                    .unwrap_or(false);
-        ui.ctx()
-            .memory_mut(|m| m.data.insert_temp(ids[1].with("had_focus"), owns));
-        let apply =
-            ctrl_enter || left || (enter && (executable.has_focus() || executable.lost_focus()));
-        if self.editor_dirty && ui.button(Text::Revert.plain()).clicked() {
-            self.reset_editor_draft();
-        }
-        if apply || save {
-            match self
-                .apply_editor_draft()
-                .and_then(|()| if save { self.persist() } else { Ok(()) })
-            {
-                Ok(()) => self.error.clear(),
-                Err(error) => self.error = error,
-            }
-        }
+        self.editor_draft.reset(&self.prefs.external_editor);
     }
     pub fn persist(&mut self) -> Result<(), String> {
         if self.recovery_required {
@@ -1791,6 +1704,9 @@ impl Workspace {
         self.settings_page = page;
     }
     fn close_settings(&mut self) {
+        if self.settings_page == SettingsPage::ExternalTools {
+            self.finish_editor_draft();
+        }
         self.capture = None;
         self.settings_focused = false;
         self.settings_open = false;
@@ -1951,6 +1867,7 @@ impl Workspace {
         }
         if self.capture.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && (self.settings_page != SettingsPage::ExternalTools || !self.cancel_editor_field(ctx))
         {
             self.close_settings();
             return None;
@@ -1975,10 +1892,16 @@ impl Workspace {
             .show(ctx, |ui| {
                 ui.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
                 let before = self.prefs.clone();
-                let footer_height = ui.spacing().interact_size.y * 2.0 + 8.0;
+                let mut footer_height = ui.spacing().interact_size.y * 2.0 + 8.0;
+                if self.settings_page == SettingsPage::ExternalTools
+                    && self.editor_draft.error.is_some()
+                {
+                    footer_height += ui.text_style_height(&egui::TextStyle::Body);
+                }
                 let body_height = (ui.available_height() - footer_height).max(48.0);
                 ui.horizontal_top(|ui| {
                     if !shortcuts_only {
+                        let previous_page = self.settings_page;
                         ui.vertical(|ui| {
                             ui.set_width(120.0);
                             for page in SettingsPage::ALL {
@@ -1994,6 +1917,11 @@ impl Workspace {
                                 }
                             }
                         });
+                        if previous_page == SettingsPage::ExternalTools
+                            && self.settings_page != previous_page
+                        {
+                            self.finish_editor_draft();
+                        }
                         ui.separator();
                     }
                     ui.vertical(|ui| {
@@ -2015,14 +1943,24 @@ impl Workspace {
                     self.dirty = true;
                     self.layout_generation = self.layout_generation.wrapping_add(1);
                 }
-                if !self.error.is_empty() {
+                let argument_error = self
+                    .editor_draft
+                    .error
+                    .as_deref()
+                    .filter(|_| self.settings_page == SettingsPage::ExternalTools);
+                let error = argument_error.unwrap_or(&self.error);
+                if !error.is_empty() {
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(&self.error).color(ui.visuals().error_fg_color),
+                            egui::RichText::new(error).color(ui.visuals().error_fg_color),
                         )
-                        .truncate(),
+                        .wrap_mode(if argument_error.is_some() {
+                            egui::TextWrapMode::Wrap
+                        } else {
+                            egui::TextWrapMode::Truncate
+                        }),
                     )
-                    .on_hover_text(&self.error);
+                    .on_hover_text(error);
                 }
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
@@ -2061,83 +1999,6 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn editor_configuration_keyboard_applies_valid_argv_and_preserves_invalid_drafts() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("state.json");
-        let mut workspace = Workspace::at(Some(path.clone()));
-        let ctx = egui::Context::default();
-        let frame =
-            |workspace: &mut Workspace, events: Vec<egui::Event>, focus: Option<egui::Id>| {
-                let mut output = ctx.run_ui(
-                    egui::RawInput {
-                        focused: true,
-                        events,
-                        ..Default::default()
-                    },
-                    |ui| {
-                        if let Some(focus) = focus {
-                            ui.memory_mut(|memory| memory.request_focus(focus));
-                        }
-                        workspace.editor_settings_ui(ui);
-                    },
-                );
-                output.textures_delta.clear();
-            };
-        let key = |key, modifiers| {
-            vec![
-                egui::Event::ModifiersChanged(modifiers),
-                egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                },
-            ]
-        };
-        workspace.editor_executable = "/tmp/editor with spaces".into();
-        workspace.editor_args = "[not valid JSON".into();
-        workspace.editor_dirty = true;
-        let original = workspace.prefs.external_editor.clone();
-        frame(
-            &mut workspace,
-            key(egui::Key::Enter, egui::Modifiers::CTRL),
-            Some(egui::Id::unique("external-editor-arguments")),
-        );
-        assert_eq!(workspace.prefs.external_editor, original);
-        assert_eq!(workspace.editor_args, "[not valid JSON");
-        assert!(workspace.editor_dirty);
-        assert!(!path.exists());
-        workspace.editor_args = "[\"--new\", \"{workspace}\", \"{file}:{line}\"]".into();
-        frame(
-            &mut workspace,
-            key(egui::Key::S, egui::Modifiers::CTRL),
-            Some(egui::Id::unique("external-editor-arguments")),
-        );
-        assert!(!workspace.editor_dirty, "{}", workspace.error);
-        assert_eq!(
-            workspace.prefs.external_editor.executable,
-            PathBuf::from("/tmp/editor with spaces")
-        );
-        assert_eq!(
-            Workspace::at(Some(path)).prefs.external_editor,
-            workspace.prefs.external_editor
-        );
-        workspace.editor_args = "[broken again".into();
-        workspace.editor_dirty = true;
-        let before = workspace.prefs.external_editor.clone();
-        frame(
-            &mut workspace,
-            key(egui::Key::Enter, egui::Modifiers::CTRL),
-            Some(egui::Id::unique("another-widget")),
-        );
-        assert_eq!(workspace.prefs.external_editor, before);
-        assert!(
-            workspace.editor_dirty,
-            "unrelated widget must retain CtrlEnter ownership"
-        );
-    }
     #[test]
     fn project_history_migrates_recent_and_preserves_more_than_ten_roots() {
         let home = tempfile::tempdir().unwrap();
