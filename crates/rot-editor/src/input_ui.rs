@@ -3,7 +3,8 @@ use crate::strings::Text;
 use eframe::egui;
 use rot_scene::component_scene::ComponentSession;
 use rot_scene::input::{
-    validate_action_map, ActionDefinition, ActionKind, ActionMap, InputKey, MouseAxis, MouseButton,
+    validate_action_map, ActionDefinition, ActionKind, ActionMap, GamepadAxis, GamepadButton,
+    GamepadEvent, GamepadFrame, InputKey, MouseAxis, MouseButton, AXIS_CAPTURE_THRESHOLD,
 };
 use rot_scene::{SceneError, Session};
 use serde::{Deserialize, Serialize};
@@ -109,11 +110,13 @@ fn unbound(kind: &ActionKind) -> ActionKind {
         ActionKind::Button { .. } => ActionKind::Button {
             keys: Vec::new(),
             mouse_buttons: vec![],
+            gamepad_buttons: vec![],
         },
         ActionKind::Axis1d { .. } => ActionKind::Axis1d {
             negative: Vec::new(),
             positive: Vec::new(),
             mouse: None,
+            gamepad: None,
             sensitivity: 1.0,
         },
     }
@@ -306,6 +309,7 @@ struct CaptureInput {
     key: Option<(egui::Key, egui::Modifiers)>,
     modifier: Option<InputKey>,
     mouse: Option<MouseButton>,
+    gamepad: Option<GamepadEvent>,
     arrow_navigation: bool,
 }
 
@@ -315,6 +319,7 @@ pub(super) struct InputUi {
     generation: u64,
     // Deliberately outside the serializable Draft: recovery never re-arms keys.
     capture: Option<Capture>,
+    gamepad_capture: Option<GamepadEvent>,
     focus_first: bool,
     validation_focus: Option<egui::Id>,
     message: String,
@@ -350,6 +355,17 @@ impl InputUi {
     pub(super) fn pending(&self) -> bool {
         self.draft.is_some()
     }
+    pub(super) fn observe_gamepad(&mut self, frame: &GamepadFrame) {
+        let axis = self
+            .capture
+            .is_some_and(|capture| capture.side != Side::Button);
+        self.gamepad_capture = frame.events.iter().copied().find(|event| match *event {
+            GamepadEvent::Button(_, true) => !axis,
+            GamepadEvent::Axis(_, value) => axis && value.abs() >= AXIS_CAPTURE_THRESHOLD,
+            _ => false,
+        });
+    }
+
     pub(super) fn cancel_capture(&mut self) {
         self.capture = None;
     }
@@ -410,6 +426,7 @@ impl InputUi {
     }
 
     fn capture_event(&mut self, ui: &egui::Ui, editable: bool) -> (bool, CaptureInput) {
+        let gamepad = self.gamepad_capture.take();
         let Some(capture) = self.capture else {
             return (false, CaptureInput::default());
         };
@@ -501,6 +518,7 @@ impl InputUi {
                 key: pressed.map(|(_, key, mods)| (key, mods)),
                 modifier,
                 mouse,
+                gamepad,
                 arrow_navigation,
             }
         });
@@ -584,6 +602,7 @@ impl InputUi {
         let ActionKind::Button {
             keys,
             mouse_buttons,
+            ..
         } = &mut draft.kind
         else {
             return;
@@ -595,6 +614,50 @@ impl InputUi {
         }
         mouse_buttons.push(button);
         keys.remove(capture.index);
+        self.changed();
+        self.capture = None;
+        self.message.clear();
+        self.focus_first = true;
+    }
+
+    fn accept_captured_gamepad(&mut self, ui: &egui::Ui, draft: &mut Draft, source: GamepadEvent) {
+        let Some(capture) = self.capture else { return };
+        self.claim_frame(ui.ctx());
+        match (&mut draft.kind, source) {
+            (
+                ActionKind::Button {
+                    keys,
+                    gamepad_buttons,
+                    ..
+                },
+                GamepadEvent::Button(button, true),
+            ) => {
+                if gamepad_buttons.contains(&button) {
+                    self.message = Text::InputUiThisActionAlreadyUses.plain().into();
+                    return;
+                }
+                gamepad_buttons.push(button);
+                keys.remove(capture.index);
+            }
+            (
+                ActionKind::Axis1d {
+                    negative,
+                    positive,
+                    gamepad,
+                    ..
+                },
+                GamepadEvent::Axis(axis, _),
+            ) => {
+                let keys = if capture.side == Side::Negative {
+                    negative
+                } else {
+                    positive
+                };
+                keys.remove(capture.index);
+                *gamepad = Some(axis);
+            }
+            _ => return,
+        }
         self.changed();
         self.capture = None;
         self.message.clear();
@@ -765,6 +828,7 @@ impl InputUi {
                                         negative: Vec::new(),
                                         positive: Vec::new(),
                                         mouse: None,
+                                        gamepad: None,
                                         sensitivity: 1.0,
                                     },
                                     Intent::Set,
@@ -782,7 +846,12 @@ impl InputUi {
                                     "{} · {id}",
                                     action.label.as_deref().unwrap_or(id)
                                 ));
-                                ui.weak(binding_summary(&action.kind));
+                                ui.horizontal(|ui| {
+                                    if action.kind.uses_gamepad() {
+                                        gamepad_icon(ui);
+                                    }
+                                    ui.weak(binding_summary(&action.kind));
+                                });
                                 if has_player_shortcut(&action.kind) {
                                     ui.colored_label(
                                         ui.visuals().warn_fg_color,
@@ -989,12 +1058,14 @@ impl InputUi {
                                 negative: Vec::new(),
                                 positive: all,
                                 mouse: None,
+                                gamepad: None,
                                 sensitivity: 1.0,
                             }
                         } else {
                             ActionKind::Button {
                                 keys: all,
                                 mouse_buttons: vec![],
+                                gamepad_buttons: vec![],
                             }
                         };
                         changed = true;
@@ -1004,6 +1075,7 @@ impl InputUi {
                         ActionKind::Button {
                             keys,
                             mouse_buttons,
+                            gamepad_buttons,
                         } => {
                             ui.strong(Text::ButtonKeys.plain());
                             let used = keys.clone();
@@ -1033,19 +1105,54 @@ impl InputUi {
                                         }
                                     });
                                 });
+                                let response = crate::ui_kit::property_row(
+                                    ui,
+                                    Text::GamepadButtons.plain(),
+                                    |ui| gamepad_button_picker(ui, gamepad_buttons, admit),
+                                );
+                                changed |= response.changed();
+                                owned_ids.push(response.id);
                             }
                         }
                         ActionKind::Axis1d {
                             negative,
                             positive,
                             mouse,
+                            gamepad,
                             sensitivity,
                         } => {
                             if session.supports_mouse() {
                                 let response = crate::ui_kit::property_row(
                                     ui,
+                                    Text::GamepadAxis.plain(),
+                                    |ui| {
+                                        axis_picker(
+                                            ui,
+                                            "gamepad_axis",
+                                            gamepad,
+                                            GamepadAxis::ALL,
+                                            GamepadAxis::label,
+                                            admit,
+                                            &mut selected,
+                                        )
+                                    },
+                                );
+                                changed |= response.changed();
+                                owned_ids.push(response.id);
+                                let response = crate::ui_kit::property_row(
+                                    ui,
                                     Text::MouseAxis.plain(),
-                                    |ui| mouse_axis_picker(ui, mouse, admit, &mut selected),
+                                    |ui| {
+                                        axis_picker(
+                                            ui,
+                                            "mouse_axis",
+                                            mouse,
+                                            &[MouseAxis::X, MouseAxis::Y, MouseAxis::Scroll],
+                                            |axis| mouse_axis_text(Some(axis)),
+                                            admit,
+                                            &mut selected,
+                                        )
+                                    },
                                 );
                                 changed |= response.changed();
                                 owned_ids.push(response.id);
@@ -1139,7 +1246,9 @@ impl InputUi {
                 let mouse_capture =
                     session.supports_mouse() && matches!(&draft.kind, ActionKind::Button { .. });
                 let prompt = ui.label(if mouse_capture {
-                    Text::InputCaptureKeyOrMouse.plain()
+                    Text::PressKeyMouseOrGamepad.plain()
+                } else if session.supports_mouse() {
+                    Text::PressKeyOrGamepad.plain()
                 } else {
                     Text::InputCaptureKey.plain()
                 });
@@ -1174,6 +1283,8 @@ impl InputUi {
                             self.accept_captured_key(ui, &mut draft, key);
                         } else if let Some((key, modifiers)) = candidate.key {
                             self.accept_capture(ui, &mut draft, key, modifiers);
+                        } else if let Some(gamepad) = candidate.gamepad {
+                            self.accept_captured_gamepad(ui, &mut draft, gamepad);
                         }
                     }
                 }
@@ -1241,37 +1352,34 @@ fn mouse_axis_text(axis: Option<MouseAxis>) -> &'static str {
     }
 }
 
-fn mouse_axis_picker(
+fn axis_picker<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
-    axis: &mut Option<MouseAxis>,
+    id: &'static str,
+    axis: &mut Option<T>,
+    axes: &[T],
+    label: impl Fn(T) -> &'static str,
     admit: bool,
     selected: &mut bool,
 ) -> egui::Response {
-    let trigger = ui.make_persistent_id(egui::IdSalt::new("mouse_axis"));
+    let trigger = ui.make_persistent_id(egui::IdSalt::new(id));
     let closing = closing_key(ui, trigger);
     let before = *axis;
-    let mut response = egui::ComboBox::from_id_salt("mouse_axis")
-        .selected_text(mouse_axis_text(*axis))
+    let mut chose_axis = false;
+    let name = |value: Option<T>| value.map_or(Text::InputUnbound.plain(), &label);
+    let mut response = egui::ComboBox::from_id_salt(id)
+        .selected_text(name(*axis))
         .show_ui(ui, |ui| {
-            for value in [
-                None,
-                Some(MouseAxis::X),
-                Some(MouseAxis::Y),
-                Some(MouseAxis::Scroll),
-            ] {
-                if ui
-                    .selectable_label(*axis == value, mouse_axis_text(value))
-                    .clicked()
-                    && admit
-                {
+            for value in std::iter::once(None).chain(axes.iter().copied().map(Some)) {
+                if ui.selectable_label(*axis == value, name(value)).clicked() && admit {
                     *axis = value;
-                    *selected = true;
+                    chose_axis = true;
                     ui.close();
                 }
             }
         })
         .response;
-    restore_combo(ui, &response, *selected || closing);
+    restore_combo(ui, &response, chose_axis || closing);
+    *selected |= chose_axis;
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
@@ -1279,6 +1387,77 @@ fn mouse_axis_picker(
         response.mark_changed();
     }
     response
+}
+
+fn gamepad_button_picker(
+    ui: &mut egui::Ui,
+    buttons: &mut Vec<GamepadButton>,
+    admit: bool,
+) -> egui::Response {
+    let trigger = ui.make_persistent_id(egui::IdSalt::new("gamepad_buttons"));
+    let closing = closing_key(ui, trigger);
+    let mut changed = false;
+    let label = if buttons.is_empty() {
+        Text::InputUnbound.plain().to_owned()
+    } else {
+        buttons
+            .iter()
+            .map(|button| button.label())
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    let mut response = egui::ComboBox::from_id_salt("gamepad_buttons")
+        .selected_text(label)
+        .show_ui(ui, |ui| {
+            for &button in GamepadButton::ALL {
+                let mut bound = buttons.contains(&button);
+                if ui
+                    .add_enabled(admit, egui::Checkbox::new(&mut bound, button.label()))
+                    .changed()
+                {
+                    if bound {
+                        buttons.push(button);
+                    } else {
+                        buttons.retain(|candidate| *candidate != button);
+                    }
+                    changed = true;
+                }
+            }
+        })
+        .response;
+    restore_combo(ui, &response, closing);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    if changed {
+        response.mark_changed();
+    }
+    response
+}
+
+fn gamepad_icon(ui: &mut egui::Ui) {
+    let size = egui::vec2(crate::ui_kit::tokens::ICON, crate::ui_kit::tokens::ICON);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let center = rect.center();
+    let color = ui.visuals().weak_text_color();
+    let outline = egui::Rect::from_center_size(center, egui::vec2(14.0, 9.0));
+    ui.painter().rect_stroke(
+        outline,
+        4,
+        egui::Stroke::new(1.0, color),
+        egui::StrokeKind::Inside,
+    );
+    let left = center - egui::vec2(3.5, 0.0);
+    ui.painter().line_segment(
+        [left - egui::vec2(2.0, 0.0), left + egui::vec2(2.0, 0.0)],
+        (1.0, color),
+    );
+    ui.painter().line_segment(
+        [left - egui::vec2(0.0, 2.0), left + egui::vec2(0.0, 2.0)],
+        (1.0, color),
+    );
+    ui.painter()
+        .circle_filled(center + egui::vec2(3.5, 0.0), 1.0, color);
 }
 
 pub(crate) fn binding_summary(kind: &ActionKind) -> String {
@@ -1524,6 +1703,7 @@ mod tests {
                     ActionKind::Button {
                         keys: vec![InputKey::Space, InputKey::Home],
                         mouse_buttons: vec![],
+                        gamepad_buttons: vec![],
                     },
                 ),
                 (
@@ -1532,6 +1712,7 @@ mod tests {
                         negative: vec![InputKey::ArrowLeft],
                         positive: vec![InputKey::ArrowRight],
                         mouse: None,
+                        gamepad: None,
                         sensitivity: 1.0,
                     },
                 ),
@@ -2137,6 +2318,7 @@ mod tests {
             ActionKind::Button {
                 keys: vec![InputKey::Space],
                 mouse_buttons: vec![],
+                gamepad_buttons: vec![],
             },
             Intent::Set,
             false,
@@ -2147,7 +2329,7 @@ mod tests {
         frame(&ctx, &mut editor, &component, pointer(capture, false), true);
         let (shapes, _, _, _) = frame(&ctx, &mut editor, &component, vec![], false);
         assert!(editor.capturing());
-        let prompt = point(&shapes, Text::InputCaptureKeyOrMouse.plain());
+        let prompt = point(&shapes, Text::PressKeyMouseOrGamepad.plain());
         let mut click = pointer(prompt, true);
         if let egui::Event::PointerButton { button, .. } = &mut click[1] {
             *button = egui::PointerButton::Secondary;
@@ -2159,7 +2341,8 @@ mod tests {
             editor.draft.as_ref().unwrap().kind,
             ActionKind::Button {
                 keys: vec![],
-                mouse_buttons: vec![MouseButton::Right]
+                mouse_buttons: vec![MouseButton::Right],
+                gamepad_buttons: vec![],
             }
         );
     }
@@ -2214,6 +2397,7 @@ mod tests {
         invalid.kind = ActionKind::Button {
             keys: vec![InputKey::Escape],
             mouse_buttons: vec![],
+            gamepad_buttons: vec![],
         };
         assert!(ui.restore_drafts(Some(invalid), &session).is_err());
         invalid = draft.clone();
@@ -2225,6 +2409,7 @@ mod tests {
                 .take(rot_scene::input::MAX_KEYS_PER_ACTION + 1)
                 .collect(),
             mouse_buttons: vec![],
+            gamepad_buttons: vec![],
         };
         assert!(ui.restore_drafts(Some(invalid), &session).is_err());
         session

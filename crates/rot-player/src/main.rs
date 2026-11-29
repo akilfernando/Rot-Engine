@@ -385,6 +385,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         tick_duration,
     )?;
     app.set_sounds(manifest.load_sounds(&root)?);
+    app.set_input_settings(manifest.input);
     app.set_clips(rot_behavior::decode_clips(
         &manifest.load_animations(&root)?,
     )?);

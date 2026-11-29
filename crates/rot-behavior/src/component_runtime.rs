@@ -11,7 +11,8 @@ use rot_scene::component_scene::{
     ScriptMovement,
 };
 use rot_scene::input::{
-    ActionFrame, ActionValue, CursorSettings, MousePosition, ValidatedActionFrame,
+    ActionFrame, ActionValue, BindingCommand, CursorSettings, InputDevices, MousePosition,
+    SessionBindings, ValidatedActionFrame,
 };
 use rot_scene::{
     Ambient, Authoring, BackgroundColor, BehaviorSource, BindingTarget, BlendedPoseScratch,
@@ -1870,13 +1871,15 @@ impl Engine {
             return Ok(false);
         }
         let input = Rc::new(
-            ValidatedActionFrame::neutral(&runtime.authoring.actions).map_err(|error| {
-                diag(
-                    DiagnosticCode::InvalidInput,
-                    Phase::Setup,
-                    &error.to_string(),
-                )
-            })?,
+            ValidatedActionFrame::neutral(runtime.input_bindings.actions())
+                .map_err(|error| {
+                    diag(
+                        DiagnosticCode::InvalidInput,
+                        Phase::Setup,
+                        &error.to_string(),
+                    )
+                })?
+                .with_devices(Arc::clone(&runtime.input_bindings), false),
         );
         self.begin()?;
         self.begin_debug(
@@ -2339,17 +2342,21 @@ impl Engine {
         let mut reset_writes = None;
         let mut reset_logs = Vec::new();
         let mut cursor = CursorSettings::default();
+        let input_bindings = Arc::new(SessionBindings::new(authoring.actions.clone()));
+        let mut binding_command = None;
         let reset_anim_states = Arc::new(animator_states.clone());
         if !scripts.is_empty() {
-            let input = Rc::new(ValidatedActionFrame::neutral(&authoring.actions).map_err(
-                |error| {
-                    diag(
-                        DiagnosticCode::InvalidInput,
-                        Phase::Setup,
-                        &error.to_string(),
-                    )
-                },
-            )?);
+            let input = Rc::new(
+                ValidatedActionFrame::neutral(&authoring.actions)
+                    .map_err(|error| {
+                        diag(
+                            DiagnosticCode::InvalidInput,
+                            Phase::Setup,
+                            &error.to_string(),
+                        )
+                    })?
+                    .with_devices(Arc::clone(&input_bindings), false),
+            );
             self.begin()?;
             self.begin_debug(0, 0, 0, 0, true);
             for slot in &scripts {
@@ -2560,6 +2567,7 @@ impl Engine {
                 topology = callback.take_topology();
                 reset_logs = callback.take_logs();
                 callback.cursor_writes().apply(&mut cursor);
+                binding_command = callback.take_binding_command();
             }
             drop(queries);
             if let Some(trial) = trial_transforms {
@@ -2728,6 +2736,8 @@ impl Engine {
             state,
             script_logs: reset_logs,
             cursor,
+            input_bindings,
+            binding_command,
             component_world: Some(ComponentWorld {
                 scene: scene_arc.unwrap_or_else(|| Arc::new(scene.clone())),
                 hierarchy,
@@ -2831,14 +2841,19 @@ impl Engine {
         runtime: &mut Runtime,
         input: &ActionFrame,
         mouse_position: Option<MousePosition>,
+        devices: &InputDevices,
     ) -> Result<(), Diagnostic> {
         let world = runtime
             .component_world
             .as_ref()
             .expect("component world checked by caller");
+        let binding_view = devices.binding_change.as_ref().map_or_else(
+            || Arc::clone(&runtime.input_bindings),
+            |change| Arc::clone(&change.bindings),
+        );
         let validated = Rc::new(
             input
-                .validate_against(&runtime.authoring.actions)
+                .validate_against(runtime.input_bindings.actions())
                 .map_err(|error| {
                     diag(
                         DiagnosticCode::InvalidInput,
@@ -2846,7 +2861,8 @@ impl Engine {
                         &error.to_string(),
                     )
                 })?
-                .with_mouse_position(mouse_position),
+                .with_mouse_position(mouse_position)
+                .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
         );
         let next = runtime.tick.checked_add(1).ok_or_else(|| {
             diag(
@@ -3147,6 +3163,11 @@ impl Engine {
         } else {
             Vec::new()
         };
+        if let (Some(change), Some(callback)) = (&devices.binding_change, callback.as_ref()) {
+            callback
+                .dispatch_binding_change(change)
+                .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
+        }
         let mut had_contact_writes = false;
         if !contact_events.is_empty() {
             if let (Some(mods_mut), Some(cb)) = (modules.as_deref_mut(), callback.as_ref()) {
@@ -3531,28 +3552,30 @@ impl Engine {
             }
             result?;
         }
-        let (writes, topology, script_logs, has_external_xform, cursor) = if let Some(cb) = callback
-        {
-            let has_external_xform = cb.has_pending_transforms();
-            let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
-            let topology = cb.take_topology();
-            let logs = cb.take_logs();
-            (
-                writes,
-                topology,
-                logs,
-                has_external_xform,
-                cb.cursor_writes(),
-            )
-        } else {
-            (
-                None,
-                TopologyEdits::default(),
-                Vec::new(),
-                false,
-                Default::default(),
-            )
-        };
+        let (writes, topology, script_logs, has_external_xform, cursor, binding_command) =
+            if let Some(cb) = callback {
+                let has_external_xform = cb.has_pending_transforms();
+                let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
+                let topology = cb.take_topology();
+                let logs = cb.take_logs();
+                (
+                    writes,
+                    topology,
+                    logs,
+                    has_external_xform,
+                    cb.cursor_writes(),
+                    cb.take_binding_command(),
+                )
+            } else {
+                (
+                    None,
+                    TopologyEdits::default(),
+                    Vec::new(),
+                    false,
+                    Default::default(),
+                    None,
+                )
+            };
         if let Some(writes) = writes.as_ref().filter(|w| !w.animator_writes.is_empty()) {
             if let Some(anim_states) = staged_animator_states.as_mut() {
                 let mut dirty = vec![(false, false); world.animations.len()];
@@ -3953,6 +3976,12 @@ impl Engine {
         runtime.last_step_commit_revision = Some(commit_revision);
         runtime.query_observations = observations;
         cursor.apply(&mut runtime.cursor);
+        runtime.input_bindings = if binding_command == Some(BindingCommand::Reset) {
+            Arc::new(binding_view.reset())
+        } else {
+            binding_view
+        };
+        runtime.binding_command = binding_command;
         if let Some(next_state) = staged_state {
             runtime.state = next_state;
         }
@@ -4202,6 +4231,7 @@ mod tests {
                 kind: ActionKind::Button {
                     keys: Vec::new(),
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             },
         );
@@ -6412,6 +6442,7 @@ mod tests {
                 kind: ActionKind::Button {
                     keys: vec![InputKey::ArrowRight],
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             },
         );

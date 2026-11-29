@@ -88,6 +88,90 @@ fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
 }
 
 #[test]
+fn lua_binding_event_commits_with_input_and_a_failed_tick_does_not_capture() {
+    use rot_scene::input::{GamepadButton, GamepadEvent, GamepadFrame, KeyEventAccumulator};
+
+    let mut scene = empty_component_scene("rebind");
+    scene.objects.push(simple_object("actor", None));
+    scene.actions = serde_json::from_value(serde_json::json!({
+        "jump": {"kind":{"type":"button","keys":["space"],"gamepad_buttons":["south"]}}
+    }))
+    .unwrap();
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "input",
+        "controls",
+        "Assets/controls.lua",
+        r#"return {
+          on_start = function(_, _, h)
+            assert(h.bindings("jump")[1] == "key:space")
+            h.on("binding_changed", function(change, h)
+              assert(change.action == "jump" and change.slot == 1)
+              assert(change.source == "gamepad:east" or change.source == "gamepad:west")
+              assert(h.bindings("jump")[1] == change.source)
+              local pose = h.self.transform
+              pose.translation[1] = 7
+              h.self:set_transform(pose)
+            end)
+            h.capture_binding("jump", 1)
+          end,
+          on_update = function(_, _, _, h)
+            assert(h.gamepad_connected())
+            if h.frame() == 1 then
+              h.capture_binding("jump", 1)
+            else
+              h.reset_bindings()
+              error("discard reset request")
+            end
+          end
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut input = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+    input.binding_command(runtime.take_binding_command().unwrap());
+    input.gamepad_frame(&GamepadFrame {
+        connected: true,
+        events: vec![GamepadEvent::Button(GamepadButton::East, true)],
+        ..Default::default()
+    });
+    let mut devices = input.take_devices();
+    let frame = input.take_snapshot().into_frame();
+    engine
+        .step_with_device_input(&mut runtime, &frame, None, &devices)
+        .unwrap();
+    input.commit_binding_change(devices.binding_change.take().unwrap());
+    assert_eq!(runtime.object_translation("actor").unwrap()[0], 7.0);
+    input.binding_command(runtime.take_binding_command().unwrap());
+    input.gamepad_frame(&GamepadFrame {
+        connected: true,
+        events: vec![GamepadEvent::Button(GamepadButton::West, true)],
+        ..Default::default()
+    });
+    let devices = input.take_devices();
+    assert_eq!(
+        devices.binding_change.as_ref().unwrap().source.id(),
+        "gamepad:west"
+    );
+    let frame = input.take_snapshot().into_frame();
+    assert!(engine
+        .step_with_device_input(&mut runtime, &frame, None, &devices)
+        .is_err());
+    assert!(runtime.take_binding_command().is_none());
+    assert_eq!(
+        input.effective_bindings().sources("jump").unwrap()[0].id(),
+        "gamepad:east"
+    );
+    assert_eq!(
+        runtime.input_bindings().sources("jump").unwrap()[0].id(),
+        "gamepad:east"
+    );
+    assert_eq!(runtime.authoring_snapshot().actions, scene.actions);
+}
+
+#[test]
 fn cursor_requests_commit_atomically_and_mouse_position_is_a_tick_snapshot() {
     use rot_scene::input::{ActionFrame, CursorSettings, MousePosition};
 
@@ -158,7 +242,7 @@ fn cursor_requests_commit_atomically_and_mouse_position_is_a_tick_snapshot() {
 }
 
 #[test]
-fn saved_play_check_reopens_and_replays_fractional_mouse_axes() {
+fn saved_play_check_reopens_and_replays_fractional_device_axes() {
     use crate::play_check::{
         self, CheckIdentity, Comparison, Expectation, PlayCheck, Selection, Status,
     };
@@ -169,12 +253,21 @@ fn saved_play_check_reopens_and_replays_fractional_mouse_axes() {
     let mut scene = empty_component_scene("mouse-replay");
     scene.objects.push(simple_object("subject", None));
     scene.actions = serde_json::from_value(serde_json::json!({
-        "look": {"kind":{"type":"axis1d","negative":[],"positive":[],"mouse":"x"}}
+        "look": {"kind":{"type":"axis1d","negative":[],"positive":[],"mouse":"x"}},
+        "move": {"kind":{"type":"axis1d","negative":[],"positive":[],"gamepad":"left_x"}}
     }))
     .unwrap();
     attach_file_script(
-        &mut scene, "subject", "look-script", "look-source", "Assets/look.lua",
-        "return {on_update=function(t, _, _, h) t.translation[1]=t.translation[1]+h.axis('look') end}",
+        &mut scene,
+        "subject",
+        "look-script",
+        "look-source",
+        "Assets/look.lua",
+        r#"return {on_update=function(t, _, _, h)
+            assert(not h.gamepad_connected())
+            t.translation[1] = t.translation[1] + h.axis("look")
+            t.translation[2] = t.translation[2] + h.axis("move")
+        end}"#,
         BTreeMap::new(),
     );
     let identity =
@@ -190,7 +283,10 @@ fn saved_play_check_reopens_and_replays_fractional_mouse_axes() {
                 "look".into(),
                 ActionValue::Axis1d { value: 2.75 },
             )])),
-            ActionFrame::default(),
+            ActionFrame(BTreeMap::from([(
+                "move".into(),
+                ActionValue::Axis1d { value: 0.625 },
+            )])),
             ActionFrame(BTreeMap::from([(
                 "look".into(),
                 ActionValue::Axis1d { value: -0.375 },
@@ -201,7 +297,7 @@ fn saved_play_check_reopens_and_replays_fractional_mouse_axes() {
                 object_id: "subject".into(),
             },
             comparison: Comparison::Equals {
-                expected: StateValue::Vec3([2.375, 0.0, 0.0]),
+                expected: StateValue::Vec3([2.375, 0.625, 0.0]),
                 tolerance: None,
             },
         }],

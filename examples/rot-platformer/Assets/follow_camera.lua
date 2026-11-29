@@ -13,8 +13,10 @@ return {
     end,
 
     on_update = function(transform, properties, dt, host)
-        yaw = (yaw + host.axis("look_x") + math.pi) % (2 * math.pi) - math.pi
-        elevation = math.max(-0.15, math.min(1.3, elevation + host.axis("look_y")))
+        local orbit_x = host.axis("look_x") + host.axis("look_stick_x") * 2.7 * dt
+        local orbit_y = host.axis("look_y") + host.axis("look_stick_y") * 2.0 * dt
+        yaw = (yaw + orbit_x + math.pi) % (2 * math.pi) - math.pi
+        elevation = math.max(-0.15, math.min(1.3, elevation + orbit_y))
         distance = math.max(2.2, math.min(13, distance - host.axis("zoom")))
 
         local p = player.world_transform.translation

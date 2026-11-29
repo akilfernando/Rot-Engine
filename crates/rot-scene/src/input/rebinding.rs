@@ -1,0 +1,265 @@
+//! Ordered session-only source slots. Each proposal is independent of the
+//! authored scene and can be applied after the simulation commits a tick.
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use super::{
+    ActionKind, ActionMap, GamepadAxis, GamepadButton, InputKey, MouseAxis, MouseButton,
+    PhysicalInput,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BindingSource {
+    Key(InputKey),
+    NegativeKey(InputKey),
+    PositiveKey(InputKey),
+    MouseButton(MouseButton),
+    MouseAxis(MouseAxis),
+    GamepadButton(GamepadButton),
+    GamepadAxis(GamepadAxis),
+}
+
+impl From<PhysicalInput> for BindingSource {
+    fn from(value: PhysicalInput) -> Self {
+        match value {
+            PhysicalInput::Key(key) => Self::Key(key),
+            PhysicalInput::Mouse(button) => Self::MouseButton(button),
+            PhysicalInput::Gamepad(button) => Self::GamepadButton(button),
+        }
+    }
+}
+
+impl BindingSource {
+    pub fn id(self) -> String {
+        match self {
+            Self::Key(key) => format!("key:{}", key.id()),
+            Self::NegativeKey(key) => format!("negative:{}", key.id()),
+            Self::PositiveKey(key) => format!("positive:{}", key.id()),
+            Self::MouseButton(button) => format!(
+                "mouse:{}",
+                match button {
+                    MouseButton::Left => "left",
+                    MouseButton::Right => "right",
+                    MouseButton::Middle => "middle",
+                }
+            ),
+            Self::MouseAxis(axis) => format!(
+                "mouse:{}",
+                match axis {
+                    MouseAxis::X => "x",
+                    MouseAxis::Y => "y",
+                    MouseAxis::Scroll => "scroll",
+                }
+            ),
+            Self::GamepadButton(button) => format!("gamepad:{}", button.id()),
+            Self::GamepadAxis(axis) => format!("gamepad:{}", axis.id()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CaptureTarget {
+    pub action: String,
+    /// Public slot numbers are one-based.
+    pub slot: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BindingCommand {
+    Capture(CaptureTarget),
+    Reset,
+}
+
+#[derive(Clone, Debug)]
+pub struct SessionBindings {
+    authored: Arc<ActionMap>,
+    effective: Option<ActionMap>,
+    slots: BTreeMap<String, Vec<BindingSource>>,
+}
+
+impl SessionBindings {
+    pub fn new(actions: ActionMap) -> Self {
+        Self {
+            authored: Arc::new(actions),
+            effective: None,
+            slots: BTreeMap::new(),
+        }
+    }
+
+    pub fn actions(&self) -> &ActionMap {
+        self.effective.as_ref().unwrap_or(&self.authored)
+    }
+
+    pub fn sources(&self, action: &str) -> Option<Vec<BindingSource>> {
+        if let Some(sources) = self.slots.get(action) {
+            return Some(sources.clone());
+        }
+        let kind = &self.actions().get(action)?.kind;
+        Some(match kind {
+            ActionKind::Button {
+                keys,
+                mouse_buttons,
+                gamepad_buttons,
+            } => keys
+                .iter()
+                .copied()
+                .map(BindingSource::Key)
+                .chain(
+                    mouse_buttons
+                        .iter()
+                        .copied()
+                        .map(BindingSource::MouseButton),
+                )
+                .chain(
+                    gamepad_buttons
+                        .iter()
+                        .copied()
+                        .map(BindingSource::GamepadButton),
+                )
+                .collect(),
+            ActionKind::Axis1d {
+                negative,
+                positive,
+                mouse,
+                gamepad,
+                ..
+            } => negative
+                .iter()
+                .copied()
+                .map(BindingSource::NegativeKey)
+                .chain(positive.iter().copied().map(BindingSource::PositiveKey))
+                .chain(mouse.iter().copied().map(BindingSource::MouseAxis))
+                .chain(gamepad.iter().copied().map(BindingSource::GamepadAxis))
+                .collect(),
+        })
+    }
+
+    pub fn can_capture(&self, action: &str, slot: usize) -> bool {
+        slot > 0
+            && self
+                .sources(action)
+                .is_some_and(|sources| slot <= sources.len() + 1)
+    }
+
+    pub fn reset(&self) -> Self {
+        Self {
+            authored: Arc::clone(&self.authored),
+            effective: None,
+            slots: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn propose(
+        &self,
+        target: &CaptureTarget,
+        source: BindingSource,
+    ) -> Option<BindingChange> {
+        use BindingSource::*;
+        let mut sources = self.sources(&target.action)?;
+        let index = target.slot.checked_sub(1)?;
+        let previous = sources.get(index).copied();
+        let definition = self.actions().get(&target.action)?;
+        let kind = match &definition.kind {
+            ActionKind::Button { .. } => match source {
+                Key(key) if !reserved(key) => source,
+                MouseButton(_) | GamepadButton(_) => source,
+                _ => return None,
+            },
+            ActionKind::Axis1d { .. } => match source {
+                Key(key) if !reserved(key) => {
+                    if matches!(previous, Some(NegativeKey(_))) {
+                        NegativeKey(key)
+                    } else {
+                        PositiveKey(key)
+                    }
+                }
+                MouseAxis(_) | GamepadAxis(_) => source,
+                _ => return None,
+            },
+        };
+        if index < sources.len() {
+            sources[index] = kind;
+        } else if index == sources.len() {
+            sources.push(kind);
+        } else {
+            return None;
+        }
+        let mut actions = self.actions().clone();
+        actions.get_mut(&target.action)?.kind = rebuild(&definition.kind, &sources)?;
+        super::validate_action_map(&actions).ok()?;
+        let mut slots = self.slots.clone();
+        slots.insert(target.action.clone(), sources);
+        Some(BindingChange {
+            target: target.clone(),
+            source: kind,
+            bindings: Arc::new(Self {
+                authored: Arc::clone(&self.authored),
+                effective: Some(actions),
+                slots,
+            }),
+        })
+    }
+}
+
+fn reserved(key: InputKey) -> bool {
+    matches!(key, InputKey::Escape | InputKey::Tab | InputKey::F11)
+}
+
+fn rebuild(template: &ActionKind, sources: &[BindingSource]) -> Option<ActionKind> {
+    use BindingSource::*;
+    match template {
+        ActionKind::Button { .. } => {
+            let mut keys = Vec::new();
+            let mut mouse_buttons = Vec::new();
+            let mut gamepad_buttons = Vec::new();
+            for source in sources {
+                match *source {
+                    Key(key) => keys.push(key),
+                    MouseButton(button) => mouse_buttons.push(button),
+                    GamepadButton(button) => gamepad_buttons.push(button),
+                    _ => return None,
+                }
+            }
+            Some(ActionKind::Button {
+                keys,
+                mouse_buttons,
+                gamepad_buttons,
+            })
+        }
+        ActionKind::Axis1d { sensitivity, .. } => {
+            let mut negative = Vec::new();
+            let mut positive = Vec::new();
+            let mut mouse = None;
+            let mut gamepad = None;
+            for source in sources {
+                match *source {
+                    NegativeKey(key) => negative.push(key),
+                    PositiveKey(key) => positive.push(key),
+                    MouseAxis(axis) if mouse.is_none() => mouse = Some(axis),
+                    GamepadAxis(axis) if gamepad.is_none() => gamepad = Some(axis),
+                    _ => return None,
+                }
+            }
+            Some(ActionKind::Axis1d {
+                negative,
+                positive,
+                mouse,
+                gamepad,
+                sensitivity: *sensitivity,
+            })
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BindingChange {
+    pub target: CaptureTarget,
+    pub source: BindingSource,
+    pub bindings: Arc<SessionBindings>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct InputDevices {
+    pub gamepad_connected: bool,
+    pub binding_change: Option<BindingChange>,
+}

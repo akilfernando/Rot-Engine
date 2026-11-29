@@ -17,8 +17,8 @@ use rot_behavior::debug::{
 use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
 use rot_scene::component_scene::ComponentScene;
 use rot_scene::input::{
-    ActionFrame, ActionMap, ActionValue, CursorSettings, KeyEventAccumulator, MousePosition,
-    NativeInputFrame,
+    ActionFrame, ActionMap, ActionValue, CursorSettings, InputDevices, InputSettings,
+    KeyEventAccumulator, MousePosition, NativeInputFrame,
 };
 #[cfg(test)]
 use rot_scene::input::{InputKey, PhysicalInput};
@@ -58,10 +58,17 @@ pub(super) struct Frame {
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
     pub cursor: CursorSettings,
+    pub capture_active: bool,
+    pub active_bindings: Option<Arc<rot_scene::input::SessionBindings>>,
     pub query_observations: Option<Arc<[rot_behavior::QueryObservation]>>,
     pub script_logs: Arc<[rot_behavior::ScriptLog]>,
 }
 impl Frame {
+    pub fn action_map(&self) -> &ActionMap {
+        self.active_bindings
+            .as_ref()
+            .map_or(&self.authoring.actions, |bindings| bindings.actions())
+    }
     pub fn transform_camera(&self) -> Option<rot_scene::component_scene::TransformCameraPose> {
         self.resolved_transform_camera
     }
@@ -140,6 +147,7 @@ impl InputSlot {
 struct AdmittedInput {
     frame: ActionFrame,
     position: Option<MousePosition>,
+    devices: InputDevices,
     map_identity: InputMapIdentity,
     epoch: u64,
     origin: InputOrigin,
@@ -428,6 +436,9 @@ struct Shared {
     input_epoch: AtomicU64,
     hud_epoch: AtomicU64,
     input_enabled: AtomicBool,
+    gamepad_connected: AtomicBool,
+    capture_active: AtomicBool,
+    input_settings: Mutex<InputSettings>,
     input: Mutex<Option<InputSlot>>,
     latest: Mutex<Option<Frame>>,
     live_patch: Mutex<Option<(RunKey, rot_behavior::LiveComponentPatch)>>,
@@ -457,6 +468,7 @@ impl Shared {
         if disable {
             self.input_enabled.store(false, Ordering::SeqCst);
         }
+        self.capture_active.store(false, Ordering::Relaxed);
         let result = self
             .input_epoch
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |old| old.checked_add(1));
@@ -524,6 +536,9 @@ impl Worker {
             input_epoch: AtomicU64::new(0),
             hud_epoch: AtomicU64::new(0),
             input_enabled: AtomicBool::new(false),
+            gamepad_connected: AtomicBool::new(false),
+            capture_active: AtomicBool::new(false),
+            input_settings: Mutex::default(),
             input: Mutex::new(None),
             latest: Mutex::new(None),
             live_patch: Mutex::new(None),
@@ -641,6 +656,20 @@ impl Worker {
         arrival.recv_timeout(Duration::from_secs(5)).unwrap();
         (resume, holder)
     }
+    pub fn observe_gamepad(&self, connected: bool) {
+        self.shared
+            .gamepad_connected
+            .store(connected, Ordering::Relaxed);
+    }
+
+    pub fn set_input_settings(&self, settings: InputSettings) {
+        *self
+            .shared
+            .input_settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = settings;
+    }
+
     pub fn current_input_meta(&self, key: RunKey) -> Result<InputMeta, InputError> {
         if !self.accepts(key) {
             return Err(InputError::StaleRun);
@@ -732,8 +761,7 @@ impl Worker {
             return Err(InputError::StaleRun);
         }
         let mut input = self.shared.input.try_lock().map_err(|error| {
-            if matches!(error, std::sync::TryLockError::WouldBlock) && frame.transitions.is_empty()
-            {
+            if matches!(error, std::sync::TryLockError::WouldBlock) && !frame.has_transitions() {
                 InputError::Busy
             } else {
                 self.shared.input_busy()
@@ -755,6 +783,9 @@ impl Worker {
             return Err(InputError::NotPlaying);
         }
         slot.keys.native_frame(frame);
+        self.shared
+            .capture_active
+            .store(slot.keys.capture_active(), Ordering::Relaxed);
         if self.shared.input_epoch()? != epoch || !self.shared.input_enabled.load(Ordering::SeqCst)
         {
             slot.keys.cancel();
@@ -1289,6 +1320,8 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
             cursor: runtime.cursor_settings(),
+            capture_active: shared.capture_active.load(Ordering::Relaxed),
+            active_bindings: Some(runtime.input_bindings()),
             query_observations,
             script_logs: if execution.teardown_logs.is_empty() {
                 Arc::from(runtime.script_logs())
@@ -1433,7 +1466,7 @@ fn finish_reset(
         sounds,
     } = commit;
     match result {
-        Ok(runtime) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
+        Ok(mut runtime) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
             execution.stage_finish_play();
             if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
                 return None;
@@ -1452,8 +1485,20 @@ fn finish_reset(
                             .values()
                             .any(|value| matches!(value, rot_scene::PropertyValue::SoundRef(_)))
                 }));
-            let keys = KeyEventAccumulator::new(authoring.actions.clone())
+            let mut keys = KeyEventAccumulator::new(authoring.actions.clone())
                 .expect("Reset validated the immutable action map");
+            keys.set_settings(
+                *shared
+                    .input_settings
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()),
+            );
+            if let Some(command) = runtime.take_binding_command() {
+                keys.binding_command(command);
+            }
+            shared
+                .capture_active
+                .store(keys.capture_active(), Ordering::Relaxed);
             let identity = map_identity(&authoring.actions);
             let epoch = shared.input_epoch.load(Ordering::SeqCst);
             {
@@ -1860,6 +1905,7 @@ fn process(
                 AdmittedInput {
                     frame: normalized.into_frame(),
                     position: None,
+                    devices: InputDevices::default(),
                     map_identity,
                     epoch,
                     origin: InputOrigin::Programmatic,
@@ -1964,7 +2010,7 @@ fn step(
             && shared.input_enabled.load(Ordering::SeqCst)
             && epoch != u64::MAX
             && slot.claimed;
-        if !native {
+        if !native && slot.claimed {
             slot.keys.cancel();
             slot.claimed = false;
         }
@@ -1982,6 +2028,10 @@ fn step(
         }
         AdmittedInput {
             position: slot.keys.mouse_position(),
+            devices: InputDevices {
+                gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                binding_change: slot.keys.take_devices().binding_change,
+            },
             frame: snapshot.into_frame(),
             map_identity: slot.map_identity,
             epoch,
@@ -2024,11 +2074,14 @@ fn transition_on_press(
             engine.set_clips(target.clips);
             engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
-            let runtime = engine
+            let mut runtime = engine
                 .reset_component(&scene, 0)
                 .map_err(|error| format!("{error:?}"))?;
-            let keys = KeyEventAccumulator::new(scene.actions.clone())
+            let mut keys = KeyEventAccumulator::new(scene.actions.clone())
                 .map_err(|error| error.to_string())?;
+            if let Some(command) = runtime.take_binding_command() {
+                keys.binding_command(command);
+            }
             Ok((engine, runtime, keys, target.sounds))
         })
         .and_then(|target| verify().map(|()| target));
@@ -2084,6 +2137,9 @@ fn transition_on_press(
         let slot = input.as_mut().expect("source action was admitted");
         slot.map_identity = map_identity(keys.map());
         slot.keys.switch_scene(keys);
+        shared
+            .capture_active
+            .store(slot.keys.capture_active(), Ordering::Relaxed);
     }
     execution.engine = Some(engine);
     execution.runtime = Some(runtime);
@@ -2154,16 +2210,41 @@ fn step_with_admitted(
         return None;
     }
     let was_playing = execution.playing;
-    let result = execution.engine.as_mut()?.step_with_pointer_input(
+    let result = execution.engine.as_mut()?.step_with_device_input(
         execution.runtime.as_mut()?,
         &admitted.frame,
         admitted.position,
+        &admitted.devices,
     );
     if !active(shared, key) {
         return None;
     }
     match result {
         Ok(()) => {
+            let binding_command = execution.runtime.as_mut()?.take_binding_command();
+            if admitted.devices.binding_change.is_some() || binding_command.is_some() {
+                let mut input = shared
+                    .input
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if let Some(slot) = input.as_mut().filter(|slot| slot.key == key) {
+                    slot.synchronize(shared.input_epoch.load(Ordering::SeqCst));
+                    if let Some(change) = admitted.devices.binding_change.take() {
+                        slot.keys.commit_binding_change(change);
+                    }
+                    if let Some(command) = binding_command {
+                        if matches!(command, rot_scene::input::BindingCommand::Reset)
+                            || slot.epoch == admitted.epoch
+                        {
+                            slot.keys.binding_command(command);
+                        }
+                    }
+                    slot.map_identity = map_identity(slot.keys.map());
+                    shared
+                        .capture_active
+                        .store(slot.keys.capture_active(), Ordering::Relaxed);
+                }
+            }
             let receipt = InputReceipt {
                 map_identity: admitted.map_identity,
                 frame_hash: Sha256::digest(
@@ -2870,6 +2951,7 @@ mod tests {
                 kind: rot_scene::input::ActionKind::Button {
                     keys: vec![InputKey::A],
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             },
         );

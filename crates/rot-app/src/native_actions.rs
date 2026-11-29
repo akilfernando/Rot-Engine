@@ -321,9 +321,11 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
         ActionKind::Button {
             keys,
             mouse_buttons,
+            gamepad_buttons,
         } => {
             let mut sources = names(keys);
             sources.extend(mouse_buttons.iter().map(mouse));
+            sources.extend(gamepad_buttons.iter().map(|button| button.label()));
             if sources.is_empty() {
                 "Unbound".into()
             } else {
@@ -334,6 +336,7 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
             negative,
             positive,
             mouse,
+            gamepad,
             ..
         } => {
             let sources = match mouse {
@@ -345,6 +348,9 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
             let mut parts = Vec::new();
             if !sources.is_empty() {
                 parts.push(sources.to_owned());
+            }
+            if let Some(axis) = gamepad {
+                parts.push(axis.label().to_owned());
             }
             if !negative.is_empty() {
                 parts.push(format!("− {}", names(negative).join(" / ")));

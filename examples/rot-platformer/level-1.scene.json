@@ -5600,7 +5600,8 @@
           "type": "button",
           "keys": [
             "space"
-          ]
+          ],
+          "gamepad_buttons": ["south"]
         }
       },
       "look_x": {
@@ -5623,6 +5624,24 @@
           "sensitivity": 0.005
         }
       },
+      "look_stick_x": {
+        "label": "Right Stick Horizontal",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "gamepad": "right_x"
+        }
+      },
+      "look_stick_y": {
+        "label": "Right Stick Vertical",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [],
+          "gamepad": "right_y"
+        }
+      },
       "move_x": {
         "label": "Move X",
         "kind": {
@@ -5634,7 +5653,8 @@
           "positive": [
             "d",
             "arrow_right"
-          ]
+          ],
+          "gamepad": "left_x"
         }
       },
       "move_z": {
@@ -5648,7 +5668,15 @@
           "positive": [
             "s",
             "arrow_down"
-          ]
+          ],
+          "gamepad": "left_y"
+        }
+      },
+      "rebind_jump": {
+        "label": "Change Jump Control",
+        "kind": {
+          "type": "button",
+          "keys": ["f4"]
         }
       },
       "run": {

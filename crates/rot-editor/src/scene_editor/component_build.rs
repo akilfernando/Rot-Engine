@@ -207,6 +207,7 @@ use super::script_prefab_assets::ScriptPrefabs;
 
 struct BuildRequest {
     player: PlayerWindow,
+    input: rot_scene::input::InputSettings,
     bytes: Vec<u8>,
     lua_scene: Option<ComponentScene>,
     scene: RuntimeScene,
@@ -301,6 +302,7 @@ impl BuildRequest {
         };
         Ok(Self {
             player: PlayerWindow::default(),
+            input: Default::default(),
             bytes,
             lua_scene,
             scene,
@@ -515,6 +517,7 @@ impl BuildRequest {
             },
             title: self.scene.scene().id.clone(),
             player: self.player,
+            input: self.input,
             scene: "scene.json".into(),
             meshes: BTreeMap::new(),
             mesh_normal_policies: BTreeMap::new(),
@@ -1414,12 +1417,16 @@ impl BuildUi {
                 observation.observed.verify_transition_target()?;
                 let source = observation.saved.as_deref().unwrap_or(session);
                 let player = observation.observed.player_window()?.clone();
+                let input = observation.observed.input_settings()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
                     request.player = player;
+                    request.input = input;
                     if let Some(transition) = &observation.transition {
-                        let target = BuildRequest::capture(&transition.session, assets).map_err(
-                            |failure| failure.at_transition_target(&transition.session.scene().id),
-                        )?;
+                        let mut target = BuildRequest::capture(&transition.session, assets)
+                            .map_err(|failure| {
+                                failure.at_transition_target(&transition.session.scene().id)
+                            })?;
+                        target.input = input;
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
                             transition.action_id.clone(),
@@ -1755,6 +1762,7 @@ mod tests {
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Enter],
                         mouse_buttons: vec![],
+                        gamepad_buttons: vec![],
                     },
                 }),
             )

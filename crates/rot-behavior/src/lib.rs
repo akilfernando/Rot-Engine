@@ -14,7 +14,8 @@ use mlua::debug::DebugEvent;
 use mlua::{Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use rot_scene::component_scene::TransformCameraPose;
 use rot_scene::input::{
-    ActionFrame, ActionValue, CursorSettings, MousePosition, ValidatedActionFrame,
+    ActionFrame, ActionValue, BindingCommand, CursorSettings, InputDevices, MousePosition,
+    SessionBindings, ValidatedActionFrame,
 };
 use rot_scene::{
     AnimationBinding, Authoring, BehaviorBinding, BehaviorSource, Clip, PropertyValue, Scene,
@@ -291,8 +292,18 @@ pub struct Runtime {
     script_logs: Vec<ScriptLog>,
     component_world: Option<component_runtime::ComponentWorld>,
     cursor: CursorSettings,
+    input_bindings: Arc<SessionBindings>,
+    binding_command: Option<BindingCommand>,
 }
 impl Runtime {
+    pub fn input_bindings(&self) -> Arc<SessionBindings> {
+        Arc::clone(&self.input_bindings)
+    }
+
+    pub fn take_binding_command(&mut self) -> Option<BindingCommand> {
+        self.binding_command.take()
+    }
+
     pub fn cursor_settings(&self) -> CursorSettings {
         self.cursor
     }
@@ -1133,6 +1144,8 @@ impl Engine {
         self.check_cancelled()?;
         Ok(Runtime {
             draw_frame: rot_scene::SceneDrawFrame::from_snapshot(snapshot, hierarchy_draw),
+            input_bindings: Arc::new(SessionBindings::new(authoring.actions.clone())),
+            binding_command: None,
             authoring: Arc::new(authoring.clone()),
             tick: 0,
             commit_revision: 0,
@@ -1189,8 +1202,18 @@ impl Engine {
         input: &ActionFrame,
         mouse_position: Option<MousePosition>,
     ) -> Result<(), Diagnostic> {
+        self.step_with_device_input(runtime, input, mouse_position, &InputDevices::default())
+    }
+
+    pub fn step_with_device_input(
+        &mut self,
+        runtime: &mut Runtime,
+        input: &ActionFrame,
+        mouse_position: Option<MousePosition>,
+        devices: &InputDevices,
+    ) -> Result<(), Diagnostic> {
         if runtime.component_world.is_some() {
-            return self.step_component_with_input(runtime, input, mouse_position);
+            return self.step_component_with_input(runtime, input, mouse_position, devices);
         }
         let input = input
             .validate_against(&runtime.authoring.actions)
@@ -2472,6 +2495,7 @@ mod input_tests {
                     negative: Vec::new(),
                     positive: Vec::new(),
                     mouse: None,
+                    gamepad: None,
                     sensitivity: 1.0,
                 },
             },

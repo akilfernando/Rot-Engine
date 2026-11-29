@@ -167,6 +167,7 @@ fn explicit_creation_supports_empty_scene_and_start_transition() {
             kind: rot_scene::input::ActionKind::Button {
                 keys: vec![rot_scene::input::InputKey::Enter],
                 mouse_buttons: vec![],
+                gamepad_buttons: vec![],
             },
         },
     );

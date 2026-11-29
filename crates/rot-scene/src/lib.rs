@@ -1712,7 +1712,11 @@ impl Document {
         }
     }
     fn validate(&self) -> Result<(), SceneError> {
-        if input::has_mouse_actions(&self.authoring.actions)
+        if self
+            .authoring
+            .actions
+            .values()
+            .any(|action| action.kind.uses_mouse() || action.kind.uses_gamepad())
             || self
                 .undo
                 .iter()
@@ -1720,10 +1724,10 @@ impl Document {
                 .flat_map(|change| &change.actions)
                 .flat_map(|delta| [&delta.before, &delta.after])
                 .flatten()
-                .any(|action| action.kind.uses_mouse())
+                .any(|action| action.kind.uses_mouse() || action.kind.uses_gamepad())
         {
             return Err(SceneError::Invalid(
-                "Mouse actions require a component scene.".into(),
+                "Mouse and gamepad actions require a component scene.".into(),
             ));
         }
         self.authoring.hud.validate_legacy_anchors()?;
@@ -2871,10 +2875,10 @@ impl Session {
         validate_id(id)?;
         if action
             .as_ref()
-            .is_some_and(|action| action.kind.uses_mouse())
+            .is_some_and(|action| action.kind.uses_mouse() || action.kind.uses_gamepad())
         {
             return Err(SceneError::Invalid(
-                "Mouse actions require a component scene.".into(),
+                "Mouse and gamepad actions require a component scene.".into(),
             ));
         }
         let before = self.action(id).cloned();
@@ -5962,6 +5966,7 @@ mod tests {
                 negative: vec![InputKey::ArrowLeft],
                 positive: vec![InputKey::ArrowRight],
                 mouse: None,
+                gamepad: None,
                 sensitivity: 1.0,
             },
         };
@@ -6031,6 +6036,7 @@ mod tests {
         invalid.kind = ActionKind::Button {
             keys: vec![InputKey::Escape],
             mouse_buttons: vec![],
+            gamepad_buttons: vec![],
         };
         let before = session.document.clone();
         assert!(session

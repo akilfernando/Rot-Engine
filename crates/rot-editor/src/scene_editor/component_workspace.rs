@@ -46,6 +46,8 @@ mod component_collider_fit;
 
 #[path = "component_display.rs"]
 mod component_display;
+#[path = "component_input_settings.rs"]
+mod component_input_settings;
 #[path = "component_new_scene.rs"]
 pub(super) mod component_new_scene;
 #[path = "component_player.rs"]
@@ -385,6 +387,9 @@ pub(super) struct ComponentWorkspace {
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
+    input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
+    gamepads: rot_app::Gamepads,
+    gamepad_poll_frame: Option<u64>,
     start_action_choice: String,
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
@@ -535,6 +540,15 @@ impl ComponentWorkspace {
         );
         let startup_project =
             super::project_startup::ProjectDirectory::capture(project_directory(&path));
+        let mut runtime = RuntimeUi::default();
+        if let Ok(input) = startup_project
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(super::project_startup::ProjectDirectory::observe)
+            .and_then(|observed| observed.input_settings())
+        {
+            runtime.set_input_settings(input);
+        }
         let (preview, preview_world) = match projection {
             Ok((preview, world)) => (Ok(preview), world),
             Err(error) => (Err(error), Vec::new()),
@@ -598,6 +612,9 @@ impl ComponentWorkspace {
             project_settings: None,
             startup_settings: None,
             player_settings: None,
+            input_settings_observation: None,
+            gamepads: Default::default(),
+            gamepad_poll_frame: None,
             start_action_choice: String::new(),
             start_target: None,
             scene_picker: None,
@@ -644,7 +661,7 @@ impl ComponentWorkspace {
             ai_asset_write: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
             inspection_asset_drop: false,
-            runtime: RuntimeUi::default(),
+            runtime,
             debugger: component_debugger::Debugger::default(),
             game_hud: None,
             hud_cache: Default::default(),
@@ -3086,6 +3103,29 @@ impl ComponentWorkspace {
         }
     }
 
+    pub(super) fn poll_gamepad(&mut self, ctx: &egui::Context) {
+        let capture = self.input_actions.capturing();
+        if capture {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        if !capture
+            && !self.runtime.in_play_mode()
+            && self.project_settings != Some(ProjectPage::InputActions)
+        {
+            return;
+        }
+        let frame = ctx.cumulative_frame_nr();
+        if self.gamepad_poll_frame == Some(frame) {
+            return;
+        }
+        self.gamepad_poll_frame = Some(frame);
+        let gamepad = self.gamepads.poll();
+        if capture {
+            self.input_actions.observe_gamepad(&gamepad);
+        }
+        self.runtime.observe_gamepad(gamepad);
+    }
+
     pub(super) fn attach_input_window(&mut self, frame: &eframe::Frame, ctx: &egui::Context) {
         self.runtime.attach_input_window(frame, ctx);
     }
@@ -3329,6 +3369,7 @@ impl ComponentWorkspace {
                 ProjectPage::Project => self.show_startup_settings(ui),
                 ProjectPage::Player => self.show_player_settings(ui),
                 ProjectPage::InputActions => {
+                    self.show_input_settings(ui, editable && !self.input_actions.pending());
                     if !editable {
                         ui.weak(Text::InputActionsStopPlay.plain());
                     }
@@ -3378,6 +3419,9 @@ impl ComponentWorkspace {
         self.project_settings = (open || self.input_actions.pending()).then_some(page);
         if self.project_settings != Some(ProjectPage::Player) {
             self.player_settings = None;
+        }
+        if self.project_settings != Some(ProjectPage::InputActions) {
+            self.input_settings_observation = None;
         }
         if self.project_settings != Some(ProjectPage::Project) {
             self.startup_settings = None;

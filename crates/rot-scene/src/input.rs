@@ -3,6 +3,11 @@
 //! This module has no UI, clock, thread or render-scene state. Hosts decide
 //! whether an event belongs to gameplay and when a tick admits a snapshot.
 
+mod gamepad;
+pub use gamepad::*;
+mod rebinding;
+pub use rebinding::*;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::{Error, MapAccess, Visitor};
@@ -38,11 +43,12 @@ impl Serialize for ActionIdentity<'_> {
         let ActionKind::Button {
             keys,
             mouse_buttons,
+            gamepad_buttons,
         } = &self.0.kind
         else {
             return self.0.serialize(serializer);
         };
-        if mouse_buttons.as_slice() != [MouseButton::Left] {
+        if mouse_buttons.as_slice() != [MouseButton::Left] || !gamepad_buttons.is_empty() {
             return self.0.serialize(serializer);
         }
         #[derive(Serialize)]
@@ -107,12 +113,16 @@ pub enum ActionKind {
         keys: Vec<InputKey>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         mouse_buttons: Vec<MouseButton>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        gamepad_buttons: Vec<GamepadButton>,
     },
     Axis1d {
         negative: Vec<InputKey>,
         positive: Vec<InputKey>,
         #[serde(skip_serializing_if = "Option::is_none")]
         mouse: Option<MouseAxis>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gamepad: Option<GamepadAxis>,
         #[serde(skip_serializing_if = "is_default_sensitivity")]
         sensitivity: f32,
     },
@@ -133,6 +143,8 @@ enum StoredActionKind {
         #[serde(default)]
         mouse_buttons: Vec<MouseButton>,
         #[serde(default)]
+        gamepad_buttons: Vec<GamepadButton>,
+        #[serde(default)]
         primary_mouse: bool,
     },
     Axis1d {
@@ -140,6 +152,8 @@ enum StoredActionKind {
         positive: Vec<InputKey>,
         #[serde(default)]
         mouse: Option<MouseAxis>,
+        #[serde(default)]
+        gamepad: Option<GamepadAxis>,
         #[serde(default = "default_sensitivity")]
         sensitivity: f32,
     },
@@ -151,6 +165,7 @@ impl From<StoredActionKind> for ActionKind {
             StoredActionKind::Button {
                 keys,
                 mut mouse_buttons,
+                gamepad_buttons,
                 primary_mouse,
             } => {
                 if primary_mouse && !mouse_buttons.contains(&MouseButton::Left) {
@@ -159,17 +174,20 @@ impl From<StoredActionKind> for ActionKind {
                 Self::Button {
                     keys,
                     mouse_buttons,
+                    gamepad_buttons,
                 }
             }
             StoredActionKind::Axis1d {
                 negative,
                 positive,
                 mouse,
+                gamepad,
                 sensitivity,
             } => Self::Axis1d {
                 negative,
                 positive,
                 mouse,
+                gamepad,
                 sensitivity,
             },
         }
@@ -181,6 +199,7 @@ impl Default for ActionKind {
         Self::Button {
             keys: Vec::new(),
             mouse_buttons: Vec::new(),
+            gamepad_buttons: Vec::new(),
         }
     }
 }
@@ -190,6 +209,15 @@ impl ActionKind {
         match self {
             Self::Button { mouse_buttons, .. } => !mouse_buttons.is_empty(),
             Self::Axis1d { mouse, .. } => mouse.is_some(),
+        }
+    }
+
+    pub fn uses_gamepad(&self) -> bool {
+        match self {
+            Self::Button {
+                gamepad_buttons, ..
+            } => !gamepad_buttons.is_empty(),
+            Self::Axis1d { gamepad, .. } => gamepad.is_some(),
         }
     }
 
@@ -222,6 +250,7 @@ macro_rules! logical_keys {
         pub enum InputKey { $(#[serde(rename = $wire)] $variant,)* }
         impl InputKey {
             pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+            pub fn id(self) -> &'static str { match self { $(Self::$variant => $wire,)* } }
             pub fn logical_name(self) -> &'static str {
                 match self { $(Self::$variant => $name,)* }
             }
@@ -315,11 +344,21 @@ pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
         validate_id(id)?;
         validate_name(action.label.as_deref())?;
         match &action.kind {
-            ActionKind::Button { mouse_buttons, .. } => {
+            ActionKind::Button {
+                mouse_buttons,
+                gamepad_buttons,
+                ..
+            } => {
                 let mut seen = BTreeSet::new();
                 if mouse_buttons.iter().any(|button| !seen.insert(button)) {
                     return Err(SceneError::Invalid(format!(
                         "action '{id}' repeats a mouse button"
+                    )));
+                }
+                let mut seen = BTreeSet::new();
+                if gamepad_buttons.iter().any(|button| !seen.insert(button)) {
+                    return Err(SceneError::Invalid(format!(
+                        "action '{id}' repeats a gamepad button"
                     )));
                 }
             }
@@ -442,13 +481,18 @@ impl ActionFrame {
             })?;
             match (&definition.kind, value) {
                 (ActionKind::Button { .. }, ActionValue::Button(_)) => {}
-                (ActionKind::Axis1d { mouse, .. }, ActionValue::Axis1d { value }) => {
+                (ActionKind::Axis1d { mouse, gamepad, .. }, ActionValue::Axis1d { value }) => {
                     if !value.is_finite() {
                         return Err(SceneError::Invalid(format!(
                             "action '{id}' axis value must be finite"
                         )));
                     }
-                    if mouse.is_none() && !matches!(*value, -1.0 | 0.0 | 1.0) {
+                    if mouse.is_none() && gamepad.is_some() && !(-1.0..=1.0).contains(value) {
+                        return Err(SceneError::Invalid(format!(
+                            "action '{id}' gamepad axis value must be between -1 and 1"
+                        )));
+                    }
+                    if mouse.is_none() && gamepad.is_none() && !matches!(*value, -1.0 | 0.0 | 1.0) {
                         return Err(SceneError::Invalid(format!(
                             "action '{id}' axis value must be -1, 0 or 1"
                         )));
@@ -473,6 +517,8 @@ impl ActionFrame {
         self.validate_only_against(actions)?;
         Ok(ValidatedActionFrame {
             mouse_position: None,
+            binding_view: None,
+            gamepad_connected: false,
             values: actions
                 .iter()
                 .map(|(id, definition)| {
@@ -491,12 +537,24 @@ impl ActionFrame {
 
 /// Complete immutable input for one admitted tick. There is deliberately no
 /// Deserialize or public unchecked constructor; runtime boundaries must validate.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(transparent)]
 pub struct ValidatedActionFrame {
     values: BTreeMap<String, ActionValue>,
     #[serde(skip)]
     mouse_position: Option<MousePosition>,
+    #[serde(skip)]
+    binding_view: Option<std::sync::Arc<SessionBindings>>,
+    #[serde(skip)]
+    gamepad_connected: bool,
+}
+
+impl PartialEq for ValidatedActionFrame {
+    fn eq(&self, other: &Self) -> bool {
+        self.values == other.values
+            && self.mouse_position == other.mouse_position
+            && self.gamepad_connected == other.gamepad_connected
+    }
 }
 
 impl ValidatedActionFrame {
@@ -517,6 +575,24 @@ impl ValidatedActionFrame {
 
     pub fn mouse_position(&self) -> Option<MousePosition> {
         self.mouse_position
+    }
+
+    pub fn with_devices(
+        mut self,
+        bindings: std::sync::Arc<SessionBindings>,
+        connected: bool,
+    ) -> Self {
+        self.binding_view = Some(bindings);
+        self.gamepad_connected = connected;
+        self
+    }
+
+    pub fn binding_view(&self) -> Option<&SessionBindings> {
+        self.binding_view.as_deref()
+    }
+
+    pub fn gamepad_connected(&self) -> bool {
+        self.gamepad_connected
     }
 
     pub fn get(&self, id: &str) -> Option<&ActionValue> {
@@ -571,20 +647,26 @@ impl Default for CursorSettings {
 pub enum PhysicalInput {
     Key(InputKey),
     Mouse(MouseButton),
+    Gamepad(GamepadButton),
 }
 
 pub fn has_mouse_actions(actions: &ActionMap) -> bool {
     actions.values().any(|action| action.kind.uses_mouse())
 }
 
-fn button_inputs<'a>(
-    keys: &'a [InputKey],
-    mouse_buttons: &'a [MouseButton],
-) -> impl Iterator<Item = PhysicalInput> + Clone + 'a {
-    keys.iter()
-        .copied()
-        .map(PhysicalInput::Key)
-        .chain(mouse_buttons.iter().copied().map(PhysicalInput::Mouse))
+fn any_button_source(
+    keys: &[InputKey],
+    mouse_buttons: &[MouseButton],
+    gamepad_buttons: &[GamepadButton],
+    test: impl Fn(PhysicalInput) -> bool,
+) -> bool {
+    keys.iter().any(|key| test(PhysicalInput::Key(*key)))
+        || mouse_buttons
+            .iter()
+            .any(|button| test(PhysicalInput::Mouse(*button)))
+        || gamepad_buttons
+            .iter()
+            .any(|button| test(PhysicalInput::Gamepad(*button)))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -593,14 +675,27 @@ pub struct NativeInputFrame {
     pub motion: [f64; 2],
     pub scroll: f64,
     pub position: Option<MousePosition>,
+    pub gamepad: Option<GamepadFrame>,
 }
 
+impl NativeInputFrame {
+    pub fn has_transitions(&self) -> bool {
+        !self.transitions.is_empty()
+            || self.gamepad.as_ref().is_some_and(|frame| {
+                frame.device_changed
+                    || frame
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, GamepadEvent::Button(..)))
+            })
+    }
+}
 /// Pure bounded event accumulator. Hosts must cancel on ownership/focus loss,
 /// pause/reset/stop or map invalidation, and admit fresh events after resuming.
 /// Replacing a map requires a newly validated accumulator.
 #[derive(Debug)]
 pub struct KeyEventAccumulator {
-    actions: ActionMap,
+    bindings: std::sync::Arc<SessionBindings>,
     held: BTreeSet<PhysicalInput>,
     suppress_until_release: BTreeSet<PhysicalInput>,
     // Exactly the Button IDs from the immutable actions map, in the same
@@ -609,6 +704,12 @@ pub struct KeyEventAccumulator {
     mouse: [f64; 2],
     scroll: f64,
     position: Option<MousePosition>,
+    settings: InputSettings,
+    gamepad_connected: bool,
+    gamepad_axes: [f32; gamepad::AXES],
+    axes_suppressed: [bool; gamepad::AXES],
+    capture: Option<CaptureTarget>,
+    candidate: Option<BindingChange>,
 }
 
 impl KeyEventAccumulator {
@@ -620,18 +721,24 @@ impl KeyEventAccumulator {
             .map(|(id, _)| (id.clone(), ButtonEdges::default()))
             .collect();
         Ok(Self {
-            actions,
+            bindings: std::sync::Arc::new(SessionBindings::new(actions)),
             held: BTreeSet::new(),
             suppress_until_release: BTreeSet::new(),
             edges,
             mouse: [0.0; 2],
             scroll: 0.0,
             position: None,
+            settings: InputSettings::default(),
+            gamepad_connected: false,
+            gamepad_axes: [0.0; gamepad::AXES],
+            axes_suppressed: [false; gamepad::AXES],
+            capture: None,
+            candidate: None,
         })
     }
 
     pub fn map(&self) -> &ActionMap {
-        &self.actions
+        self.bindings.actions()
     }
 
     /// Install a new scene's validated map and suppress controls held across
@@ -640,6 +747,9 @@ impl KeyEventAccumulator {
         next.suppress_until_release
             .append(&mut self.suppress_until_release);
         next.suppress_until_release.append(&mut self.held);
+        next.settings = self.settings;
+        next.gamepad_connected = self.gamepad_connected;
+        next.gamepad_axes = self.gamepad_axes;
         *self = next;
     }
 
@@ -657,10 +767,12 @@ impl KeyEventAccumulator {
         if self.held.contains(&input) == pressed {
             return;
         }
-        // Track even unbound mouse buttons across scenes, so a held click cannot
-        // trigger a button that becomes bound in the destination.
-        let bound = matches!(input, PhysicalInput::Mouse(_))
-            || self.actions.values().any(|action| {
+        if pressed && self.offer_capture(BindingSource::from(input)) {
+            self.suppress_until_release.insert(input);
+            return;
+        }
+        let bound = !matches!(input, PhysicalInput::Key(_))
+            || self.bindings.actions().values().any(|action| {
                 action
                     .kind
                     .keys()
@@ -670,7 +782,8 @@ impl KeyEventAccumulator {
             return;
         }
         for (action, edges) in self
-            .actions
+            .bindings
+            .actions()
             .values()
             .filter(|action| matches!(action.kind, ActionKind::Button { .. }))
             .zip(self.edges.values_mut())
@@ -678,11 +791,18 @@ impl KeyEventAccumulator {
             if let ActionKind::Button {
                 keys,
                 mouse_buttons,
+                gamepad_buttons,
             } = &action.kind
             {
-                let mut sources = button_inputs(keys, mouse_buttons);
-                if sources.clone().any(|bound| bound == input)
-                    && !sources.any(|bound| bound != input && self.held.contains(&bound))
+                let bound = match input {
+                    PhysicalInput::Key(key) => keys.contains(&key),
+                    PhysicalInput::Mouse(button) => mouse_buttons.contains(&button),
+                    PhysicalInput::Gamepad(button) => gamepad_buttons.contains(&button),
+                };
+                if bound
+                    && !any_button_source(keys, mouse_buttons, gamepad_buttons, |source| {
+                        source != input && self.held.contains(&source)
+                    })
                 {
                     edges.pressed |= pressed;
                     edges.released |= !pressed;
@@ -703,14 +823,129 @@ impl KeyEventAccumulator {
         self.mouse_motion(frame.motion[0], frame.motion[1]);
         self.mouse_scroll(frame.scroll);
         self.position = frame.position;
+        if let Some(gamepad) = &frame.gamepad {
+            self.gamepad_frame(gamepad);
+        }
+    }
+
+    pub fn set_settings(&mut self, settings: InputSettings) {
+        debug_assert!(settings.validate().is_ok());
+        self.settings = settings;
+    }
+
+    pub fn gamepad_frame(&mut self, frame: &GamepadFrame) {
+        if frame.device_changed || frame.connected != self.gamepad_connected {
+            // Release only the old pad's controls. A disconnected device
+            // cannot clear, re-press or synthesize keyboard input.
+            for &button in GamepadButton::ALL {
+                self.physical_event(PhysicalInput::Gamepad(button), false);
+            }
+            self.gamepad_axes.fill(0.0);
+            self.axes_suppressed.fill(false);
+            self.gamepad_connected = frame.connected;
+        }
+        if !frame.connected {
+            return;
+        }
+        for &event in &frame.events {
+            match event {
+                GamepadEvent::Button(button, pressed) => {
+                    self.physical_event(PhysicalInput::Gamepad(button), pressed)
+                }
+                GamepadEvent::Axis(axis, value) if value.is_finite() => {
+                    let previous = std::mem::replace(&mut self.gamepad_axes[axis as usize], value);
+                    let magnitude = value.abs();
+                    let threshold = AXIS_CAPTURE_THRESHOLD.max(self.settings.gamepad_dead_zone);
+                    if magnitude >= threshold
+                        && previous.abs() < threshold
+                        && self.offer_capture(BindingSource::GamepadAxis(axis))
+                    {
+                        self.axes_suppressed[axis as usize] = true;
+                    } else if magnitude <= self.settings.gamepad_dead_zone {
+                        self.axes_suppressed[axis as usize] = false;
+                    }
+                }
+                GamepadEvent::Axis(..) => {}
+            }
+        }
+    }
+
+    pub fn capture_active(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    pub fn effective_bindings(&self) -> std::sync::Arc<SessionBindings> {
+        std::sync::Arc::clone(&self.bindings)
+    }
+
+    pub fn take_devices(&mut self) -> InputDevices {
+        InputDevices {
+            gamepad_connected: self.gamepad_connected,
+            binding_change: self.candidate.take(),
+        }
+    }
+
+    pub fn commit_binding_change(&mut self, change: BindingChange) {
+        if let Some(edges) = self.edges.get_mut(&change.target.action) {
+            *edges = ButtonEdges::default();
+        }
+        self.bindings = change.bindings;
+    }
+
+    pub fn binding_command(&mut self, command: BindingCommand) {
+        self.candidate = None;
+        match command {
+            BindingCommand::Capture(target) => {
+                self.capture = self
+                    .bindings
+                    .can_capture(&target.action, target.slot)
+                    .then_some(target);
+            }
+            BindingCommand::Reset => {
+                self.capture = None;
+                self.bindings = std::sync::Arc::new(self.bindings.reset());
+                self.clear_buttons();
+            }
+        }
+    }
+
+    fn offer_capture(&mut self, source: BindingSource) -> bool {
+        let Some(target) = &self.capture else {
+            return false;
+        };
+        let Some(change) = self.bindings.propose(target, source) else {
+            return false;
+        };
+        self.capture = None;
+        self.candidate = Some(change);
+        true
+    }
+
+    fn clear_buttons(&mut self) {
+        self.suppress_until_release.append(&mut self.held);
+        for edges in self.edges.values_mut() {
+            *edges = ButtonEdges::default();
+        }
     }
 
     pub fn mouse_motion(&mut self, x: f64, y: f64) {
+        if x.abs().max(y.abs()) >= 8.0
+            && self.offer_capture(BindingSource::MouseAxis(if x.abs() >= y.abs() {
+                MouseAxis::X
+            } else {
+                MouseAxis::Y
+            }))
+        {
+            return;
+        }
         add_mouse_delta(&mut self.mouse[0], x);
         add_mouse_delta(&mut self.mouse[1], y);
     }
 
     pub fn mouse_scroll(&mut self, delta: f64) {
+        if delta.abs() >= 0.5 && self.offer_capture(BindingSource::MouseAxis(MouseAxis::Scroll)) {
+            return;
+        }
         add_mouse_delta(&mut self.scroll, delta);
     }
 
@@ -725,20 +960,26 @@ impl KeyEventAccumulator {
         let scroll = std::mem::take(&mut self.scroll);
         let mut edge_entries = self.edges.values_mut();
         let values = self
-            .actions
+            .bindings
+            .actions()
             .iter()
             .map(|(id, action)| {
                 let value = match &action.kind {
                     ActionKind::Button {
                         keys,
                         mouse_buttons,
+                        gamepad_buttons,
                     } => {
                         let edges = std::mem::take(
                             edge_entries.next().expect("every Button has an edge entry"),
                         );
                         ActionValue::Button(ButtonState {
-                            held: button_inputs(keys, mouse_buttons)
-                                .any(|source| self.held.contains(&source)),
+                            held: any_button_source(
+                                keys,
+                                mouse_buttons,
+                                gamepad_buttons,
+                                |source| self.held.contains(&source),
+                            ),
                             pressed: edges.pressed,
                             released: edges.released,
                         })
@@ -747,14 +988,22 @@ impl KeyEventAccumulator {
                         negative,
                         positive,
                         mouse,
+                        gamepad,
                         sensitivity,
                     } => {
                         let held = |keys: &[InputKey]| {
                             keys.iter()
                                 .any(|key| self.held.contains(&PhysicalInput::Key(*key)))
                         };
-                        let keyboard =
+                        let mut keyboard =
                             f64::from(i8::from(held(positive)) - i8::from(held(negative)));
+                        if let Some(axis) = gamepad {
+                            if !self.axes_suppressed[*axis as usize] {
+                                let pad =
+                                    self.settings.normalize(self.gamepad_axes[*axis as usize]);
+                                keyboard = (keyboard + f64::from(pad)).clamp(-1.0, 1.0);
+                            }
+                        }
                         let value = match mouse {
                             Some(MouseAxis::X) => keyboard + x * f64::from(*sensitivity),
                             Some(MouseAxis::Y) => keyboard + y * f64::from(*sensitivity),
@@ -771,12 +1020,18 @@ impl KeyEventAccumulator {
         ValidatedActionFrame {
             values,
             mouse_position: self.position,
+            binding_view: None,
+            gamepad_connected: self.gamepad_connected,
         }
     }
 
     /// Drop held state, position and pending edges without synthesizing releases.
     pub fn cancel(&mut self) {
         self.held.clear();
+        self.capture = None;
+        self.candidate = None;
+        self.gamepad_axes.fill(0.0);
+        self.axes_suppressed.fill(false);
         self.suppress_until_release.clear();
         self.mouse = [0.0; 2];
         self.scroll = 0.0;
@@ -798,6 +1053,143 @@ fn add_mouse_delta(total: &mut f64, delta: f64) {
 
 #[cfg(test)]
 mod tests {
+    fn gamepad_map() -> ActionMap {
+        serde_json::from_value(json!({
+            "move": {"kind":{"type":"axis1d","negative":["s"],"positive":["w"],"gamepad":"left_x"}},
+            "look": {"kind":{"type":"axis1d","negative":[],"positive":[],"gamepad":"right_x"}},
+            "jump": {"kind":{"type":"button","keys":["space"],"gamepad_buttons":["south"]}}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn gamepad_dead_zone_clamps_with_keys_and_reconnects_without_stale_input() {
+        let mut input = KeyEventAccumulator::new(gamepad_map()).unwrap();
+        let read = |input: &mut KeyEventAccumulator, id| match input.take_snapshot().get(id) {
+            Some(ActionValue::Axis1d { value }) => *value,
+            _ => panic!("expected an axis"),
+        };
+        let axes = |value| GamepadFrame {
+            connected: true,
+            events: vec![GamepadEvent::Axis(GamepadAxis::LeftX, value)],
+            ..Default::default()
+        };
+        input.gamepad_frame(&axes(0.12));
+        assert_eq!(read(&mut input, "move"), 0.0);
+        input.gamepad_frame(&axes(0.575));
+        assert!((read(&mut input, "move") - 0.5).abs() < 1e-6);
+        input.key_event(InputKey::W, true);
+        assert_eq!(read(&mut input, "move"), 1.0);
+        input.gamepad_frame(&axes(-0.575));
+        assert!((read(&mut input, "move") - 0.5).abs() < 1e-6);
+        input.gamepad_frame(&GamepadFrame {
+            connected: true,
+            events: vec![GamepadEvent::Button(GamepadButton::South, true)],
+            ..Default::default()
+        });
+        assert!(input.take_devices().gamepad_connected);
+        input.gamepad_frame(&GamepadFrame::default());
+        let detached = input.take_snapshot();
+        assert_eq!(
+            detached.get("move"),
+            Some(&ActionValue::Axis1d { value: 1.0 })
+        );
+        assert_eq!(
+            detached.get("jump"),
+            Some(&ActionValue::Button(ButtonState {
+                held: false,
+                pressed: true,
+                released: true,
+            }))
+        );
+        assert!(!input.take_devices().gamepad_connected);
+        input.key_event(InputKey::W, false);
+        input.gamepad_frame(&axes(-1.0));
+        assert_eq!(read(&mut input, "move"), -1.0);
+        assert!(input.take_devices().gamepad_connected);
+    }
+
+    #[test]
+    fn binding_capture_commit_cancel_reset_and_reconnect_preserve_independent_controls() {
+        let map = gamepad_map();
+        let mut input = KeyEventAccumulator::new(map.clone()).unwrap();
+        let target = |action: &str| {
+            BindingCommand::Capture(CaptureTarget {
+                action: action.into(),
+                slot: 1,
+            })
+        };
+        let pad = |event| GamepadFrame {
+            connected: true,
+            events: vec![event],
+            ..Default::default()
+        };
+        input.key_event(InputKey::W, true);
+        input.binding_command(target("jump"));
+        input.gamepad_frame(&pad(GamepadEvent::Button(GamepadButton::East, true)));
+        let proposal = input.take_devices().binding_change.unwrap();
+        assert_eq!(
+            proposal.source,
+            BindingSource::GamepadButton(GamepadButton::East)
+        );
+        assert_eq!(
+            input.map(),
+            &map,
+            "the authored binding is active until commit"
+        );
+        assert_eq!(
+            input.take_snapshot().get("jump"),
+            Some(&ActionValue::Button(ButtonState::default()))
+        );
+        input.commit_binding_change(proposal);
+        let current = input.effective_bindings();
+        assert_eq!(
+            current.sources("jump").unwrap(),
+            [
+                BindingSource::GamepadButton(GamepadButton::East),
+                BindingSource::GamepadButton(GamepadButton::South)
+            ]
+        );
+        assert_eq!(
+            input.take_snapshot().get("move"),
+            Some(&ActionValue::Axis1d { value: 1.0 })
+        );
+        input.gamepad_frame(&pad(GamepadEvent::Button(GamepadButton::East, false)));
+        input.gamepad_frame(&pad(GamepadEvent::Button(GamepadButton::East, true)));
+        assert!(
+            matches!(input.take_snapshot().get("jump"), Some(ActionValue::Button(state)) if state.pressed)
+        );
+
+        input.binding_command(target("jump"));
+        input.cancel();
+        input.key_event(InputKey::F, true);
+        assert!(input.take_devices().binding_change.is_none());
+        assert_ne!(input.map(), &map);
+        input.binding_command(BindingCommand::Reset);
+        assert_eq!(input.map(), &map);
+
+        input.set_settings(InputSettings {
+            gamepad_dead_zone: 0.8,
+        });
+        input.binding_command(target("look"));
+        for value in [0.4, 0.6, 0.85] {
+            input.gamepad_frame(&pad(GamepadEvent::Axis(GamepadAxis::LeftY, value)));
+        }
+        let high = input.take_devices().binding_change.unwrap();
+        assert_eq!(high.source, BindingSource::GamepadAxis(GamepadAxis::LeftY));
+        input.commit_binding_change(high);
+        assert_eq!(
+            input.take_snapshot().get("look"),
+            Some(&ActionValue::Axis1d { value: 0.0 })
+        );
+        input.gamepad_frame(&GamepadFrame::default());
+        input.gamepad_frame(&pad(GamepadEvent::Axis(GamepadAxis::LeftY, -1.0)));
+        assert_eq!(
+            input.take_snapshot().get("look"),
+            Some(&ActionValue::Axis1d { value: -1.0 })
+        );
+    }
+
     #[test]
     fn mouse_motion_is_scaled_and_summed_for_exactly_one_tick() {
         let mut actions = ActionMap::new();
@@ -814,6 +1206,7 @@ mod tests {
                         negative: vec![InputKey::A],
                         positive: vec![InputKey::D],
                         mouse: Some(source),
+                        gamepad: None,
                         sensitivity,
                     },
                 },
@@ -967,6 +1360,7 @@ mod tests {
             kind: ActionKind::Button {
                 keys,
                 mouse_buttons: vec![],
+                gamepad_buttons: vec![],
             },
         }
     }
@@ -983,6 +1377,7 @@ mod tests {
                         negative: vec![InputKey::ArrowLeft],
                         positive: vec![InputKey::ArrowRight],
                         mouse: None,
+                        gamepad: None,
                         sensitivity: 1.0,
                     },
                 },
@@ -1039,6 +1434,7 @@ mod tests {
                     negative: vec![InputKey::A],
                     positive: vec![InputKey::A],
                     mouse: None,
+                    gamepad: None,
                     sensitivity: 1.0,
                 },
             },
@@ -1208,6 +1604,7 @@ mod tests {
                     negative: vec![InputKey::Z],
                     positive: vec![InputKey::C],
                     mouse: None,
+                    gamepad: None,
                     sensitivity: 1.0,
                 },
             },

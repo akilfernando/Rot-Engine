@@ -1,6 +1,7 @@
 //! Project startup selection is independent of active document authority.
 use rot_app::creation::PlayerWindow;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
+use rot_scene::input::InputSettings;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
@@ -30,6 +31,8 @@ struct Settings {
     startup_transition: Option<StartupTransition>,
     #[serde(default, skip_serializing_if = "PlayerWindow::is_default")]
     player: PlayerWindow,
+    #[serde(default, skip_serializing_if = "InputSettings::is_default")]
+    input: InputSettings,
 }
 
 fn present_startup<'de, D: serde::Deserializer<'de>>(
@@ -977,6 +980,7 @@ impl Observation {
             startup_scene: Some(startup.clone()),
             startup_transition: Some(transition.clone()),
             player: self.player_window()?.clone(),
+            input: self.input_settings()?,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1051,6 +1055,7 @@ impl Observation {
                         startup_scene: Some(startup.clone()),
                         startup_transition: None,
                         player: self.player_window()?.clone(),
+                        input: self.input_settings()?,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1131,6 +1136,32 @@ impl Observation {
         Ok(self.settings_value()?.player)
     }
 
+    pub(super) fn input_settings(&self) -> Result<InputSettings, String> {
+        let settings = self.settings_value()?.input;
+        settings.validate().map_err(error)?;
+        Ok(settings)
+    }
+
+    pub(super) fn replace_input_settings(
+        &self,
+        expected: InputSettings,
+        input: InputSettings,
+    ) -> Result<(), String> {
+        input.validate().map_err(error)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.input != expected {
+                return Err(CHANGED.into());
+            }
+            if settings.input == input {
+                return Ok(());
+            }
+            settings.input = input;
+            self.publish_settings(&settings)
+        })
+    }
+
     fn settings_value(&self) -> Result<Settings, String> {
         self.settings
             .as_ref()
@@ -1169,6 +1200,7 @@ impl Observation {
         if settings.startup_scene.is_some()
             || settings.startup_transition.is_some()
             || !settings.player.is_default()
+            || !settings.input.is_default()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -1186,15 +1218,11 @@ impl Observation {
 
     pub(super) fn reset(&self) -> Result<(), String> {
         self.with_lock(|| {
-            // Reset remains the recovery route for an unreadable settings
-            // document. For valid documents keep independent Player settings.
-            let player = self
-                .settings
-                .as_ref()
-                .and_then(|file| serde_json::from_slice::<Settings>(&file.bytes).ok())
-                .map_or_else(PlayerWindow::default, |settings| settings.player);
+            // Preserve independently published settings in a valid document.
+            let Settings { player, input, .. } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
                 player,
+                input,
                 ..Default::default()
             })
         })
@@ -1380,6 +1408,50 @@ mod tests {
     }
 
     #[test]
+    fn guarded_input_settings_preserve_older_project_data_and_reopen() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project.path().join(SETTINGS),
+            br#"{"player":{"title":"Older Project"}}"#,
+        )
+        .unwrap();
+        let directory = ProjectDirectory::capture(project.path()).unwrap();
+        let first = directory.observe().unwrap();
+        let default = InputSettings::default();
+        assert_eq!(first.input_settings().unwrap(), default);
+        let setting = InputSettings {
+            gamepad_dead_zone: 0.41,
+        };
+        first.replace_input_settings(default, setting).unwrap();
+        assert!(
+            first.replace_input_settings(default, setting).is_err(),
+            "stale observation cannot rewrite a replacement"
+        );
+        let updated = directory.observe().unwrap();
+        assert_eq!(updated.input_settings().unwrap(), setting);
+        assert_eq!(
+            updated.player_window().unwrap().title.as_deref(),
+            Some("Older Project")
+        );
+        updated.reset().unwrap();
+        assert_eq!(
+            directory.observe().unwrap().input_settings().unwrap(),
+            setting
+        );
+        directory
+            .observe()
+            .unwrap()
+            .replace_input_settings(setting, default)
+            .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(project.path().join(SETTINGS)).unwrap()).unwrap();
+        assert_eq!(
+            saved,
+            serde_json::json!({"player":{"title":"Older Project"}})
+        );
+    }
+
+    #[test]
     fn player_settings_preserve_startup_and_reject_stale_and_invalid_changes() {
         use rot_app::creation::PlayerWindowSize;
 
@@ -1514,6 +1586,7 @@ mod tests {
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::Enter],
                         mouse_buttons: vec![],
+                        gamepad_buttons: vec![],
                     },
                 }),
             )

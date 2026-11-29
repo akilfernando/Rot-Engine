@@ -1091,15 +1091,19 @@ fn edit_frames(
                         });
                         match value {
                             ActionValue::Axis1d { value } => {
-                                let mouse = actions.get(id).is_some_and(|action| {
+                                let source = actions.get(id).map(|action| &action.kind);
+                                let mouse = source.is_some_and(|kind| {
                                     matches!(
-                                        action.kind,
+                                        kind,
                                         rot_scene::input::ActionKind::Axis1d { mouse: Some(_), .. }
                                     )
                                 });
                                 let field = egui::DragValue::new(value);
+                                let gamepad = source.is_some_and(|kind| kind.uses_gamepad());
                                 if mouse {
                                     ui.add(field.speed(0.1).max_decimals_opt(None));
+                                } else if gamepad {
+                                    ui.add(field.speed(0.01).range(-1..=1).max_decimals_opt(None));
                                 } else {
                                     ui.add(field.range(-1..=1));
                                 }

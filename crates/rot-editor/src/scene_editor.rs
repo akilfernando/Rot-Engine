@@ -705,6 +705,7 @@ impl eframe::App for Host {
         self.logic_tick(ctx);
         if let Some(component) = &mut self.editor.component {
             component.attach_input_window(frame, ctx);
+            component.poll_gamepad(ctx);
         }
     }
 

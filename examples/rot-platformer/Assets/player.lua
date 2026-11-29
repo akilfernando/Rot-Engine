@@ -22,6 +22,11 @@ return {
         camera = assert(host.find("follow-camera"))
         animator = assert(rig:component("Animator"))
         spawn_pose = host.self.transform
+        host.on("binding_changed", function(change, h)
+            if change.action == "jump" then
+                h.log("Jump control changed to " .. change.source)
+            end
+        end)
         host.on("respawn", function()
             respawn_pending = true
         end)
@@ -37,6 +42,11 @@ return {
             rig:set_transform(pose)
             animator:play("Idle")
             return
+        end
+
+        if host.button("rebind_jump").pressed then
+            host.capture_binding("jump", 1)
+            host.log("Choose another key or gamepad button for Jump. Escape cancels.")
         end
 
         local x, z = host.axis("move_x"), host.axis("move_z")
