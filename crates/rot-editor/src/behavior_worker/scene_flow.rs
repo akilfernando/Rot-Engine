@@ -106,9 +106,9 @@ pub(super) fn handle_scene_request(
                 destination_file: file,
                 target,
                 observation: None,
-                sources: None,
+                sources,
             };
-            install_scene(execution, shared, repaint, route, sources, input)
+            install_scene(execution, shared, repaint, route, input)
         }
     }
 }
@@ -132,7 +132,6 @@ pub(super) fn transition_on_press(
         shared,
         repaint,
         route,
-        None,
         Some((admitted, submitted_frame_hash)),
     )
 }
@@ -142,7 +141,6 @@ fn install_scene(
     shared: &Arc<Shared>,
     repaint: &Option<Repaint>,
     route: StartTransition,
-    sources: Option<ProjectSources>,
     input: ReceiptInput<'_>,
 ) -> Option<Event> {
     let key = execution.key?;
@@ -192,7 +190,9 @@ fn install_scene(
     let (engine, mut runtime, keys, sounds, next_route) = match staged {
         Ok(value) => value,
         Err(error) => {
-            let reason = if error == crate::scene_editor::project_startup::CHANGED {
+            let reason = if route.action_id.is_empty() {
+                format!("Couldn't load {}. {error}", route.destination_file)
+            } else if error == crate::scene_editor::project_startup::CHANGED {
                 format!("Start Transition to {} could not use the saved scenes or route. Check Project Settings and restart Play.", route.destination_file)
             } else {
                 format!("Start Transition to {} failed. {error} Check the saved scenes and restart Play.", route.destination_file)
@@ -247,7 +247,7 @@ fn install_scene(
             .store(slot.keys.capture_active(), Ordering::Relaxed);
     }
     execution.start_transition = next_route;
-    let sources = sources.or(route.sources);
+    let sources = route.sources;
     let number = execution
         .scene_visit
         .as_ref()
