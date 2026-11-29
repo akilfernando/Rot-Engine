@@ -46,7 +46,7 @@ Search these with `grep -n`; read only the section you need.
 | --- | --- | --- |
 | `rot-scene/src/lib.rs` | 7,900 | Mostly the legacy v1 to v22 scene. New work rarely belongs here |
 | `rot-render/src/lib.rs` | 7,400 | `grep -n "fn \|struct "` then read one function |
-| `rot-editor/src/scene_editor/component_workspace.rs` | 7,100 | `fn show_workspace(` (frame), `fn command(` (commands), `fn viewport(` |
+| `rot-editor/src/scene_editor/component_workspace.rs` | 6,400 | `fn show_workspace(` (frame), `fn command(` (commands), `fn viewport(` |
 | `rot-behavior/src/component_runtime.rs` | 6,200 | `step_component_with_input`, `reset_component`, `apply_live_patch` |
 | `rot-behavior/src/lua_component.rs` | 4,000 | `build_host_table`, then the handle types |
 | `rot-editor/src/scene_editor/component_mcp.rs` | 3,500 | the operation name string, for example `"scene_components_edit"` |

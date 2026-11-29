@@ -148,10 +148,10 @@ Rules that keep the second workflow good:
 | GPU probes | `python3 scripts/check.py --gpu` | When you change `rot-render`, a shader, or what goes into a draw frame. Needs the Vulkan GPU. |
 | One test while iterating | `cargo test -p <crate> <name>` | While the behavior is changing |
 | See and drive the editor | `cargo build -p rot-editor --features inspection` then `python3 scripts/ui_drive.py --help` | Every UI change. View the PNGs. |
-| Keyboard reach | `python3 scripts/ui_drive.py … tabwalk:60` | Every new panel or dialog |
+| Keyboard reach | `python3 scripts/ui_drive.py … tabwalk:200` on a small scene | Every new panel or dialog |
 | Runtime speed | `cargo test --release -p rot-behavior --locked -- --ignored --nocapture bench_10k_script_updates_per_frame bench_1k_active_rigid_bodies` | When you change the tick, Lua, physics or animation |
 | Render speed | The benchmark commands in `crates/rot-render/README.md` | When you change the renderer |
-| AI transport | `python3 scripts/mcp_smoke.py` | When you change the bridge, approval or wire behavior |
+| AI route, end to end | `python3 scripts/mcp_smoke.py` | When you change the bridge, approval, an MCP operation, viewport capture, or where the viewport is drawn |
 | Real AI client | Claude Code or Codex against a running editor, private config, throwaway project | Once per package that adds authoring surface |
 
 Tests: write the ones the brief lists, and any other that protects behavior
@@ -275,6 +275,13 @@ next package.
   focus next frame; give helper widgets explicit ids (`ui.interact`). A
   focus move made at the end of a frame is reset; replay it at the next
   frame's start (`focus::move_on_next_frame`).
+- **Draw order is behavior.** Panels see a key in the order they draw.
+  Moving a panel changes which one handles Escape first.
+- **egui_tiles.** Hiding a tile in the middle of a frame panics in debug
+  builds. Queue the change and apply it at the start of the next frame.
+- **Colours.** A near-black background and the dark theme surface look the
+  same in a screenshot. Read a pixel's value when a panel background or a
+  token matters.
 - **Fonts.** Inter and the egui fallbacks lack some symbols (▾ ⋯ ✖ ⓘ).
   Check a glyph with `fontTools` before using it, or paint it.
 - **Pixel comparisons.** Convert `u8` channels to `i32` before adding or

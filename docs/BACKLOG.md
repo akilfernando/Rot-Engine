@@ -80,7 +80,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-02](briefs/U-02.md) | Every command works; Copy, Paste, Select All | M | open |
+| [U-02](briefs/U-02.md) | Every command works; Copy, Paste, Select All | M | in progress — Claude Code pilot, 2026-11-29 |
 | [U-03](briefs/U-03.md) | Standard menus, icon toolbar, readable Hierarchy, status bar | M | open |
 | [U-04](briefs/U-04.md) | Inspector edits apply immediately; no Apply button | M | open |
 | [U-05](briefs/U-05.md) | Game view with aspect and Maximize on Play | M | open |

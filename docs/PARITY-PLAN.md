@@ -54,7 +54,7 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 1 | Menus, one toolbar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Help and Component menus; status bar; 24 of 87 commands do nothing; AI indicator not drawn | U-02, U-03 |
+| Editor shell | 1 | Docked, closable panels with saved layouts; menus, one toolbar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Help and Component menus; status bar; 24 of 87 commands do nothing; AI indicator not drawn | U-02, U-03 |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock | Copy, cut, paste, select all; type icons; names are cut off at the default width | U-02, U-03 |
 | Inspector | 2 | Add, remove and enable components; scrub with live preview; math in fields; multi-edit for three components | Edits need an Apply button; no copy, paste, reset or reorder of components; no object or asset reference fields for scripts | U-04, P4-12b |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats | Icons for lights, cameras and sounds; camera preview; surface snap; collider outlines | P4-11, 5A |
@@ -284,7 +284,7 @@ engines.
 | AI screenshot | 250 ms | 58 ms median (`P-01`) |
 | MCP tool list | 15 KB | 14,457 bytes (`L-10`) |
 | Editor memory, empty project | 300 MB | 284 MB at the hub, 293 MB with a small scene (`P-01`) |
-| Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.43 to 1.32 ms (`C-12`) |
+| Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels (`U-01`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
 | Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
 | Scene view, 50,000 instanced objects | 60 fps | Offscreen 4.94 ms p50, 5.65 ms p95 (`L-06`) |

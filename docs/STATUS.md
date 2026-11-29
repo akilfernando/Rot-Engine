@@ -43,6 +43,8 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
   1.61 ms for logic and 2.02 ms when writing transforms (budget 2 ms);
   gallery scene 3.32 ms a frame at 1080p.
 - The editor, opened on `gallery.scene.json` and viewed in screenshots.
+- `python3 scripts/mcp_smoke.py` on 2026-11-29: the AI route works end to
+  end, with the viewport in its dock tab.
 
 ## Known problems
 
