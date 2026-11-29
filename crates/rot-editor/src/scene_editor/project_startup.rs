@@ -1607,7 +1607,7 @@ mod tests {
         .unwrap();
         changed.id = "different".into();
         std::fs::remove_file(dir.path().join("a.scene.json")).unwrap();
-        changed.save_new(&dir.path().join("a.scene.json")).unwrap();
+        changed.save_new(dir.path().join("a.scene.json")).unwrap();
         assert!(project.load_play_scene("a.scene.json").is_err());
     }
 

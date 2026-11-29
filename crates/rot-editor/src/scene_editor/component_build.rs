@@ -1839,7 +1839,7 @@ mod tests {
                 movement: ScriptMovement::Ordinary,
             },
         });
-        second.save_new(&root.join("second.scene.json")).unwrap();
+        second.save_new(root.join("second.scene.json")).unwrap();
         let project = ProjectDirectory::capture(&root).unwrap();
         project
             .edit_build_scenes(vec![
@@ -1850,13 +1850,15 @@ mod tests {
         let observed = project.observe().unwrap();
         let scenes = observed.explicit_build_scenes().unwrap();
         let saved = observed.load_startup().unwrap();
-        let mut ui = BuildUi::default();
-        ui.startup = Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
-            observed,
-            saved: Some(Box::new(saved)),
-            transition: None,
-            scenes,
-        }))));
+        let ui = BuildUi {
+            startup: Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
+                observed,
+                saved: Some(Box::new(saved)),
+                transition: None,
+                scenes,
+            })))),
+            ..Default::default()
+        };
         let request = ui.capture_project_request(&first, Some(&assets)).unwrap();
         let player = dir.path().join(PLAYER);
         fs::write(&player, b"test player").unwrap();
