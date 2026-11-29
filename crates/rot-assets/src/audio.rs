@@ -1,4 +1,4 @@
-//! Bounded PCM WAV decoding shared by the catalog and packaged runtime.
+//! Bounded audio decoding shared by the asset catalog and packaged runtime.
 use super::{error, AssetError};
 use std::{io::Cursor, sync::Arc};
 
@@ -10,6 +10,7 @@ pub(super) const SOUND_CACHE_VERSION: u32 = 1;
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioClip {
     pub sample_rate: u32,
+    pub channels: u16,
     /// Interleaved stereo frames, with mono duplicated into both channels.
     pub frames: Arc<[[f32; 2]]>,
 }
@@ -22,6 +23,105 @@ impl AudioClip {
     pub fn payload_bytes(&self) -> usize {
         std::mem::size_of_val(self.frames.as_ref())
     }
+}
+
+/// Return the supported extension used to name an exported audio resource.
+pub fn sound_extension(path: &str) -> Option<&str> {
+    let (_, extension) = path.rsplit_once('.')?;
+    matches!(extension, "wav" | "ogg" | "mp3" | "flac").then_some(extension)
+}
+
+/// Decode an audio resource and validate its declared file type.
+pub fn decode_sound_source(path: &str, bytes: &[u8]) -> Result<AudioClip, AssetError> {
+    let matches_format = match sound_extension(path) {
+        Some("wav") => return decode_wav(bytes),
+        Some("ogg") => bytes.starts_with(b"OggS"),
+        Some("flac") => bytes.starts_with(b"fLaC"),
+        Some("mp3") => {
+            bytes.starts_with(b"ID3")
+                || bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|b| b & 0xe0 == 0xe0)
+        }
+        _ => false,
+    };
+    if !matches_format {
+        return Err(error("Audio file contents do not match the extension"));
+    }
+    decode_sound(bytes)
+}
+
+/// Decode accepted encoded sound bytes from an import, cache or build.
+pub fn decode_sound(bytes: &[u8]) -> Result<AudioClip, AssetError> {
+    if bytes.starts_with(b"RIFF") {
+        return decode_wav(bytes);
+    }
+    if bytes.len() > MAX_SOUND_SOURCE_BYTES {
+        return Err(error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"));
+    }
+    use symphonia::core::{codecs::CodecParameters, formats::TrackType, io::MediaSourceStream};
+    let invalid =
+        |source: symphonia::core::errors::Error| error(format!("Invalid audio: {source}"));
+    let source = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    let mut reader = symphonia::default::get_probe()
+        .probe(
+            &Default::default(),
+            source,
+            Default::default(),
+            Default::default(),
+        )
+        .map_err(invalid)?;
+    let track = reader
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| error("Missing audio track"))?;
+    let Some(CodecParameters::Audio(params)) = &track.codec_params else {
+        return Err(error("Missing audio codec parameters"));
+    };
+    let track_id = track.id;
+    let rate = params
+        .sample_rate
+        .filter(|rate| (8_000..=48_000).contains(rate))
+        .ok_or_else(|| error("Audio requires a sample rate of 8000–48000 Hz"))?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(params, &Default::default())
+        .map_err(invalid)?;
+    let mut source_channels = None;
+    let mut frames = Vec::new();
+    let mut samples = Vec::<f32>::new();
+    while let Some(packet) = reader.next_packet().map_err(invalid)? {
+        if packet.track_id != track_id {
+            continue;
+        }
+        let buffer = decoder.decode(&packet).map_err(invalid)?;
+        let channels = buffer.spec().channels().count();
+        if !matches!(channels, 1 | 2) || buffer.spec().rate() != rate {
+            return Err(error(
+                "Audio requires a fixed sample rate and mono or stereo channels",
+            ));
+        }
+        if source_channels
+            .replace(channels)
+            .is_some_and(|previous| previous != channels)
+        {
+            return Err(error("Audio channel count changed during decoding"));
+        }
+        samples.clear();
+        buffer.copy_to_vec_interleaved(&mut samples);
+        if frames.len() + samples.len() / channels > (rate * MAX_SOUND_SECONDS) as usize {
+            return Err(error("Audio duration exceeds MAX_SOUND_SECONDS"));
+        }
+        frames.extend(
+            samples
+                .chunks_exact(channels)
+                .map(|frame| [frame[0], frame[channels - 1]]),
+        );
+    }
+    if frames.is_empty() {
+        return Err(error("Missing decoded audio samples"));
+    }
+    Ok(AudioClip {
+        sample_rate: rate,
+        channels: source_channels.unwrap_or(1) as u16,
+        frames: frames.into(),
+    })
 }
 
 /// Decode a short uncompressed, signed 16-bit mono or stereo PCM WAV.
@@ -75,6 +175,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<AudioClip, AssetError> {
     }
     Ok(AudioClip {
         sample_rate: spec.sample_rate,
+        channels: spec.channels,
         frames: frames.into(),
     })
 }
@@ -141,6 +242,34 @@ mod tests {
             .to_string()
             .contains("truncated"));
         assert!(decode_wav(&vec![0; MAX_SOUND_SOURCE_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn compressed_sounds_import_and_reopen() {
+        let project = tempfile::tempdir().unwrap();
+        let mut store = AssetStore::open(project.path()).unwrap();
+        let fixtures: [(&str, &[u8]); 3] = [
+            ("ogg", include_bytes!("../tests/fixtures/audio/tone.ogg")),
+            ("mp3", include_bytes!("../tests/fixtures/audio/tone.mp3")),
+            ("flac", include_bytes!("../tests/fixtures/audio/tone.flac")),
+        ];
+        for (format, bytes) in fixtures {
+            assert!(bytes.len() < 100 * 1024);
+            let source = format!("tone.{format}");
+            fs::write(project.path().join(&source), bytes).unwrap();
+            assert_eq!(
+                store.import(format, &source).unwrap().kind,
+                AssetKind::Sound
+            );
+        }
+        let store = AssetStore::open(project.path()).unwrap();
+        for (format, _) in fixtures {
+            let clip = store.sound(format).unwrap();
+            assert_eq!(clip.sample_rate, 44_100);
+            assert_eq!(clip.channels, 1);
+            assert!((0.23..0.32).contains(&clip.duration_seconds()), "{format}");
+            assert!(clip.frames.iter().any(|frame| frame[0].abs() > 0.05));
+        }
     }
 
     #[test]

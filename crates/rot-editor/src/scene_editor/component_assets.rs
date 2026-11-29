@@ -769,7 +769,7 @@ impl Browser {
                     match Path::new(source).extension()?.to_str()? {
                         "obj" => "Mesh",
                         "png" => "Texture",
-                        "wav" => "Sound",
+                        "wav" | "ogg" | "mp3" | "flac" => "Sound",
                         "lua" => Text::ComponentScript.plain(),
                         "glb" => "Model",
                         "prefab" => "Prefab",
@@ -1406,7 +1406,9 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         && source
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| matches!(extension, "obj" | "lua" | "wav"));
+            .is_some_and(|extension| {
+                matches!(extension, "obj" | "lua" | "wav" | "ogg" | "mp3" | "flac")
+            });
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
     {

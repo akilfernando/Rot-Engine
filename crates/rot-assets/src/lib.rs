@@ -29,7 +29,8 @@ mod glb_catalog;
 mod mutations;
 mod project_files;
 pub use audio::{
-    decode_wav, AudioClip, MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
+    decode_sound, decode_sound_source, decode_wav, sound_extension, AudioClip,
+    MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
 };
 pub use glb::{
     ClipProperty, ClipTarget, ModelAlphaMode, ModelCamera, ModelClip, ModelInfo, ModelLight,
@@ -268,13 +269,13 @@ impl AssetKind {
             Ok(Self::Mesh)
         } else if source.ends_with(".png") {
             Ok(Self::Texture)
-        } else if source.ends_with(".wav") {
+        } else if sound_extension(source).is_some() {
             Ok(Self::Sound)
         } else if source.ends_with(".lua") {
             Ok(Self::Script)
         } else {
             Err(error(
-                "source must use a supported .obj, .png, .wav or .lua extension",
+                "source must use a supported .obj, .png, .wav, .ogg, .mp3, .flac or .lua extension",
             ))
         }
     }
@@ -697,6 +698,11 @@ impl ExportSnapshot {
     /// Kind of a selected accepted resource.
     pub fn kind(&self, id: &str) -> Option<AssetKind> {
         self.sources.get(id).map(|source| source.kind)
+    }
+
+    pub fn sound_package_extension(&self, id: &str) -> Option<&str> {
+        let source = self.sources.get(id)?;
+        sound_extension(&source.source)
     }
 
     pub fn script_path(&self, id: &str) -> Option<&str> {
@@ -1219,7 +1225,7 @@ impl AssetStore {
                     .sum::<usize>()
                     + sound.payload_bytes();
                 if total > MAX_SOUND_RESOLVED_BYTES {
-                    return Err(error("resolved WAV samples exceed 64 MiB project limit"));
+                    return Err(error("resolved samples exceed MAX_SOUND_RESOLVED_BYTES"));
                 }
             }
         }
@@ -1320,7 +1326,7 @@ impl AssetStore {
         }
         Ok((info, text))
     }
-    // The accepted encoded WAV is already bounded and smaller than decoded PCM.
+    // The accepted encoded sound is already bounded and smaller than decoded PCM.
     // Keep a verified byte copy for last-good preview across catalog reopens.
     fn read_sound_cache(&self, hash: &str) -> Result<AudioClip, AssetError> {
         let directory = self.kind_cache_directory("sounds", false)?;
@@ -1329,9 +1335,9 @@ impl AssetStore {
             MAX_SOUND_SOURCE_BYTES,
         )?;
         if digest(&cached) != hash {
-            return Err(error("WAV cache source SHA-256 mismatch"));
+            return Err(error("Sound cache source SHA-256 mismatch"));
         }
-        decode_wav(&cached)
+        decode_sound(&cached)
     }
     fn write_texture_cache(&self, hash: &str, texture: &Texture) -> Result<(), AssetError> {
         let directory = self.kind_cache_directory("textures", true)?;
@@ -1703,7 +1709,7 @@ fn parse_source(
         AssetKind::Texture => {
             decode_png_with_role(bytes, role.expect("validated texture role")).map(Payload::Texture)
         }
-        AssetKind::Sound => decode_wav(bytes).map(Payload::Sound),
+        AssetKind::Sound => decode_sound_source(source, bytes).map(Payload::Sound),
         AssetKind::Script => std::str::from_utf8(bytes)
             .map(|text| Payload::Script(text.into()))
             .map_err(|_| error("Lua source must be UTF-8")),

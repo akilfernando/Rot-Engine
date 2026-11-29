@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
 /// File types the importer reads.
-const IMPORTABLE: [&str; 6] = ["glb", "gltf", "obj", "png", "wav", "lua"];
+const IMPORTABLE: [&str; 9] = [
+    "glb", "gltf", "obj", "png", "wav", "ogg", "mp3", "flac", "lua",
+];
 
 pub(super) type TextureThumbnails =
     BTreeMap<String, (std::sync::Weak<rot_assets::Texture>, egui::TextureHandle)>;

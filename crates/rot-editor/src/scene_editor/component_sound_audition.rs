@@ -200,6 +200,11 @@ impl ComponentWorkspace {
             Text::SoundSampleRate.plain(),
             clip.sample_rate
         ));
+        ui.label(format!(
+            "{} · {}",
+            Text::SoundChannels.plain(),
+            clip.channels
+        ));
         self.sound_audition.controls(
             ui,
             Preview::Asset,

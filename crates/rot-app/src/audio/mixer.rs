@@ -452,6 +452,7 @@ mod tests {
 
     fn clip() -> AudioClip {
         AudioClip {
+            channels: 2,
             sample_rate: 8_000,
             frames: (0..8_000)
                 .map(|frame| [((frame as f32 * 0.172).sin() * 0.1); 2])

@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **477**. Packages with no discovered readable license text: **72**.
+External locked package versions: **487**. Packages with no discovered readable license text: **72**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -200,6 +200,7 @@ External locked package versions: **477**. Packages with no discovered readable 
 | khronos_api | 3.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/brendanzab/gl-rs/](https://github.com/brendanzab/gl-rs/) |
 | kira | 0.12.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/tesselode/kira](https://github.com/tesselode/kira) |
 | kurbo | 0.13.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/linebender/kurbo](https://github.com/linebender/kurbo) |
+| lazy_static | 1.5.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang-nursery/lazy-static.rs](https://github.com/rust-lang-nursery/lazy-static.rs) |
 | libc | 0.2.191 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/libc](https://github.com/rust-lang/libc) |
 | libloading | 0.8.9 | `registry+https://github.com/rust-lang/crates.io-index` | `ISC` | [https://github.com/nagisa/rust_libloading/](https://github.com/nagisa/rust_libloading/) |
 | libm | 0.2.16 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-lang/compiler-builtins](https://github.com/rust-lang/compiler-builtins) |
@@ -326,6 +327,7 @@ External locked package versions: **477**. Packages with no discovered readable 
 | redox_syscall | 0.4.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/syscall](https://gitlab.redox-os.org/redox-os/syscall) |
 | redox_syscall | 0.5.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/syscall](https://gitlab.redox-os.org/redox-os/syscall) |
 | redox_syscall | 0.9.5 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/kernel](https://gitlab.redox-os.org/redox-os/kernel) |
+| regex-lite | 0.1.9 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/regex](https://github.com/rust-lang/regex) |
 | renderdoc-sys | 1.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/ebkalderon/renderdoc-rs](https://github.com/ebkalderon/renderdoc-rs) |
 | rfd | 0.18.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/PolyMeilex/rfd](https://github.com/PolyMeilex/rfd) |
 | robust | 1.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/georust/robust](https://github.com/georust/robust) |
@@ -369,6 +371,14 @@ External locked package versions: **477**. Packages with no discovered readable 
 | spirv | 0.4.0+sdk-1.4.341.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/gfx-rs/rspirv](https://github.com/gfx-rs/rspirv) |
 | stable_deref_trait | 1.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/storyyeller/stable_deref_trait](https://github.com/storyyeller/stable_deref_trait) |
 | static_assertions | 1.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/nvzqz/static-assertions-rs](https://github.com/nvzqz/static-assertions-rs) |
+| symphonia | 0.6.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-bundle-flac | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-bundle-mp3 | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-codec-vorbis | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-common | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-core | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-format-ogg | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
+| symphonia-metadata | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
 | syn | 2.0.119 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/syn](https://github.com/dtolnay/syn) |
 | syn | 3.0.9 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/syn](https://github.com/dtolnay/syn) |
 | tar | 0.4.46 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/composefs/tar-rs](https://github.com/composefs/tar-rs) |

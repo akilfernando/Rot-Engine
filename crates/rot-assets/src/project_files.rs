@@ -121,7 +121,7 @@ impl AssetStore {
             Some(Importer::Asset(kind)) => Ok(kind.source_limit()),
             Some(Importer::Model) => Ok(super::MAX_GLB_SOURCE_BYTES),
             None => Err(error(
-                "Rot imports OBJ, PNG, WAV, GLB, glTF, prefab, and material files.",
+                "Rot imports OBJ, PNG, WAV, OGG, MP3, FLAC, GLB, glTF, prefab, and material files.",
             )),
         }
     }

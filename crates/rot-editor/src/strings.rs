@@ -1828,6 +1828,7 @@ editor_text! {
 
     // Behavior Ui
     SoundDuration => "Duration",
+    SoundChannels => "Channels",
     SoundSampleRate => "Sample Rate",
     SoundPreview => "Preview Sound",
     SoundPreviewAtGain => "Preview at Gain",

@@ -579,7 +579,14 @@ impl BuildRequest {
                     }
                     ("png", &mut manifest.textures)
                 } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
-                    ("wav", manifest.sounds.as_mut().expect("sound map"))
+                    (
+                        assets.sound_package_extension(id).ok_or_else(|| {
+                            rot_assets::AssetError(format!(
+                                "Sound {id} needs a supported extension."
+                            ))
+                        })?,
+                        manifest.sounds.as_mut().expect("sound map"),
+                    )
                 } else {
                     return Err(rot_assets::AssetError(format!(
                         "Resource {id} has the wrong type."

@@ -871,8 +871,10 @@ impl CreationManifest {
                 if self.meshes.contains_key(id) || self.textures.contains_key(id) {
                     return Err("Sound IDs cannot overlap mesh or texture mappings".into());
                 }
-                if !path.ends_with(".wav") || !paths.insert(path) {
-                    return Err("Application sounds require unique WAV resource paths".into());
+                if rot_assets::sound_extension(path).is_none() || !paths.insert(path) {
+                    return Err(
+                        "Application sounds require unique supported audio resource paths".into(),
+                    );
                 }
             }
         }
@@ -1117,11 +1119,11 @@ impl CreationManifest {
         let mut total_bytes = 0;
         for (id, path) in self.sounds.iter().flatten() {
             let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
-            let clip =
-                rot_assets::decode_wav(&source).map_err(|error| format!("sound {id}: {error}"))?;
+            let clip = rot_assets::decode_sound_source(path, &source)
+                .map_err(|error| format!("sound {id}: {error}"))?;
             total_bytes += clip.payload_bytes();
             if total_bytes > rot_assets::MAX_SOUND_RESOLVED_BYTES {
-                return Err("Application WAV samples exceed 64 MiB".into());
+                return Err("Application samples exceed MAX_SOUND_RESOLVED_BYTES".into());
             }
             sounds.insert(id.clone(), Arc::new(clip));
         }
@@ -1592,6 +1594,19 @@ mod tests {
             manifest.load_sounds(&root).unwrap()["beep"].frames.as_ref(),
             [[0.; 2]]
         );
+        raw["sounds"] = serde_json::json!({"beep": "cue.ogg"});
+        write(&raw);
+        std::fs::write(
+            project.path().join("cue.ogg"),
+            include_bytes!("../../rot-assets/tests/fixtures/audio/tone.ogg"),
+        )
+        .unwrap();
+        let clip = CreationManifest::load(&root)
+            .unwrap()
+            .load_sounds(&root)
+            .unwrap();
+        assert_eq!(clip["beep"].sample_rate, 44_100);
+        assert_eq!(clip["beep"].channels, 1);
         raw["sounds"] = serde_json::Value::Null;
         write(&raw);
         assert!(CreationManifest::load(&root).is_err());
