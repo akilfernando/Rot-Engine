@@ -1253,8 +1253,7 @@ mod tests {
     use rot_scene::input::ActionKind;
     use rot_scene::{Scene, Session};
 
-    #[test]
-    fn platformer_replays_a_jump_onto_the_second_platform() {
+    fn canopy_runtime() -> (rot_app::Runtime<PlayerApp>, usize) {
         use std::{fs, path::Path};
 
         fn copy_assets(source: &Path, target: &Path) {
@@ -1367,6 +1366,69 @@ mod tests {
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
         runtime.reset().unwrap();
 
+        (runtime, route_coins)
+    }
+
+    #[test]
+    fn canopy_camera_looks_in_the_mouse_and_right_stick_direction() {
+        use rot_scene::input::{GamepadAxis, GamepadEvent};
+
+        let (mut runtime, _) = canopy_runtime();
+        for device in ["mouse", "right stick"] {
+            for direction in [1.0_f32, -1.0] {
+                runtime.reset().unwrap();
+                runtime.step().unwrap();
+                let forward = |runtime: &rot_app::Runtime<PlayerApp>| {
+                    runtime.app().content().transform_camera().unwrap().forward
+                };
+                let neutral = forward(&runtime);
+                // Right/up, then left/down. Mouse and normalized stick Y are negative up.
+                let frame = if device == "mouse" {
+                    NativeInputFrame {
+                        motion: [8.0 * f64::from(direction), -8.0 * f64::from(direction)],
+                        ..Default::default()
+                    }
+                } else {
+                    NativeInputFrame {
+                        gamepad: Some(GamepadFrame {
+                            connected: true,
+                            events: vec![
+                                GamepadEvent::Axis(GamepadAxis::RightX, direction),
+                                GamepadEvent::Axis(GamepadAxis::RightY, -direction),
+                            ],
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }
+                };
+                for _ in 0..8 {
+                    runtime.app_mut().action_native_frame(&frame).unwrap();
+                    runtime.step().unwrap();
+                }
+                let look = forward(&runtime);
+                assert!(
+                    (look[0] - neutral[0]) * direction > 0.1,
+                    "{device}: {look:?}"
+                );
+                assert!(
+                    (look[1] - neutral[1]) * direction > 0.1,
+                    "{device}: {look:?}"
+                );
+                if direction > 0.0 {
+                    for _ in 0..40 {
+                        runtime.app_mut().action_native_frame(&frame).unwrap();
+                        runtime.step().unwrap();
+                    }
+                    let sky = forward(&runtime);
+                    assert!(sky[1] > 0.35, "{device} held up: {sky:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn platformer_replays_a_jump_onto_the_second_platform() {
+        let (mut runtime, route_coins) = canopy_runtime();
         use rot_scene::component_audio::SourceAction;
         let startup = runtime.app().audio_batch().unwrap();
         let sources = &startup.commands;

@@ -21,7 +21,7 @@ course, open `level-1.scene.json`.
 | --- | --- |
 | **W A S D**, **arrow keys**, or **left stick** | Move relative to the camera |
 | **Either Shift** | Run |
-| **Mouse movement** or **right stick** | Orbit the camera |
+| **Mouse movement** or **right stick** | Look right to turn right and up to look toward the sky |
 | **Scroll wheel** | Zoom |
 | **Space** or the **lower face button** | Jump |
 | **F4** | Change the first Jump control for this Play session |
