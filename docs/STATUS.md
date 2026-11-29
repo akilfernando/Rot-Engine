@@ -1,6 +1,7 @@
 # Status
 
-Updated 2026-11-27, after a review of the plan against the code at `c67b7d3`.
+Updated 2026-11-29. The plan was reviewed against the code on 2026-11-27;
+four packages have landed since (`R-01`, `R-02`, `U-01`, `U-02`).
 Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -34,29 +35,28 @@ How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
 thirteen are usable, nine are prototypes and nine do not exist yet.
 
-## Checked on 2026-11-27
+## Checked on 2026-11-29
 
-- `python3 scripts/check.py --full`: passed. 695 tests, 22 ignored.
-- `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass in a debug
-  build; the seven in the release command also pass in release.
-- Release benchmarks: 1,000 rigid bodies 0.77 ms a step; 10,000 scripts
-  1.61 ms for logic and 2.02 ms when writing transforms (budget 2 ms);
-  gallery scene 3.32 ms a frame at 1080p.
-- The editor, opened on `gallery.scene.json` and viewed in screenshots.
-- `python3 scripts/mcp_smoke.py` on 2026-11-29: the AI route works end to
-  end, with the viewport in its dock tab.
+- `python3 scripts/check.py --full`: passed. 723 tests, 22 ignored.
+- `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
+- `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
+  viewport in its dock tab.
+- Release benchmarks on a quiet machine: 1,000 rigid bodies 0.77 ms a step;
+  10,000 scripts 1.62 ms for logic and 1.90 ms when writing transforms
+  (budget 2 ms); editor panels 0.49 to 1.35 ms at 5,000 objects.
+- The docked editor and its menus, viewed in screenshots at 1280×800 and
+  960×600.
 
 ## Known problems
 
-- The Help menu, the status bar, the AI indicator and a separate Game view
-  were removed with the old editor on 2026-11-26 (the Game tab shows the
-  same view as Scene until [U-05](briefs/U-05.md)). Every command does
-  something except Script Debugger ([U-06](briefs/U-06.md)); Help and View
-  menus are back (U-02). Docked panels and saved layouts are back (U-01).
+- The editor still lacks a status bar, the AI indicator, a Component menu
+  and a Game view of its own: the Game tab shows the same view as Scene
+  ([U-03](briefs/U-03.md), [U-05](briefs/U-05.md)). The Inspector still has
+  an Apply button ([U-04](briefs/U-04.md)).
+- The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - The creator guide and the Lua reference do not cover Phases 3 and 4, and
   an AI app cannot discover the newer components ([R-03](briefs/R-03.md)).
-- A HUD still holds 32 KiB of label text and 16 KiB of panel metadata, so
-  far fewer than the 1,024 labels it now allows fit in practice.
+- The 10,000-script budget has thin headroom ([R-04](briefs/R-04.md)).
 - No skinned model has been used in a project. Sound works on Linux only.
 - An editor serves one AI adapter at a time.
 
@@ -70,5 +70,7 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 ## Installed on this machine
 
 The **Rot Engine** launcher runs the 2026-11-26 release build, which is
-older than all of Phase 4. Reinstall with `python3 scripts/install_local.py`;
-`--rollback` restores the previous build.
+older than all of Phase 4 and has no docking. Reinstall with
+`python3 scripts/install_local.py`; `--rollback` restores the previous
+build. The debug `rot-mcp` and `rot-editor` under `target/debug/` were built
+from the trunk on 2026-11-29.

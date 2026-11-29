@@ -53,6 +53,12 @@ One line each. Anyone may add. The user or a planning pass orders them.
   a package is about to change it heavily.
 - No gate test loaded an example project before `P4-S1`. Add the Rot Yard
   lift Play Check to the gate the same way.
+- Copied objects live in a buffer per open scene, so Paste does not work
+  after switching scenes (`U-02`).
+- Not tried in a running window: Focus Game Controls during Play, Exit with
+  unsaved changes, and Help, Documentation opening a browser (`U-02`).
+- The old HUD caps label text at 32 KiB and panel metadata at 16 KiB, so the
+  1,024 labels it now allows do not fit. `P4-09a` replaces it.
 
 ## Now
 

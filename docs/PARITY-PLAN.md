@@ -71,7 +71,7 @@ small projects need. **4** parity for the common jobs.
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua | No skinned model has been used in a project yet; blend trees, events, layers, root motion, IK, retargeting, timeline | P4-S1, P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
 | Input | 1 | Keyboard and the left mouse button, as named button and axis actions | Mouse movement, other buttons, scroll, modifier keys, gamepad, cursor lock, rebinding in a game | P4-08a, P4-08b |
-| Game UI | 1 | Up to four anchored panels of text and buttons | Images, bars, free layout, focus and gamepad menus; new-style scripts cannot change HUD text | P4-09a, P4-09c |
+| Game UI | 1 | Anchored panels of text and buttons | Images, bars, free layout, focus and gamepad menus; new-style scripts cannot change HUD text | P4-09a, P4-09c |
 | Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
 | Scenes and game flow | 1 | Several scenes per project, a startup scene, one authored title-to-level change | Loading a scene from a script, pause, time scale, quit, values kept between scenes | P4-10a |
 | Save data | 0 | | Everything | P4-10c |
@@ -292,8 +292,8 @@ engines.
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
 | Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
-| 10,000 script updates per frame | 2 ms | Logic 1.61 ms p50. Transform writing **2.02 ms p50, over**, and measured with raised VM limits (2026-11-27; `R-04`) |
-| 1,000 active rigid bodies | 4 ms per step | 0.77 ms p50, 1.72 ms p95 for the full step (2026-11-27) |
+| 10,000 script updates per frame | 2 ms | Logic 1.62 ms p50. Transform writing 1.90 ms p50 and 2.01 ms p95 on a quiet machine: thin headroom, and the benchmark still sets its own VM limits (2026-11-29; `R-04`) |
+| 1,000 active rigid bodies | 4 ms per step | 0.77 ms p50, 1.84 ms p95 for the full step (2026-11-29) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |
 | 500 game UI elements | 0.5 ms CPU | Not built (`P4-09a`) |
 
