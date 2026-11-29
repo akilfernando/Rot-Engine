@@ -1465,8 +1465,6 @@ impl Observation {
 
         const MAX_ASSET_ENTRIES: usize = 65_536;
         const MAX_SCENE_BYTES: usize = 64 * 1024 * 1024;
-        const MAX_PREFAB_BYTES: usize = 16 * 1024 * 1024;
-        const MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
         let settings = self.settings_value()?;
         let mut scenes: BTreeSet<_> = project
             .scene_rows(active, cancelled)?
@@ -1486,10 +1484,8 @@ impl Observation {
         );
         scenes.remove(active);
 
-        let mut remaining = MAX_TOTAL_BYTES;
-        let mut read = |file: File, limit| -> Result<Vec<u8>, String> {
+        let read = |file: File, limit| -> Result<Vec<u8>, String> {
             let size = stamp(&file)?.bytes;
-            let limit = remaining.min(limit);
             if size > limit as u64 {
                 return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
             }
@@ -1500,7 +1496,6 @@ impl Observation {
             if bytes.len() > limit {
                 return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
             }
-            remaining -= bytes.len();
             Ok(bytes)
         };
         let count_in = |scene: &ComponentScene| {
@@ -1566,7 +1561,9 @@ impl Observation {
                     folders.push(source);
                 } else if kind.is_file() && name.ends_with(".prefab") {
                     let file = self.open_layer_prefab(&source)?;
-                    let bytes = read(file, MAX_PREFAB_BYTES)?;
+                    let limit =
+                        rot_assets::AssetStore::project_source_limit(name).map_err(error)?;
+                    let bytes = read(file, limit)?;
                     let prefab = PrefabSource::read_json(&bytes)
                         .map_err(|failure| format!("{}: {failure}", source.display()))?;
                     count += count_in(prefab.scene());
