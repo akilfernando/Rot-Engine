@@ -83,7 +83,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-04](briefs/U-04.md) | Inspector edits apply immediately; no Apply button | M | open |
+| [U-04](briefs/U-04.md) | Inspector edits apply immediately; no Apply button | M | in progress — Codex Sol, 2026-11-29 |
 | [U-05](briefs/U-05.md) | Game view with aspect and Maximize on Play | M | open |
 | [U-06](briefs/U-06.md) | Console opens source; Script Debugger panel | M | open |
 | [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | open |
@@ -95,7 +95,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-11](briefs/P4-11.md) | Capsule and mesh colliders, friction, bounciness, contact points | M | open |
+| [P4-11](briefs/P4-11.md) | Capsule and mesh colliders, friction, bounciness, contact points | M | in progress — Codex Sol, 2026-11-29 |
 | [P4-12a](briefs/P4-12a.md) | `require`, random, time, `on_destroy`, destroy any object | M | open |
 | [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | open |
 | [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | open |
