@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. The [Canopy music loop](briefs/P4-07b.md) awaits listening. Next is particles.
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. The user heard the Canopy music loop repeat cleanly. Next is particles.
 
 ## What a creator can do today
 
