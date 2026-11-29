@@ -114,6 +114,12 @@ fn component_check_assets(
     let mut ids = dependencies.meshes.clone();
     ids.extend(dependencies.texture_roles.keys().cloned());
     let scripts = scene.script_asset_ids();
+    ids.extend(
+        store
+            .into_iter()
+            .flat_map(super::script_assets::module_ids)
+            .map(str::to_owned),
+    );
     let mut clips = BTreeSet::new();
     let mut sounds = BTreeSet::new();
     for component in scene
@@ -520,8 +526,7 @@ fn component_check_runtime(
     scripts: BTreeMap<String, rot_scene::component_scene::ScriptFile>,
 ) -> Result<RuntimeScene, String> {
     let mut scene = pin.scene().clone();
-    scene
-        .bake_script_assets(scripts)
+    super::script_assets::bake_verified_files(&mut scene, scripts)
         .map_err(|error| error.to_string())?;
     RuntimeScene::from_components(Box::new(scene))
 }

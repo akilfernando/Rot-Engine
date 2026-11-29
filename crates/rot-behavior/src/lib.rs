@@ -49,6 +49,7 @@ mod component_runtime;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch};
 mod component_topology;
 mod lua_component;
+mod lua_modules;
 mod physics;
 mod physics_mesh;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
@@ -208,18 +209,20 @@ impl Diagnostic {
         binding: &BehaviorBinding,
         source: Option<&BehaviorSource>,
     ) -> Self {
-        self.source_id = Some(binding.source_id.clone().into_boxed_str());
-        self.source_hash = source.map(|s| source_hash(&s.text).into_boxed_str());
+        if self.source_id.is_none() {
+            self.source_id = Some(binding.source_id.clone().into_boxed_str());
+            self.source_hash = source.map(|s| source_hash(&s.text).into_boxed_str());
+            let prefix = format!("rot/{}:", binding.source_id);
+            self.line = self.message.find(&prefix).and_then(|start| {
+                self.message[start + prefix.len()..]
+                    .split(':')
+                    .next()?
+                    .parse()
+                    .ok()
+            });
+        }
         self.binding_id = Some(binding_id.into());
         self.object_id = binding.object_id().map(Into::into);
-        let prefix = format!("rot/{}:", binding.source_id);
-        self.line = self.message.find(&prefix).and_then(|start| {
-            self.message[start + prefix.len()..]
-                .split(':')
-                .next()?
-                .parse()
-                .ok()
-        });
         self
     }
 }
@@ -527,7 +530,9 @@ pub struct Engine {
     batch_last_cursor: Rc<Cell<usize>>,
     clips: Clips,
     collision_meshes: CollisionMeshes,
-    component_cache: lua_component::ComponentEngineCache,
+    component_cache: Rc<lua_component::ComponentEngineCache>,
+    project_modules: Rc<RefCell<lua_modules::ProjectModules>>,
+    closing_play: Rc<Cell<bool>>,
 }
 #[derive(Debug)]
 struct ResolvedAnimation {
@@ -657,7 +662,9 @@ impl Engine {
             batch_state,
             batch_active,
             batch_last_cursor,
-            component_cache,
+            component_cache: Rc::new(component_cache),
+            project_modules: Rc::default(),
+            closing_play: Rc::default(),
         };
         engine.install_hook(false)?;
         Ok(engine)
@@ -716,10 +723,12 @@ impl Engine {
         if armed {
             triggers = triggers.every_line().on_calls().on_returns();
         }
+        let closing_play = self.closing_play.clone();
         self.lua
             .set_global_hook(triggers, move |lua, event| {
-                if c.load(Ordering::Relaxed)
+                if (c.load(Ordering::Relaxed) && !closing_play.get())
                     || (armed_flag.get()
+                        && !closing_play.get()
                         && debugger
                             .borrow()
                             .as_ref()
@@ -749,7 +758,7 @@ impl Engine {
                         ));
                     }
                 }
-                if armed_flag.get() {
+                if armed_flag.get() && !closing_play.get() {
                     if let Some(session) = debugger.borrow_mut().as_mut() {
                         if let Err(error) = session.hook(lua, event) {
                             if session.cancelled() {
@@ -816,12 +825,13 @@ impl Engine {
         self.binding_count.set(0);
         self.tick_count.set(0);
         self.failure.set(None);
-        if self.cancel.load(Ordering::SeqCst)
-            || self
-                .debugger
-                .borrow()
-                .as_ref()
-                .is_some_and(debug::DebugSession::cancelled)
+        if !self.closing_play.get()
+            && (self.cancel.load(Ordering::SeqCst)
+                || self
+                    .debugger
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(debug::DebugSession::cancelled))
         {
             return Err(Diagnostic::plain(
                 DiagnosticCode::Cancelled,
@@ -832,6 +842,9 @@ impl Engine {
         Ok(())
     }
     fn check_cancelled(&self) -> Result<(), Diagnostic> {
+        if self.closing_play.get() {
+            return Ok(());
+        }
         if self.cancel.load(Ordering::SeqCst)
             || self
                 .debugger
@@ -855,15 +868,37 @@ impl Engine {
                 _ => false,
             }
         }
-        Diagnostic::plain(
+        let message = error.to_string();
+        let mut diagnostic = Diagnostic::plain(
             self.failure.get().unwrap_or(if memory(&error) {
                 DiagnosticCode::MemoryLimit
             } else {
                 fallback
             }),
             phase,
-            &error.to_string(),
-        )
+            &message,
+        );
+        for line in message.lines() {
+            if let Some(start) = line.find("Assets/") {
+                if let Some((path, suffix)) = line[start..].split_once(".lua:") {
+                    let path = format!("{path}.lua");
+                    if let Some(number) =
+                        suffix.split(':').next().and_then(|line| line.parse().ok())
+                    {
+                        if let Some(file) = self.project_modules.borrow().files.get(&path) {
+                            diagnostic.source_id = Some(path.into_boxed_str());
+                            diagnostic.source_hash = Some(source_hash(&file.text).into_boxed_str());
+                            diagnostic.line = Some(number);
+                            break;
+                        }
+                    }
+                }
+            }
+            if line.contains("rot/") && !line.contains("runtime error:") {
+                break;
+            }
+        }
+        diagnostic
     }
     /// Check a single source with the sandbox's text compiler without running it.
     pub fn check_source(&mut self, id: &str, source: &BehaviorSource) -> Result<(), Diagnostic> {
@@ -1512,6 +1547,21 @@ impl Engine {
         self.evaluate_with_module_probe(main, input, properties, snapshot, dt, host_input, None)
     }
 
+    fn install_component_require(
+        &self,
+        environment: &Table,
+        source_id: &str,
+    ) -> Result<(), Diagnostic> {
+        lua_modules::install_require(
+            &self.lua,
+            environment,
+            source_id,
+            &self.project_modules,
+            &self.component_cache,
+        )
+        .map_err(|error| self.error(error, Phase::Module, DiagnosticCode::Runtime))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn evaluate_with_module_probe(
         &self,
@@ -1523,18 +1573,20 @@ impl Engine {
         host_input: HostInput<'_>,
         probe: Option<lua_component::ModuleProbe<'_>>,
     ) -> Result<BindingOutput, Diagnostic> {
+        let file_source = probe.as_ref().map(|probe| probe.source_id);
         if let Some(probe) = probe {
             let environment = self
                 .component_cache
                 .new_environment(&self.lua)
                 .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
+            self.install_component_require(&environment, probe.source_id)?;
             main.set_environment(environment)
                 .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
             self.debug_phase(Phase::Module);
             let module: Table = main
                 .call(())
                 .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
-            if let Some(module) = self.component_module(
+            if let Some(mut module) = self.component_module(
                 &module,
                 probe.slot_index,
                 host_input.binding_id,
@@ -1542,7 +1594,11 @@ impl Engine {
                 probe.kinematic,
             )? {
                 let original = input.expect("Object input");
-                let transform = module.start(self, original)?;
+                let transform = if probe.active {
+                    module.lifecycle(self, original, lua_component::Lifecycle::Enable)?
+                } else {
+                    None
+                };
                 if probe.kinematic {
                     if let Some(output) = &transform {
                         host_input
@@ -1564,6 +1620,12 @@ impl Engine {
                     state: StateFields::new(),
                 });
             }
+            if !probe.active {
+                return Ok(BindingOutput {
+                    transform: None,
+                    state: StateFields::new(),
+                });
+            }
         }
         // Scope expires host callbacks and drops their Rust captures synchronously,
         // even if authored Lua leaves unreachable cycles awaiting a later VM GC.
@@ -1572,6 +1634,9 @@ impl Engine {
                 Ok((|| -> Result<BindingOutput, Diagnostic> {
                     let (environment, host) = environment(&self.lua, scope, snapshot, host_input)
                         .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
+                    if let Some(source_id) = file_source {
+                        self.install_component_require(&environment, source_id)?;
+                    }
                     if host_input.api_version == KINEMATIC_HOST_API_VERSION {
                         install_kinematic(scope, &host, host_input, properties)
                             .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;

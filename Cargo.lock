@@ -3320,6 +3320,7 @@ dependencies = [
 name = "rot-behavior"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.3",
  "glam 0.30.10",
  "mlua",
  "rapier3d-f64",

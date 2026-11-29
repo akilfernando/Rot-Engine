@@ -59,13 +59,16 @@ pub(super) fn legacy_file_source(id: &str, source: &BehaviorSource) -> bool {
 }
 
 pub(super) struct ModuleProbe<'a> {
+    pub(super) source_id: &'a str,
     pub(super) target: &'a mut Option<Module>,
     pub(super) slot_index: usize,
     pub(super) kinematic: bool,
+    pub(super) active: bool,
 }
 
 pub(super) struct ComponentEngineCache {
     math_ro: Table,
+    random_seed: Function,
     table_ro: Table,
     string_ro: Table,
     coroutine_ro: Table,
@@ -229,8 +232,25 @@ impl ComponentEngineCache {
         let orig_math: Table = globals.raw_get("math")?;
         let math_tpl = lua.create_table()?;
         for name in [
-            "min", "max", "abs", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "floor",
-            "ceil", "fmod", "deg", "rad", "exp", "log",
+            "min",
+            "max",
+            "abs",
+            "sqrt",
+            "sin",
+            "cos",
+            "tan",
+            "asin",
+            "acos",
+            "atan",
+            "floor",
+            "ceil",
+            "fmod",
+            "deg",
+            "rad",
+            "exp",
+            "log",
+            "random",
+            "randomseed",
         ] {
             math_tpl.raw_set(name, orig_math.raw_get::<Function>(name)?)?;
         }
@@ -238,6 +258,7 @@ impl ComponentEngineCache {
             math_tpl.raw_set(constant, orig_math.raw_get::<f64>(constant)?)?;
         }
         let math_ro = read_only_table(lua, &math_tpl)?;
+        let random_seed = orig_math.raw_get::<Function>("randomseed")?;
 
         let orig_table: Table = globals.raw_get("table")?;
         let table_tpl = lua.create_table()?;
@@ -337,6 +358,7 @@ impl ComponentEngineCache {
 
         Ok(Self {
             math_ro,
+            random_seed,
             table_ro,
             string_ro,
             coroutine_ro,
@@ -367,6 +389,10 @@ impl ComponentEngineCache {
             batch_runner,
             transform_scratch: TransformScratch::new(lua)?,
         })
+    }
+
+    pub(super) fn seed_random(&self) -> mlua::Result<()> {
+        self.random_seed.call((0_i64, 0_i64))
     }
 
     pub(super) fn new_environment(&self, lua: &Lua) -> mlua::Result<Table> {
@@ -456,6 +482,57 @@ fn build_host_table(
                 })
                 .transpose()
         })?,
+    )?;
+    host.raw_set(
+        "find_all",
+        lua.create_function(|lua, name: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let name = name.to_str()?;
+            let matches = snapshot
+                .lookup
+                .scene
+                .objects
+                .iter()
+                .filter(|object| object.name == name.as_ref());
+            let list = lua.create_table()?;
+            for (index, object) in matches.enumerate() {
+                let handle = lua.create_userdata(ObjectHandle {
+                    session: Rc::downgrade(&snapshot.lookup.session),
+                    id: object.id.clone(),
+                })?;
+                list.raw_set(index + 1, handle)?;
+            }
+            Ok(list)
+        })?,
+    )?;
+    let math: Table = lua.globals().raw_get("math")?;
+    let random_seed: Function = math.raw_get("randomseed")?;
+    host.raw_set(
+        "randomize",
+        lua.create_function(move |_, ()| {
+            let mut bytes = [0u8; 16];
+            getrandom::fill(&mut bytes).map_err(mlua::Error::external)?;
+            let (first, second) = bytes.split_at(8);
+            random_seed.call::<()>((
+                i64::from_ne_bytes(first.try_into().unwrap()),
+                i64::from_ne_bytes(second.try_into().unwrap()),
+            ))
+        })?,
+    )?;
+    host.raw_set(
+        "time",
+        lua.create_function(|lua, ()| {
+            let snapshot = current_callback(lua)?;
+            Ok(snapshot.fixed_frame as f64 * snapshot.fixed_dt)
+        })?,
+    )?;
+    host.raw_set(
+        "frame",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.fixed_frame))?,
+    )?;
+    host.raw_set(
+        "dt",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.fixed_dt))?,
     )?;
     host.raw_set("spawn", lua.create_function(spawn_object)?)?;
     host.raw_set("destroy", lua.create_function(destroy_object)?)?;
@@ -687,6 +764,10 @@ fn build_host_table(
 #[derive(Debug)]
 pub(super) struct Module {
     start: Option<Function>,
+    on_enable: Option<Function>,
+    on_disable: Option<Function>,
+    on_destroy: Option<Function>,
+    pub(super) started: bool,
     update: Option<Function>,
     on_collision_enter: Option<Function>,
     on_collision_exit: Option<Function>,
@@ -740,7 +821,12 @@ impl BatchState {
         instances: &[Option<Module>],
         slots: &[super::component_runtime::ComponentScriptSlot],
     ) -> mlua::Result<Option<Self>> {
-        if instances.is_empty() || instances.iter().any(Option::is_none) {
+        if instances.is_empty()
+            || instances
+                .iter()
+                .zip(slots)
+                .any(|(module, slot)| slot.active && module.is_none())
+        {
             return Ok(None);
         }
         if slots
@@ -755,7 +841,7 @@ impl BatchState {
             let Some(module) = opt.as_ref() else {
                 continue;
             };
-            if module.update.is_some() {
+            if slots[slot_idx].active && module.update.is_some() {
                 if !seen_owners.insert(slots[slot_idx].owner_index) {
                     return Ok(None);
                 }
@@ -977,6 +1063,7 @@ impl BatchState {
 pub(super) struct Modules {
     owner: Rc<Cell<u64>>,
     pub(super) tick: u64,
+    pub(super) stopped: bool,
     pub(super) max_attempt: u64,
     pub(super) instances: Vec<Option<Module>>,
     pub(super) host_per_slot: Rc<Vec<Option<Table>>>,
@@ -1003,6 +1090,7 @@ impl Modules {
             Rc::new(RefCell::new(Self {
                 owner: engine.binding_count.clone(),
                 tick: 0,
+                stopped: false,
                 max_attempt: 0,
                 instances,
                 host_per_slot,
@@ -1015,7 +1103,7 @@ impl Modules {
     }
 
     pub(super) fn validate(&self, engine: &Engine, tick: u64) -> Result<(), Diagnostic> {
-        if !Rc::ptr_eq(&self.owner, &engine.binding_count) || self.tick != tick {
+        if !Rc::ptr_eq(&self.owner, &engine.binding_count) || self.tick != tick || self.stopped {
             return Err(Diagnostic::plain(
                 DiagnosticCode::StaleCommit,
                 Phase::Setup,
@@ -1910,6 +1998,7 @@ pub(super) struct CallbackSnapshot {
     animator_states: Arc<Vec<RuntimeAnimatorState>>,
     physics: Option<Rc<RefCell<PhysicsState>>>,
     fixed_dt: f64,
+    fixed_frame: u64,
     physics_queries: Cell<u32>,
     queries: Rc<QueryInvocation>,
     audio: Option<CueContext>,
@@ -2021,6 +2110,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) animator_states: Arc<Vec<RuntimeAnimatorState>>,
     pub(super) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(super) fixed_dt: f64,
+    pub(super) fixed_frame: u64,
     pub(super) queries: &'a Rc<QueryInvocation>,
     pub(super) audio: Option<CueContext>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
@@ -2043,6 +2133,7 @@ impl CurrentCallback {
             animator_states: ctx.animator_states,
             physics: ctx.physics,
             fixed_dt: ctx.fixed_dt,
+            fixed_frame: ctx.fixed_frame,
             physics_queries: Cell::new(0),
             queries: Rc::clone(ctx.queries),
             audio: ctx.audio,
@@ -2158,6 +2249,37 @@ impl CurrentCallback {
             || !writes.character_moves.is_empty()
             || !writes.animator_writes.is_empty();
         has_other.then_some(writes)
+    }
+
+    pub(super) fn pending_lifecycle(
+        &self,
+        hierarchy: &rot_scene::component_scene::ObjectHierarchy,
+        indices: &HashMap<String, usize>,
+        force: bool,
+    ) -> Option<(Vec<bool>, Vec<bool>)> {
+        let snapshot = self.snapshot();
+        if !force && !snapshot.topology_dirty.get() && !snapshot.writes_dirty.get() {
+            return None;
+        }
+        let topology = snapshot.topology.borrow();
+        let writes = snapshot.writes.borrow();
+        if !force && !topology.has_destroyed() && writes.object_enabled.is_empty() {
+            return None;
+        }
+        let scene = &snapshot.lookup.scene;
+        let removed = topology.removed_indices(scene, hierarchy, indices);
+        let mut enabled = hierarchy.effectively_enabled.clone();
+        if !writes.object_enabled.is_empty() {
+            for &index in &hierarchy.order {
+                enabled[index] = writes
+                    .object_enabled
+                    .get(&index)
+                    .copied()
+                    .unwrap_or(scene.objects[index].enabled)
+                    && hierarchy.parents[index].is_none_or(|parent| enabled[parent]);
+            }
+        }
+        Some((enabled, removed))
     }
 
     pub(super) fn take_topology(&self) -> TopologyEdits {
@@ -3772,7 +3894,7 @@ fn spawn_object(
     let session = &snapshot.lookup.session;
     let index = template
         .index_in(&snapshot)
-        .filter(|&index| index < session.authored_count())
+        .and_then(|_| session.template_index(&template.id))
         .ok_or_else(|| {
             mlua::Error::runtime(
                 "spawn requires an authored template from the current Play session",
@@ -3814,13 +3936,11 @@ fn destroy_object(lua: &Lua, object: AnyUserData) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let object = object.borrow::<ObjectHandle>()?;
     let mut topology = snapshot.topology.borrow_mut();
-    let spawned = object
-        .index_in(&snapshot)
-        .is_some_and(|index| index >= snapshot.lookup.session.authored_count());
+    let live = object.index_in(&snapshot).is_some();
     let pending = snapshot.owns(&object.session) && topology.is_pending(&object.id);
-    if !spawned && !pending {
+    if !live && !pending {
         return Err(mlua::Error::runtime(
-            "destroy requires a live or pending runtime-spawned object",
+            "destroy requires a live or pending object from the current Play session",
         ));
     }
     snapshot.topology_dirty.set(true);
@@ -3858,12 +3978,18 @@ impl Engine {
                 return Ok(None);
             }
             let start: Option<Function> = module.raw_get("on_start")?;
+            let on_enable: Option<Function> = module.raw_get("on_enable")?;
+            let on_disable: Option<Function> = module.raw_get("on_disable")?;
+            let on_destroy: Option<Function> = module.raw_get("on_destroy")?;
             let update: Option<Function> = module.raw_get("on_update")?;
             let on_collision_enter: Option<Function> = module.raw_get("on_collision_enter")?;
             let on_collision_exit: Option<Function> = module.raw_get("on_collision_exit")?;
             let on_trigger_enter: Option<Function> = module.raw_get("on_trigger_enter")?;
             let on_trigger_exit: Option<Function> = module.raw_get("on_trigger_exit")?;
             if start.is_none()
+                && on_enable.is_none()
+                && on_disable.is_none()
+                && on_destroy.is_none()
                 && update.is_none()
                 && on_collision_enter.is_none()
                 && on_collision_exit.is_none()
@@ -3881,6 +4007,10 @@ impl Engine {
             let _ = (binding_id, slot_index);
             Ok(Some(Module {
                 start,
+                on_enable,
+                on_disable,
+                on_destroy,
+                started: false,
                 update,
                 on_collision_enter,
                 on_collision_exit,
@@ -3906,12 +4036,13 @@ impl Engine {
     ) -> Result<Module, Diagnostic> {
         self.binding_count.set(0);
         let main = self.compile_lua(id, text)?;
-        main.set_environment(
-            self.component_cache
-                .new_environment(&self.lua)
-                .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?,
-        )
-        .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
+        let environment = self
+            .component_cache
+            .new_environment(&self.lua)
+            .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
+        self.install_component_require(&environment, id)?;
+        main.set_environment(environment)
+            .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
         let result = main
             .call::<Table>(())
             .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))
@@ -3930,22 +4061,57 @@ impl Engine {
             Diagnostic::plain(
                 DiagnosticCode::InvalidOutput,
                 Phase::Module,
-                "A live Lua component must define on_start, on_update, or a physics event callback",
+                "A live Lua component must define a lifecycle, update, or physics event callback",
             )
         })
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Lifecycle {
+    Enable,
+    Disable,
+    Destroy,
+}
+
 impl Module {
-    pub(super) fn start(
-        &self,
+    pub(super) fn handles_lifecycle(&self, event: Lifecycle) -> bool {
+        match event {
+            Lifecycle::Enable => {
+                self.on_enable.is_some() || (!self.started && self.start.is_some())
+            }
+            Lifecycle::Disable => self.on_disable.is_some(),
+            Lifecycle::Destroy => self.on_destroy.is_some(),
+        }
+    }
+
+    pub(super) fn lifecycle(
+        &mut self,
         engine: &Engine,
         transform: &Transform,
+        event: Lifecycle,
     ) -> Result<Option<Transform>, Diagnostic> {
-        self.start
-            .as_ref()
+        let handler = match event {
+            Lifecycle::Enable => self.on_enable.as_ref(),
+            Lifecycle::Disable => self.on_disable.as_ref(),
+            Lifecycle::Destroy => self.on_destroy.as_ref(),
+        };
+        let mut output = handler
             .map(|callback| self.invoke_alloc(engine, callback, transform, Phase::Initialize, None))
-            .transpose()
+            .transpose()?;
+        if matches!(event, Lifecycle::Enable) && !self.started {
+            self.started = true;
+            if let Some(callback) = &self.start {
+                output = Some(self.invoke_alloc(
+                    engine,
+                    callback,
+                    output.as_ref().unwrap_or(transform),
+                    Phase::Initialize,
+                    None,
+                )?);
+            }
+        }
+        Ok(output)
     }
 
     pub(super) fn invoke_contact_event(

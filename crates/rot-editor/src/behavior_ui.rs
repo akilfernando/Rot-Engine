@@ -2177,6 +2177,7 @@ pub(super) struct RuntimeUi {
     pub diagnostic: Option<rot_behavior::Diagnostic>,
     pub captured: Option<Arc<rot_scene::Authoring>>,
     shutdown: bool,
+    stop_logs: Vec<rot_behavior::ScriptLog>,
     reset_key: Option<RunKey>,
     reset_ack: Option<RunKey>,
     reset_frame: Option<Frame>,
@@ -2992,7 +2993,10 @@ impl RuntimeUi {
                             self.status = format!("Advanced to tick {}.", run.tick)
                         }
                         VmEvent::State {
-                            state, last_good, ..
+                            state,
+                            last_good,
+                            stop_output,
+                            ..
                         } => match state {
                             State::Playing => {
                                 self.playing = true;
@@ -3026,6 +3030,10 @@ impl RuntimeUi {
                                         .as_deref()
                                         .unwrap_or("none")
                                 );
+                                if let Some((logs, error)) = stop_output {
+                                    self.stop_logs.extend(logs);
+                                    self.diagnostic = error;
+                                }
                             }
                         },
                         VmEvent::Error {
@@ -3126,6 +3134,9 @@ impl RuntimeUi {
                 self.accept_frame(frame);
             }
         }
+    }
+    pub(super) fn take_stop_logs(&mut self) -> Vec<rot_behavior::ScriptLog> {
+        std::mem::take(&mut self.stop_logs)
     }
     pub fn stop(&mut self, generation: u64, revision: u64) {
         self.supersede_hud_activation("Runtime Stop superseded HUD activation");

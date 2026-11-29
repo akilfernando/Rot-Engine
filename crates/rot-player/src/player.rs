@@ -560,7 +560,11 @@ impl PlayerApp {
 }
 
 fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
-    for entry in runtime.script_logs() {
+    emit_script_entries(runtime.script_logs(), to_stderr);
+}
+
+fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool) {
+    for entry in entries {
         if to_stderr || entry.level == rot_behavior::ScriptLogLevel::Warning {
             eprintln!("[Script][{}] {}", entry.object_id, entry.message);
         } else {
@@ -584,12 +588,31 @@ pub fn step_with_input(
     runtime.step()
 }
 
+impl PlayerApp {
+    fn finish_play(&self) {
+        if let Some((engine, runtime)) = self.engine.as_ref().zip(self.runtime.as_ref()) {
+            let (entries, error) = engine.stop_components(runtime);
+            emit_script_entries(&entries, self.script_logs_to_stderr);
+            if let Some(error) = error {
+                eprintln!("{error}");
+            }
+        }
+    }
+}
+
+impl Drop for PlayerApp {
+    fn drop(&mut self) {
+        self.finish_play();
+    }
+}
+
 impl Application for PlayerApp {
     fn content(&self) -> &Content {
         &self.content
     }
 
     fn reset(&mut self) -> Result<(), String> {
+        self.finish_play();
         self.host_tick_origin = 0;
         self.scene_switch_pending_presentation = false;
         self.pending_start = None;
@@ -885,6 +908,30 @@ mod tests {
                 (id.to_owned(), file)
             })
             .collect();
+        scene.script_modules = assets
+            .infos()
+            .filter(|info| {
+                info.kind == rot_assets::AssetKind::Script
+                    && info.source.starts_with("Assets/")
+                    && info.source.ends_with(".lua")
+            })
+            .map(|info| {
+                let (_, text) = assets.verify_script(&info.id).unwrap();
+                (
+                    info.source.clone(),
+                    ScriptFile {
+                        asset_id: info.id.clone(),
+                        path: info.source.clone(),
+                        text: text.to_string(),
+                    },
+                )
+            })
+            .collect();
+        let route_coins = scene
+            .objects
+            .iter()
+            .filter(|object| object.id.starts_with("coin-"))
+            .count();
         scene.bake_script_assets(sources).unwrap();
 
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
@@ -966,10 +1013,20 @@ mod tests {
             .skin_matrices()
             .is_empty());
         let scene = game.updated_component_scene().unwrap();
-        assert!(scene
+        let remaining_coins = scene
             .objects
             .iter()
-            .any(|object| object.id.starts_with("coin-") && !object.enabled));
+            .filter(|object| object.id.starts_with("coin-"));
+        assert_eq!(route_coins - remaining_coins.clone().count(), 4);
+        assert!(remaining_coins.clone().all(|object| object.enabled));
+        assert_eq!(
+            scene
+                .objects
+                .iter()
+                .filter(|object| object.name == "Bonus Coin" && object.enabled)
+                .count(),
+            1
+        );
         assert!(sounded);
     }
 

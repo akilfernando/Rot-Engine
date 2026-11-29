@@ -711,6 +711,7 @@ impl PrefabSource {
             ambient: None,
             sources,
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

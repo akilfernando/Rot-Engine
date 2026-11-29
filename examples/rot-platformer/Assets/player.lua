@@ -8,6 +8,10 @@ local vertical_speed = 0
 local respawn_pending = false
 
 return {
+    on_trigger_enter = function(transform, properties, other, host)
+        host.emit("player_trigger", other)
+    end,
+
     on_start = function(transform, properties, host)
         controller = assert(host.self:component("CharacterController"))
         rig = assert(host.find("Runner Rig"))

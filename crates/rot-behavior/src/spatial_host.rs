@@ -207,8 +207,16 @@ impl Engine {
             controller,
             calls: Cell::new(0),
             observations: RefCell::new(Vec::new()),
-            cancel: self.cancel.clone(),
-            debugger: self.debugger.clone(),
+            cancel: if self.closing_play.get() {
+                Arc::default()
+            } else {
+                self.cancel.clone()
+            },
+            debugger: if self.closing_play.get() {
+                Rc::default()
+            } else {
+                self.debugger.clone()
+            },
             failure: self.failure.clone(),
             snapshot_tick,
             scene_revision,

@@ -41,5 +41,12 @@ Start with **Cube** in a **Basic 3D** project.
 Use **File → Save** to keep the component and its properties in the
 scene. Keep the Lua file in the project with the scene.
 
+Put reusable helpers in files such as `Assets/Scripts/util.lua` and return
+the functions you want to share in a table. In attached scripts, use
+`local util = require("Scripts/util")`. Save the helper during Play to
+reload its callers. Use `on_enable`, `on_disable`, and `on_destroy` for
+object lifecycle work, and `host.destroy(object)` to remove an object during
+the current run.
+
 See the [Lua API](../LUA-API.md) for callbacks, input, physics, audio
 and animation. Next, [add physics](physics.md).

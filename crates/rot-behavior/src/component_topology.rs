@@ -15,7 +15,7 @@ const MAX_RUNTIME_ROWS: usize = 100_000;
 #[derive(Debug)]
 pub(super) struct ObjectSession {
     authored: RefCell<Arc<ComponentScene>>,
-    authored_count: usize,
+    authored_indices: HashMap<String, usize>,
     hierarchy: Arc<ObjectHierarchy>,
     next_id: Cell<u64>,
     children: OnceCell<Vec<Vec<usize>>>,
@@ -24,10 +24,15 @@ pub(super) struct ObjectSession {
 
 impl ObjectSession {
     pub(super) fn new(authored: Arc<ComponentScene>, hierarchy: Arc<ObjectHierarchy>) -> Self {
-        let authored_count = authored.objects.len();
+        let authored_indices = authored
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(index, object)| (object.id.clone(), index))
+            .collect();
         Self {
             authored: RefCell::new(authored),
-            authored_count,
+            authored_indices,
             hierarchy,
             next_id: Cell::new(1),
             children: OnceCell::new(),
@@ -35,13 +40,18 @@ impl ObjectSession {
         }
     }
 
-    pub(super) fn set_authored(&self, scene: Arc<ComponentScene>) {
-        debug_assert!(scene.objects.len() >= self.authored_count);
-        *self.authored.borrow_mut() = scene;
+    pub(super) fn update_templates(&self, scene: &ComponentScene) {
+        let mut authored = self.authored.borrow_mut();
+        let authored = Arc::make_mut(&mut authored);
+        for object in &scene.objects {
+            if let Some(&index) = self.authored_indices.get(&object.id) {
+                authored.objects[index].clone_from(object);
+            }
+        }
     }
 
-    pub(super) fn authored_count(&self) -> usize {
-        self.authored_count
+    pub(super) fn template_index(&self, id: &str) -> Option<usize> {
+        self.authored_indices.get(id).copied()
     }
 
     fn reserve_ids(&self) -> &HashSet<String> {
@@ -76,7 +86,7 @@ impl ObjectSession {
     ) -> Result<Vec<ObjectNode>, String> {
         let authored = self.authored.borrow();
         let children = self.children.get_or_init(|| {
-            let mut children = vec![Vec::new(); self.authored_count];
+            let mut children = vec![Vec::new(); authored.objects.len()];
             for (index, &parent) in self.hierarchy.parents.iter().enumerate() {
                 if let Some(parent) = parent {
                     children[parent].push(index);
@@ -212,6 +222,10 @@ impl TopologyEdits {
         });
     }
 
+    pub(super) fn has_destroyed(&self) -> bool {
+        !self.destroyed.is_empty()
+    }
+
     pub(super) fn destroy(&mut self, id: &str) {
         self.destroyed.insert(id.to_owned());
     }
@@ -223,31 +237,36 @@ impl TopologyEdits {
         self.attributed = self.spawns.len();
     }
 
+    pub(super) fn removed_indices(
+        &self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        indices: &HashMap<String, usize>,
+    ) -> Vec<bool> {
+        if !self.destroyed.iter().any(|id| indices.contains_key(id)) {
+            return Vec::new();
+        }
+        let mut removed = vec![false; scene.objects.len()];
+        for &index in &hierarchy.order {
+            removed[index] = self.destroyed.contains(&scene.objects[index].id)
+                || hierarchy.parents[index].is_some_and(|parent| removed[parent]);
+        }
+        removed
+    }
+
     pub(super) fn materialize(
         self,
         scene: &ComponentScene,
         hierarchy: &ObjectHierarchy,
         object_indices: &HashMap<String, usize>,
         local: &[Transform],
-        authored_count: usize,
+        session: &ObjectSession,
     ) -> Result<Option<Population>, (String, String)> {
         if self.is_empty() {
             return Ok(None);
         }
-        let mut removed = Vec::new();
-        let mut removed_count = 0;
-        if self
-            .destroyed
-            .iter()
-            .any(|id| object_indices.contains_key(id))
-        {
-            removed.resize(scene.objects.len(), false);
-            for &index in &hierarchy.order {
-                removed[index] = self.destroyed.contains(&scene.objects[index].id)
-                    || hierarchy.parents[index].is_some_and(|parent| removed[parent]);
-                removed_count += usize::from(removed[index]);
-            }
-        }
+        let removed = self.removed_indices(scene, hierarchy, object_indices);
+        let removed_count = removed.iter().filter(|&&removed| removed).count();
         let mut accepted_roots = HashSet::new();
         let mut additions = Vec::new();
         let mut origins = Vec::new();
@@ -255,8 +274,10 @@ impl TopologyEdits {
             .objects
             .iter()
             .enumerate()
-            .skip(authored_count)
-            .filter(|(index, _)| !removed.get(*index).copied().unwrap_or(false))
+            .filter(|(index, object)| {
+                session.template_index(&object.id).is_none()
+                    && !removed.get(*index).copied().unwrap_or(false)
+            })
             .map(|(_, object)| 1 + object.components.len())
             .sum::<usize>();
         for Spawn { objects, binding } in self.spawns {
@@ -304,10 +325,69 @@ impl TopologyEdits {
         });
         kept.extend(additions.iter().map(|object| object.transform.clone()));
         scene.objects.extend(additions);
+        if removed_count > 0 {
+            sever_destroyed_references(&mut scene);
+        }
         Ok(Some(Population {
             scene,
             local: kept,
             origins,
         }))
+    }
+}
+
+fn sever_destroyed_references(scene: &mut ComponentScene) {
+    let live: HashSet<_> = scene
+        .objects
+        .iter()
+        .map(|object| object.id.clone())
+        .collect();
+    // Prefab links are editing metadata. Unpack a link when any of its parts is removed.
+    scene.prefabs.retain(|_, instance| {
+        instance
+            .parts
+            .values()
+            .all(|part| live.contains(&part.object))
+    });
+    let mut gameplay_camera_present = scene.gameplay_camera.is_none();
+    for object in &mut scene.objects {
+        object.components.retain_mut(|component| {
+            match &mut component.kind {
+                Component::Camera { view } => {
+                    if view.followed_target().is_some_and(|id| !live.contains(id)) {
+                        return false;
+                    }
+                    gameplay_camera_present |= scene.gameplay_camera.as_deref() == Some(component.id.as_str());
+                }
+                Component::Joint { connected_body, .. } => {
+                    if connected_body.as_ref().is_some_and(|id| !live.contains(id)) {
+                        return false;
+                    }
+                }
+                Component::Skin { joints, .. } => {
+                    if joints.iter().any(|joint| !live.contains(joint)) {
+                        return false;
+                    }
+                }
+                Component::Animator { binding, .. } => {
+                    binding.targets.retain(|_, target| live.contains(target));
+                    if binding.targets.is_empty() {
+                        return false;
+                    }
+                }
+                Component::Script { binding, .. } => {
+                    binding.properties.retain(|_, value| !matches!(value, PropertyValue::SensorRef(id) if !live.contains(id)));
+                }
+                Component::MeshRenderer { .. }
+                | Component::Light { .. }
+                | Component::Collider { .. }
+                | Component::RigidBody { .. }
+                | Component::CharacterController { .. } => {}
+            }
+            true
+        });
+    }
+    if !gameplay_camera_present {
+        scene.gameplay_camera = None;
     }
 }
