@@ -358,6 +358,11 @@ mod tests {
             .collect();
         assert_eq!(cameras.len(), 2);
         assert_ne!(cameras[0].1.id, cameras[1].1.id);
+        let hierarchy = placed.validate().unwrap();
+        assert_eq!(
+            placed.camera_selection(&hierarchy).unwrap().component.id,
+            cameras[0].1.id
+        );
         let expected = json!({"type":"transform_orthographic", "vertical_size":8.0,
             "aspect_ratio":1.5, "clip":{"near":0.5, "far":25.0}});
         for (object, _, view) in cameras {
