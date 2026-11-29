@@ -21,6 +21,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 - **Try the editor by hand** using the six tasks in
   [U-EXIT](briefs/U-EXIT.md). The separate sample playthrough comes at
   [P4-EXIT](briefs/P4-EXIT.md). About 20 minutes each.
+- **Listen in Canopy Crossing.** Preview an Audio Source in the Inspector, then play the level and listen for footsteps, jumps, wind and the goal hum.
 - **Try a physical controller in Canopy Crossing.** Linux saw the GameSir Cyclone 2 USB interfaces, but exposed no usable gamepad. Confirm movement, orbit, jump and F4 rebinding.
 - **Veto window.** The 2026-11-27 review reordered work inside Phase 4 and
   chose designs listed under "Agent choices" in the
@@ -88,7 +89,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | in progress — Codex, 2026-11-29 |
+| [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | review — `57087116`, human listening pending |
 | [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
 | [P4-09c](briefs/P4-09c.md) | Game UI buttons, focus, gamepad menus | M | open |
 | [P4-10a](briefs/P4-10a.md) | Load scenes, pause, time scale, quit | M | open |

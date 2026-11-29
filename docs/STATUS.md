@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Next is spatial audio. Its implementation and output tests can run unattended. A person must hear Preview and Play to close it. See the [backlog](BACKLOG.md).
+The [editor walkthrough](briefs/U-EXIT.md) and [audio listening check](briefs/P4-07a.md) await the user. The next independent Play package is game UI buttons and focus. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -34,7 +34,7 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Lua can blend between cameras and update Canvas text, images and bars. Canopy Crossing shows coins, hearts and the finish banner.
+Lua can blend cameras, update Canvas text and images, and play spatial sounds. Canopy Crossing has footsteps, jumps, wind and a goal hum.
 The toolbar opens Play, layouts and AI Connection. Console links Lua errors
 to source. The debugger and AI apps share breakpoints, frames and stepping.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
@@ -46,12 +46,13 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 810 Rust tests and 28 Python runner tests. The
+- The full gate passed 814 Rust tests and 28 Python runner tests. The
   default run skipped 24 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- A real Codex client added and saved Canvas text. A relocated build rendered
-  a UI-only texture under the legacy HUD. In Canopy, a coin updated the score,
-  a fall removed one heart, and the flag enabled Level Complete.
+- A real Codex client authored a Canvas label and an Audio Source. Native
+  Build preserved a HUD-only texture and a component-only WAV after relocation.
+- Native player recordings confirmed stereo direction, distance, pitch, volume,
+  pause, stop, the 64-voice limit and silent stepping. Inspector Preview produced stereo PCM.
 - A 500-element Canvas with 250 labels and 250 images took 0.069 ms p50 and
   0.076 ms p95 to lay out and paint at 1920×1080 in release.
 - Virtual controllers exercised all 14 buttons and six axes in the Linux player.
@@ -63,7 +64,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.574 ms p50 and transform writes 1.796 ms
+  limits: 10,000 logic scripts 1.558 ms p50 and transform writes 1.772 ms
   p50. The full 1,000-rigid-body step took 0.70 ms p50.
   With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
   frame took 0.156 µs, up from 0.138 µs.
@@ -72,35 +73,33 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
   p50 and 3.70–3.85 ms p95 per full step at steady state over five pinned
   runs. The settling period reached 4.20 ms p95.
-- Inspector Enter and shared Undo were verified with an AI client.
+- Codex built a three-cottage village. Shared Undo worked. Save and Build kept 19 render objects and three imported roofs.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published nine-page guide in a private Firefox profile.
 - The native UI audit covered 46 states at three widths, including 960×1080.
   All eight declared Script types and four reference pickers were exercised.
   AI Connection keeps Inspector and Assets controls accessible at 960 px.
-  Geometry identifies imported models and nodes. Focusing an asset shows its
-  full filename and type. External Tools preserves literal arguments.
+  Assets identifies imported nodes, filenames and types.
   One Add Property menu handles manual Script fields and sound cues.
   Skin and Scene Display show overflow at rest. Wheel and keyboard reached the
   last joint and field at 960×1080 and 1600×1000.
 
 ## Known problems
 
-- Sound works on Linux only.
 - An editor serves one AI adapter at a time.
 
 ## Not verified
 
 - Nothing has been tried by a person since the user's walkthrough of the
   previous editor on 2026-11-19.
-- Windows: the workspace compiles in CI. Nothing has been run there.
+- Windows playback and physical audibility in Inspector Preview and Play remain open.
 - Physical gamepad feel and pointer-to-display latency for gizmos.
 
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`8e56c8f6` on 2026-11-29. The installed editor, player and MCP adapter match
+`57087116` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
