@@ -95,7 +95,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | open |
+| [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | in progress — Codex, 2026-11-29 |
 | [P4-08b](briefs/P4-08b.md) | Gamepad and runtime rebinding | M | open |
 | [P4-09b](briefs/P4-09b.md) | Camera priority, switching and blending | S | open |
 | [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | open |
