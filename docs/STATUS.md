@@ -18,7 +18,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-05](briefs/R-05.md), [U-04](briefs/U-04.md),
+package in each lane: [R-05](briefs/R-05.md), [U-05](briefs/U-05.md),
 [P4-12a](briefs/P4-12a.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -34,6 +34,8 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 The Inspector edits collider friction and bounciness in Play, and Lua
 collision callbacks receive a world-space point, normal and impulse.
+Inspector fields commit on Enter, Tab, focus loss or drag release. Component
+menus support Reset, Copy, Paste Values, Move and Remove.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts.
 Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
@@ -50,7 +52,9 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 - `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
   viewport in its dock tab.
 - Claude Code discovered the Rigid Body and Lua APIs, attached a body and
-  script to a disposable cube, and produced floor-hit logs in Play.
+  script to a disposable cube, and produced floor-hit logs in Play. It
+  also added Capsule and Mesh Colliders and saved their material values.
+  A relocated build preserved every collider field through 600 ticks.
 - The 600-tick player replay exercised a fall, respawn, a second-island
   landing and four pickups. A replay from a moved build reached the flag
   with all ten coins. The moved Linux player also rendered 181 frames.
@@ -60,6 +64,7 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
   limits: 10,000 logic scripts 1.53 ms p50, transform writes 1.74 ms p50
   and 1.85 ms p95, and 1,000 rigid bodies 0.71 ms p50 for the full step.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
+  Scrubbing a field across that selection took 1.47–1.50 ms p95.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.52 ms
   p50 and 3.76–3.89 ms p95 per full step at steady state over five pinned
   runs. The settling period reached 4.09 ms p95.
@@ -69,7 +74,6 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 ## Known problems
 
 - The Game tab shows the same view as Scene ([U-05](briefs/U-05.md)).
-  The Inspector still has an Apply button ([U-04](briefs/U-04.md)).
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - The editor creator guide is out of date ([R-05](briefs/R-05.md)).
 - Sound works on Linux only.

@@ -13,6 +13,7 @@ mod component_animation;
 #[cfg(target_os = "linux")]
 mod component_build;
 mod component_field;
+mod component_history_label;
 mod component_inspector;
 mod component_live;
 mod component_menu;

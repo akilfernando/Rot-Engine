@@ -1141,8 +1141,12 @@ impl ComponentWorkspace {
             match self.apply_material(&draft) {
                 Ok(()) => {
                     self.error = None;
-                    self.session
-                        .label_edit(draft.revision, label.unwrap_or(Text::MaterialEdit).plain());
+                    self.session.label_edit(
+                        draft.revision,
+                        label
+                            .unwrap_or_else(|| surface_property(&prior, &draft.value))
+                            .plain(),
+                    );
                     if creating {
                         return;
                     }
@@ -1177,6 +1181,20 @@ pub(super) fn publish_material_history(
         Some(&edit.after),
     )
     .map_err(|error| SceneError::Invalid(error.to_string()))
+}
+
+fn surface_property(before: &OpaqueMaterial, after: &OpaqueMaterial) -> Text {
+    if before.double_sided != after.double_sided {
+        Text::DoubleSided
+    } else if before.alpha_mode != after.alpha_mode {
+        Text::AlphaMode
+    } else if before.address != after.address {
+        Text::Wrap
+    } else if before.response != after.response {
+        Text::ComponentMaterialResponse
+    } else {
+        Text::ComponentMaterial
+    }
 }
 
 fn material_uv_row(ui: &mut egui::Ui, text: Text, values: &mut [f32; 2]) {
