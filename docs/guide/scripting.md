@@ -50,6 +50,24 @@ from the script, expand **Unused** to review or remove its saved value.
 Add tags in the Inspector header under **Tags**. Find tagged objects from
 Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
+## Build a game HUD
+
+Choose **Object → UI → Canvas**, then add **Text** or **Image** under it.
+Creating the first Text or Image also creates a Canvas. In **Rect
+Transform**, choose an **Anchor Preset**. Fixed axes use position and size.
+Stretched axes use edge insets. Positive X goes right, positive Y goes up,
+and the Canvas scales offsets and fonts from its **Reference Height**.
+
+Select a Base Color PNG in an Image's **Texture** field, or leave it empty
+for a solid rectangle. Use **Fill** and **Fill Direction** for bars and
+meters. Canvas objects draw in Hierarchy order. Later siblings appear
+above earlier siblings, and the legacy Game HUD appears above the canvases.
+
+Open **Game** and select an aspect to preview the HUD. A Lua script can call
+`counter:set_text("Coins: 3 / 10")` on a `UiText` handle and
+`health:set_fill(2 / 3)` on a `UiImage` handle. See the
+[Lua API](../LUA-API.md#ui-text-and-image). Save the scene before Build.
+
 ## Test and revise
 
 1. Click **Play**. Open **Console** and look for the message from

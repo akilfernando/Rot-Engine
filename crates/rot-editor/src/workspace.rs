@@ -90,6 +90,9 @@ pub(super) enum Action {
     Preferences,
     ImportAsset,
     CreateEmpty,
+    CreateCanvas,
+    CreateUiText,
+    CreateUiImage,
     GroupSelection,
     PlaceSelectionOnGround,
     CreateDirectionalLight,
@@ -138,7 +141,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 90] = [
+    pub const ALL: [Self; 93] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -192,6 +195,9 @@ impl Action {
         Self::Preferences,
         Self::ImportAsset,
         Self::CreateEmpty,
+        Self::CreateCanvas,
+        Self::CreateUiText,
+        Self::CreateUiImage,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::CreateDirectionalLight,
@@ -286,6 +292,9 @@ impl Action {
             Self::Preferences => Text::LabelPreferences.plain(),
             Self::ImportAsset => Text::LabelImportAsset.plain(),
             Self::CreateEmpty => Text::LabelCreateEmpty.plain(),
+            Self::CreateCanvas => Text::UiCanvas.plain(),
+            Self::CreateUiText => Text::UiCaption.plain(),
+            Self::CreateUiImage => Text::UiImage.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::CreateDirectionalLight => Text::LabelCreateDirectionalLight.plain(),
@@ -380,6 +389,9 @@ impl Action {
             Self::Preferences => "Preferences",
             Self::ImportAsset => "Import asset",
             Self::CreateEmpty => "Create empty",
+            Self::CreateCanvas => "Create Canvas",
+            Self::CreateUiText => "Create UI Text",
+            Self::CreateUiImage => "Create UI Image",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::CreateDirectionalLight => "Create directional light",
@@ -645,6 +657,9 @@ impl Default for Preferences {
                         Action::ProjectSettings,
                         Action::ImportAsset,
                         Action::CreateEmpty,
+                        Action::CreateCanvas,
+                        Action::CreateUiText,
+                        Action::CreateUiImage,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::GameCamera,

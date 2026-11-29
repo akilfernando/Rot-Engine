@@ -7,11 +7,18 @@ use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
 
 pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
+    ui_painter: rot_app::hud::GameUiPainter,
     preview: Option<(u64, Result<SceneDrawFrame, rot_scene::SceneError>)>,
     pub(super) project_size: Option<PlayerWindowSize>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
+}
+
+impl GameView {
+    pub(super) fn clear_ui_textures(&mut self) {
+        self.ui_painter.clear();
+    }
 }
 
 impl Default for GameView {
@@ -23,6 +30,7 @@ impl Default for GameView {
                 show_controls: false,
                 ..Default::default()
             },
+            ui_painter: Default::default(),
             preview: None,
             project_size: None,
             was_in_play: false,
@@ -89,7 +97,7 @@ impl ComponentWorkspace {
         blocked: bool,
     ) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
-        let rect = ui.available_rect_before_wrap();
+        let pane = ui.available_rect_before_wrap();
         let playing = self.runtime.is_playing();
         let frame = self.runtime.displayed_frame().cloned();
         // A tab change cannot publish a Scene camera capture. Returning to
@@ -105,7 +113,14 @@ impl ComponentWorkspace {
                 .unwrap_or(DEFAULT_WINDOW_SIZE)
         });
 
-        let controls = self.game_view_options(ui, rect, size, blocked);
+        let controls = self.game_view_options(ui, pane, size, blocked);
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(
+                pane.left(),
+                (controls.bottom() + SPACE_XS).min(pane.bottom()),
+            ),
+            pane.max,
+        );
         let dpi = ctx.pixels_per_point();
         let output = aspect_rect(rect, dpi, self.workspace.prefs.game_aspect.ratio(size));
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
@@ -137,6 +152,7 @@ impl ComponentWorkspace {
         });
         let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
         let valid = draw.is_some_and(has_game_camera) && content.is_positive();
+        let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
         self.game_view.navigation.focusable = playing;
         let mut viewport_ui = ui.new_child(
             egui::UiBuilder::new()
@@ -243,7 +259,14 @@ impl ComponentWorkspace {
             self.focus_game_requested = false;
         }
 
-        if valid {
+        if let Some(canvas) = &canvas {
+            self.game_view
+                .ui_painter
+                .paint(viewport_ui.painter(), content, canvas, &self.textures);
+        } else {
+            self.game_view.clear_ui_textures();
+        }
+        if valid || canvas.is_some() {
             if let Some(frame) = &frame {
                 self.paint_game_hud(&viewport_ui, content, frame);
             } else if let Some((hud, rows)) = self

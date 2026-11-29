@@ -13,6 +13,9 @@ use rot_scene::component_scene::{
 use rot_scene::{ColliderRole, ColliderShape, OpaqueMaterial, SceneError, Transform};
 use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 
+#[path = "component_multi_ui.rs"]
+mod game_ui;
+
 struct Field<T> {
     common: Option<T>,
     edit: Option<T>,
@@ -337,6 +340,7 @@ enum Properties {
     Mesh(Box<MeshFields>),
     Collider(Box<ColliderFields>),
     RigidBody(Box<RigidBodyFields>),
+    GameUi(Box<game_ui::Fields>),
     EnabledOnly,
 }
 
@@ -398,7 +402,9 @@ impl SharedComponent {
                 gravity_scale: Number::new(*gravity_scale),
                 ccd: Field::new(*ccd),
             })),
-            _ => Properties::EnabledOnly,
+            kind => game_ui::Fields::new(kind)
+                .map(|fields| Properties::GameUi(Box::new(fields)))
+                .unwrap_or(Properties::EnabledOnly),
         };
         Self {
             label: component_label(&component.kind),
@@ -470,6 +476,7 @@ impl SharedComponent {
                 fields.gravity_scale.observe(*gravity_scale);
                 fields.ccd.observe(ccd);
             }
+            (Properties::GameUi(fields), kind) => fields.observe(kind),
             _ => {}
         }
     }
@@ -506,6 +513,7 @@ impl SharedComponent {
                         || fields.gravity_scale.dirty()
                         || fields.ccd.edit.is_some()
                 }
+                Properties::GameUi(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
     }
@@ -690,6 +698,7 @@ impl SharedComponent {
                             .ccd
                             .checkbox(ui, Text::ComponentContinuousCollision.plain());
                     }
+                    Properties::GameUi(fields) => edit.submit |= fields.show(ui),
                     Properties::EnabledOnly => {}
                 }
             });
@@ -796,6 +805,7 @@ impl SharedComponent {
                     .write(*gravity_scale, Text::ComponentGravityScale)?;
                 fields.ccd.write(ccd);
             }
+            (Properties::GameUi(fields), kind) => fields.write(kind)?,
             (_, Component::Script { binding, .. }) if self.enabled.edit.is_some() => {
                 binding.enabled = component.enabled
             }

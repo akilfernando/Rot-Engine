@@ -1267,7 +1267,7 @@ impl ComponentWorkspace {
     fn require_component_asset_revision(&self, expected: Option<u64>) -> Result<(), CommandError> {
         let expected = expected.ok_or((
             "asset_revision_required",
-            "Inspect project assets and pass expected_asset_revision when changing an Animator clip, textured Mesh Renderer or file-backed Script.".into(),
+            "Inspect project assets and pass expected_asset_revision when changing a component asset reference.".into(),
         ))?;
         if self.assets_loading() {
             return Err((
@@ -2011,6 +2011,36 @@ impl ComponentWorkspace {
                         .map_err(|message| ("sensor_unavailable", message))?;
                 }
             }
+            let new_textures = object.components.iter().filter_map(|component| {
+                let Component::UiImage(image) = &component.kind else {
+                    return None;
+                };
+                let texture = image.texture.as_deref()?;
+                (!before.components.iter().any(|prior| {
+                    prior.id == component.id
+                        && matches!(&prior.kind, Component::UiImage(image)
+                            if image.texture.as_deref() == Some(texture))
+                }))
+                .then_some(texture)
+            });
+            for texture in new_textures {
+                self.require_component_asset_revision(asset_revision)?;
+                if !self.assets.as_ref().is_some_and(|store| {
+                    store
+                        .asset_info(texture)
+                        .is_some_and(|info| info.status == rot_assets::AssetStatus::Ready)
+                        && store
+                            .texture(texture)
+                            .is_some_and(|data| data.role == rot_assets::TextureRole::BaseColor)
+                }) {
+                    return Err((
+                        "texture_unavailable",
+                        format!(
+                            "Select a ready Base Color texture. Texture {texture} is unavailable."
+                        ),
+                    ));
+                }
+            }
             let mut cues = super::component_sound::changed_cues(before, object).peekable();
             let mut animations = component_animation::changed_bindings(before, object).peekable();
             if self.changes_textured_binding(before, object)
@@ -2104,6 +2134,10 @@ fn component_type(component: &Component) -> &'static str {
         Component::Light { .. } => "light",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
+        Component::UiCanvas(_) => "ui_canvas",
+        Component::UiRect(_) => "ui_rect",
+        Component::UiText(_) => "ui_text",
+        Component::UiImage(_) => "ui_image",
         Component::Script { .. } => "script",
     }
 }

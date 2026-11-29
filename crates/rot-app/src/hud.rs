@@ -1,4 +1,6 @@
 //! Shared bounded HUD preparation, optional interaction and post-viewport painting.
+pub use crate::game_ui::{game_ui_viewport, GameUiPainter};
+
 use crate::egui::{self, Color32, FontId, Painter, Rect, Vec2};
 use rot_scene::hud::{
     hud_button_identity, Hud, HudAnchor, HudPanel, ResolvedHud, ResolvedHudPanel, MAX_HUD_LABELS,

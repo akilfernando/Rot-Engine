@@ -235,6 +235,25 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 
+### UI Text and Image
+
+Use `host.find("coin-counter"):component("UiText")` or
+`host.find("health-bar"):component("UiImage")`. The optional second argument
+selects a component by ID. Setters stage values for the end of the tick.
+Text and fill getters read the last committed frame.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiText.text` | The current UTF-8 text. |
+| `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
+| `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
+| `UiImage.fill` | The currently visible fraction from 0 to 1. |
+| `UiImage:set_fill(fraction)` | Stages a visible fraction from 0 to 1 along the Image's fill direction. |
+| `UiImage:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
+
+Call `object:set_enabled(false)` to hide an object and its Canvas descendants.
+When Play ends, the authored values return.
+
 ### Camera
 
 | Signature | Behavior and limits |

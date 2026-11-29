@@ -440,6 +440,18 @@
                 "coin": {
                   "type": "prefab_ref",
                   "value": "coin-prefab"
+                },
+                "counter": {
+                  "type": "object_ref",
+                  "value": "hud-coins"
+                },
+                "hearts": {
+                  "type": "object_ref",
+                  "value": "hud-hearts-fill"
+                },
+                "level_complete": {
+                  "type": "object_ref",
+                  "value": "hud-complete"
                 }
               }
             },
@@ -5338,6 +5350,389 @@
             ]
           }
         ]
+      },
+      {
+        "id": "game-hud",
+        "name": "Game HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-hud-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "hud-player",
+        "name": "Player HUD",
+        "enabled": true,
+        "parent": "game-hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-player-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              0,
+              1
+            ],
+            "offset_min": [
+              34,
+              -175
+            ],
+            "offset_max": [
+              368,
+              -34
+            ]
+          },
+          {
+            "id": "hud-player-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.045,
+              0.07,
+              0.09,
+              0.91
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hud-coins",
+        "name": "Coin Counter",
+        "enabled": true,
+        "parent": "hud-player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-coins-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              20,
+              -66
+            ],
+            "offset_max": [
+              -20,
+              -10
+            ]
+          },
+          {
+            "id": "hud-coins-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Coins: 0 / 10",
+            "font_size": 37,
+            "align_x": "left",
+            "color": [
+              1,
+              0.89,
+              0.56,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "hud-heart-background",
+        "name": "Empty Hearts",
+        "enabled": true,
+        "parent": "hud-player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-heart-background-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              20,
+              13
+            ],
+            "offset_max": [
+              216,
+              77
+            ]
+          },
+          {
+            "id": "hud-heart-background-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.35,
+              0.43,
+              0.5,
+              1
+            ],
+            "texture": "hud-hearts"
+          }
+        ]
+      },
+      {
+        "id": "hud-hearts-fill",
+        "name": "Health Hearts",
+        "enabled": true,
+        "parent": "hud-player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-hearts-fill-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              20,
+              13
+            ],
+            "offset_max": [
+              216,
+              77
+            ]
+          },
+          {
+            "id": "hud-hearts-fill-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              1,
+              0.32,
+              0.4,
+              1
+            ],
+            "texture": "hud-hearts",
+            "fill": 1,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "hud-complete",
+        "name": "Level Complete Card",
+        "enabled": false,
+        "parent": "game-hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-complete-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -335,
+              -61
+            ],
+            "offset_max": [
+              335,
+              61
+            ]
+          },
+          {
+            "id": "hud-complete-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.045,
+              0.07,
+              0.09,
+              0.93
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hud-complete-text",
+        "name": "Level Complete",
+        "enabled": true,
+        "parent": "hud-complete",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-complete-text-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              18,
+              10
+            ],
+            "offset_max": [
+              -18,
+              -10
+            ]
+          },
+          {
+            "id": "hud-complete-text-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Level Complete",
+            "font_size": 61,
+            "color": [
+              1,
+              0.89,
+              0.56,
+              1
+            ],
+            "wrap": false
+          }
+        ]
       }
     ],
     "materials": {
@@ -5635,7 +6030,9 @@
           "keys": [
             "space"
           ],
-          "gamepad_buttons": ["south"]
+          "gamepad_buttons": [
+            "south"
+          ]
         }
       },
       "look_x": {
@@ -5710,14 +6107,19 @@
         "label": "Change Jump Control",
         "kind": {
           "type": "button",
-          "keys": ["f4"]
+          "keys": [
+            "f4"
+          ]
         }
       },
       "run": {
         "label": "Run",
         "kind": {
           "type": "button",
-          "keys": ["left_shift", "right_shift"]
+          "keys": [
+            "left_shift",
+            "right_shift"
+          ]
         }
       },
       "zoom": {

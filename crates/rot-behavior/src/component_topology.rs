@@ -158,7 +158,11 @@ impl ObjectSession {
                     | Component::Light { .. }
                     | Component::Collider { .. }
                     | Component::RigidBody { .. }
-                    | Component::Skin { .. } => continue,
+                    | Component::Skin { .. }
+                    | Component::UiCanvas(_)
+                    | Component::UiRect(_)
+                    | Component::UiText(_)
+                    | Component::UiImage(_) => continue,
                 };
                 return Err(format!(
                     "cannot spawn template containing {kind} {} on {}",
@@ -422,6 +426,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
     for object in &mut scene.objects {
         object.components.retain_mut(|component| {
             match &mut component.kind {
+                Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) => {}
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {
                         return false;

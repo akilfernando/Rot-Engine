@@ -1,7 +1,10 @@
 local util = require("Scripts/util")
 
 local player, hazard, bonus_anchor
+local score_text, heart_image, completion
 local coins = 0
+local health = 3
+local last_damage_frame = -1
 local reached_goal = false
 local bonus_coin
 
@@ -12,9 +15,30 @@ local function replace_bonus(host, template)
     bonus_coin = host.spawn(template, util.meadow_coin_pose(), bonus_anchor)
 end
 
+local function respawn_after_damage(host)
+    local frame = host.frame()
+    if frame == last_damage_frame then return end
+    last_damage_frame = frame
+    if health > 0 then
+        health = health - 1
+        heart_image:set_fill(health / 3)
+        if health == 0 then
+            host.start_coroutine(function()
+                host.wait(1)
+                health = 3
+                heart_image:set_fill(1)
+            end)
+        end
+    end
+    host.emit("respawn")
+end
+
 return {
     properties = {
         coin = "prefab",
+        counter = "object",
+        hearts = "object",
+        level_complete = "object",
     },
 
     on_start = function(transform, properties, host)
@@ -24,10 +48,16 @@ return {
         bonus_anchor = assert(host.find_with_tag("bonus-coin-anchor"))
         local goal_camera = assert(assert(host.find("goal-camera")):component("Camera"))
         local template = assert(properties.coin)
+        score_text = assert(assert(properties.counter):component("UiText"))
+        heart_image = assert(assert(properties.hearts):component("UiImage"))
+        completion = assert(properties.level_complete)
+        score_text:set_text(string.format("Coins: 0 / %d", total_coins))
         host.on("coin", function(_, listener)
             replace_bonus(listener, template)
             coins = coins + 1
-            listener.log(string.format("Coins: %d / %d", coins, total_coins))
+            local score = string.format("Coins: %d / %d", coins, total_coins)
+            score_text:set_text(score)
+            listener.log(score)
         end)
         host.on("player_trigger", function(other, listener)
             if bonus_coin and other.id == bonus_coin.id then
@@ -37,6 +67,7 @@ return {
         host.on("finish", function(_, listener)
             if not reached_goal then
                 reached_goal = true
+                completion:set_enabled(true)
                 listener.set_active_camera(goal_camera, { blend = 1 })
                 listener.log(string.format("Goal reached with %d / %d coins", coins, total_coins))
             end
@@ -46,13 +77,13 @@ return {
     on_update = function(transform, properties, dt, host)
         -- Also catch a fall outside the kill plane's finite bounds.
         if player.world_transform.translation[2] < hazard.world_transform.translation[2] - 1 then
-            host.emit("respawn")
+            respawn_after_damage(host)
         end
     end,
 
     on_trigger_enter = function(transform, properties, other, host)
         if util.is_player(other) then
-            host.emit("respawn")
+            respawn_after_damage(host)
         end
     end,
 }

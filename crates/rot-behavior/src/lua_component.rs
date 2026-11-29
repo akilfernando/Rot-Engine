@@ -1868,6 +1868,7 @@ fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Resu
 pub(super) struct ObjectLookup {
     pub(super) session: Rc<ObjectSession>,
     pub(super) scene: Arc<ComponentScene>,
+    ui_components: HashSet<String>,
     ids: Arc<HashMap<String, usize>>,
     names: HashMap<String, usize>,
     tags: HashMap<String, Vec<usize>>,
@@ -1961,6 +1962,10 @@ impl ObjectLookup {
         })
     }
 
+    pub(super) fn contains_ui(&self, id: &str) -> bool {
+        self.ui_components.contains(id)
+    }
+
     pub(super) fn new(
         session: Rc<ObjectSession>,
         scene: Arc<ComponentScene>,
@@ -1970,6 +1975,7 @@ impl ObjectLookup {
         slots: Arc<Vec<SlotMeta>>,
     ) -> Self {
         let objects = &scene.objects;
+        let mut ui_components = HashSet::new();
         let mut names = HashMap::with_capacity(objects.len());
         let mut tags = HashMap::<String, Vec<usize>>::new();
         let mut children = vec![Vec::new(); objects.len()];
@@ -2001,6 +2007,9 @@ impl ObjectLookup {
             }
             for component in &object.components {
                 match &component.kind {
+                    Component::UiText(_) | Component::UiImage(_) => {
+                        ui_components.insert(component.id.clone());
+                    }
                     Component::Light {
                         color, intensity, ..
                     } => {
@@ -2114,6 +2123,7 @@ impl ObjectLookup {
         Self {
             session,
             scene,
+            ui_components,
             ids,
             names,
             tags,
@@ -2187,6 +2197,7 @@ pub(super) struct CallbackWrites {
     pub(super) object_enabled: BTreeMap<usize, bool>,
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
+    pub(super) ui: BTreeMap<String, rot_scene::game_ui::UiOverride>,
     pub(super) cameras: CameraWrites,
     pub(super) rigid_bodies: BTreeMap<String, RigidBodyWrite>,
     pub(super) character_moves: Vec<CharacterMoveWrite>,
@@ -2551,6 +2562,7 @@ impl CurrentCallback {
         let has_other = !writes.object_enabled.is_empty()
             || !writes.lights.is_empty()
             || !writes.meshes.is_empty()
+            || !writes.ui.is_empty()
             || !writes.cameras.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
@@ -2900,12 +2912,18 @@ impl UserData for ObjectHandle {
                         })
                     })
                     .transpose(),
+                    b"UiText" | b"UiImage" => {
+                        game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
+                    }
                     _ => Ok(None),
                 }
             },
         );
     }
 }
+
+#[path = "lua_game_ui.rs"]
+mod game_ui;
 
 struct LightHandle {
     session: Weak<ObjectSession>,

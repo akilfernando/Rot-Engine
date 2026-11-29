@@ -36,6 +36,7 @@ mod collider;
 pub mod component_catalog;
 pub mod component_scene;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
+pub mod game_ui;
 pub mod hud;
 pub mod input;
 mod lighting;

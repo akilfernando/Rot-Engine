@@ -22,6 +22,7 @@ enum Slot {
     Normal,
     Emissive,
     Occlusion,
+    UiImage,
 }
 
 impl Slot {
@@ -34,6 +35,7 @@ impl Slot {
             Self::Normal => "normal",
             Self::Emissive => "emissive",
             Self::Occlusion => "occlusion",
+            Self::UiImage => "ui_image",
         }
     }
 
@@ -45,12 +47,13 @@ impl Slot {
             Self::Normal => Text::TextureUsesNormal.plain(),
             Self::Emissive => Text::TextureUsesEmissive.plain(),
             Self::Occlusion => Text::TextureUsesOcclusion.plain(),
+            Self::UiImage => Text::UiImage.plain(),
         }
     }
 }
 
 struct Use {
-    material: usize,
+    material: Option<usize>,
     slot: Slot,
     renderer: Option<(usize, usize)>,
     enabled: bool,
@@ -122,9 +125,6 @@ impl TextureUses {
                 result.materials.push(material_id.clone());
             }
         }
-        if slots.is_empty() {
-            return result;
-        }
         let prefab_objects: HashSet<_> = scene
             .prefabs
             .values()
@@ -154,7 +154,7 @@ impl TextureUses {
                 for (used, slot) in flags.into_iter().zip(slot_kinds) {
                     if used {
                         result.rows.push(Use {
-                            material,
+                            material: Some(material),
                             slot,
                             renderer,
                             enabled,
@@ -196,6 +196,21 @@ impl TextureUses {
                     false,
                     prefab_materials.contains(id.as_str()),
                 );
+            }
+        }
+        for (owner, object) in scene.objects.iter().enumerate() {
+            for (component_index, component) in object.components.iter().enumerate() {
+                if matches!(&component.kind, Component::UiImage(image) if image.texture.as_deref() == Some(asset_id))
+                {
+                    result.rows.push(Use {
+                        material: None,
+                        slot: Slot::UiImage,
+                        renderer: Some((owner, component_index)),
+                        enabled: component.enabled,
+                        effectively_enabled: component.enabled && owner_enabled[owner],
+                        prefab_owned: prefab_objects.contains(object.id.as_str()),
+                    });
+                }
             }
         }
         result
@@ -367,20 +382,29 @@ impl ComponentWorkspace {
             "next_offset": (end < uses.rows.len()).then(|| end.to_string())});
         result["uses"] = match &uses.rows {
             Rows::Texture(uses) => uses.rows[start..end].iter().map(|row| {
-                let material = &uses.materials[row.material];
                 let owner = row.renderer.map(|(index, renderer)| {
                     let object = &scene.objects[index];
                     (&object.id, &object.name, &object.components[renderer].id, object.enabled)
                 });
-                json!({
-                    "material_id": material, "material_name": scene.materials[material].name,
-                    "slot": row.slot.wire(), "object_id": owner.map(|owner| owner.0),
-                    "object_name": owner.map(|owner| owner.1), "renderer_id": owner.map(|owner| owner.2),
-                    "object_enabled": owner.map(|owner| owner.3),
-                    "renderer_enabled": owner.map(|_| row.enabled),
-                    "effectively_enabled": owner.map(|_| row.effectively_enabled),
-                    "prefab_owned": row.prefab_owned,
-                })
+                if let Some(material) = row.material.map(|index| &uses.materials[index]) {
+                    json!({
+                        "material_id": material, "material_name": scene.materials[material].name,
+                        "slot": row.slot.wire(), "object_id": owner.map(|owner| owner.0),
+                        "object_name": owner.map(|owner| owner.1), "renderer_id": owner.map(|owner| owner.2),
+                        "object_enabled": owner.map(|owner| owner.3),
+                        "renderer_enabled": owner.map(|_| row.enabled),
+                        "effectively_enabled": owner.map(|_| row.effectively_enabled),
+                        "prefab_owned": row.prefab_owned,
+                    })
+                } else {
+                    let (id, name, component, enabled) = owner.expect("UI Image owner");
+                    json!({
+                        "object_id": id, "object_name": name, "object_enabled": enabled,
+                        "component_id": component, "component_enabled": row.enabled,
+                        "slot": row.slot.wire(), "effectively_enabled": row.effectively_enabled,
+                        "prefab_owned": row.prefab_owned,
+                    })
+                }
             }).collect(),
             Rows::Script(uses) => {
                 result["asset_kind"] = json!("script");
@@ -506,8 +530,10 @@ impl ComponentWorkspace {
                             let (label, tooltip) = match &uses.rows {
                                 Rows::Texture(uses) => {
                                     let row = &uses.rows[index];
-                                    let material = &uses.materials[row.material];
-                                    let value = &scene.materials[material];
+                                    let material = row.material.map(|index| &uses.materials[index]);
+                                    let material_name = material.map(|id| {
+                                        scene.materials[id].name.as_deref().unwrap_or(id)
+                                    });
                                     let owner = row.renderer.map(|(object, renderer)| {
                                         let object = &scene.objects[object];
                                         (&object.name, &object.components[renderer].id)
@@ -516,18 +542,21 @@ impl ComponentWorkspace {
                                         (Text::TextureUsesUnassigned.plain(), ""),
                                         |(name, id)| (name.as_str(), id.as_str()),
                                     );
-                                    let mut label = format!(
-                                        "{name}  ·  {}  ·  {}",
-                                        value.name.as_deref().unwrap_or(material),
-                                        row.slot.label()
-                                    );
+                                    let mut label = if let Some(material) = material_name {
+                                        format!("{name}  ·  {material}  ·  {}", row.slot.label())
+                                    } else {
+                                        format!("{name}  ·  {}", row.slot.label())
+                                    };
                                     if owner.is_some() && !row.effectively_enabled {
                                         label.push_str("  ·  Disabled");
                                     }
                                     if row.prefab_owned {
                                         label.push_str("  ·  Prefab");
                                     }
-                                    let tooltip = format!("{label}\n{material}\n{id}");
+                                    let tooltip = material.map_or_else(
+                                        || format!("{label}\n{id}"),
+                                        |material| format!("{label}\n{material}\n{id}"),
+                                    );
                                     (label, tooltip)
                                 }
                                 Rows::Script(rows) => {
@@ -559,7 +588,7 @@ impl ComponentWorkspace {
                 match &uses.rows {
                     Rows::Texture(uses) => {
                         if let Some(row) = uses.rows.get(dialog.selected) {
-                            let material = &uses.materials[row.material];
+                            let material = row.material.map(|index| &uses.materials[index]);
                             let (object, renderer) = row.renderer.map_or(
                                 (Text::TextureUsesUnassigned.plain(), ""),
                                 |(index, renderer)| {
@@ -570,19 +599,30 @@ impl ComponentWorkspace {
                                     )
                                 },
                             );
-                            let label = format!(
-                                "{object} · {} · {}",
-                                scene.materials[material]
-                                    .name
-                                    .as_deref()
-                                    .unwrap_or(material),
-                                row.slot.label()
-                            );
+                            let label = if let Some(material) = material {
+                                format!(
+                                    "{object} · {} · {}",
+                                    scene.materials[material]
+                                        .name
+                                        .as_deref()
+                                        .unwrap_or(material),
+                                    row.slot.label()
+                                )
+                            } else {
+                                format!("{object} · {}", row.slot.label())
+                            };
                             ui.add(egui::Label::new(&label).truncate())
                                 .on_hover_text(&label);
                             if !renderer.is_empty() {
                                 ui.horizontal(|ui| {
-                                    ui.label(Text::TextureUsesRenderer.plain());
+                                    ui.label(
+                                        if material.is_some() {
+                                            Text::TextureUsesRenderer
+                                        } else {
+                                            Text::ScriptUsesComponent
+                                        }
+                                        .plain(),
+                                    );
                                     ui.add(egui::Label::new(renderer).selectable(true).truncate())
                                         .on_hover_text(renderer);
                                 });

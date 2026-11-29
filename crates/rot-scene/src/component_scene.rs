@@ -590,6 +590,8 @@ impl ComponentScene {
         let mut baked_movements = HashMap::new();
         let mut gameplay_camera_found = self.gameplay_camera.is_none();
         for (owner, object) in self.objects.iter().enumerate() {
+            crate::game_ui::validate_ui(&object.components, object.parent.is_none())?;
+
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
             let mut skin_count = 0usize;
@@ -602,6 +604,11 @@ impl ComponentScene {
                     )));
                 }
                 match &component.kind {
+                    Component::UiCanvas(_)
+                    | Component::UiRect(_)
+                    | Component::UiText(_)
+                    | Component::UiImage(_) => {}
+
                     Component::MeshRenderer {
                         geometry,
                         tint,
@@ -1919,6 +1926,11 @@ pub struct ComponentInstance {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Component {
+    UiCanvas(crate::game_ui::UiCanvas),
+    UiRect(crate::game_ui::UiRect),
+    UiText(crate::game_ui::UiText),
+    UiImage(crate::game_ui::UiImage),
+
     Camera {
         view: CameraView,
         #[serde(default, skip_serializing_if = "camera_priority_is_default")]

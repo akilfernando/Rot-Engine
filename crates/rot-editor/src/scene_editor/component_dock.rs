@@ -528,6 +528,9 @@ impl ComponentWorkspace {
             self.game_view.maximized = Some(game_tree);
         }
         self.dock = Some(tree);
+        if !maximized && !self.pane_active(Pane::Game) {
+            self.game_view.clear_ui_textures();
+        }
         if !self.closing_tabs.is_empty() {
             ui.ctx().request_repaint();
         }
@@ -1378,6 +1381,7 @@ impl ComponentWorkspace {
                 let outcome = egui::ScrollArea::both()
                     .id_salt("play_values")
                     .show(ui, |ui| {
+                        crate::focus::scroll_focus_into_view(ui);
                         component_live::show(
                             ui,
                             frame.as_ref(),
@@ -1430,6 +1434,7 @@ impl ComponentWorkspace {
             egui::ScrollArea::both()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    crate::focus::scroll_focus_into_view(ui);
                     self.multi_inspector(ui, blocked, scrub_suppressed, focused, escape_pressed)
                 });
         } else {
@@ -1453,6 +1458,7 @@ impl ComponentWorkspace {
             egui::ScrollArea::both()
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    crate::focus::scroll_focus_into_view(ui);
                     let mut submit = false;
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;

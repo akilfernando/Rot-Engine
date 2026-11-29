@@ -1,6 +1,6 @@
 //! Live inspection and editing of the running/paused Play snapshot (`Play Values`).
 use super::component_inspector::{self, TransformEdit};
-use super::component_workspace::viewport_transform::PointerRelease;
+use super::component_workspace::{component_game_ui, viewport_transform::PointerRelease};
 use crate::behavior_worker::{Frame, RunKey};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
@@ -143,6 +143,26 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         lens.vertical_fov_degrees = fov;
                     }
                 }
+                Component::UiText(value) => {
+                    if let Some(change) = overrides.ui.get(&component.id) {
+                        if let Some(text) = &change.text {
+                            value.text = text.to_string();
+                        }
+                        if let Some(color) = change.color {
+                            value.color = color;
+                        }
+                    }
+                }
+                Component::UiImage(value) => {
+                    if let Some(change) = overrides.ui.get(&component.id) {
+                        if let Some(fill) = change.fill {
+                            value.fill = fill;
+                        }
+                        if let Some(color) = change.color {
+                            value.color = color;
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -167,7 +187,11 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::RigidBody { .. }, Component::RigidBody { .. })
             | (Component::Joint { .. }, Component::Joint { .. })
             | (Component::CharacterController { .. }, Component::CharacterController { .. })
-            | (Component::Skin { .. }, Component::Skin { .. }) => {
+            | (Component::Skin { .. }, Component::Skin { .. })
+            | (Component::UiCanvas(_), Component::UiCanvas(_))
+            | (Component::UiRect(_), Component::UiRect(_))
+            | (Component::UiText(_), Component::UiText(_))
+            | (Component::UiImage(_), Component::UiImage(_)) => {
                 auth_comp.enabled = live_comp.enabled;
                 auth_comp.kind = live_comp.kind.clone();
             }
@@ -296,6 +320,7 @@ pub(super) fn show(
                         | Component::Joint { .. }
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
                 );
                 if !collapsible_open {
                     return;
@@ -315,6 +340,7 @@ pub(super) fn show(
                                 | Component::Joint { .. }
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
+                                | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -323,6 +349,11 @@ pub(super) fn show(
                             );
                         }
                         match &mut component.kind {
+                            Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
+                            Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
+                            Component::UiText(value) => component_game_ui::text_fields(ui, value),
+                            Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
+
                             Component::Collider { friction, bounciness, .. } => {
                                 component_inspector::collider_material_fields(ui, friction, bounciness);
                             }

@@ -603,6 +603,10 @@ pub fn project_editor_with_world(
                 | Component::CharacterController { .. }
                 | Component::Animator { .. }
                 | Component::Skin { .. }
+                | Component::UiCanvas(_)
+                | Component::UiRect(_)
+                | Component::UiText(_)
+                | Component::UiImage(_)
                 | Component::Script { .. } => {}
             }
         }

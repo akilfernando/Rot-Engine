@@ -13,6 +13,7 @@ pub use native_actions::{
     NativeActionInput,
 };
 
+mod game_ui;
 mod host;
 pub mod hud;
 mod resources;

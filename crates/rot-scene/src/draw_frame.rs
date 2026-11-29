@@ -34,6 +34,7 @@ pub struct RuntimeVisualOverrides {
     pub meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub object_enabled: BTreeMap<usize, bool>,
     pub camera_fovs: BTreeMap<String, f32>,
+    pub ui: Arc<BTreeMap<String, crate::game_ui::UiOverride>>,
 }
 
 impl RuntimeVisualOverrides {
@@ -42,6 +43,7 @@ impl RuntimeVisualOverrides {
             && self.meshes.is_empty()
             && self.object_enabled.is_empty()
             && self.camera_fovs.is_empty()
+            && self.ui.is_empty()
     }
 }
 
@@ -53,6 +55,7 @@ pub struct SceneDrawFrame {
     component_backed: bool,
     active_camera: ActiveSelection,
     camera_blend: Option<Arc<CameraBlend>>,
+    ui: Option<crate::game_ui::UiFrame>,
 }
 
 impl SceneDrawFrame {
@@ -68,6 +71,7 @@ impl SceneDrawFrame {
             component_backed: false,
             active_camera: None,
             camera_blend: None,
+            ui: None,
         }
     }
 
@@ -84,7 +88,30 @@ impl SceneDrawFrame {
             component_backed: true,
             active_camera: None,
             camera_blend: None,
+            ui: None,
         }
+    }
+
+    pub fn ui(&self) -> Option<&crate::game_ui::UiFrame> {
+        self.ui.as_ref()
+    }
+
+    fn with_ui(mut self, plan: Option<&Arc<crate::game_ui::UiDrawPlan>>) -> Self {
+        self.ui = plan.map(|plan| crate::game_ui::UiFrame {
+            plan: Arc::clone(plan),
+            overrides: Arc::default(),
+        });
+        self
+    }
+
+    pub fn with_ui_overrides(
+        mut self,
+        overrides: &Arc<BTreeMap<String, crate::game_ui::UiOverride>>,
+    ) -> Self {
+        if let Some(ui) = &mut self.ui {
+            ui.overrides = Arc::clone(overrides);
+        }
+        self
     }
 
     pub fn is_component_frame(&self) -> bool {
@@ -237,7 +264,7 @@ impl SceneDrawFrame {
             }
             next.transform_camera = Some(cam);
         }
-        Ok(next)
+        Ok(next.with_ui_overrides(&overrides.ui))
     }
 
     /// Replace visible component light intensities while retaining resolved geometry and camera.
@@ -474,6 +501,7 @@ pub struct ComponentDrawPlan {
     cameras: BTreeMap<String, RuntimeCamera>,
     active_camera: ActiveSelection,
     light_budget_exceeded: bool,
+    ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
 }
 
 impl ComponentDrawPlan {
@@ -624,6 +652,10 @@ impl ComponentDrawPlan {
                     | Component::CharacterController { .. }
                     | Component::Animator { .. }
                     | Component::Skin { .. }
+                    | Component::UiCanvas(_)
+                    | Component::UiRect(_)
+                    | Component::UiText(_)
+                    | Component::UiImage(_)
                     | Component::Script { .. } => {}
                 }
             }
@@ -654,6 +686,7 @@ impl ComponentDrawPlan {
             cameras,
             active_camera,
             light_budget_exceeded,
+            ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
         })
     }
 
@@ -923,7 +956,9 @@ impl ComponentDrawPlan {
             )),
             transform_camera,
         )
-        .with_active_camera(self.active_camera.clone()))
+        .with_active_camera(self.active_camera.clone())
+        .with_ui(self.ui.as_ref())
+        .with_ui_overrides(&overrides.ui))
     }
 
     /// Apply runtime intensity overrides when rebuilding from component poses.
@@ -993,7 +1028,8 @@ impl ComponentDrawPlan {
             )),
             transform_camera,
         )
-        .with_active_camera(self.active_camera.clone()))
+        .with_active_camera(self.active_camera.clone())
+        .with_ui(self.ui.as_ref()))
     }
 }
 

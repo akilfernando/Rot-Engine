@@ -117,6 +117,10 @@ pub(super) fn apply(
 fn reset(item: &mut ComponentInstance) {
     item.enabled = true;
     let kind = match &mut item.kind {
+        Component::UiCanvas(_) => AddComponent::UiCanvas,
+        Component::UiRect(_) => AddComponent::UiRect,
+        Component::UiText(_) => AddComponent::UiText,
+        Component::UiImage(_) => AddComponent::UiImage,
         Component::MeshRenderer { .. } => AddComponent::MeshRenderer,
         Component::Collider { .. } => AddComponent::Collider,
         Component::RigidBody { .. } => AddComponent::RigidBody,

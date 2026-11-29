@@ -34,6 +34,9 @@ The editor's Play and the shipped player run the same runtime.
   prefab IDs and their dependencies for Play, Play Checks and Build.
   `component_topology.rs` materializes each instance and
   `component_population.rs` stages its runtime scripts and animation.
+- **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
+  objects in draw order. The shared `rot-app` painter lays out that plan in
+  Game and the player, beneath the legacy HUD.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which
   calls `step_component_with_input` (`component_runtime.rs`). The tick is
   fixed, 1/60 s by default. In order: input snapshot, physics events from the

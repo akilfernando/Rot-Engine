@@ -633,6 +633,9 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         }
         ov.tint.is_some() || ov.enabled.is_some()
     });
+    if overrides.ui.keys().any(|id| !lookup.contains_ui(id)) {
+        Arc::make_mut(&mut overrides.ui).retain(|id, _| lookup.contains_ui(id));
+    }
     overrides.object_enabled.clear();
     overrides
         .camera_fovs
@@ -671,6 +674,23 @@ fn build_trial_overrides(
                 next.meshes.entry(id.clone()).or_default().tint = Some(tint);
                 visual_changed = true;
             }
+        }
+        for (id, changes) in &writes.ui {
+            if !lookup.contains_ui(id) {
+                continue;
+            }
+            let entry = Arc::make_mut(&mut next.ui).entry(id.clone()).or_default();
+            let previous = entry.clone();
+            if changes.text.is_some() {
+                entry.text.clone_from(&changes.text);
+            }
+            if changes.color.is_some() {
+                entry.color = changes.color;
+            }
+            if changes.fill.is_some() {
+                entry.fill = changes.fill;
+            }
+            visual_changed |= previous != *entry;
         }
         if !writes.cameras.fovs.is_empty() {
             next.camera_fovs.extend(writes.cameras.fovs.clone());
@@ -1336,7 +1356,36 @@ impl Engine {
                             table,
                         });
                     }
-                    Component::Skin { .. } => {}
+                    Component::UiText(_) | Component::UiImage(_) => {
+                        if next_overrides.ui.contains_key(&updated.id) {
+                            let entries = Arc::make_mut(&mut next_overrides.ui);
+                            let entry = entries.get_mut(&updated.id).expect("existing UI override");
+                            match (&existing.kind, &updated.kind) {
+                                (Component::UiText(before), Component::UiText(after)) => {
+                                    if before.text != after.text {
+                                        overrides_changed |= entry.text.take().is_some();
+                                    }
+                                    if before.color != after.color {
+                                        overrides_changed |= entry.color.take().is_some();
+                                    }
+                                }
+                                (Component::UiImage(before), Component::UiImage(after)) => {
+                                    if before.fill != after.fill {
+                                        overrides_changed |= entry.fill.take().is_some();
+                                    }
+                                    if before.color != after.color {
+                                        overrides_changed |= entry.color.take().is_some();
+                                    }
+                                }
+                                _ => unreachable!("component kind checked"),
+                            }
+                            if entry.text.is_none() && entry.color.is_none() && entry.fill.is_none()
+                            {
+                                entries.remove(&updated.id);
+                            }
+                        }
+                    }
+                    Component::Skin { .. } | Component::UiRect(_) | Component::UiCanvas(_) => {}
                 }
                 *existing = updated.clone();
             }

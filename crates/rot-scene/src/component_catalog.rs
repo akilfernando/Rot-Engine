@@ -14,6 +14,10 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "rigid_body",
     "script",
     "skin",
+    "ui_canvas",
+    "ui_image",
+    "ui_rect",
+    "ui_text",
 ];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
 
@@ -29,6 +33,30 @@ pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
     let mut catalog = json!({
+        "ui_canvas": {
+            "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
+            "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts.")
+        },
+        "ui_rect": {
+            "anchor_min": optional("vec2", [0.5; 2], "Lower-left corner normalized to the parent rectangle. X goes right, Y goes up."),
+            "anchor_max": optional("vec2", [0.5; 2], "Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max."),
+            "offset_min": optional("vec2", [-100, -30], "Lower-left offset in reference pixels, +X right and +Y up."),
+            "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up.")
+        },
+        "ui_text": {
+            "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
+            "font_size": optional("number", 24, "1..1024 reference pixels"),
+            "color": optional("RGBA", [1; 4], "Each channel 0..1"),
+            "align_x": optional("enum", "center", "left, center, right"),
+            "align_y": optional("enum", "center", "top, center, bottom"),
+            "wrap": optional("boolean", true, "Wrap to the Rect Transform's width")
+        },
+        "ui_image": {
+            "texture": optional("ID or null", Value::Null, "Base Color texture asset ID, or omit for a solid rectangle."),
+            "color": optional("RGBA", [1; 4], "Each channel 0..1"),
+            "fill": optional("number", 1, "Visible fraction in 0..1"),
+            "fill_direction": optional("enum", "right", "left, right, up, down. Direction of growth.")
+        },
         "mesh_renderer": {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
             "tint": required("RGBA", "Four numbers in 0..1"),
@@ -136,6 +164,10 @@ mod tests {
             Component::RigidBody { .. } => "rigid_body",
             Component::Script { .. } => "script",
             Component::Skin { .. } => "skin",
+            Component::UiCanvas(_) => "ui_canvas",
+            Component::UiRect(_) => "ui_rect",
+            Component::UiText(_) => "ui_text",
+            Component::UiImage(_) => "ui_image",
         };
         ComponentInstance {
             id: id.into(),
@@ -147,6 +179,13 @@ mod tests {
     #[test]
     fn component_catalog_matches_serialized_fields_and_defaults() {
         let kinds = [
+            Component::UiCanvas(Default::default()),
+            Component::UiRect(Default::default()),
+            Component::UiText(Default::default()),
+            Component::UiImage(crate::game_ui::UiImage {
+                texture: Some("image".into()),
+                ..Default::default()
+            }),
             Component::Animator {
                 binding: AnimationBinding {
                     clip: "idle".into(),

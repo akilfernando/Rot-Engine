@@ -1,0 +1,610 @@
+use super::{Action, ComponentWorkspace, ObjectNode, Text, Transform};
+use crate::scene_editor::{combo_focus::ComboFocus, component_field};
+use crate::ui_kit;
+use eframe::egui;
+use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
+use rot_scene::component_scene::{Component, ComponentInstance};
+use rot_scene::game_ui::{UiAlignX, UiAlignY, UiCanvas, UiFillDirection, UiImage, UiRect, UiText};
+use std::ops::RangeInclusive;
+
+impl ComponentWorkspace {
+    pub(super) fn create_game_ui(&mut self, action: Action) {
+        if !self.apply() || self.ai_transition_pending() {
+            return;
+        }
+        let result = (|| -> Result<(), rot_scene::SceneError> {
+            let (id, _) = self.fresh_object_ids(None, "ui")?;
+            let component = |owner: &str, suffix: &str, kind| ComponentInstance {
+                id: format!("{owner}-{suffix}"),
+                enabled: true,
+                kind,
+            };
+            let object = |id, name: &str, parent, components| ObjectNode {
+                tags: Vec::new(),
+                id,
+                name: name.into(),
+                parent,
+                enabled: true,
+                transform: Transform::default(),
+                components,
+            };
+            let canvas = |id: String| {
+                let kind = component(&id, "canvas", Component::UiCanvas(UiCanvas::default()));
+                object(id, Text::UiCanvas.plain(), None, vec![kind])
+            };
+            let mut objects = Vec::new();
+            let kind = match action {
+                Action::CreateCanvas => {
+                    objects.push(canvas(id.clone()));
+                    None
+                }
+                Action::CreateUiText => Some(Component::UiText(UiText {
+                    text: Text::UiCaption.plain().into(),
+                    ..UiText::default()
+                })),
+                Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
+                _ => unreachable!("UI creation action"),
+            };
+            if let Some(kind) = kind {
+                let existing = &self.session.scene().objects;
+                let canvas_root = |object: &ObjectNode| {
+                    object.parent.is_none()
+                        && object
+                            .components
+                            .iter()
+                            .any(|component| matches!(component.kind, Component::UiCanvas(_)))
+                };
+                let preferred = self.selected_index.and_then(|selected| {
+                    let mut root = selected;
+                    while let Some(parent) = self.parents[root] {
+                        root = parent;
+                    }
+                    canvas_root(&existing[root]).then(|| existing[selected].id.clone())
+                });
+                let parent = preferred
+                    .or_else(|| {
+                        existing
+                            .iter()
+                            .find(|object| canvas_root(object))
+                            .map(|object| object.id.clone())
+                    })
+                    .unwrap_or_else(|| {
+                        let canvas_id = format!("{id}-root");
+                        objects.push(canvas(canvas_id.clone()));
+                        canvas_id
+                    });
+                objects.push(object(
+                    id.clone(),
+                    action.label(),
+                    Some(parent),
+                    vec![
+                        component(&id, "rect", Component::UiRect(UiRect::default())),
+                        component(&id, "drawable", kind),
+                    ],
+                ));
+            }
+            let revision = self.session.revision();
+            self.session.put_objects(revision, objects)?;
+            self.session.label_edit(revision, action.label());
+            self.select(Some(id));
+            self.refresh();
+            Ok(())
+        })();
+        self.error = result.err().map(|error| error.to_string());
+    }
+}
+
+const AXES: [(f32, f32); 4] = [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (0.0, 1.0)];
+const PRESETS: [[Text; 4]; 4] = [
+    [
+        Text::UiAnchorTopLeft,
+        Text::UiAnchorTopCenter,
+        Text::UiAnchorTopRight,
+        Text::UiAnchorTopStretch,
+    ],
+    [
+        Text::UiAnchorMiddleLeft,
+        Text::UiAnchorMiddleCenter,
+        Text::UiAnchorMiddleRight,
+        Text::UiAnchorMiddleStretch,
+    ],
+    [
+        Text::UiAnchorBottomLeft,
+        Text::UiAnchorBottomCenter,
+        Text::UiAnchorBottomRight,
+        Text::UiAnchorBottomStretch,
+    ],
+    [
+        Text::UiAnchorStretchLeft,
+        Text::UiAnchorStretchCenter,
+        Text::UiAnchorStretchRight,
+        Text::UiAnchorStretchBoth,
+    ],
+];
+
+fn number<N: component_field::FieldNumber>(
+    ui: &mut egui::Ui,
+    label: Text,
+    value: &mut N,
+    speed: f64,
+    range: RangeInclusive<N>,
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        component_field::number(ui, value, label, speed, range)
+            .labelled_by(id)
+            .on_hover_text(label.plain());
+    });
+}
+
+fn selection<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    label: Text,
+    current: &mut T,
+    choices: &[(T, Text)],
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let salt = label.plain();
+        let focus = ComboFocus::capture(ui, salt);
+        let caption = choices
+            .iter()
+            .find(|(key, _)| key == current)
+            .map_or(Text::UiAnchorCustom, |(_, label)| *label);
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt(salt)
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(caption.plain())
+            .show_ui(ui, |ui| {
+                for (key, text) in choices {
+                    if ui.selectable_value(current, *key, text.plain()).clicked() {
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id)
+            .on_hover_text(label.plain());
+        focus.restore(ui, &response, chosen);
+    });
+}
+
+pub(in crate::scene_editor) fn canvas_fields(ui: &mut egui::Ui, value: &mut UiCanvas) {
+    number(
+        ui,
+        Text::UiSortOrder,
+        &mut value.sort_order,
+        1.0,
+        i32::MIN..=i32::MAX,
+    );
+    number(
+        ui,
+        Text::UiReferenceHeight,
+        &mut value.reference_height,
+        1.0,
+        1.0..=16384.0,
+    );
+}
+
+pub(in crate::scene_editor) fn anchor_grid(ui: &mut egui::Ui, value: &mut [[f32; 2]; 2]) {
+    ui_kit::property_row_with_label(ui, Text::UiAnchors.plain(), |ui, label_id| {
+        let salt = Text::UiAnchors.plain();
+        let focus = ComboFocus::capture(ui, salt);
+        let current = *value;
+        let preset = |row, col| {
+            let (x0, x1) = AXES[col];
+            let (y0, y1) = AXES[[2, 1, 0, 3][row]];
+            [[x0, y0], [x1, y1]]
+        };
+        let caption = PRESETS
+            .iter()
+            .flatten()
+            .enumerate()
+            .find(|(i, _)| preset(i / 4, i % 4) == current)
+            .map_or(Text::UiAnchorCustom, |(_, text)| *text);
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt(salt)
+            .width(ui.available_width())
+            .truncate()
+            .height(260.0)
+            .selected_text(caption.plain())
+            .show_ui(ui, |ui| {
+                for (row, labels) in PRESETS.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        for (column, label) in labels.iter().enumerate() {
+                            let anchors = preset(row, column);
+                            let button = ui.add(
+                                egui::Button::selectable(current == anchors, "")
+                                    .min_size(egui::vec2(40.0, 34.0)),
+                            );
+                            let outline = button.rect.shrink2(egui::vec2(8.0, 7.0));
+                            let colors = crate::editor_theme::colors(ui);
+                            let stroke = egui::Stroke::new(1.0, colors.secondary);
+                            ui.painter().rect_stroke(
+                                outline,
+                                0.0,
+                                stroke,
+                                egui::StrokeKind::Inside,
+                            );
+                            let anchor = |p: [f32; 2]| {
+                                egui::pos2(
+                                    egui::lerp(outline.x_range(), p[0]),
+                                    egui::lerp(outline.y_range(), 1.0 - p[1]),
+                                )
+                            };
+                            let a = anchor(anchors[0]);
+                            let b = anchor(anchors[1]);
+                            let tint = colors.accent;
+                            if a != b {
+                                ui.painter().rect_stroke(
+                                    egui::Rect::from_two_pos(a, b).expand(1.0),
+                                    0.0,
+                                    egui::Stroke::new(1.0, tint),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            ui.painter().circle_filled(a, 2.4, tint);
+                            if a != b {
+                                ui.painter().circle_filled(b, 2.4, tint);
+                            }
+                            button.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::Button,
+                                    button.enabled(),
+                                    current == anchors,
+                                    label.plain(),
+                                )
+                            });
+                            #[cfg(test)]
+                            component_field::remember_test_field(ui, *label, button.id);
+                            if button.has_focus() {
+                                ui.painter().rect_stroke(
+                                    button.rect,
+                                    crate::ui_kit::tokens::RADIUS_CONTROL,
+                                    egui::Stroke::new(2.0, ui.visuals().strong_text_color()),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            if button.on_hover_text(label.plain()).clicked() {
+                                *value = anchors;
+                                chosen = true;
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            })
+            .response
+            .labelled_by(label_id)
+            .on_hover_text(salt);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::UiAnchors, response.id);
+        focus.restore(ui, &response, chosen);
+    });
+}
+
+pub(in crate::scene_editor) fn apply_preset(value: &mut UiRect, anchors: [[f32; 2]; 2]) {
+    let old = [value.anchor_min, value.anchor_max];
+    for axis in 0..2 {
+        let was_stretch = old[0][axis] != old[1][axis];
+        let stretch = anchors[0][axis] != anchors[1][axis];
+        match (was_stretch, stretch) {
+            (false, true) => {
+                value.offset_min[axis] = 0.0;
+                value.offset_max[axis] = 0.0;
+            }
+            (true, false) => {
+                let fallback = UiRect::default();
+                let size = fallback.offset_max[axis] - fallback.offset_min[axis];
+                value.offset_min[axis] = -size * anchors[0][axis];
+                value.offset_max[axis] = value.offset_min[axis] + size;
+            }
+            (false, false) => {
+                let size = value.offset_max[axis] - value.offset_min[axis];
+                let shift = (old[0][axis] - anchors[0][axis]) * size;
+                value.offset_min[axis] += shift;
+                value.offset_max[axis] += shift;
+            }
+            (true, true) => {}
+        }
+    }
+    [value.anchor_min, value.anchor_max] = anchors;
+}
+
+pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect) {
+    let mut anchors = [value.anchor_min, value.anchor_max];
+    let before = anchors;
+    anchor_grid(ui, &mut anchors);
+    if anchors != before {
+        apply_preset(value, anchors);
+        component_field::note(ui, Text::UiAnchors);
+    }
+
+    let stretch = [0, 1].map(|axis| value.anchor_min[axis] != value.anchor_max[axis]);
+    let mut coordinates = [0, 1].map(|axis| {
+        if stretch[axis] {
+            [value.offset_min[axis], -value.offset_max[axis]]
+        } else {
+            [
+                (value.offset_min[axis] + value.offset_max[axis]) / 2.0,
+                value.offset_max[axis] - value.offset_min[axis],
+            ]
+        }
+    });
+    let before = coordinates;
+    let labels = [
+        if stretch[0] {
+            [Text::UiLeft, Text::UiRight]
+        } else {
+            [Text::UiPosX, Text::UiWidth]
+        },
+        if stretch[1] {
+            [Text::UiTop, Text::UiBottom]
+        } else {
+            [Text::UiPosY, Text::UiHeight]
+        },
+    ];
+    for (axis, index) in [
+        (0, 0),
+        (1, usize::from(stretch[1])),
+        (0, 1),
+        (1, usize::from(!stretch[1])),
+    ] {
+        let label = if stretch[1] && axis == 1 {
+            labels[axis][1 - index]
+        } else {
+            labels[axis][index]
+        };
+        let min = if index == 1 && !stretch[axis] {
+            0.0
+        } else {
+            -1e6
+        };
+        number(ui, label, &mut coordinates[axis][index], 1.0, min..=1e6);
+    }
+    for (axis, [first, second]) in coordinates.into_iter().enumerate() {
+        if [first, second] != before[axis] {
+            if stretch[axis] {
+                value.offset_min[axis] = first;
+                value.offset_max[axis] = -second;
+            } else {
+                value.offset_min[axis] = first - second / 2.0;
+                value.offset_max[axis] = first + second / 2.0;
+            }
+        }
+    }
+}
+
+fn color(ui: &mut egui::Ui, value: &mut [f32; 4]) {
+    ui_kit::property_row_with_label(ui, Text::UiColor.plain(), |ui, label| {
+        ui.color_edit_button_rgba_unmultiplied(value)
+            .labelled_by(label)
+            .on_hover_text(Text::UiColor.plain());
+    });
+}
+
+pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText) {
+    ui_kit::property_row_with_label(ui, Text::UiCaption.plain(), |ui, label| {
+        let width = ui.available_width();
+        component_field::text(ui, &mut value.text, |field| {
+            field
+                .char_limit(rot_scene::game_ui::MAX_UI_TEXT_BYTES)
+                .desired_width(width)
+        })
+        .labelled_by(label)
+        .on_hover_text(Text::UiCaption.plain());
+    });
+    number(
+        ui,
+        Text::UiFontSize,
+        &mut value.font_size,
+        1.0,
+        1.0..=1024.0,
+    );
+    color(ui, &mut value.color);
+    selection(
+        ui,
+        Text::UiHorizontalAlignment,
+        &mut value.align_x,
+        &[
+            (UiAlignX::Left, Text::UiLeft),
+            (UiAlignX::Center, Text::UiCenter),
+            (UiAlignX::Right, Text::UiRight),
+        ],
+    );
+    selection(
+        ui,
+        Text::UiVerticalAlignment,
+        &mut value.align_y,
+        &[
+            (UiAlignY::Top, Text::UiTop),
+            (UiAlignY::Center, Text::UiCenter),
+            (UiAlignY::Bottom, Text::UiBottom),
+        ],
+    );
+    ui_kit::property_row_with_label(ui, Text::UiWrap.plain(), |ui, label| {
+        ui.checkbox(&mut value.wrap, "")
+            .labelled_by(label)
+            .on_hover_text(Text::UiWrap.plain());
+    });
+}
+
+pub(in crate::scene_editor) fn image_fields(
+    ui: &mut egui::Ui,
+    value: &mut UiImage,
+    assets: Option<&AssetStore>,
+) {
+    ui_kit::property_row_with_label(ui, Text::UiTexture.plain(), |ui, label| {
+        use super::{asset_panel::AssetDrag, component_declared_properties::ReferenceKind};
+        let caption = value
+            .texture
+            .as_deref()
+            .map(|id| {
+                assets
+                    .and_then(|store| store.asset_info(id))
+                    .map_or(id, |info| {
+                        info.source.rsplit('/').next().unwrap_or(&info.source)
+                    })
+            })
+            .unwrap_or(Text::UiNoTexture.plain());
+        let focus = ComboFocus::capture(ui, "ui-image");
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt("ui-image")
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(caption)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(value.texture.is_none(), Text::UiNoTexture.plain())
+                    .clicked()
+                {
+                    value.texture = None;
+                    chosen = true;
+                    ui.close();
+                }
+                if let Some(store) = assets {
+                    for info in store.infos().filter(|info| {
+                        info.kind == AssetKind::Texture
+                            && info.status == AssetStatus::Ready
+                            && store
+                                .texture(&info.id)
+                                .is_some_and(|texture| texture.role == TextureRole::BaseColor)
+                    }) {
+                        if ui
+                            .selectable_label(
+                                value.texture.as_ref() == Some(&info.id),
+                                &info.source,
+                            )
+                            .clicked()
+                        {
+                            value.texture = Some(info.id.clone());
+                            chosen = true;
+                            ui.close();
+                        }
+                    }
+                }
+            })
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::UiTexture.plain());
+        focus.restore(ui, &response, chosen);
+        if let Some(drag) = response.dnd_hover_payload::<AssetDrag>() {
+            if let Some(id) = drag
+                .reference_id(assets, ReferenceKind::Asset)
+                .filter(|id| {
+                    assets
+                        .and_then(|store| store.texture(id))
+                        .is_some_and(|texture| texture.role == TextureRole::BaseColor)
+                })
+            {
+                if AssetDrag::released(ui, &response).is_some() {
+                    value.texture = Some(id.to_owned());
+                    chosen = true;
+                }
+            }
+        }
+        if chosen {
+            component_field::note(ui, Text::UiTexture);
+        }
+    });
+    image_values(ui, value);
+}
+
+pub(in crate::scene_editor) fn image_play_fields(ui: &mut egui::Ui, value: &mut UiImage) {
+    if let Some(texture) = &value.texture {
+        ui_kit::property_row(ui, Text::UiTexture.plain(), |ui| {
+            ui.add(egui::Label::new(texture).truncate())
+                .on_hover_text(texture);
+        });
+    }
+    image_values(ui, value);
+}
+
+fn image_values(ui: &mut egui::Ui, value: &mut UiImage) {
+    color(ui, &mut value.color);
+    number(ui, Text::UiFill, &mut value.fill, 0.01, 0.0..=1.0);
+    selection(
+        ui,
+        Text::UiFillDirection,
+        &mut value.fill_direction,
+        &[
+            (UiFillDirection::Left, Text::UiLeft),
+            (UiFillDirection::Right, Text::UiRight),
+            (UiFillDirection::Up, Text::UiUp),
+            (UiFillDirection::Down, Text::UiDown),
+        ],
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anchor_popup_distinguishes_keyboard_focus_from_selection() {
+        let ctx = egui::Context::default();
+        let mut anchors = [[0.5; 2]; 2];
+        let mut frame = |key: Option<egui::Key>| {
+            let events = key.map_or_else(Vec::new, |key| {
+                [true, false]
+                    .into_iter()
+                    .map(|pressed| egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .collect()
+            });
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(500.0, 500.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| anchor_grid(ui, &mut anchors),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        frame(None);
+        let trigger = component_field::test_field(&ctx, Text::UiAnchors).unwrap();
+        ctx.memory_mut(|memory| memory.request_focus(trigger));
+        frame(Some(egui::Key::Enter));
+        frame(None);
+        assert!(egui::ComboBox::is_open(&ctx, trigger));
+        let bottom_right = component_field::test_field(&ctx, Text::UiAnchorBottomRight).unwrap();
+        for _ in 0..20 {
+            frame(Some(egui::Key::Tab));
+            if ctx.memory(|memory| memory.has_focus(bottom_right)) {
+                break;
+            }
+        }
+        assert!(ctx.memory(|memory| memory.has_focus(bottom_right)));
+        let visible = ctx.read_response(bottom_right).unwrap().rect;
+        let output = frame(None);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect == visible && rect.stroke.width == 2.0
+        )));
+        frame(Some(egui::Key::Enter));
+        assert_eq!(anchors, [[1.0, 0.0]; 2]);
+    }
+
+    #[test]
+    fn edge_presets_keep_new_elements_inside_and_stretch_one_axis() {
+        let mut rect = UiRect::default();
+        apply_preset(&mut rect, [[0.0, 1.0]; 2]);
+        assert_eq!(rect.offset_min, [0.0, -60.0]);
+        assert_eq!(rect.offset_max, [200.0, 0.0]);
+
+        apply_preset(&mut rect, [[0.0, 1.0], [1.0, 1.0]]);
+        assert_eq!(rect.offset_min, [0.0, -60.0]);
+        assert_eq!(rect.offset_max, [0.0, 0.0]);
+    }
+}

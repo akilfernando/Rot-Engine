@@ -88,6 +88,125 @@ fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
 }
 
 #[test]
+fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
+    use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
+
+    let mut scene = empty_component_scene("canvas-test");
+    scene.objects.extend([
+        simple_object("root", None),
+        simple_object("hidden", Some("root")),
+        simple_object("score", Some("hidden")),
+        simple_object("health", Some("root")),
+        simple_object("controller", None),
+    ]);
+    scene.objects[1].enabled = false;
+    let mut add = |owner: usize, id: &str, kind| {
+        scene.objects[owner].components.push(ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        });
+    };
+    add(0, "canvas", Component::UiCanvas(UiCanvas::default()));
+    add(1, "parent-rect", Component::UiRect(UiRect::default()));
+    add(2, "score-rect", Component::UiRect(UiRect::default()));
+    add(
+        2,
+        "score-text",
+        Component::UiText(UiText {
+            text: "Authored".into(),
+            ..UiText::default()
+        }),
+    );
+    add(3, "health-rect", Component::UiRect(UiRect::default()));
+    add(3, "health-image", Component::UiImage(UiImage::default()));
+    attach_file_script(
+        &mut scene,
+        "controller",
+        "controller-script",
+        "controller-src",
+        "Assets/Controller.lua",
+        r#"
+            local text, image, hidden
+            return {
+                on_start = function(_, _, host)
+                    text = assert(host.find("score"):component("UiText"))
+                    image = assert(host.find("health"):component("UiImage", "health-image"))
+                    hidden = assert(host.find("hidden"))
+                end,
+                on_update = function(_, _, _, host)
+                    if host.frame() == 1 then
+                        text:set_text("Coins: 3")
+                        text:set_color({0.25, 0.5, 1, 0.7})
+                        image:set_fill(0.5)
+                        image:set_color({1, 0, 0})
+                        hidden:set_enabled(true)
+                        assert(text.text == "Authored" and image.fill == 1)
+                    elseif host.frame() == 2 then
+                        assert(text.text == "Coins: 3" and image.fill == 0.5)
+                        hidden:set_enabled(false)
+                    else
+                        hidden:set_enabled(true)
+                        text:set_text("Discard")
+                        image:set_fill(0)
+                        error("discard staged changes")
+                    end
+                end,
+            }
+        "#,
+        BTreeMap::new(),
+    );
+
+    let visible = |runtime: &crate::Runtime| {
+        runtime.draw_frame().ui().unwrap().plan.layers[0]
+            .rows
+            .iter()
+            .flat_map(|row| &row.elements)
+            .map(|element| match element {
+                UiElement::Text { id, .. } | UiElement::Image { id, .. } => id.clone(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(visible(&runtime), ["health-image"]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(visible(&runtime), ["score-text", "health-image"]);
+    let committed = runtime.draw_frame().ui().unwrap().overrides.clone();
+    assert_eq!(committed["score-text"].text.as_deref(), Some("Coins: 3"));
+    assert_eq!(committed["score-text"].color, Some([0.25, 0.5, 1.0, 0.7]));
+    assert_eq!(committed["health-image"].fill, Some(0.5));
+    assert_eq!(committed["health-image"].color, Some([1.0, 0.0, 0.0, 1.0]));
+    let mut edited = scene.objects[2].components[1].clone();
+    let Component::UiText(style) = &mut edited.kind else {
+        unreachable!()
+    };
+    style.font_size = 48.0;
+    let patch = LiveComponentPatch {
+        components: vec![("score".into(), edited)],
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    assert_eq!(runtime.draw_frame().ui().unwrap().overrides, committed);
+
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(visible(&runtime), ["health-image"]);
+    assert!(engine
+        .step(&mut runtime)
+        .unwrap_err()
+        .message
+        .contains("discard staged changes"));
+    assert_eq!(runtime.tick(), 2);
+    assert_eq!(visible(&runtime), ["health-image"]);
+    assert_eq!(runtime.draw_frame().ui().unwrap().overrides, committed);
+    assert!(!scene.objects[1].enabled);
+    let Component::UiText(authored) = &scene.objects[2].components[1].kind else {
+        unreachable!()
+    };
+    assert_eq!(authored.text, "Authored");
+}
+
+#[test]
 fn lua_binding_event_commits_with_input_and_a_failed_tick_does_not_capture() {
     use rot_scene::input::{GamepadButton, GamepadEvent, GamepadFrame, KeyEventAccumulator};
 

@@ -36,6 +36,9 @@ pub(super) mod component_camera;
 #[path = "component_game.rs"]
 mod component_game;
 
+#[path = "component_game_ui.rs"]
+pub(super) mod component_game_ui;
+
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
 
@@ -2272,6 +2275,15 @@ impl ComponentWorkspace {
             self.menu_action(ui, Action::CreateSpotLight);
         });
         self.menu_action(ui, Action::GameCamera);
+        ui.menu_button(Text::UiMenu.plain(), |ui| {
+            for action in [
+                Action::CreateCanvas,
+                Action::CreateUiText,
+                Action::CreateUiImage,
+            ] {
+                self.menu_action(ui, action);
+            }
+        });
     }
 
     fn add_component(&mut self, kind: component_inspector::AddComponent) {
@@ -2536,6 +2548,10 @@ impl ComponentWorkspace {
             }
             Action::ShadingCycle => {
                 self.navigation.shading_mode = self.navigation.shading_mode.next();
+                return Handled::Done;
+            }
+            Action::CreateCanvas | Action::CreateUiText | Action::CreateUiImage => {
+                self.create_game_ui(action);
                 return Handled::Done;
             }
             Action::CreateEmpty
@@ -3596,6 +3612,9 @@ impl ComponentWorkspace {
                             | Action::Undo
                             | Action::Redo
                             | Action::CreateEmpty
+                            | Action::CreateCanvas
+                            | Action::CreateUiText
+                            | Action::CreateUiImage
                             | Action::CreateCube
                             | Action::CreateSphere
                             | Action::CreateCapsule

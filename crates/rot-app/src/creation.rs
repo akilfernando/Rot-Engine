@@ -390,7 +390,7 @@ fn snapshot_error(error: SceneError) -> String {
     }
 }
 
-/// Assets referenced by mesh renderers, including static meshes that start disabled.
+/// Mesh and texture dependencies, including objects that start disabled.
 pub struct DrawDependencies {
     pub meshes: BTreeSet<String>,
     pub texture_roles: BTreeMap<String, TextureRole>,
@@ -436,7 +436,27 @@ impl DrawDependencies {
         let materials = renderers().filter_map(|(scene, _, material)| {
             material.as_ref().and_then(|id| scene.materials.get(id))
         });
-        Self::collect(meshes, materials)
+        let mut dependencies = Self::collect(meshes, materials)?;
+        for id in documents()
+            .flat_map(|scene| scene.objects.iter())
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::UiImage(image) => image.texture.as_ref(),
+                _ => None,
+            })
+        {
+            if dependencies.meshes.contains(id)
+                || dependencies
+                    .texture_roles
+                    .insert(id.clone(), TextureRole::BaseColor)
+                    .is_some_and(|role| role != TextureRole::BaseColor)
+            {
+                return Err(format!(
+                    "UI texture {id} requires the Base Color import role."
+                ));
+            }
+        }
+        Ok(dependencies)
     }
 
     fn collect<'a>(

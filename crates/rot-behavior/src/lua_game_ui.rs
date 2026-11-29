@@ -1,0 +1,195 @@
+use super::*;
+use rot_scene::game_ui::UiOverride;
+
+struct UiHandle {
+    session: Weak<ObjectSession>,
+    owner: String,
+    id: String,
+}
+
+impl UiHandle {
+    fn kind<'a>(&self, snapshot: &'a CallbackSnapshot) -> Option<&'a Component> {
+        if !snapshot.owns(&self.session) {
+            return None;
+        }
+        let owner = *snapshot.lookup.ids.get(&self.owner)?;
+        snapshot.lookup.scene.objects[owner]
+            .components
+            .iter()
+            .find(|component| component.id == self.id)
+            .map(|component| &component.kind)
+    }
+
+    fn change(&self, snapshot: &CallbackSnapshot, apply: impl FnOnce(&mut UiOverride)) {
+        let mut writes = snapshot.writes.borrow_mut();
+        apply(writes.ui.entry(self.id.clone()).or_default());
+        snapshot.writes_dirty.set(true);
+    }
+
+    fn set_color(&self, lua: &Lua, color: Table) -> mlua::Result<()> {
+        let snapshot = current_callback(lua)?;
+        let alpha = match self.kind(&snapshot) {
+            Some(Component::UiText(value)) => value.color[3],
+            Some(Component::UiImage(value)) => value.color[3],
+            _ => {
+                return Err(mlua::Error::runtime(
+                    "set_color requires a live UI component",
+                ))
+            }
+        };
+        let staged = snapshot.writes.borrow();
+        let alpha = staged
+            .ui
+            .get(&self.id)
+            .and_then(|entry| entry.color)
+            .or_else(|| {
+                snapshot
+                    .visual_overrides
+                    .ui
+                    .get(&self.id)
+                    .and_then(|entry| entry.color)
+            })
+            .map_or(alpha, |color| color[3]);
+        drop(staged);
+        let color = read_color4(&color, alpha)?;
+        self.change(&snapshot, |entry| entry.color = Some(color));
+        Ok(())
+    }
+}
+
+pub(super) fn component(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    owner: usize,
+    kind: &[u8],
+    requested: Option<LuaString>,
+) -> mlua::Result<Option<AnyUserData>> {
+    let object = &snapshot.lookup.scene.objects[owner];
+    let requested = requested.as_ref().map(LuaString::to_str).transpose()?;
+    let is_text = kind == b"UiText";
+    let component = object.components.iter().find(|component| {
+        requested
+            .as_ref()
+            .is_none_or(|id| id.as_ref() == component.id)
+            && matches!(
+                (is_text, &component.kind),
+                (true, Component::UiText(_)) | (false, Component::UiImage(_))
+            )
+    });
+    component
+        .map(|component| {
+            let handle = UiHandle {
+                session: Rc::downgrade(&snapshot.lookup.session),
+                owner: object.id.clone(),
+                id: component.id.clone(),
+            };
+            if is_text {
+                lua.create_userdata(UiTextHandle(handle))
+            } else {
+                lua.create_userdata(UiImageHandle(handle))
+            }
+        })
+        .transpose()
+}
+
+pub(super) struct UiTextHandle(UiHandle);
+
+impl UserData for UiTextHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("text", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let Some(Component::UiText(value)) = handle.0.kind(&snapshot) else {
+                return Ok(None);
+            };
+            let text = snapshot
+                .visual_overrides
+                .ui
+                .get(&handle.0.id)
+                .and_then(|entry| entry.text.as_deref())
+                .unwrap_or(&value.text);
+            lua.create_string(text).map(Some)
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_text", |lua, handle, text: LuaString| {
+            let snapshot = current_callback(lua)?;
+            if !matches!(handle.0.kind(&snapshot), Some(Component::UiText(_))) {
+                return Err(mlua::Error::runtime(
+                    "set_text requires a live UI Text component",
+                ));
+            }
+            let text = text.to_str()?;
+            if !rot_scene::game_ui::valid_text(text.as_ref()) {
+                return Err(mlua::Error::runtime(
+                    "UI Text accepts up to 16 KiB of UTF-8 text without NUL",
+                ));
+            }
+            handle.0.change(&snapshot, |entry| {
+                entry.text = Some(Arc::from(text.as_ref()))
+            });
+            Ok(())
+        });
+        methods.add_method("set_color", |lua, handle, color: Table| {
+            handle.0.set_color(lua, color)
+        });
+    }
+}
+
+pub(super) struct UiImageHandle(UiHandle);
+
+impl UserData for UiImageHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("fill", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let Some(Component::UiImage(value)) = handle.0.kind(&snapshot) else {
+                return Ok(None);
+            };
+            Ok(Some(
+                snapshot
+                    .visual_overrides
+                    .ui
+                    .get(&handle.0.id)
+                    .and_then(|entry| entry.fill)
+                    .unwrap_or(value.fill),
+            ))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_fill", |lua, handle, fill: f64| {
+            let snapshot = current_callback(lua)?;
+            if !matches!(handle.0.kind(&snapshot), Some(Component::UiImage(_))) {
+                return Err(mlua::Error::runtime(
+                    "set_fill requires a live UI Image component",
+                ));
+            }
+            if !(0.0..=1.0).contains(&fill) {
+                return Err(mlua::Error::runtime(
+                    "UI Image fill must be between 0 and 1",
+                ));
+            }
+            handle
+                .0
+                .change(&snapshot, |entry| entry.fill = Some(fill as f32));
+            Ok(())
+        });
+        methods.add_method("set_color", |lua, handle, color: Table| {
+            handle.0.set_color(lua, color)
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn documentation_handle(lua: &Lua, is_text: bool) -> mlua::Result<AnyUserData> {
+    let handle = UiHandle {
+        session: Weak::new(),
+        owner: String::new(),
+        id: String::new(),
+    };
+    if is_text {
+        lua.create_userdata(UiTextHandle(handle))
+    } else {
+        lua.create_userdata(UiImageHandle(handle))
+    }
+}

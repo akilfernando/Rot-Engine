@@ -1,0 +1,352 @@
+use super::super::component_workspace::component_game_ui::{anchor_grid, apply_preset};
+use super::{component_field, egui, ui_kit, Component, Field, Number, SceneError, Text};
+use rot_scene::game_ui::{UiAlignX, UiAlignY, UiFillDirection};
+
+pub(super) enum Fields {
+    Canvas {
+        sort: Field<i32>,
+        height: Number,
+    },
+    Rect {
+        anchors: Field<[[f32; 2]; 2]>,
+    },
+    Text {
+        content: Field<String>,
+        size: Number,
+        color: Field<[f32; 4]>,
+        horizontal: Field<UiAlignX>,
+        vertical: Field<UiAlignY>,
+        wrap: Field<bool>,
+    },
+    Image {
+        color: Field<[f32; 4]>,
+        fill: Number,
+        direction: Field<UiFillDirection>,
+    },
+}
+
+impl Fields {
+    pub(super) fn new(kind: &Component) -> Option<Self> {
+        Some(match kind {
+            Component::UiCanvas(canvas) => Self::Canvas {
+                sort: Field::new(canvas.sort_order),
+                height: Number::new(canvas.reference_height),
+            },
+            Component::UiRect(rect) => Self::Rect {
+                anchors: Field::new([rect.anchor_min, rect.anchor_max]),
+            },
+            Component::UiText(text) => Self::Text {
+                content: Field::new(text.text.clone()),
+                size: Number::new(text.font_size),
+                color: Field::new(text.color),
+                horizontal: Field::new(text.align_x),
+                vertical: Field::new(text.align_y),
+                wrap: Field::new(text.wrap),
+            },
+            Component::UiImage(image) => Self::Image {
+                color: Field::new(image.color),
+                fill: Number::new(image.fill),
+                direction: Field::new(image.fill_direction),
+            },
+            _ => return None,
+        })
+    }
+
+    pub(super) fn observe(&mut self, kind: &Component) {
+        match (self, kind) {
+            (Self::Canvas { sort, height }, Component::UiCanvas(canvas)) => {
+                sort.observe(&canvas.sort_order);
+                height.observe(canvas.reference_height);
+            }
+            (Self::Rect { anchors }, Component::UiRect(rect)) => {
+                anchors.observe(&[rect.anchor_min, rect.anchor_max]);
+            }
+            (
+                Self::Text {
+                    content,
+                    size,
+                    color,
+                    horizontal,
+                    vertical,
+                    wrap,
+                },
+                Component::UiText(text),
+            ) => {
+                content.observe(&text.text);
+                size.observe(text.font_size);
+                color.observe(&text.color);
+                horizontal.observe(&text.align_x);
+                vertical.observe(&text.align_y);
+                wrap.observe(&text.wrap);
+            }
+            (
+                Self::Image {
+                    color,
+                    fill,
+                    direction,
+                },
+                Component::UiImage(image),
+            ) => {
+                color.observe(&image.color);
+                fill.observe(image.fill);
+                direction.observe(&image.fill_direction);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn dirty(&self) -> bool {
+        match self {
+            Self::Canvas { sort, height } => sort.edit.is_some() || height.dirty(),
+            Self::Rect { anchors } => anchors.edit.is_some(),
+            Self::Text {
+                content,
+                size,
+                color,
+                horizontal,
+                vertical,
+                wrap,
+            } => {
+                content.edit.is_some()
+                    || size.dirty()
+                    || color.edit.is_some()
+                    || horizontal.edit.is_some()
+                    || vertical.edit.is_some()
+                    || wrap.edit.is_some()
+            }
+            Self::Image {
+                color,
+                fill,
+                direction,
+            } => color.edit.is_some() || fill.dirty() || direction.edit.is_some(),
+        }
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        match self {
+            Self::Canvas { sort, height } => {
+                ui_kit::property_row(ui, Text::UiSortOrder.plain(), |ui| {
+                    let mut value = sort.current().copied().unwrap_or_default();
+                    if component_field::number(
+                        ui,
+                        &mut value,
+                        Text::UiSortOrder,
+                        1.0,
+                        i32::MIN..=i32::MAX,
+                    )
+                    .changed()
+                    {
+                        sort.set(value);
+                    }
+                    if sort.current().is_none() {
+                        ui.label(Text::ComponentMixed.plain());
+                    }
+                });
+                number(ui, Text::UiReferenceHeight, height)
+            }
+            Self::Rect { anchors } => {
+                let mut value = anchors.current().copied().unwrap_or([[-1.0; 2]; 2]);
+                let before = value;
+                anchor_grid(ui, &mut value);
+                if before != value {
+                    anchors.set(value);
+                    component_field::note(ui, Text::UiAnchors);
+                    return true;
+                }
+                false
+            }
+            Self::Text {
+                content,
+                size,
+                color,
+                horizontal,
+                vertical,
+                wrap,
+            } => {
+                let submit =
+                    ui_kit::property_row_with_label(ui, Text::UiCaption.plain(), |ui, label| {
+                        let mut text = content.current().cloned().unwrap_or_default();
+                        let width = ui.available_width();
+                        let response = component_field::text(ui, &mut text, |field| {
+                            field
+                                .desired_width(width)
+                                .char_limit(rot_scene::game_ui::MAX_UI_TEXT_BYTES)
+                                .hint_text(if content.current().is_none() {
+                                    Text::ComponentMixed.plain()
+                                } else {
+                                    ""
+                                })
+                        })
+                        .labelled_by(label);
+                        if response.changed() {
+                            content.set(text);
+                            component_field::note(ui, Text::UiCaption);
+                        }
+                        response.changed()
+                    });
+                let size = number(ui, Text::UiFontSize, size);
+                show_color(ui, color);
+                horizontal.combo(
+                    ui,
+                    Text::UiHorizontalAlignment,
+                    |value| {
+                        match value {
+                            UiAlignX::Left => Text::UiLeft,
+                            UiAlignX::Center => Text::UiCenter,
+                            UiAlignX::Right => Text::UiRight,
+                        }
+                        .plain()
+                        .to_owned()
+                    },
+                    [UiAlignX::Left, UiAlignX::Center, UiAlignX::Right],
+                );
+                vertical.combo(
+                    ui,
+                    Text::UiVerticalAlignment,
+                    |value| {
+                        match value {
+                            UiAlignY::Top => Text::UiTop,
+                            UiAlignY::Center => Text::UiCenter,
+                            UiAlignY::Bottom => Text::UiBottom,
+                        }
+                        .plain()
+                        .to_owned()
+                    },
+                    [UiAlignY::Top, UiAlignY::Center, UiAlignY::Bottom],
+                );
+                wrap.checkbox(ui, Text::UiWrap.plain());
+                submit || size
+            }
+            Self::Image {
+                color,
+                fill,
+                direction,
+            } => {
+                show_color(ui, color);
+                let submit = number(ui, Text::UiFill, fill);
+                direction.combo(
+                    ui,
+                    Text::UiFillDirection,
+                    |value| {
+                        match value {
+                            UiFillDirection::Left => Text::UiLeft,
+                            UiFillDirection::Right => Text::UiRight,
+                            UiFillDirection::Up => Text::UiUp,
+                            UiFillDirection::Down => Text::UiDown,
+                        }
+                        .plain()
+                        .to_owned()
+                    },
+                    [
+                        UiFillDirection::Left,
+                        UiFillDirection::Right,
+                        UiFillDirection::Up,
+                        UiFillDirection::Down,
+                    ],
+                );
+                submit
+            }
+        }
+    }
+
+    pub(super) fn write(&self, kind: &mut Component) -> Result<(), SceneError> {
+        match (self, kind) {
+            (Self::Canvas { sort, height }, Component::UiCanvas(canvas)) => {
+                sort.write(&mut canvas.sort_order);
+                canvas.reference_height =
+                    height.write(canvas.reference_height, Text::UiReferenceHeight)?;
+            }
+            (Self::Rect { anchors }, Component::UiRect(rect)) => {
+                if let Some(value) = anchors.edit {
+                    apply_preset(rect, value);
+                }
+            }
+            (
+                Self::Text {
+                    content,
+                    size,
+                    color,
+                    horizontal,
+                    vertical,
+                    wrap,
+                },
+                Component::UiText(text),
+            ) => {
+                content.write(&mut text.text);
+                text.font_size = size.write(text.font_size, Text::UiFontSize)?;
+                color.write(&mut text.color);
+                horizontal.write(&mut text.align_x);
+                vertical.write(&mut text.align_y);
+                wrap.write(&mut text.wrap);
+            }
+            (
+                Self::Image {
+                    color,
+                    fill,
+                    direction,
+                },
+                Component::UiImage(image),
+            ) => {
+                color.write(&mut image.color);
+                image.fill = fill.write(image.fill, Text::UiFill)?;
+                direction.write(&mut image.fill_direction);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn number(ui: &mut egui::Ui, label: Text, value: &mut Number) -> bool {
+    ui_kit::property_row(ui, label.plain(), |ui| {
+        value.show(ui, label, ui.available_width())
+    })
+}
+
+fn show_color(ui: &mut egui::Ui, value: &mut Field<[f32; 4]>) {
+    ui_kit::property_row_with_label(ui, Text::UiColor.plain(), |ui, label| {
+        let mut color = value.current().copied().unwrap_or([1.0; 4]);
+        if ui
+            .color_edit_button_rgba_unmultiplied(&mut color)
+            .labelled_by(label)
+            .changed()
+        {
+            value.set(color);
+            component_field::note(ui, Text::UiColor);
+        }
+        if value.current().is_none() {
+            ui.label(Text::ComponentMixed.plain());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::game_ui::UiImage;
+
+    #[test]
+    fn a_shared_fill_edit_preserves_each_image_color_and_texture() {
+        let make_image = |asset: &str, color, fill| {
+            Component::UiImage(UiImage {
+                texture: Some(asset.into()),
+                color,
+                fill,
+                ..Default::default()
+            })
+        };
+        let mut first = make_image("first", [1.0, 0.0, 0.0, 1.0], 0.1);
+        let mut second = make_image("second", [0.0, 1.0, 0.0, 1.0], 0.9);
+        let mut fields = Fields::new(&first).unwrap();
+        fields.observe(&second);
+        let Fields::Image { fill, .. } = &mut fields else {
+            unreachable!()
+        };
+        fill.text = "0.5".into();
+        assert!(fields.dirty());
+        fields.write(&mut first).unwrap();
+        fields.write(&mut second).unwrap();
+        assert_eq!(first, make_image("first", [1.0, 0.0, 0.0, 1.0], 0.5));
+        assert_eq!(second, make_image("second", [0.0, 1.0, 0.0, 1.0], 0.5));
+    }
+}

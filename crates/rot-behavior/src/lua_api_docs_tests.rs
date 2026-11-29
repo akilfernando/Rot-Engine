@@ -70,20 +70,26 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     members.borrow_mut().insert(('.', "self".into()));
     check("host");
 
-    macro_rules! check_handle {
-        ($handle:ident, $name:literal) => {{
-            let handle = lua.create_userdata($handle {
-                session: Weak::new(),
-                id: String::new(),
-            })?;
-            if let Value::Table(methods) = handle.metatable()?.get("__index")? {
-                for entry in methods.pairs::<String, Value>() {
-                    let (key, _) = entry?;
-                    members.borrow_mut().insert((':', key));
-                }
+    let check_userdata = |handle: AnyUserData, name| -> mlua::Result<()> {
+        if let Value::Table(methods) = handle.metatable()?.get("__index")? {
+            for entry in methods.pairs::<String, Value>() {
+                let (key, _) = entry?;
+                members.borrow_mut().insert((':', key));
             }
-            check($name);
-        }};
+        }
+        check(name);
+        Ok(())
+    };
+    macro_rules! check_handle {
+        ($handle:ident, $name:literal) => {
+            check_userdata(
+                lua.create_userdata($handle {
+                    session: Weak::new(),
+                    id: String::new(),
+                })?,
+                $name,
+            )?
+        };
     }
     check_handle!(ObjectHandle, "Object");
     check_handle!(LightHandle, "Light");
@@ -92,5 +98,10 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     check_handle!(RigidBodyHandle, "RigidBody");
     check_handle!(CharacterControllerHandle, "CharacterController");
     check_handle!(AnimatorHandle, "Animator");
+    check_userdata(super::game_ui::documentation_handle(&lua, true)?, "UiText")?;
+    check_userdata(
+        super::game_ui::documentation_handle(&lua, false)?,
+        "UiImage",
+    )?;
     Ok(())
 }

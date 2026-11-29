@@ -1,5 +1,5 @@
 use super::{canonical_u64, exact_keys, object_schema};
-use rot_scene::component_catalog::{COLLIDER_SHAPES, COMPONENT_TYPES};
+use rot_scene::component_catalog::COMPONENT_TYPES;
 use serde_json::{json, Value};
 
 pub(super) fn supported(name: &str) -> bool {
@@ -15,23 +15,21 @@ pub(super) fn list() -> [Value; 2] {
         "properties":{
             "id":id,"enabled":{"type":"boolean"},
             "type":{"enum":COMPONENT_TYPES},
-            "geometry":{"type":"object","properties":{
-                "type":{"enum":["cube","primitive","imported"]},
-                "shape":{"enum":["sphere","capsule","triangular_prism","cylinder","plane"]},"asset":id}},
-            "tint":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},
-            "material":{"type":["string","null"]},
-            "role":{"enum":["blocker","sensor"]},
-            "offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
-            "shape":{"type":"object","required":["type"],"properties":{
-                "type":{"enum":COLLIDER_SHAPES},"radius":{"type":"number","minimum":0.001,"maximum":1000},
-                "height":{"type":"number","minimum":0.002,"maximum":2000},
-                "convex":{"type":"boolean","default":false},
-                "half_extents":{"type":"array","items":{"type":"number","minimum":0.001,"maximum":1000},"minItems":3,"maxItems":3}}},
-            "friction":{"type":"number","minimum":0,"maximum":1,"default":rot_scene::DEFAULT_COLLIDER_FRICTION},
-            "bounciness":{"type":"number","minimum":0,"maximum":1,"default":0},
-            "view":{"type":"object","description":"Camera view: orbit, {type:transform_perspective,vertical_fov_degrees:45}, or {type:transform_orthographic,vertical_size:8,clip:{near:0.1,far:1000}}. Optional aspect_ratio."},
-            "priority":{"type":"integer","minimum":i32::MIN,"maximum":i32::MAX,"default":0,"description":"Camera priority. The enabled camera with the highest priority supplies Game."},"binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},"source_kind":{"enum":["asset"]},
-            "color":{"type":"array","items":{"type":"number"}},"intensity":{"type":"number"},
+            "geometry":{"type":"object"},"tint":{"type":"array"},"material":{"type":["string","null"]},
+            "role":{"enum":["blocker","sensor"]},"offset":{"type":"array"},
+            "shape":{"type":"object"},
+            "friction":{"type":"number"},
+            "bounciness":{"type":"number"},
+            "view":{"type":"object"},"priority":{"type":"integer"},
+            "binding":{"type":"object"},"playback_speed":{"type":"number"},"source_kind":{"enum":["asset"]},
+            "color":{"type":"array"},"intensity":{"type":"number"},
+            "sort_order":{"type":"integer"},"reference_height":{"type":"number"},
+            "anchor_min":{"type":"array"},"anchor_max":{"type":"array"},
+            "offset_min":{"type":"array"},"offset_max":{"type":"array"},
+            "text":{"type":"string"},"font_size":{"type":"number"},
+            "align_x":{"enum":["left","center","right"]},"align_y":{"enum":["top","center","bottom"]},
+            "wrap":{"type":"boolean"},"texture":{"type":["string","null"]},
+            "fill":{"type":"number","minimum":0,"maximum":1},"fill_direction":{"enum":["left","right","up","down"]},
             "kind":{"type":["object","string"]}
         }
     });

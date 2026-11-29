@@ -1,4 +1,5 @@
 //! Component property controls. The scene session owns committed values.
+use super::component_workspace::component_game_ui;
 use super::{component_field, component_menu};
 use crate::strings::Text;
 use crate::ui_kit;
@@ -19,6 +20,10 @@ use rot_scene::{
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
 pub(super) enum AddComponent {
+    UiCanvas,
+    UiRect,
+    UiText,
+    UiImage,
     MeshRenderer,
     Collider,
     RigidBody,
@@ -34,6 +39,10 @@ pub(super) enum AddComponent {
 impl AddComponent {
     fn label(&self) -> Text {
         match self {
+            Self::UiCanvas => Text::UiCanvas,
+            Self::UiRect => Text::UiRect,
+            Self::UiText => Text::UiCaption,
+            Self::UiImage => Text::UiImage,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
             Self::Collider => Text::ComponentCollider,
             Self::RigidBody => Text::ComponentRigidBody,
@@ -52,6 +61,10 @@ impl AddComponent {
             id,
             enabled: true,
             kind: match self {
+                Self::UiCanvas => Component::UiCanvas(Default::default()),
+                Self::UiRect => Component::UiRect(Default::default()),
+                Self::UiText => Component::UiText(Default::default()),
+                Self::UiImage => Component::UiImage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
@@ -291,6 +304,10 @@ fn vector(
 
 pub(super) fn component_label(component: &Component) -> Text {
     match component {
+        Component::UiCanvas(_) => Text::UiCanvas,
+        Component::UiRect(_) => Text::UiRect,
+        Component::UiText(_) => Text::UiCaption,
+        Component::UiImage(_) => Text::UiImage,
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::Script { .. } => Text::ComponentScript,
@@ -444,6 +461,10 @@ pub(super) fn components(
                 | Component::Light { .. }
                 | Component::Animator { .. }
                 | Component::Skin { .. }
+                | Component::UiCanvas(_)
+                | Component::UiRect(_)
+                | Component::UiText(_)
+                | Component::UiImage(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1047,6 +1068,10 @@ pub(super) fn components(
                     }
                 }
             }
+            Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
+            Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
+            Component::UiText(value) => component_game_ui::text_fields(ui, value),
+            Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
             }

@@ -83,6 +83,7 @@ pub struct PlayerApp {
     command_ui: CommandUi,
     command_receipt: Option<rot_behavior::CommandReceipt>,
     hud_cache: HudCache,
+    ui_painter: rot_app::hud::GameUiPainter,
     hud_controls: HudControls,
     sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>,
     audio: AudioOutput,
@@ -144,6 +145,7 @@ impl PlayerApp {
             command_ui: CommandUi::default(),
             command_receipt: None,
             hud_cache: HudCache::default(),
+            ui_painter: Default::default(),
             hud_controls: HudControls::default(),
             sounds: BTreeMap::new(),
             audio: AudioOutput::default(),
@@ -717,6 +719,20 @@ impl Application for PlayerApp {
         painter: &egui::Painter,
         rect: egui::Rect,
     ) -> Result<(), String> {
+        let frame = self.content.draw_frame();
+        if let Some(canvas) = frame.ui() {
+            let camera = rot_app::blended_game_camera(frame, painter.ctx())
+                .or_else(|| frame.transform_camera());
+            let screen = camera
+                .and_then(|camera| camera.aspect_ratio)
+                .map_or(rect, |aspect| {
+                    rot_app::hud::game_ui_viewport(rect, painter.ctx().pixels_per_point(), aspect)
+                });
+            self.ui_painter
+                .paint(painter, screen, canvas, self.content.textures());
+        } else {
+            self.ui_painter.clear();
+        }
         if self.paint_prepared_controls(painter) {
             return Ok(());
         }
@@ -1084,6 +1100,24 @@ mod tests {
             .unwrap()
             .skin_matrices()
             .is_empty());
+        let ui = game.draw_frame().ui().unwrap();
+        assert_eq!(
+            ui.overrides["hud-coins-ui_text"].text.as_deref(),
+            Some("Coins: 4 / 10")
+        );
+        assert_eq!(
+            ui.overrides["hud-hearts-fill-ui_image"].fill,
+            Some(2.0 / 3.0)
+        );
+        assert!(ui
+            .plan
+            .layers
+            .iter()
+            .flat_map(|layer| &layer.rows)
+            .flat_map(|row| &row.elements)
+            .any(|element| matches!(element,
+                rot_scene::game_ui::UiElement::Image { value, .. }
+                    if value.texture.as_deref() == Some("hud-hearts"))));
         let scene = game.updated_component_scene().unwrap();
         let remaining_coins = scene
             .objects

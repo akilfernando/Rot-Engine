@@ -9,7 +9,7 @@ folder. The project opens `level-1.scene.json` and imports its assets.
 Press **Play**, then click the **Game** image to take control. Press **Esc**
 to release the cursor and click the game image to take control again.
 Switch to **Scene** during Play to look around the live level with the editor
-camera. The **Game** overlay lets you choose an aspect ratio or enable
+camera. The **Game** toolbar lets you choose an aspect ratio or enable
 **Maximize on Play**.
 
 | Input | Action |
@@ -46,16 +46,13 @@ See the [getting started guide](../../docs/guide/getting-started.md).
   The Kill Plane's `game.lua` keeps score and requests a respawn. The
   Summit Flag sensor reports the finish.
 
-The sample covers one level. An on-screen score, menus, enemies, music, and
-additional levels are still missing.
-
 ## Asset credits
 
 | Files | Source and license |
 | --- | --- |
 | `Assets/Kenney/*.glb`, `Assets/Kenney/Textures/colormap.png` | Kenney's [Starter Kit 3D Platformer](https://github.com/KenneyNL/Starter-Kit-3D-Platformer/tree/3fa8a04b1c01ab23db43123d4ce814a34c3fc7f0), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Copied from [Rot Yard](../rot-yard/README.md). |
 | `Assets/runner.glb` | Kenney's [Animated Characters 1, v1.1](https://opengameart.org/content/animated-characters-1), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Combines the medium character with its Survivor Female A texture and the source Idle, Run and Jump clips in one GLB. |
-| `Assets/Coin Chime.wav`, `Assets/*.lua` | Synthesized and authored for Canopy Crossing. Dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). |
+| `Assets/Coin Chime.wav`, `Assets/Heart Strip.png`, `Assets/*.lua` | Synthesized and authored for Canopy Crossing. Dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). |
 
 Collecting a route coin removes it and places a bonus coin at a random spot
 on the starting meadow. Collect the bonus to move it again. The ten route
@@ -65,3 +62,7 @@ the bonus, and its parent tells the coin script to tint it blue and skip
 scoring. The Player Script exposes speed, run multiplier and jump height in the Inspector.
 Bonus positions repeat when you restart
 Play, so the sample can be replayed with the same inputs.
+
+The **Game HUD** Canvas shows route coins and three hearts. Falling costs
+one heart and returns the player to the meadow. After the third fall the
+hearts refill after a short pause. Reaching the flag reveals **Level Complete**.
