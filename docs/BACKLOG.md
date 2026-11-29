@@ -78,6 +78,7 @@ Seven Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
+| [R-08](briefs/R-08.md) | Edit external script editor arguments individually | S | open |
 
 ### UX lane
 
