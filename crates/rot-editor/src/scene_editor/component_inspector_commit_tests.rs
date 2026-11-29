@@ -1,0 +1,482 @@
+use super::*;
+use crate::scene_editor::component_inspector::AddComponent;
+use rot_scene::component_scene::{
+    AnimatorStart, ComponentInstance, ComponentScene, JointKind, ScriptSourceKind,
+};
+use rot_scene::{AnimationBinding, ColliderShape, PropertyValue};
+
+struct Rig {
+    _dir: tempfile::TempDir,
+    editor: ComponentWorkspace,
+    ctx: egui::Context,
+    time: f64,
+}
+
+impl Rig {
+    fn new(build: impl FnOnce(&mut ComponentScene)) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        let mut scene = ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
+        )
+        .unwrap();
+        scene.objects[0].components.clear();
+        build(&mut scene);
+        scene.save_new(&path).unwrap();
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(path).unwrap());
+        let mut rig = Self {
+            _dir: dir,
+            editor,
+            ctx,
+            time: 0.0,
+        };
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        rig
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        self.time += 0.02;
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1920.0, 1080.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                self.editor.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+        output.shapes
+    }
+
+    fn key(&mut self, key: egui::Key) -> Vec<egui::epaint::ClippedShape> {
+        self.frame(
+            [true, false]
+                .into_iter()
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .collect(),
+        )
+    }
+
+    fn type_in(&mut self, field: Text, value: &str) {
+        let id = component_field::test_field(&self.ctx, field)
+            .unwrap_or_else(|| panic!("Missing {}", field.plain()));
+        self.ctx.memory_mut(|memory| memory.request_focus(id));
+        self.frame(vec![]);
+        let modifiers = egui::Modifiers::COMMAND;
+        self.frame(vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            },
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+            egui::Event::Text(value.into()),
+        ]);
+    }
+
+    fn assert_change(
+        &mut self,
+        before: ComponentScene,
+        label: &str,
+        check: impl FnOnce(&ComponentScene),
+    ) {
+        let session = &self.editor.session;
+        assert_eq!(session.revision(), 1);
+        assert_eq!(session.history_label(true), Some(label));
+        check(session.scene());
+        let committed = session.scene().clone();
+        assert!(self.editor.save());
+        assert_eq!(
+            ComponentSession::open(&self.editor.path).unwrap().scene(),
+            &committed
+        );
+        self.editor.command(Action::Undo);
+        assert_eq!(self.editor.session.scene(), &before);
+        assert!(matches!(
+            self.editor.session.undo(self.editor.session.revision()),
+            Err(SceneError::NoUndo)
+        ));
+    }
+}
+
+fn numeric(kind: Component, field: Text, value: &str, check: impl FnOnce(&Component) -> bool) {
+    let mut rig = Rig::new(|scene| {
+        if let Component::Animator { .. } = kind {
+            scene.objects[1].parent = Some(scene.objects[0].id.clone());
+        }
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind,
+        })
+    });
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(field, value);
+    assert_eq!(
+        rig.editor.session.revision(),
+        0,
+        "typing must stay in the field"
+    );
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    rig.assert_change(before, field.plain(), |scene| {
+        assert!(check(&scene.objects[0].components[0].kind))
+    });
+}
+
+#[test]
+fn collider_radius_enter_saves_one_edit() {
+    let mut component = AddComponent::Collider.instance("collider".into());
+    if let Component::Collider { shape, .. } = &mut component.kind {
+        *shape = ColliderShape::Sphere { radius: 0.5 };
+    }
+    numeric(component.kind, Text::ComponentRadius, "2.5", |kind| {
+        matches!(
+            kind,
+            Component::Collider {
+                shape: ColliderShape::Sphere { radius: 2.5 },
+                ..
+            }
+        )
+    });
+}
+
+#[test]
+fn rigid_body_mass_enter_saves_one_edit() {
+    numeric(
+        AddComponent::RigidBody.instance("body".into()).kind,
+        Text::ComponentMass,
+        "2.5",
+        |kind| matches!(kind, Component::RigidBody { mass: 2.5, .. }),
+    );
+}
+
+#[test]
+fn joint_spring_length_enter_saves_one_edit() {
+    let mut component = AddComponent::Joint.instance("joint".into());
+    if let Component::Joint { kind, .. } = &mut component.kind {
+        *kind = JointKind::Spring;
+    }
+    numeric(component.kind, Text::ComponentRestLength, "2.5", |kind| {
+        matches!(
+            kind,
+            Component::Joint {
+                rest_length: 2.5,
+                ..
+            }
+        )
+    });
+}
+
+#[test]
+fn character_controller_height_enter_saves_one_edit() {
+    numeric(
+        AddComponent::CharacterController
+            .instance("controller".into())
+            .kind,
+        Text::ComponentHeight,
+        "2.5",
+        |kind| matches!(kind, Component::CharacterController { height: 2.5, .. }),
+    );
+}
+
+#[test]
+fn camera_fov_enter_saves_one_edit() {
+    numeric(
+        AddComponent::Camera.instance("camera".into()).kind,
+        Text::CameraVerticalFov,
+        "65",
+        |kind| {
+            kind == &Component::Camera {
+                view: rot_scene::component_scene::CameraView::transform_perspective(65.0),
+            }
+        },
+    );
+}
+
+#[test]
+fn light_intensity_enter_saves_one_edit() {
+    numeric(
+        AddComponent::Light.instance("light".into()).kind,
+        Text::Intensity,
+        "2.5",
+        |kind| matches!(kind, Component::Light { intensity: 2.5, .. }),
+    );
+}
+
+#[test]
+fn animator_playback_speed_enter_saves_one_edit() {
+    numeric(
+        Component::Animator {
+            binding: AnimationBinding {
+                clip: "walk".into(),
+                looping: false,
+                targets: [("Root".into(), "center".into())].into(),
+            },
+            start_playback: AnimatorStart::default(),
+            playback_speed: 1.0,
+            state_machine: None,
+        },
+        Text::AnimatorPlaybackSpeed,
+        "2.5",
+        |kind| {
+            matches!(
+                kind,
+                Component::Animator {
+                    playback_speed: 2.5,
+                    ..
+                }
+            )
+        },
+    );
+}
+
+#[test]
+fn script_numeric_property_enter_saves_one_edit() {
+    let mut rig = Rig::new(|scene| {
+        let owner = scene.objects[0].id.clone();
+        let mut script = AddComponent::Script {
+            source: "test-script".into(),
+            owner,
+        }
+        .instance("script".into());
+        if let Component::Script {
+            binding,
+            source_kind: Some(ScriptSourceKind::Asset),
+            ..
+        } = &mut script.kind
+        {
+            binding
+                .properties
+                .insert("speed".into(), PropertyValue::Number(1.0));
+        }
+        scene.objects[0].components.push(script);
+        scene.script_files.insert(
+            "test-script".into(),
+            rot_scene::component_scene::ScriptFile {
+                asset_id: "test-script".into(),
+                path: "Assets/test.lua".into(),
+                text: "return {}".into(),
+            },
+        );
+    });
+    let before = rig.editor.session.scene().clone();
+    rig.editor
+        .begin_script_property(component_property::Request {
+            component: "script".into(),
+            name: Some("speed".into()),
+            kind: component_property::Kind::Number,
+        });
+    rig.frame(vec![]);
+    rig.type_in(Text::Value, "2.5");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    rig.editor.script_property = None;
+    rig.assert_change(before, "speed", |scene| {
+        let Component::Script { binding, .. } = &scene.objects[0].components[0].kind else {
+            panic!("script")
+        };
+        assert_eq!(binding.properties["speed"], PropertyValue::Number(2.5));
+    });
+}
+
+#[test]
+fn invalid_input_is_rejected_and_escape_cancels_typing() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::Light.instance("light".into()))
+    });
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::Intensity, "-5");
+    rig.key(egui::Key::Enter);
+    let id = component_field::test_field(&rig.ctx, Text::Intensity).unwrap();
+    assert_eq!(
+        rig.ctx
+            .data(|data| data.get_temp::<bool>(id.with("number-warning"))),
+        Some(true)
+    );
+    rig.type_in(Text::Intensity, "2.5");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 0);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn multi_object_field_commits_on_tab_as_one_transaction() {
+    let mut rig = Rig::new(|_| {});
+    rig.editor.selection = ["left".to_owned(), "center".to_owned()].into();
+    rig.editor.rebuild_draft();
+    rig.frame(vec![]);
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentPosition, "2.5");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    rig.assert_change(before, Text::ComponentPosition.plain(), |scene| {
+        assert_eq!(scene.objects[0].transform.translation[2], 2.5);
+        assert_eq!(scene.objects[1].transform.translation[2], 2.5);
+        assert_eq!(scene.objects[2].transform.translation[2], 0.0);
+    });
+}
+
+fn keyboard_enabled(kind: Component) {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind,
+        })
+    });
+    let before = rig.editor.session.scene().clone();
+    let id = component_field::test_field(&rig.ctx, Text::ComponentEnabled).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    rig.assert_change(before, Text::ComponentEnabled.plain(), |scene| {
+        assert!(!scene.objects[0].components[0].enabled);
+    });
+}
+
+#[test]
+fn mesh_renderer_keyboard_enable_commits_one_edit() {
+    keyboard_enabled(AddComponent::MeshRenderer.instance("mesh".into()).kind);
+}
+
+#[test]
+fn skin_keyboard_enable_commits_one_edit() {
+    keyboard_enabled(Component::Skin {
+        joints: vec!["center".into()],
+        inverse_bind_matrices: vec![glam::Mat4::IDENTITY.to_cols_array()],
+    });
+}
+
+#[test]
+fn component_copy_and_paste_preserves_identity_and_undo() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components = vec![AddComponent::Light.instance("source-light".into())];
+        let mut destination = AddComponent::Light.instance("destination-light".into());
+        destination.enabled = false;
+        scene.objects[1].components = vec![destination];
+    });
+    let before = rig.editor.session.scene().clone();
+    let mut clipboard = None;
+    component_menu::apply(
+        component_menu::Action::Copy,
+        rig.editor.draft.as_mut().unwrap(),
+        0,
+        &mut clipboard,
+    );
+    rig.editor.select(Some("center".into()));
+    component_menu::apply(
+        component_menu::Action::Paste,
+        rig.editor.draft.as_mut().unwrap(),
+        0,
+        &mut clipboard,
+    );
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        rig.editor
+            .commit_inspector(ui, Some(Text::ComponentPasteValues));
+    });
+    output.textures_delta.clear();
+    rig.assert_change(before, Text::ComponentPasteValues.plain(), |scene| {
+        let source = &scene.objects[0].components[0];
+        let destination = &scene.objects[1].components[0];
+        assert_eq!(destination.id, "destination-light");
+        assert_eq!(destination.kind, source.kind);
+        assert_eq!(destination.enabled, source.enabled);
+    });
+}
+
+#[test]
+fn component_move_up_changes_saved_order_and_undo() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components = vec![
+            AddComponent::MeshRenderer.instance("mesh".into()),
+            AddComponent::Light.instance("light".into()),
+        ];
+    });
+    let before = rig.editor.session.scene().clone();
+    component_menu::apply(
+        component_menu::Action::MoveUp,
+        rig.editor.draft.as_mut().unwrap(),
+        1,
+        &mut None,
+    );
+    let mut output = rig.ctx.run_ui(egui::RawInput::default(), |ui| {
+        rig.editor.commit_inspector(ui, Some(Text::ComponentMoveUp));
+    });
+    output.textures_delta.clear();
+    rig.assert_change(before, Text::ComponentMoveUp.plain(), |scene| {
+        assert_eq!(scene.objects[0].components[0].id, "light");
+        assert_eq!(scene.objects[0].components[1].id, "mesh");
+    });
+}
+
+#[test]
+fn player_field_undo_and_redo_publish_guarded_project_settings() {
+    let mut rig = Rig::new(|_| {});
+    rig.editor.project_settings = Some(ProjectPage::Player);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    rig.type_in(Text::PlayerWindowTitle, "Inspection Player");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let project = rig.editor.startup_project.as_ref().unwrap().clone();
+    let title = || {
+        project
+            .observe()
+            .unwrap()
+            .player_window()
+            .unwrap()
+            .title
+            .clone()
+    };
+    assert_eq!(title().as_deref(), Some("Inspection Player"));
+    let revision = rig.editor.session.revision();
+    assert_eq!(revision, 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::PlayerWindowTitle.plain())
+    );
+    assert!(!rig.editor.session.is_dirty());
+
+    assert!(rig.editor.history_step(revision, true).is_ok());
+    assert_eq!(title(), None);
+    assert!(rig.editor.history_step(revision + 1, false).is_ok());
+    assert_eq!(title().as_deref(), Some("Inspection Player"));
+    project
+        .observe()
+        .unwrap()
+        .set_player_window(rot_app::creation::PlayerWindow {
+            title: Some("External edit".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(rig.editor.history_step(revision + 2, true).is_err());
+    assert_eq!(title().as_deref(), Some("External edit"));
+    assert_eq!(rig.editor.session.revision(), revision + 2);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::PlayerWindowTitle.plain())
+    );
+}

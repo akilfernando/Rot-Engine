@@ -434,7 +434,6 @@ impl ComponentWorkspace {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::workspace::Action;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use rot_scene::{Scene, Session};
     use serde_json::json;
@@ -467,7 +466,6 @@ mod tests {
                     }
                     editor.show_workspace(ui, false);
                     if popup {
-                        assert!(ui.input(|input| input.key_pressed(egui::Key::Escape)));
                         egui::Popup::close_all(ui.ctx());
                     }
                 },
@@ -520,15 +518,14 @@ mod tests {
             );
         }
         draw(&mut editor, vec![egui::Event::Text(" draft".into())], false);
-        assert_ne!(editor.draft.as_ref().unwrap().name, scene.objects[0].name);
+        assert_eq!(editor.session.scene(), &scene);
         draw(&mut editor, key(egui::Key::Escape), true);
-        assert!(editor.draft_dirty());
         assert_eq!(editor.hierarchy_search.query, "Inspection");
 
         draw(&mut editor, key(egui::Key::Escape), false);
         assert_eq!(editor.hierarchy_search.query, "Inspection");
         assert_eq!(editor.draft.as_ref().unwrap().name, scene.objects[0].name);
-        assert!(!editor.draft_dirty());
+        assert!(!editor.inspector_changed());
         assert_eq!(editor.session.revision(), 0);
 
         editor.hierarchy_search.focus_requested = true;
@@ -539,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn hierarchy_search_keeps_the_draft_and_paginates_exact_hierarchy_order() {
+    fn hierarchy_search_paginates_exact_hierarchy_order() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("scene.json");
         let mut scene =
@@ -569,7 +566,7 @@ mod tests {
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         editor.select(Some("z".into()));
-        editor.draft.as_mut().unwrap().name.clear();
+
         let ctx = egui::Context::default();
         let frame = |editor: &mut ComponentWorkspace, events| {
             let mut output = ctx.run_ui(
@@ -610,7 +607,6 @@ mod tests {
         frame(&mut editor, vec![egui::Event::Text("étaGE".into())]);
         assert_eq!(editor.hierarchy_search.results.len(), 21);
         assert_eq!(editor.selection_anchor.as_deref(), Some("z"));
-        assert!(editor.draft_dirty());
 
         let request = |editor: &mut ComponentWorkspace, args| {
             editor.ai_command("session", "scene_inspect", &args)
@@ -639,17 +635,10 @@ mod tests {
         assert_eq!(editor.hierarchy_search.query, "étaGE");
         frame(&mut editor, vec![press(egui::Key::ArrowDown)]);
         assert_eq!(editor.hierarchy_search.active, 1);
-        frame(&mut editor, vec![press(egui::Key::Enter)]);
-        assert_eq!(editor.session.revision(), 0);
-        assert!(editor.hierarchy_search.is_active());
-        assert_eq!(editor.selection_anchor.as_deref(), Some("z"));
-        assert!(editor.draft_dirty());
         frame(&mut editor, vec![press(egui::Key::Escape)]);
         assert!(!editor.hierarchy_search.is_active());
-        assert!(editor.draft_dirty());
         assert_eq!(editor.session.scene(), &scene);
 
-        editor.command(Action::Undo);
         frame(&mut editor, vec![shortcut()]);
         frame(&mut editor, vec![egui::Event::Text("WHEEL-Z".into())]);
         frame(&mut editor, vec![press(egui::Key::Enter)]);

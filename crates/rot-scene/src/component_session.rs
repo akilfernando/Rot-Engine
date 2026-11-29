@@ -109,9 +109,42 @@ pub struct SavedComponentScene {
 
 #[derive(Clone)]
 struct HistoryEntry {
+    label: Option<String>,
     changes: Vec<SceneChange>,
     state: u64,
     prefab_file: Option<PrefabFileEdit>,
+    project_file: Option<ProjectFileEdit>,
+}
+
+/// The editor's serialized Player settings before and after one edit.
+#[derive(Clone, Debug)]
+pub struct ProjectPlayerEdit {
+    pub before: Arc<[u8]>,
+    pub after: Arc<[u8]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProjectMaterialEdit {
+    pub asset: String,
+    pub path: String,
+    pub before: Arc<[u8]>,
+    pub after: Arc<[u8]>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ProjectFileEdit {
+    Player(ProjectPlayerEdit),
+    Material(ProjectMaterialEdit),
+}
+
+impl ProjectFileEdit {
+    fn inverse(mut self) -> Self {
+        match &mut self {
+            Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
+            Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
+        }
+        self
+    }
 }
 
 /// One guarded side effect grouped with its scene transaction. The editor
@@ -795,6 +828,34 @@ impl ComponentSession {
         assign: Option<(&str, &str)>,
     ) -> Result<u64, SceneError> {
         self.set_material_binding(expected, id, value, assign, false)
+    }
+
+    /// Replace a project material file and its scene reference in one Undo step.
+    pub fn set_project_material(
+        &mut self,
+        expected: u64,
+        material: OpaqueMaterial,
+        edit: ProjectMaterialEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        material.validate()?;
+        let change = self
+            .scene
+            .materials
+            .get(&edit.asset)
+            .filter(|current| **current != material)
+            .map(|_| SceneChange::Material {
+                id: edit.asset.clone(),
+                value: Some(material),
+            });
+        self.commit_with_project(
+            change,
+            None,
+            no_prefab_publisher,
+            Some(ProjectFileEdit::Material(edit)),
+            publish,
+        )
     }
 
     /// Create and assign a unique definition, recording exact prefab renderer
@@ -1824,6 +1885,17 @@ impl ComponentSession {
         file: Option<PrefabFileEdit>,
         publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        self.commit_with_project(changes, file, publish, None, || Ok(()))
+    }
+
+    fn commit_with_project(
+        &mut self,
+        changes: impl IntoIterator<Item = SceneChange>,
+        file: Option<PrefabFileEdit>,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+        project: Option<ProjectFileEdit>,
+        publish_project: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         let next = self
             .revision
             .checked_add(1)
@@ -1898,21 +1970,62 @@ impl ComponentSession {
             .scene
             .validate()
             .and_then(|_| file.as_ref().map_or(Ok(()), publish))
+            .and_then(|_| publish_project())
         {
             for change in inverse {
                 change.apply(Arc::make_mut(&mut self.scene));
             }
             return Err(error);
         }
+        let marks_scene_dirty = project.is_none() || !inverse.is_empty();
         self.undo.push(HistoryEntry {
+            label: None,
             changes: inverse,
             state: self.state,
             prefab_file: file.map(PrefabFileEdit::inverse),
+            project_file: project.map(ProjectFileEdit::inverse),
         });
         self.redo.clear();
-        self.state = next;
+        if marks_scene_dirty {
+            self.state = next;
+        }
         self.revision = next;
         Ok(next)
+    }
+
+    /// Publish a Player settings change and give it one step in the shared history.
+    /// A project-only transaction does not dirty the scene.
+    pub fn edit_project_player(
+        &mut self,
+        expected: u64,
+        label: &str,
+        edit: ProjectPlayerEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        let next = self.commit_with_project(
+            [],
+            None,
+            no_prefab_publisher,
+            Some(ProjectFileEdit::Player(edit)),
+            publish,
+        )?;
+        self.label_edit(expected, label);
+        Ok(next)
+    }
+
+    /// Name a just-committed transaction for the editor's history controls.
+    pub fn label_edit(&mut self, previous: u64, label: impl Into<String>) {
+        if self.revision.checked_sub(1) == Some(previous) && self.redo.is_empty() {
+            if let Some(entry) = self.undo.last_mut() {
+                entry.label = Some(label.into());
+            }
+        }
+    }
+
+    pub fn history_label(&self, undo: bool) -> Option<&str> {
+        let entries = if undo { &self.undo } else { &self.redo };
+        entries.last()?.label.as_deref()
     }
 
     /// Whether the next history command changes the authored input map.
@@ -1940,6 +2053,20 @@ impl ComponentSession {
         undo: bool,
         publish: impl FnOnce(&PrefabFileEdit) -> Result<String, SceneError>,
     ) -> Result<u64, SceneError> {
+        self.move_history_with_project(expected, undo, publish, |_| {
+            Err(SceneError::Invalid(
+                "Project file history requires an editor.".into(),
+            ))
+        })
+    }
+
+    pub fn move_history_with_project(
+        &mut self,
+        expected: u64,
+        undo: bool,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<String, SceneError>,
+        publish_project: impl FnOnce(&ProjectFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
         let next = self
             .revision
@@ -1957,14 +2084,19 @@ impl ComponentSession {
             .as_ref()
             .map(publish)
             .transpose()?;
+        if let Some(edit) = from.last().and_then(|entry| entry.project_file.as_ref()) {
+            publish_project(edit)?;
+        }
         let mut entry = from.pop().expect("history entry checked");
         if let (Some(file), Some(path)) = (&mut entry.prefab_file, resolved_path) {
             file.path_hint = path;
         }
         to.push(HistoryEntry {
+            label: entry.label,
             changes: apply_changes(entry.changes, Arc::make_mut(&mut self.scene)),
             state: std::mem::replace(&mut self.state, entry.state),
             prefab_file: entry.prefab_file.map(PrefabFileEdit::inverse),
+            project_file: entry.project_file.map(ProjectFileEdit::inverse),
         });
         self.revision = next;
         Ok(next)

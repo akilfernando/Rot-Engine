@@ -3,7 +3,10 @@
 use super::ComponentWorkspace;
 use crate::{
     editor_theme,
-    scene_editor::display_ui::{DisplayDraft, DisplayMode},
+    scene_editor::{
+        component_field,
+        display_ui::{DisplayDraft, DisplayMode},
+    },
     strings::Text,
     ui_kit,
 };
@@ -155,12 +158,9 @@ impl FogDraft {
 
 fn edit_fog_field(ui: &mut egui::Ui, label_text: &str, buf: &mut String) {
     ui_kit::property_row_with_label(ui, label_text, |ui, label| {
-        ui.add(
-            egui::TextEdit::singleline(buf)
-                .char_limit(16)
-                .desired_width(ui.available_width()),
-        )
-        .labelled_by(label);
+        let width = ui.available_width();
+        component_field::text(ui, buf, |field| field.char_limit(16).desired_width(width))
+            .labelled_by(label);
     });
 }
 
@@ -537,16 +537,17 @@ fn edit_background(ui: &mut egui::Ui, draft: &mut BackgroundDraft) {
         }
     });
     ui_kit::property_row_with_label(ui, Text::SceneBackgroundHex.plain(), |ui, label| {
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut draft.hex)
-                    .char_limit(16)
-                    .desired_width(ui.available_width())
-                    .hint_text("#RRGGBB"),
-            )
-            .labelled_by(label)
-            .changed()
-        {
+        let before = draft.hex.clone();
+        let width = ui.available_width();
+        component_field::text(ui, &mut draft.hex, |field| {
+            field
+                .char_limit(16)
+                .desired_width(width)
+                .hint_text("#RRGGBB")
+        })
+        .labelled_by(label);
+        if before != draft.hex {
+            component_field::note(ui, Text::SceneBackgroundHex);
             let parsed = from_srgb_hex(&draft.hex);
             draft.invalid_hex = parsed.is_none();
             if let Some(parsed) = parsed {
@@ -609,15 +610,14 @@ fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
         });
     }
     ui_kit::property_row_with_label(ui, Text::SceneSkyIntensity.plain(), |ui, label| {
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut draft.intensity)
-                    .char_limit(16)
-                    .desired_width(ui.available_width()),
-            )
-            .labelled_by(label)
-            .changed()
-        {
+        let before = draft.intensity.clone();
+        let width = ui.available_width();
+        component_field::text(ui, &mut draft.intensity, |field| {
+            field.char_limit(16).desired_width(width)
+        })
+        .labelled_by(label);
+        if before != draft.intensity {
+            component_field::note(ui, Text::SceneSkyIntensity);
             draft.invalid_intensity = draft
                 .intensity
                 .trim()
@@ -645,7 +645,13 @@ impl ComponentWorkspace {
         if self.authored_edit_pending() {
             return;
         }
-        self.display_draft = Some(Draft {
+        self.display_draft = Some(self.display_values());
+        #[cfg(unix)]
+        self.invalidate_display_capture();
+    }
+
+    fn display_values(&self) -> Draft {
+        Draft {
             value: DisplayDraft::from_profile(
                 self.session.revision(),
                 self.session.scene().display,
@@ -656,9 +662,7 @@ impl ComponentWorkspace {
             post_process: PostProcessDraft::new(self.session.scene().post_process),
             opened_frame: None,
             error: None,
-        });
-        #[cfg(unix)]
-        self.invalidate_display_capture();
+        }
     }
 
     fn commit_display(
@@ -700,12 +704,8 @@ impl ComponentWorkspace {
         let Some(mut draft) = self.display_draft.take() else {
             return;
         };
-        let popup_open = egui::Popup::is_any_open(ctx);
         let frame = ctx.cumulative_frame_nr();
         let opening = draft.opened_frame.is_none();
-        let enter = draft.opened_frame.is_some_and(|opened| opened != frame)
-            && ctx.input(|input| input.key_pressed(egui::Key::Enter));
-        let exposure_focused = ctx.memory(|memory| memory.has_focus(exposure_id()));
         let profile_before = draft.value.profile;
         let response = egui::Modal::new(egui::Id::unique("v23_scene_display"))
             .frame(editor_theme::dialog_frame(ctx))
@@ -742,14 +742,19 @@ impl ComponentWorkspace {
                 );
                 if draft.value.profile == DisplayMode::Surface {
                     ui_kit::property_row_with_label(ui, Text::ExposureEv.plain(), |ui, label| {
-                        let exposure = ui
-                            .add(
-                                egui::TextEdit::singleline(&mut draft.value.exposure_stops)
-                                    .id(exposure_id())
-                                    .desired_width(ui.available_width()),
-                            )
-                            .labelled_by(label)
-                            .on_hover_text(Text::DisplayUiAdjustBrightnessInExposure.plain());
+                        let width = ui.available_width();
+                        let before = draft.value.exposure_stops.clone();
+                        let exposure = component_field::text_with_id(
+                            ui,
+                            exposure_id(),
+                            &mut draft.value.exposure_stops,
+                            |field| field.desired_width(width),
+                        )
+                        .labelled_by(label)
+                        .on_hover_text(Text::DisplayUiAdjustBrightnessInExposure.plain());
+                        if draft.value.exposure_stops != before {
+                            component_field::note(ui, Text::ExposureEv);
+                        }
                         if opening || draft.value.profile != profile_before {
                             exposure.request_focus();
                         }
@@ -763,75 +768,87 @@ impl ComponentWorkspace {
                         edit_fog(ui, &mut draft.fog);
                         edit_post_process(ui, &mut draft.post_process);
                     });
-                if (draft.error.as_deref() == Some(Text::SceneBackgroundHexInvalid.plain())
-                    && draft.background.value().is_ok())
-                    || (draft.error.as_deref() == Some(Text::SceneSkyIntensityInvalid.plain())
-                        && draft.sky.value().is_ok())
-                    || (draft.error.as_deref() == Some(Text::SceneFogInvalid.plain())
-                        && draft.fog.value().is_ok())
-                    || (draft.error.as_deref() == Some(Text::ScenePostInvalid.plain())
-                        && draft.post_process.value().is_ok())
-                {
-                    draft.error = None;
-                }
                 if let Some(error) = &draft.error {
-                    ui.colored_label(editor_theme::colors(ui).error, error);
+                    ui_kit::status_warning(ui, error);
                 }
-                ui.horizontal(|ui| {
-                    (
-                        editor_theme::primary_button(ui, Text::ComponentApply.plain()).clicked(),
-                        ui.button(Text::ComponentCancel.plain()).clicked(),
-                    )
-                })
-                .inner
+                let done = ui_kit::button(ui, Text::ComponentCloseEditor.plain()).clicked();
+                (done, component_field::take_label(ui))
             });
-        if opening {
-            draft.opened_frame = Some(frame);
-        }
-        let (apply, cancel) = response.inner;
+        let (done, label) = response.inner;
         let escape = response.is_top_modal
             && !response.any_popup_open
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if cancel || escape {
+        if escape {
             return;
         }
-        if apply || enter && (exposure_focused || !popup_open && !egui::Popup::is_any_open(ctx)) {
-            if self.session.revision() != draft.value.revision {
-                draft.error = Some(Text::ComponentDisplayDraftChanged.plain().into());
-            } else {
-                let candidate = draft
-                    .value
-                    .value()
-                    .map_err(|_| Text::ComponentDisplayExposureInvalid)
-                    .and_then(|display| {
-                        Ok((
-                            display,
-                            draft.background.value()?,
-                            draft.sky.value()?,
-                            draft.fog.value()?,
-                            draft.post_process.value()?,
-                        ))
-                    });
-                draft.error = Some(match candidate {
-                    Ok((display, background, sky, fog, post_process)) => {
-                        match self.commit_display(
-                            draft.value.revision,
-                            display,
-                            background,
-                            sky,
-                            fog,
-                            post_process,
-                        ) {
-                            Ok(_) => return,
-                            Err(error) => error.to_string(),
-                        }
+        let candidate = draft
+            .value
+            .value()
+            .map_err(|_| Text::ComponentDisplayExposureInvalid)
+            .and_then(|display| {
+                Ok((
+                    display,
+                    draft.background.value()?,
+                    draft.sky.value()?,
+                    draft.fog.value()?,
+                    draft.post_process.value()?,
+                ))
+            });
+        let prior = self.session.scene();
+        let mut error = None;
+        match candidate {
+            Ok((display, background, sky, fog, post_process)) => {
+                let label = label.unwrap_or_else(|| {
+                    if display != prior.display {
+                        Text::ComponentDisplayProfile
+                    } else if background != prior.background {
+                        Text::SceneBackground
+                    } else if sky != prior.sky {
+                        Text::SceneSky
+                    } else if fog != prior.fog {
+                        Text::SceneFog
+                    } else {
+                        Text::ScenePost
                     }
-                    Err(text) => text.plain().to_owned(),
                 });
+                if (display, background, sky, fog, post_process)
+                    != (
+                        prior.display,
+                        prior.background,
+                        prior.sky,
+                        prior.fog,
+                        prior.post_process,
+                    )
+                {
+                    match self.commit_display(
+                        draft.value.revision,
+                        display,
+                        background,
+                        sky,
+                        fog,
+                        post_process,
+                    ) {
+                        Ok(revision) => {
+                            self.session.label_edit(draft.value.revision, label.plain());
+                            draft.value.revision = revision;
+                            draft.error = None;
+                        }
+                        Err(err) => error = Some(err.to_string()),
+                    }
+                }
             }
+            Err(invalid) => error = Some(invalid.plain().to_owned()),
         }
-        self.display_draft = Some(draft);
+        if let Some(error) = error {
+            draft = self.display_values();
+            draft.error = Some(error);
+            ctx.request_repaint();
+        }
+        if !done {
+            draft.opened_frame = Some(frame);
+            self.display_draft = Some(draft);
+        }
     }
 
     #[cfg(unix)]
@@ -1145,6 +1162,7 @@ mod tests {
             original_draw_rows
         );
 
+        editor.display_draft = None;
         command["expected_revision"] = json!("1");
         command["display"]["exposure_stops"] = json!(1.5);
         let changed = editor.ai_command("scene", "scene_display_set", &command);

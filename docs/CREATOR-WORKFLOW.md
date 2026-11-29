@@ -98,14 +98,12 @@ newly opened scene and inspect its session and revision before editing.
 Choose **File → Save As…**, use **Ctrl+Shift+S**, or search **Save Scene As**
 in the command palette. Enter a name, check the **Scene File** preview and
 press Enter or choose **Save Scene As**. The sibling includes your committed
-edits and any valid Inspector draft. It opens with its own scene ID and Undo
+edits. It opens with its own scene ID and Undo
 history, using the same project Assets. The original stays available through
 **Open Scene**, and the existing project startup and Start Transition settings
 still point to their designated scenes.
 
-If the filename is occupied, choose another name. If an Inspector change
-needs correction, cancel or press Escape to return to the original draft.
-An approved client can reconnect to the newly opened scene and inspect its
+If the filename is occupied, choose another name. An approved client can reconnect to the newly opened scene and inspect its
 session and revision before making edits.
 
 ### Recover a scene after an unexpected exit
@@ -145,8 +143,10 @@ before retrying.
 ## Set the Linux player window
 
 In a v23 project, open **Edit → Project Settings… → Player**. Set
-**Window Title**, **Initial Width**, **Initial Height**, and **Window Mode**,
-then choose **Apply**. Press Enter in a field to apply or Escape to cancel the draft.
+**Window Title**, **Initial Width**, **Initial Height**, and **Window Mode**.
+Enter, Tab, or leaving a text field saves that setting. The mode updates when
+selected. Escape cancels the current text edit. Undo and Redo also update the
+project settings file.
 The title accepts 1–128 UTF-8 bytes without controls or surrounding spaces.
 Set both dimensions to request an initial size of 800–3840 wide by
 540–2160 high in logical pixels. The desktop can adjust that request, and
@@ -222,8 +222,7 @@ of that object. Both placement commands support Undo.
 In a Mesh Renderer's Inspector, choose **Reveal in Assets** below an
 imported **Geometry** value. The browser opens the source folder, clears
 its search and type filters, and focuses the exact source tile. For a mesh
-imported from a GLB model, it opens that model's tile. Finish pending
-Inspector edits first.
+imported from a GLB model, it opens that model's tile.
 
 Select a ready WAV to see its duration and sample rate. On Linux, choose
 **Preview Sound** to hear it once, or **Stop Preview** to stop early. Selecting
@@ -252,7 +251,7 @@ The chosen type also stays active when you change folders. Choose
 **All Types** to clear it.
 
 To assign a mesh to an existing object, select the object and choose its file
-in **Mesh Renderer → Geometry**. Click **Apply**, then save the scene.
+in **Mesh Renderer → Geometry**, then save the scene.
 
 Double-click an imported GLB or choose **Place in Scene** to create an
 editable hierarchy. GLB surfaces can use triangle lists, strips, or fans,
@@ -344,15 +343,15 @@ revision.
 
 ## Edit a shared material in v23
 
-Select an object with a **Mesh Renderer**. **New Material** opens a draft
-for that renderer. **Apply** creates and assigns the material in one Undo
-step. To change an existing definition, choose **Edit Material** and check
-the affected object count before applying. The renderer's own **Tint**
-still multiplies the shared material color.
+Select an object with a **Mesh Renderer**. Open **New Material**, set the
+values, and choose **New Material** in the dialog to create and assign it
+in one Undo step. Open **Edit Material** to edit an existing definition.
+The affected object count shows how widely each edit applies. The renderer's
+own **Tint** multiplies the shared material color.
 
 Choose **Make Unique** beside the assigned material to make a variation
-for that Mesh Renderer. The draft starts with the shared material’s
-settings and texture references. **Apply** creates the copy and assigns it
+for that Mesh Renderer. The dialog starts with the shared material’s
+settings and texture references. Choose **Make Unique** to create the copy and assign it
 to that renderer in one Undo step. Other renderers, including ones on the
 same object, retain their assignments. The default name adds **Copy** so
 you can find the new definition in the material picker. On a linked prefab, the
@@ -375,7 +374,8 @@ to the color of that surface. GLB imports use a
 constant emissive factor. Materials with an emissive texture stay black in
 the emission slot and report an import warning. Reimport an older GLB to
 pick up its factor for new placements. Existing placed materials keep their edits.
-Press Enter to apply or Escape to cancel. Apply or cancel before saving.
+For an existing material, Enter, Tab, or leaving a field commits that value.
+Escape cancels the current field edit. **Done** closes the material editor.
 Edits to materials copied from GLB models are saved with the scene.
 
 In **Edit Material**, **Tiling** multiplies the X and Y texture coordinates
@@ -384,7 +384,7 @@ Base Color and Roughness together. For example, Tiling 2 on X repeats twice
 with **Wrap → Repeat**. Choose **Clamp** to extend the image edge instead.
 A negative axis mirrors that axis, and Offset
 moves the sampled region. The defaults are Tiling (1, 1) and Offset (0, 0).
-Apply commits one shared edit that affects every renderer using the material.
+Each property edit affects every renderer using the material.
 
 New GLB placements keep compatible TEXCOORD_0 scale and offset. Assets warns
 about rotated mappings, unsupported UV sets, and separate transforms Rot
@@ -419,9 +419,9 @@ still shows attachments when the registered source is missing.
 Open **Edit → Scene Display** with or without an object selected.
 **Legacy SDR** is the default. Choose **Surface HDR** to see nonmetallic
 roughness respond to lighting, then set **Exposure (EV)** from −8 to +8
-stops. HDR starts at zero stops when enabled from Legacy SDR. Apply saves
-the change to shared Undo history. Cancel discards the draft. Save the
-scene to retain the display settings for the next open and for builds.
+stops. HDR starts at zero stops when enabled from Legacy SDR. Each change
+has one Undo step. Choose **Done** to close the editor and save the scene
+to retain the settings for the next open and for builds.
 
 Under **Background**, choose **Solid Color** and use the **Color** picker
 or enter an sRGB **Hex (sRGB)** value such as `#3366CC`. The color fills
@@ -658,8 +658,8 @@ Game control. Letterbox bars and interactive HUD controls keep their usual roles
 
 ## Slide a scripted sphere along blockers
 
-On a file-backed **Script**, set **Movement** to **Kinematic Sphere** and
-choose **Apply**. Use a flat scene with one enabled mover. Give the mover an
+On a file-backed **Script**, set **Movement** to **Kinematic Sphere**.
+Use a flat scene with one enabled mover. Give the mover an
 enabled uniformly scaled Blocker Sphere collider and keep other blockers
 stationary. In **Input Actions**, add two axes such as `move_x` and `move_z`.
 
@@ -683,7 +683,7 @@ Script chooses its own mode even when several components use the same file.
 
 On a Kinematic Sphere **Script**, open **Sensor Crossings** and choose **Add
 Sensor**. Enter a name such as `checkpoint`, then choose an existing
-stationary Box Sensor or **Create Box Sensor…**. **Apply** creates a unit
+stationary Box Sensor or **Create Box Sensor…**. **Add Sensor** creates a unit
 Box Sensor at the scene origin and adds the binding in one Undo step
 when you choose to create one. Move the new sensor to the checkpoint
 with the normal Transform controls. To change or remove a binding, open
@@ -864,11 +864,16 @@ or `rot-editor --scene SCENE.json`. Opening a supported v1–v22 scene
 upgrades the file in place and starts a new Undo history. To keep the
 original, use `rot-scene migrate OLD.json NEW.json` and open the v23 copy.
 
-Select an object in Hierarchy, edit its name, enabled state, or Transform
-in Inspector, then choose
-**Apply**. Use **Add Component** to attach a **Mesh Renderer** or
-**Collider**. Expand its section to edit properties or toggle the component.
-Right-click the section header to remove it. Use **Object** or
+Select an object in Hierarchy to edit its name, enabled state, and Transform
+in Inspector. Press **Enter** or **Tab**, or click another control, to commit
+a field. **Escape** restores the field's last committed value. Drag an
+axis label to scrub and release it to create one Undo entry. Checkboxes,
+dropdown selections, and colors commit as you change them.
+
+Use **Add Component** to attach a **Mesh Renderer** or **Collider**. Open the
+three-dot menu on a component header to reset, copy, paste, move, or remove
+the component. Paste Component Values matches the destination component's
+type and preserves its identity. Use **Object** or
 **Hierarchy → Create** to add an empty object, cube, sphere, capsule,
 cylinder, triangular prism, or plane.
 
@@ -888,8 +893,8 @@ or press **Ctrl+G**. Remap the shortcut in **Edit → Keyboard Shortcuts…**.
 The editor selects the new group and keeps its members in scene-file order
 with their world transforms preserved. It places the group under their shared
 parent or at **Scene Root** if their parents differ. If both an ancestor and
-its child are selected, the child stays attached to the ancestor. Finish pending
-Inspector edits and unlock the affected objects before grouping. You can undo or
+its child are selected, the child stays attached to the ancestor. Unlock
+the affected objects before grouping. You can undo or
 redo the entire group in one step.
 
 Use the chevron beside a parent in the v23 Hierarchy to fold or open its
@@ -939,8 +944,8 @@ nonuniform scale cannot be stored under a scaled parent, use **Local**
 and **Individual**. For scale you can also drag the uniform ring.
 
 Drag a selected row to move the selection together, or set its **Parent**
-in Inspector. Edit **Enabled**, individual
-Transform axes, or properties of shared components, then choose **Apply**.
+in Inspector. Edit **Enabled**, individual Transform axes, or properties of
+shared components. Each committed change is one Undo step across the selection.
 A dash or **Mixed** marks values that differ. An expression such as `+=1`
 adds 1 to each object's own numeric value. **Edit → Delete** removes selected objects
 and their children together. **Edit → Undo** and **Redo** work until you close
@@ -955,7 +960,7 @@ machine for the scene. Play and exported games use the scene's authored state.
 Choose **Object → Light** and select **Point Light**, **Spot Light**, or
 **Directional Light** to create a light with its own Transform. Use **Add
 Component** to attach a light to an existing object. Edit **Color** and
-**Intensity**, or **Range** for point and spot lights, then choose **Apply**.
+**Intensity**, or **Range** for point and spot lights.
 
 Rotate a spot or directional light or its parent to aim it along local −Z.
 The cone applies its full strength inside **Inner Half-Angle** and fades to
@@ -1004,8 +1009,7 @@ uses the authored enabled states.
 **File → Save** writes the edits to the v23 file. An approved MCP client
 can call `scene_persistence_inspect`, then `scene_save` with the inspected
 session, revision and persistence guards. This saves the active scene in
-place. Finish any pending Inspector edits before saving through MCP. If
-the Save reply is lost, inspect `last_committed_save` before retrying.
+place. If the Save reply is lost, inspect `last_committed_save` before retrying.
 When opening another scene, **Save and Open** saves pending changes. **Discard and Open** leaves
 the original file as saved, and **Cancel** keeps the current edits. Use
 **Play**, **Pause**, **Step**, and **Stop** for supported scenes. During Play
@@ -1062,8 +1066,8 @@ keyed by object ID, and `behavior_runtime_inspect` includes world matrices on
 the paged render objects in a paused static Game. Local Scene visibility only
 affects editing. In Play and Build, disabling a parent hides its descendants.
 Disabling a Mesh Renderer keeps enabled components on the same object
-active. In a supported scripted scene, clear **Enable Mesh Renderer**, select
-**Apply**, and start Play. The object keeps its identity, Lua behavior and
+active. In a supported scripted scene, clear **Enable Mesh Renderer** and
+start Play. The object keeps its identity, Lua behavior and
 enabled collider while the mesh and its shadow disappear. Undo restores the
 renderer for the next Play session. Build preserves these authored states and
 includes imported meshes and textures referenced by disabled geometry.
@@ -1116,16 +1120,14 @@ placement Group and plays it in a loop.
 advance it with every other runtime motion, and **Stop** returns to the
 authored rest pose. Select the placement Group and open **Animator** in
 the v23 Inspector. **Clip** lists the model’s clips and their durations.
-Choose a clip and use **Apply** to commit it. Clear **Loop** to hold
-the last pose. Tab reaches the controls, Enter selects a focused clip
-or submits **Apply**, and Escape cancels the draft. Use **Remove
-Component** to detach the Animator. Each Apply or removal is one Undo
-step. A target the clip animates cannot also carry a transform-writing
+Choose a clip to use it immediately. Clear **Loop** to hold the last pose.
+Tab reaches the controls and Enter selects a focused clip. Use **Remove**
+in the component menu to detach the Animator. Each change is one Undo step. A target the clip animates cannot also carry a transform-writing
 behavior, and deleting it requires removing the animation first.
 
 To open a door or lower a bridge on input, create a **Button** in
 **Project Settings → Input Actions**. Select **On Button Press** under
-**Animator → Start Playback**, choose the Button, and **Apply**. Play starts
+**Animator → Start Playback** and choose the Button. Play starts
 at the clip's first pose and waits there. The press shows that pose for the
 current Step. The next Step advances the clip. Holding the Button continues
 playback, and pressing it again starts the clip over. **Loop** still controls
@@ -1135,7 +1137,7 @@ or switching to **On Play**.
 
 Set **Playback Speed** on each v23 Animator to play the shared clip at
 different rates. Use `0.5` for half speed, `2` for double, and `1` for
-the original rate. Choose **Apply** to save the edit to Undo history.
+the original rate. Commit the field with Enter, Tab, or by leaving it.
 The rate applies in Play, saved Play Checks, and Linux builds.
 Preview Time still reads seconds from the source clip.
 
@@ -1232,7 +1234,7 @@ silently. For device playback, run the exported application and use its
 
 In the file-backed **Script** Inspector, open **Number Properties** and choose
 **Add Number Property**. Enter a unique name such as `speed` and a finite
-number, then **Apply**. The Script can read it as `properties["speed"]`.
+number, then choose **Add Number Property**. The Script can read it as `properties["speed"]`.
 Attach the same Lua file to another object and set its own value there.
 **Edit Number Property** lets you change the name or value, or **Remove** it.
 The change is one Undo step and the next Play uses the latest values. Add a
@@ -1240,7 +1242,7 @@ fallback in Lua if you plan to run the script without the property.
 
 For a per-object switch, choose **Add Boolean Property** under **Boolean
 Properties**. Name it `auto_start`, set the **Value** checkbox, and choose
-**Apply**. Lua reads a checked box as `true`, an unchecked box as `false`,
+**Add Boolean Property**. Lua reads a checked box as `true`, an unchecked box as `false`,
 and a removed property as `nil`. Use an explicit nil check if your default
 should be true.
 

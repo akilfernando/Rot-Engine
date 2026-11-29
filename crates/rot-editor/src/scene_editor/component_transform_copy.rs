@@ -352,13 +352,15 @@ mod tests {
         let copied = scene.objects[0].transform.clone();
         editor.local_transform_copy = Some(copied.clone());
         editor.select(Some(children[0].clone()));
-        editor.draft.as_mut().unwrap().name = "Pending Name".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(
             editor.reset_selected_local_transforms().unwrap_err().0,
             "drafts_pending"
         );
         assert_eq!(editor.session.revision(), 0);
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending Name");
+        assert!(editor.inspector_scrub.is_some());
 
         editor.selection = children.into_iter().collect();
         editor.rebuild_draft();

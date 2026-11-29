@@ -1,6 +1,7 @@
 //! Scene-owned material drafts and the shared native/AI commit path.
 
 use super::{project_directory, ComponentWorkspace};
+use crate::scene_editor::component_field;
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, MaterialFile, ProjectFileIssue, TextureRole};
@@ -465,63 +466,54 @@ impl ComponentWorkspace {
                 }
             }
         }
-        let disk_backup = if inherited_from.is_none() {
-            if let Some(file) = self.material_files.get(id).cloned() {
-                let after = MaterialSource::new(value.clone())?.write_json()?;
-                let after_hash = format!("{:x}", Sha256::digest(&after));
-                if after_hash != file.hash {
-                    rot_assets::publish_project_material(
-                        project_directory(&self.path),
-                        &file.source,
-                        id,
-                        Some(&file.bytes),
-                        Some(&after),
-                    )
-                    .map_err(|error| SceneError::Invalid(error.to_string()))?;
-                    Some((file, after))
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let is_material_asset = self.material_files.contains_key(id);
-        let scene_commit =
-            if assign.is_some() || scene.materials.contains_key(id) || !is_material_asset {
-                let result = if let (Some((owner, component)), Some(_)) = (assign, inherited_from) {
-                    self.session
-                        .set_unique_material(revision, id, value, owner, component)
-                } else {
-                    self.session.set_material(revision, id, value, assign)
+        let backing_file = inherited_from
+            .is_none()
+            .then(|| self.material_files.get(id).cloned())
+            .flatten();
+        let scene_commit = if let Some(file) = backing_file {
+            let after: std::sync::Arc<[u8]> =
+                MaterialSource::new(value.clone())?.write_json()?.into();
+            if file.bytes != after {
+                use rot_scene::component_scene::ProjectMaterialEdit;
+                let edit = ProjectMaterialEdit {
+                    asset: file.id.clone(),
+                    path: file.source.clone(),
+                    before: file.bytes.clone(),
+                    after,
                 };
-                if result.is_err() {
-                    if let Some((ref old_file, ref after)) = disk_backup {
-                        let _ = rot_assets::publish_project_material(
-                            project_directory(&self.path),
-                            &old_file.source,
-                            id,
-                            Some(after),
-                            Some(&old_file.bytes),
-                        );
-                    }
-                }
-                result?
+                let root = project_directory(&self.path);
+                let written =
+                    self.session
+                        .set_project_material(revision, value, edit.clone(), || {
+                            publish_material_history(root, &edit)
+                        })?;
+                self.accept_material_history(edit);
+                written
+            } else if self.session.scene().materials.contains_key(id) {
+                self.session.set_material(revision, id, value, assign)?
             } else {
                 revision
-            };
-        if let Some((old_file, after)) = disk_backup {
-            let updated = MaterialFile::from_bytes(id.to_owned(), old_file.source, after.into());
-            self.applied_material_hashes
-                .insert(id.to_owned(), updated.hash.clone());
-            self.material_files.insert(id.to_owned(), updated);
-        }
+            }
+        } else if let (Some((owner, component)), Some(_)) = (assign, inherited_from) {
+            self.session
+                .set_unique_material(revision, id, value, owner, component)?
+        } else {
+            self.session.set_material(revision, id, value, assign)?
+        };
         if scene_commit != revision {
             self.refresh();
         }
         Ok(scene_commit)
+    }
+
+    pub(super) fn accept_material_history(
+        &mut self,
+        edit: rot_scene::component_scene::ProjectMaterialEdit,
+    ) {
+        let updated = MaterialFile::from_bytes(edit.asset.clone(), edit.path, edit.after);
+        self.applied_material_hashes
+            .insert(edit.asset.clone(), updated.hash.clone());
+        self.material_files.insert(edit.asset, updated);
     }
 
     pub(super) fn begin_material_asset(&mut self, id: &str) {
@@ -716,10 +708,6 @@ impl ComponentWorkspace {
         if self.material_draft.is_some() || self.viewport_edit_active() {
             return;
         }
-        if self.draft_dirty() {
-            self.error = Some(Text::MaterialApplyBlocked.plain().into());
-            return;
-        }
         let Some(index) = self.selected_index else {
             return;
         };
@@ -871,8 +859,9 @@ impl ComponentWorkspace {
         let frame = ctx.cumulative_frame_nr();
         let enter = draft.opened_frame.is_some_and(|opened| opened != frame)
             && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
-        let focus_before = ctx.memory(|memory| memory.focused());
-        let mut uv_edit_focused = false;
+        let mut name_submitted = false;
+        let prior = draft.value.clone();
+        let creating = matches!(draft.intent, Intent::Create | Intent::MakeUnique(_));
         let response = egui::Modal::new(egui::Id::unique("component_material"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -910,12 +899,14 @@ impl ComponentWorkspace {
                 }
                 let mut name = draft.value.name.clone().unwrap_or_default();
                 ui_kit::property_row_with_label(ui, Text::ComponentName.plain(), |ui, label| {
-                    let edit = ui
-                        .add(
-                            egui::TextEdit::singleline(&mut name)
-                                .desired_width(ui.available_width()),
-                        )
+                    let width = ui.available_width();
+                    let original = name.clone();
+                    let edit = component_field::text(ui, &mut name, |field| field.desired_width(width))
                         .labelled_by(label);
+                    name_submitted = edit.lost_focus();
+                    if original != name {
+                        component_field::note(ui, Text::ComponentName);
+                    }
                     if draft.opened_frame.is_none() {
                         edit.request_focus();
                         draft.opened_frame = Some(frame);
@@ -930,6 +921,7 @@ impl ComponentWorkspace {
                         .changed()
                     {
                         draft.value.tint = color;
+                        component_field::note(ui, Text::ComponentTint);
                     }
                 });
                 ui_kit::property_row_with_label(ui, Text::EmissionColor.plain(), |ui, label| {
@@ -940,6 +932,7 @@ impl ComponentWorkspace {
                         .changed()
                     {
                         draft.value.emission_color = color;
+                        component_field::note(ui, Text::EmissionColor);
                     }
                 });
                 ui_kit::property_row_with_label(ui, Text::DoubleSided.plain(), |ui, label| {
@@ -976,35 +969,16 @@ impl ComponentWorkspace {
                 });
                 if draft.value.alpha_mode != rot_scene::AlphaMode::Opaque {
                     ui_kit::property_row_with_label(ui, Text::Opacity.plain(), |ui, label| {
-                        ui.add(
-                            egui::DragValue::new(&mut draft.value.opacity)
-                                .range(0.0..=1.0)
-                                .speed(0.01),
-                        )
-                        .labelled_by(label);
+                        component_field::number(ui, &mut draft.value.opacity, Text::Opacity, 0.01, 0.0..=1.0).labelled_by(label);
                     });
                 }
                 if draft.value.alpha_mode == rot_scene::AlphaMode::Mask {
                     ui_kit::property_row_with_label(ui, Text::AlphaCutoff.plain(), |ui, label| {
-                        ui.add(
-                            egui::DragValue::new(&mut draft.value.alpha_cutoff)
-                                .range(0.0..=1.0)
-                                .speed(0.01),
-                        )
-                        .labelled_by(label);
+                        component_field::number(ui, &mut draft.value.alpha_cutoff, Text::AlphaCutoff, 0.01, 0.0..=1.0).labelled_by(label);
                     });
                 }
-                uv_edit_focused = material_uv_row(
-                    ui,
-                    Text::TextureTiling,
-                    &mut draft.value.uv_tiling,
-                    focus_before,
-                ) | material_uv_row(
-                    ui,
-                    Text::TextureOffset,
-                    &mut draft.value.uv_offset,
-                    focus_before,
-                );
+                material_uv_row(ui, Text::TextureTiling, &mut draft.value.uv_tiling);
+                material_uv_row(ui, Text::TextureOffset, &mut draft.value.uv_offset);
                 ui_kit::property_row_with_label(ui, Text::Wrap.plain(), |ui, label| {
                     egui::ComboBox::from_id_salt("texture_wrap")
                         .selected_text(match draft.value.address {
@@ -1073,26 +1047,16 @@ impl ComponentWorkspace {
                 );
                 let mapped = draft.value.roughness_texture.is_some();
                 if let MaterialResponse::Dielectric { roughness } = &mut draft.value.response {
-                    let label = if mapped {
+                    let field_text = if mapped {
                         Text::RoughnessMultiplier
                     } else {
                         Text::Roughness
                     };
-                    ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
-                        ui.add(
-                            egui::DragValue::new(roughness)
-                                .range(0.08..=1.0)
-                                .speed(0.01),
-                        )
-                        .labelled_by(label);
+                    ui_kit::property_row_with_label(ui, field_text.plain(), |ui, label| {
+                        component_field::number(ui, roughness, field_text, 0.01, 0.08..=1.0).labelled_by(label);
                     });
                     ui_kit::property_row_with_label(ui, Text::Metallic.plain(), |ui, label| {
-                        ui.add(
-                            egui::DragValue::new(&mut draft.value.metallic)
-                                .range(0.0..=1.0)
-                                .speed(0.01),
-                        )
-                        .labelled_by(label);
+                        component_field::number(ui, &mut draft.value.metallic, Text::Metallic, 0.01, 0.0..=1.0).labelled_by(label);
                     });
                     texture_choice(
                         ui,
@@ -1107,12 +1071,7 @@ impl ComponentWorkspace {
                         &draft.normal_maps,
                     );
                     ui_kit::property_row_with_label(ui, Text::NormalScale.plain(), |ui, label| {
-                        ui.add(
-                            egui::DragValue::new(&mut draft.value.normal_scale)
-                                .range(0.0..=2.0)
-                                .speed(0.01),
-                        )
-                        .labelled_by(label);
+                        component_field::number(ui, &mut draft.value.normal_scale, Text::NormalScale, 0.01, 0.0..=2.0).labelled_by(label);
                     });
                     texture_choice(
                         ui,
@@ -1124,12 +1083,7 @@ impl ComponentWorkspace {
                         ui,
                         Text::OcclusionStrength.plain(),
                         |ui, label| {
-                            ui.add(
-                                egui::DragValue::new(&mut draft.value.occlusion_strength)
-                                    .range(0.0..=1.0)
-                                    .speed(0.01),
-                            )
-                            .labelled_by(label);
+                            component_field::number(ui, &mut draft.value.occlusion_strength, Text::OcclusionStrength, 0.01, 0.0..=1.0).labelled_by(label);
                         },
                     );
                 }
@@ -1142,8 +1096,10 @@ impl ComponentWorkspace {
                 let show_save_as_asset =
                     matches!(&draft.intent, Intent::Edit(id) if !self.material_files.contains_key(id));
                 ui.horizontal(|ui| {
-                    let apply =
-                        editor_theme::primary_button(ui, Text::ComponentApply.plain()).clicked();
+                    let create = creating && editor_theme::primary_button(ui, match draft.intent {
+                        Intent::MakeUnique(_) => Text::MaterialMakeUnique,
+                        _ => Text::MaterialNew,
+                    }.plain()).clicked();
                     let save_asset = show_save_as_asset
                         && ui
                             .add_enabled(
@@ -1151,17 +1107,17 @@ impl ComponentWorkspace {
                                 egui::Button::new(Text::MaterialSaveAsAsset.plain()),
                             )
                             .clicked();
-                    let cancel = ui.button(Text::ComponentCancel.plain()).clicked();
-                    (apply, cancel, save_asset)
+                    let done = ui.button(if creating { Text::ComponentCancel } else { Text::ComponentCloseEditor }.plain()).clicked();
+                    (create, done, save_asset, component_field::take_label(ui))
                 })
                 .inner
             });
-        let (apply, cancel, save_asset) = response.inner;
+        let (create, done, save_asset, label) = response.inner;
         let escape = response.is_top_modal
             && !response.any_popup_open
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if cancel || escape {
+        if escape || (creating && done) {
             return;
         }
         if save_asset {
@@ -1175,38 +1131,62 @@ impl ComponentWorkspace {
                 }
             }
         }
-        let enter = enter && !uv_edit_focused && !popup_open && !egui::Popup::is_any_open(ctx);
-        if apply || enter {
+        let submit_create = creating
+            && (create
+                || enter
+                    && !popup_open
+                    && !egui::Popup::is_any_open(ctx)
+                    && (name_submitted || !ctx.egui_wants_keyboard_input()));
+        if submit_create || (!creating && draft.value != prior) {
             match self.apply_material(&draft) {
                 Ok(()) => {
                     self.error = None;
-                    return;
+                    self.session
+                        .label_edit(draft.revision, label.unwrap_or(Text::MaterialEdit).plain());
+                    if creating {
+                        return;
+                    }
+                    draft.revision = self.session.revision();
+                    draft.asset_revision = self.material_asset_revision();
+                    draft.error = None;
                 }
-                Err(error) => draft.error = Some(error.to_string()),
+                Err(error) => {
+                    if !creating {
+                        draft.value = prior;
+                    }
+                    draft.error = Some(error.to_string());
+                }
             }
+            ctx.request_repaint();
         }
-        self.material_draft = Some(draft);
+        if !done {
+            self.material_draft = Some(draft);
+        }
     }
 }
 
-// Enter can release DragValue focus during widget drawing. Match the focus
-// captured at the start of the frame so the same key cannot apply the dialog.
-fn material_uv_row(
-    ui: &mut egui::Ui,
-    text: Text,
-    values: &mut [f32; 2],
-    focus_before: Option<egui::Id>,
-) -> bool {
-    let mut focused = false;
+pub(super) fn publish_material_history(
+    root: &std::path::Path,
+    edit: &rot_scene::component_scene::ProjectMaterialEdit,
+) -> Result<(), SceneError> {
+    rot_assets::publish_project_material(
+        root,
+        &edit.path,
+        &edit.asset,
+        Some(&edit.before),
+        Some(&edit.after),
+    )
+    .map_err(|error| SceneError::Invalid(error.to_string()))
+}
+
+fn material_uv_row(ui: &mut egui::Ui, text: Text, values: &mut [f32; 2]) {
     ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
         ui.horizontal(|ui| {
             for (axis, value) in ["X", "Y"].into_iter().zip(values) {
-                let field = super::component_inspector::exact_drag_value(ui, value)
-                    .speed(0.01)
-                    .prefix(format!("{axis} "));
+                ui.label(axis);
                 let name = format!("{} {axis}", text.plain());
-                let response = ui.add(field).labelled_by(label);
-                focused |= focus_before == Some(response.id);
+                let response = component_field::number(ui, value, text, 0.01, f32::MIN..=f32::MAX)
+                    .labelled_by(label);
                 response.widget_info(|| {
                     let mut info = egui::WidgetInfo::drag_value(ui.is_enabled(), f64::from(*value));
                     info.label = Some(name.clone());
@@ -1216,7 +1196,6 @@ fn material_uv_row(
             }
         });
     });
-    focused
 }
 
 fn texture_choice(
@@ -1247,6 +1226,9 @@ fn texture_choice(
             .labelled_by(label);
         if let Some(id) = &current {
             field.on_hover_text(id);
+        }
+        if *slot != current {
+            component_field::note(ui, text);
         }
     });
 }
@@ -1981,26 +1963,41 @@ mod tests {
                 if id == "material-1" && *tint == [0.1, 0.2, 0.3, 1.0]
         ));
 
-        let mut without_map = committed.materials["material-1"].clone();
-        assert_eq!(without_map.roughness_texture.as_deref(), Some("roughness"));
-        without_map.roughness_texture = None;
+        let mut changed = committed.materials["material-1"].clone();
+        assert_eq!(changed.roughness_texture.as_deref(), Some("roughness"));
+        changed.response = MaterialResponse::Dielectric { roughness: 0.35 };
         editor.begin_material(Request {
             component: "second-renderer".into(),
             intent: Intent::Edit("material-1".into()),
         });
-        editor
-            .material_draft
-            .as_mut()
-            .unwrap()
-            .value
-            .roughness_texture = None;
         frame(&mut editor, vec![]);
+        let roughness = component_field::test_field(&ctx, Text::RoughnessMultiplier).unwrap();
+        ctx.memory_mut(|memory| memory.request_focus(roughness));
+        frame(&mut editor, vec![]);
+        assert!(ctx.memory(|memory| memory.has_focus(roughness)));
+        frame(
+            &mut editor,
+            vec![
+                key(egui::Key::A, egui::Modifiers::COMMAND),
+                egui::Event::Text("0.35".into()),
+            ],
+        );
+        assert_eq!(editor.session.revision(), 1);
         frame(
             &mut editor,
             vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
         );
-        assert_eq!(editor.session.scene().materials["material-1"], without_map);
+        assert_eq!(editor.session.scene().materials["material-1"], changed);
         assert_eq!(editor.session.revision(), 2);
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::RoughnessMultiplier.plain())
+        );
+        frame(
+            &mut editor,
+            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert!(editor.material_draft.is_none());
         let undo = editor.ai_command(
             "scene",
             "scene_undo",
@@ -2276,6 +2273,15 @@ mod tests {
         let disk_source =
             MaterialSource::read_json(&std::fs::read(root.join(source_rel)).unwrap()).unwrap();
         assert_eq!(disk_source.material().tint, [0.6, 0.3, 0.2]);
+        assert_eq!(editor.session.revision(), 2);
+        assert!(editor.history_step(2, true).is_ok());
+        assert_eq!(editor.session.scene().materials[&asset_id], initial_mat);
+        assert_eq!(std::fs::read(root.join(source_rel)).unwrap(), bytes);
+        assert!(editor.history_step(3, false).is_ok());
+        assert_eq!(
+            editor.session.scene().materials[&asset_id].tint,
+            [0.6, 0.3, 0.2]
+        );
 
         // External edit on disk triggers live reload via reconcile_materials().
         let external_mat = OpaqueMaterial {
@@ -2289,6 +2295,13 @@ mod tests {
             .write_json()
             .unwrap();
         std::fs::write(root.join(source_rel), &ext_bytes).unwrap();
+        assert!(editor.history_step(4, true).is_err());
+        assert_eq!(editor.session.revision(), 4);
+        assert_eq!(
+            editor.session.scene().materials[&asset_id].tint,
+            [0.6, 0.3, 0.2]
+        );
+        assert_eq!(std::fs::read(root.join(source_rel)).unwrap(), ext_bytes);
         let (mut refreshed_files, mut refreshed_issues) =
             editor.assets.as_ref().unwrap().read_project_materials();
         assert!(refreshed_issues.is_empty(), "{refreshed_issues:?}");

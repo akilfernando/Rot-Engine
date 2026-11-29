@@ -12,8 +12,10 @@ mod combo_focus;
 mod component_animation;
 #[cfg(target_os = "linux")]
 mod component_build;
+mod component_field;
 mod component_inspector;
 mod component_live;
+mod component_menu;
 mod component_multi;
 mod component_view;
 mod component_workspace;

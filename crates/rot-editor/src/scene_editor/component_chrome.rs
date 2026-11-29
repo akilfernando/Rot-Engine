@@ -192,11 +192,7 @@ impl ComponentWorkspace {
                         self.menu_action(ui, Action::About);
                     });
                 self.runtime.input_help_menu_response(&help_menu);
-                let marker = if self.session.is_dirty() || self.draft_dirty() {
-                    "*"
-                } else {
-                    ""
-                };
+                let marker = if self.session.is_dirty() { "*" } else { "" };
                 let label = self
                     .path
                     .file_name()
@@ -321,7 +317,10 @@ impl ComponentWorkspace {
                                 .map(|project| (project, self.path.as_path())),
                         ),
                         RUNTIME_GENERATION,
-                        blocked || assets_loading || transform_active || self.draft_dirty(),
+                        blocked
+                            || assets_loading
+                            || transform_active
+                            || self.inspector_scrub.is_some(),
                         self.assets.as_ref(),
                         Some(&self.workspace),
                         || self.sound_audition.stop(),

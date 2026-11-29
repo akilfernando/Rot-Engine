@@ -2,6 +2,7 @@
 use super::component_inspector::{
     component_label, geometry_choices, geometry_name, rigid_body_type_label, TransformEdit,
 };
+use super::{component_field, component_menu};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{
@@ -187,17 +188,40 @@ impl Number {
         }
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, label: &str, width: f32) -> bool {
-        let response = ui_kit::number_field(ui, &mut self.text, self.common.is_none(), width, true);
-        if response.changed() {
+    fn show(&mut self, ui: &mut egui::Ui, label: Text, width: f32) -> bool {
+        let before = self.text.clone();
+        let mixed = self.common.is_none();
+        let response = component_field::text(ui, &mut self.text, |edit| {
+            edit.char_limit(1024)
+                .desired_width(width.max(ui_kit::tokens::MIN_NUMBER_FIELD))
+                .min_size(egui::vec2(0.0, ui_kit::tokens::CONTROL_HEIGHT))
+                .hint_text(if mixed {
+                    Text::ComponentMixed.plain()
+                } else {
+                    ""
+                })
+        });
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+        let changed = self.text != before;
+        if changed {
             self.scrub_value = None;
         }
         response.widget_info(|| {
             let mut info = egui::WidgetInfo::text_edit(true, &self.baseline, &self.text, "");
-            info.label = Some(label.to_owned());
+            info.label = Some(label.plain().to_owned());
             info
         });
-        response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
+        let invalid = changed
+            && ui_kit::eval_number(&self.text, self.common.map(f64::from)).is_none()
+            && !(mixed && parse_relative_scrub(&self.text).is_some());
+        if invalid {
+            self.text = before;
+        } else if changed {
+            component_field::note(ui, label);
+        }
+        component_field::number_feedback(ui, &response, changed.then_some(invalid));
+        changed && !invalid
     }
 
     fn write(&self, value: f32, label: Text) -> Result<f32, SceneError> {
@@ -244,7 +268,10 @@ impl Vector {
             self.0[axis].scrub(scrub.delta, range.as_ref());
             edit.dragging |= scrub.dragging;
             edit.released |= scrub.released;
-            edit.submit |= self.0[axis].show(ui, &format!("{} {name}", label.plain()), width);
+            if scrub.released {
+                component_field::note(ui, label);
+            }
+            edit.submit |= self.0[axis].show(ui, label, width);
         });
         edit
     }
@@ -306,13 +333,16 @@ enum Properties {
 
 struct SharedComponent {
     label: Text,
+    kind: std::mem::Discriminant<Component>,
     ordinal: usize,
+    move_up: bool,
+    move_down: bool,
     enabled: Field<bool>,
     properties: Properties,
 }
 
 impl SharedComponent {
-    fn new(component: &ComponentInstance, ordinal: usize) -> Self {
+    fn new(component: &ComponentInstance, ordinal: usize, index: usize, count: usize) -> Self {
         let properties = match &component.kind {
             Component::MeshRenderer {
                 geometry,
@@ -357,7 +387,10 @@ impl SharedComponent {
         };
         Self {
             label: component_label(&component.kind),
+            kind: std::mem::discriminant(&component.kind),
             ordinal,
+            move_up: index > 0,
+            move_down: index + 1 < count,
             enabled: Field::new(component.enabled),
             properties,
         }
@@ -457,13 +490,27 @@ impl SharedComponent {
         assets: Option<&rot_assets::AssetStore>,
         materials: &BTreeMap<String, OpaqueMaterial>,
         material_files: &BTreeMap<String, rot_assets::MaterialFile>,
-    ) -> bool {
-        let mut submit = false;
+        clipboard: Option<&ComponentInstance>,
+    ) -> (TransformEdit, Option<ComponentMenu>) {
+        let mut edit = TransformEdit::default();
+        let mut command = None;
         let name = self.label.plain();
-        egui::CollapsingHeader::new(name)
-            .id_salt(("shared", name, self.ordinal))
-            .default_open(!matches!(self.properties, Properties::EnabledOnly))
-            .show(ui, |ui| {
+        let id = ui.make_persistent_id(("shared", name, self.ordinal));
+        let can_paste =
+            clipboard.is_some_and(|item| std::mem::discriminant(&item.kind) == self.kind);
+        let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            !matches!(self.properties, Properties::EnabledOnly),
+        )
+        .show_header(ui, |ui| {
+            let title = ui.add(egui::Label::new(name).sense(egui::Sense::click()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                command = component_menu::show(ui, can_paste, self.move_up, self.move_down);
+            });
+            title
+        });
+        let (_, title, _) = header.body(|ui| {
                 self.enabled
                     .checkbox(ui, format!("{} {name}", Text::ComponentEnable.plain()));
                 match &mut self.properties {
@@ -541,26 +588,20 @@ impl SharedComponent {
                             },
                             [false, true],
                         );
-                        submit |= fields
-                            .offset
-                            .show(ui, Text::ComponentCenter, 0.1, Some(-10_000.0..=10_000.0))
-                            .submit;
+                        edit.merge(fields.offset.show(ui, Text::ComponentCenter, 0.1, Some(-10_000.0..=10_000.0)));
                         match fields.sphere.current() {
                             Some(true) => {
-                                submit |=
+                                edit.submit |=
                                     ui_kit::property_row(ui, Text::ComponentRadius.plain(), |ui| {
                                         fields.radius.show(
                                             ui,
-                                            Text::ComponentRadius.plain(),
+                                            Text::ComponentRadius,
                                             ui.available_width(),
                                         )
                                     });
                             }
                             Some(false) => {
-                                submit |= fields
-                                    .size
-                                    .show(ui, Text::ComponentSize, 0.01, Some(0.002..=2_000.0))
-                                    .submit;
+                                edit.merge(fields.size.show(ui, Text::ComponentSize, 0.01, Some(0.002..=2_000.0)));
                             }
                             None => {}
                         }
@@ -576,42 +617,42 @@ impl SharedComponent {
                                 RigidBodyType::Static,
                             ],
                         );
-                        submit |= ui_kit::property_row(ui, Text::ComponentMass.plain(), |ui| {
+                        edit.submit |= ui_kit::property_row(ui, Text::ComponentMass.plain(), |ui| {
                             fields.mass.show(
                                 ui,
-                                Text::ComponentMass.plain(),
+                                Text::ComponentMass,
                                 ui.available_width(),
                             )
                         });
-                        submit |= ui_kit::property_row(
+                        edit.submit |= ui_kit::property_row(
                             ui,
                             Text::ComponentLinearDamping.plain(),
                             |ui| {
                                 fields.linear_damping.show(
                                     ui,
-                                    Text::ComponentLinearDamping.plain(),
+                                    Text::ComponentLinearDamping,
                                     ui.available_width(),
                                 )
                             },
                         );
-                        submit |= ui_kit::property_row(
+                        edit.submit |= ui_kit::property_row(
                             ui,
                             Text::ComponentAngularDamping.plain(),
                             |ui| {
                                 fields.angular_damping.show(
                                     ui,
-                                    Text::ComponentAngularDamping.plain(),
+                                    Text::ComponentAngularDamping,
                                     ui.available_width(),
                                 )
                             },
                         );
-                        submit |= ui_kit::property_row(
+                        edit.submit |= ui_kit::property_row(
                             ui,
                             Text::ComponentGravityScale.plain(),
                             |ui| {
                                 fields.gravity_scale.show(
                                     ui,
-                                    Text::ComponentGravityScale.plain(),
+                                    Text::ComponentGravityScale,
                                     ui.available_width(),
                                 )
                             },
@@ -623,7 +664,20 @@ impl SharedComponent {
                     Properties::EnabledOnly => {}
                 }
             });
-        submit
+        if title.inner.clicked() {
+            if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
+                state.toggle(ui);
+                state.store(ui.ctx());
+            }
+        }
+        (
+            edit,
+            command.map(|action| ComponentMenu {
+                action,
+                label: self.label,
+                ordinal: self.ordinal,
+            }),
+        )
     }
 
     fn write(&self, component: &mut ComponentInstance) -> Result<(), SceneError> {
@@ -711,6 +765,24 @@ impl SharedComponent {
     }
 }
 
+pub(super) struct ComponentMenu {
+    pub action: component_menu::Action,
+    label: Text,
+    ordinal: usize,
+}
+
+impl ComponentMenu {
+    pub fn index(&self, object: &ObjectNode) -> Option<usize> {
+        object
+            .components
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| component_label(&item.kind) == self.label)
+            .nth(self.ordinal)
+            .map(|(index, _)| index)
+    }
+}
+
 pub(super) struct MultiInspector {
     enabled: Field<bool>,
     position: Vector,
@@ -729,15 +801,18 @@ impl MultiInspector {
             scale: Vector::new(first.transform.scale),
             components: Vec::new(),
         };
-        for component in &first.components {
+        for (index, component) in first.components.iter().enumerate() {
             let ordinal = result
                 .components
                 .iter()
                 .filter(|entry| entry.matches(component))
                 .count();
-            result
-                .components
-                .push(SharedComponent::new(component, ordinal));
+            result.components.push(SharedComponent::new(
+                component,
+                ordinal,
+                index,
+                first.components.len(),
+            ));
         }
         for object in selected {
             result.enabled.observe(&object.enabled);
@@ -747,15 +822,18 @@ impl MultiInspector {
                 .observe(object.transform.rotation.map(f32::to_degrees));
             result.scale.observe(object.transform.scale);
             result.components.retain_mut(|entry| {
-                let Some(other) = object
+                let Some((index, other)) = object
                     .components
                     .iter()
-                    .filter(|component| entry.matches(component))
+                    .enumerate()
+                    .filter(|(_, component)| entry.matches(component))
                     .nth(entry.ordinal)
                 else {
                     return false;
                 };
                 entry.observe(other);
+                entry.move_up |= index > 0;
+                entry.move_down |= index + 1 < object.components.len();
                 true
             });
         }
@@ -836,12 +914,17 @@ impl MultiInspector {
         assets: Option<&rot_assets::AssetStore>,
         materials: &BTreeMap<String, OpaqueMaterial>,
         material_files: &BTreeMap<String, rot_assets::MaterialFile>,
-    ) -> bool {
-        let mut submit = false;
+        clipboard: Option<&ComponentInstance>,
+    ) -> (TransformEdit, Option<ComponentMenu>) {
+        let mut edit = TransformEdit::default();
+        let mut menu = None;
         for component in &mut self.components {
-            submit |= component.show(ui, meshes, assets, materials, material_files);
+            let (field, chosen) =
+                component.show(ui, meshes, assets, materials, material_files, clipboard);
+            edit.merge(field);
+            menu = menu.or(chosen);
         }
-        submit
+        (edit, menu)
     }
 
     pub(super) fn dirty(&self) -> bool {

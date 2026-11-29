@@ -2005,9 +2005,11 @@ mod tests {
         assert_eq!(editor.asset_browser.query, "other");
         assert!(!editor.asset_browser.open);
 
-        editor.draft.as_mut().unwrap().name = "Pending Name".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         editor.reveal_mesh_in_assets("rail-b");
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending Name");
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(editor.session.revision(), 0);
         assert_eq!(editor.asset_browser.selected.as_deref(), Some("rail-a"));
         editor.rebuild_draft();
