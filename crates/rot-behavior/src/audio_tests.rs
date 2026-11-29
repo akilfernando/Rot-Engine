@@ -222,6 +222,8 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
     authored.objects[0].parent = Some("rig".into());
     authored.objects.push(ObjectNode {
         tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
         id: "rig".into(),
         name: "Rig".into(),
         parent: None,

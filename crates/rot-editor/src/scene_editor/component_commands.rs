@@ -227,6 +227,8 @@ impl ComponentWorkspace {
             .and_then(|(id, component_id)| {
                 self.insert_object(rot_scene::component_scene::ObjectNode {
                     tags: Vec::new(),
+                    layer: 0,
+                    layer_generation: 0,
                     id,
                     name: Text::ComponentCamera.plain().into(),
                     enabled: true,

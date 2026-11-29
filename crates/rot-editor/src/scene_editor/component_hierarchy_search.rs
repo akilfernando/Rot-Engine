@@ -544,6 +544,8 @@ mod tests {
         let mut add = |id: &str, name: &str, parent: Option<&str>, enabled| {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: name.into(),
                 parent: parent.map(str::to_owned),

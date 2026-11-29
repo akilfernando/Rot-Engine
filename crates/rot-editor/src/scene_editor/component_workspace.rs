@@ -1719,6 +1719,8 @@ impl ComponentWorkspace {
                 .and_then(|(id, component_id)| {
                     self.insert_object(ObjectNode {
                         tags: Vec::new(),
+                        layer: 0,
+                        layer_generation: 0,
                         id,
                         name: action.label().into(),
                         enabled: true,
@@ -1783,6 +1785,8 @@ impl ComponentWorkspace {
             .collect();
         self.insert_object(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id,
             name: name.into(),
             enabled: true,
@@ -4646,6 +4650,8 @@ mod tests {
         ] {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: "Part".into(),
                 parent: parent.map(str::to_owned),
@@ -4726,6 +4732,8 @@ mod tests {
         let object =
             |id: &str, parent: Option<&str>, translation, enabled, components| ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: id.into(),
                 parent: parent.map(str::to_owned),
@@ -5914,6 +5922,8 @@ mod tests {
         scene.objects[1].parent = Some(parent_id.clone());
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "child-spot".into(),
             name: "Child Spot".into(),
             enabled: true,
@@ -6725,6 +6735,8 @@ mod tests {
         let mover_id = scene.objects[0].id.clone();
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "prop".into(),
             name: "Prop".into(),
             enabled: true,

@@ -3411,6 +3411,8 @@ mod tests {
             id: id.into(),
             name: id.into(),
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             enabled: true,
             parent: parent.map(str::to_owned),
             transform: Transform::default(),
@@ -4551,6 +4553,8 @@ mod tests {
             id: "live-worker".into(),
             objects: vec![ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "box".into(),
                 name: "Box".into(),
                 enabled: true,
@@ -4593,6 +4597,8 @@ mod tests {
         };
         let mut light_obj = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "lamp".into(),
             name: "Lamp".into(),
             enabled: true,

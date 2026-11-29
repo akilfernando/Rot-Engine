@@ -675,6 +675,11 @@ pub struct CreationManifest {
     pub input: rot_scene::input::InputSettings,
     #[serde(default, skip_serializing_if = "AudioMixerSettings::is_default")]
     pub audio: AudioMixerSettings,
+    #[serde(
+        default,
+        skip_serializing_if = "rot_scene::physics_settings::PhysicsSettings::is_default"
+    )]
+    pub physics: rot_scene::physics_settings::PhysicsSettings,
     pub scene: String,
     #[serde(deserialize_with = "unique_meshes")]
     pub meshes: BTreeMap<String, String>,
@@ -1241,6 +1246,8 @@ mod tests {
                     enabled: true,
                     parent,
                     tags: Vec::new(),
+                    layer: 0,
+                    layer_generation: 0,
                     transform: Transform::default(),
                     components: Vec::new(),
                 };
@@ -1327,6 +1334,8 @@ mod tests {
                 enabled: true,
                 parent: None,
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 transform: Transform::default(),
                 components: vec![ComponentInstance {
                     id: "sparks".into(),
@@ -1425,6 +1434,31 @@ mod tests {
     }
 
     #[test]
+    fn legacy_manifest_omits_default_physics_and_rejects_invalid_physics() {
+        let legacy = serde_json::json!({
+            "format":"rot-application","version":5,"title":"Existing Game",
+            "scene":"scene.json","meshes":{},"texture_roles":{},"tick_nanos":16_666_667
+        });
+        let mut manifest: CreationManifest = serde_json::from_value(legacy).unwrap();
+        assert!(manifest.physics.is_default());
+        assert!(serde_json::to_value(&manifest)
+            .unwrap()
+            .get("physics")
+            .is_none());
+
+        manifest
+            .physics
+            .set_layer_name(31, Some("Ground".into()))
+            .unwrap();
+        manifest.physics.set_collision(31, 0, false).unwrap();
+        let mut updated = serde_json::to_value(&manifest).unwrap();
+        let reopened: CreationManifest = serde_json::from_value(updated.clone()).unwrap();
+        assert_eq!(reopened.physics, manifest.physics);
+        updated["physics"]["collision_masks"][0] = serde_json::json!(u32::MAX);
+        assert!(serde_json::from_value::<CreationManifest>(updated).is_err());
+    }
+
+    #[test]
     fn grouped_object_lua_preserves_static_hud_and_refuses_state_labels() {
         use rot_scene::component_scene::{ComponentInstance, Geometry, ObjectNode};
         use rot_scene::hud::{HudLabel, HudPanel, HudSource, HudValueType};
@@ -1435,6 +1469,8 @@ mod tests {
         scene.objects = vec![
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "track".into(),
                 name: "Track".into(),
                 enabled: true,
@@ -1444,6 +1480,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "trolley".into(),
                 name: "Trolley".into(),
                 enabled: true,
@@ -1522,6 +1560,8 @@ mod tests {
         scene.objects = (0..5_000)
             .map(|index| ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: format!("node-{index}"),
                 name: format!("Node {index}"),
                 enabled: true,
@@ -1599,6 +1639,8 @@ mod tests {
             .has_player_camera());
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "detached-camera".into(),
             name: "Detached Camera".into(),
             enabled: true,
@@ -2009,6 +2051,7 @@ mod tests {
             game_name: None,
             input: Default::default(),
             audio: Default::default(),
+            physics: Default::default(),
             player: PlayerWindow::default(),
             scene: "scene.json".into(),
             meshes: [("marker".into(), "marker.obj".into())].into(),

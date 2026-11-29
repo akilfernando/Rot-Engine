@@ -330,6 +330,8 @@ mod tests {
         scene.objects[1].transform.translation = [4.0, 18.0, -2.0];
         let empty = |id: &str, parent: Option<&str>, transform| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -458,6 +460,8 @@ mod tests {
         // light one metre lower while keeping its local Transform valid.
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "lamp-base".into(),
             name: "Lamp Base".into(),
             enabled: true,

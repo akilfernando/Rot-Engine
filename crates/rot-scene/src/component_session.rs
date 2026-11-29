@@ -1289,6 +1289,8 @@ impl ComponentSession {
         });
         let group = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: name.into(),
             parent: parent.map(str::to_owned),
@@ -2363,6 +2365,8 @@ mod tests {
         ] {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: id.into(),
                 enabled: true,
@@ -2511,6 +2515,8 @@ mod tests {
         use crate::{PlayerAnchor, PlayerView};
         let root = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -2533,6 +2539,8 @@ mod tests {
         };
         let camera = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "camera-owner".into(),
             name: "Camera".into(),
             parent: Some(root.id.clone()),
@@ -2611,6 +2619,8 @@ mod tests {
         .into_iter()
         .map(|(id, parent, translation, rotation, scale)| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -2709,6 +2719,8 @@ mod tests {
         .enumerate()
         .map(|(index, (id, parent))| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -2764,6 +2776,8 @@ mod tests {
         .into_iter()
         .map(|(id, parent)| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -2803,6 +2817,8 @@ mod tests {
         let path = dir.path().join("scene.json");
         let parent = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "root".into(),
             name: "Root".into(),
             enabled: true,
@@ -2855,6 +2871,8 @@ mod tests {
         let mut session = ComponentSession::new(scene.clone()).unwrap();
         let root = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "root".into(),
             name: "Root".into(),
             enabled: true,
@@ -2917,6 +2935,8 @@ mod tests {
         let mut session = ComponentSession::new(scene).unwrap();
         let parent = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "root".into(),
             name: "Root".into(),
             enabled: true,

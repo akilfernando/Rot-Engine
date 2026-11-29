@@ -728,6 +728,8 @@ mod tests {
         .unwrap();
         authored.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -741,6 +743,8 @@ mod tests {
         });
         authored.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "camera".into(),
             name: "Camera".into(),
             enabled: true,
@@ -796,6 +800,8 @@ mod tests {
         scene.objects = vec![
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "parent".into(),
                 name: "Parent".into(),
                 enabled: true,
@@ -809,6 +815,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "lamp".into(),
                 name: "Directional Light".into(),
                 enabled: true,
@@ -849,6 +857,8 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("spots")).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rig".into(),
             name: "Rig".into(),
             parent: None,
@@ -869,6 +879,8 @@ mod tests {
             };
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: format!("owner-{id}"),
                 name: "Lamp".into(),
                 parent: Some("rig".into()),
@@ -914,6 +926,8 @@ mod tests {
         for index in 0..=MAX_CLUSTERED_LOCAL_LIGHTS {
             overflow.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: format!("lamp-{index:04}"),
                 name: format!("Lamp {index}"),
                 parent: None,
@@ -977,6 +991,8 @@ mod tests {
         components.objects[0].parent = Some("parent".into());
         components.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "parent".into(),
             name: "Parent".into(),
             enabled: true,
@@ -1106,6 +1122,8 @@ mod tests {
         components.objects = vec![
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "bone".into(),
                 name: "Bone".into(),
                 parent: None,
@@ -1118,6 +1136,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "mesh-obj".into(),
                 name: "Mesh".into(),
                 parent: None,

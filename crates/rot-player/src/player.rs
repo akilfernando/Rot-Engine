@@ -2046,6 +2046,8 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("phys")).unwrap()).unwrap();
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "crate".into(),
             name: "Crate".into(),
             enabled: true,
@@ -2128,6 +2130,8 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("joint-cc")).unwrap()).unwrap();
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "floor".into(),
             name: "Floor".into(),
             enabled: true,
@@ -2152,6 +2156,8 @@ mod tests {
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "anchored".into(),
             name: "Anchored".into(),
             enabled: true,
@@ -2221,6 +2227,8 @@ mod tests {
         );
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "walker".into(),
             name: "Walker".into(),
             enabled: true,
@@ -2316,6 +2324,8 @@ mod tests {
         );
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,
@@ -2340,6 +2350,8 @@ mod tests {
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "body".into(),
             name: "Body".into(),
             enabled: true,
@@ -2420,6 +2432,8 @@ return {
         );
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -2497,6 +2511,8 @@ return {
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,

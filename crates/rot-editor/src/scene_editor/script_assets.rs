@@ -401,6 +401,8 @@ mod tests {
         .unwrap();
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "cube".into(),
             name: "Cube".into(),
             parent: None,

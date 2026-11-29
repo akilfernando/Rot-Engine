@@ -461,6 +461,8 @@ mod tests {
         let mut node = |id: &str, name: &str, parent: Option<&str>, transform| {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: name.into(),
                 enabled: true,

@@ -2254,6 +2254,8 @@ mod input_tests {
         authored.sources = authoring.sources;
         authored.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rail".into(),
             name: "Rail".into(),
             enabled: true,

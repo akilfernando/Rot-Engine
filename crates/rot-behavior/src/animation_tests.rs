@@ -843,6 +843,8 @@ fn build_sm_scene(
         objects: vec![
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "rig".into(),
                 name: "Rig".into(),
                 enabled: true,
@@ -852,6 +854,8 @@ fn build_sm_scene(
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "arm".into(),
                 name: "Arm".into(),
                 enabled: true,

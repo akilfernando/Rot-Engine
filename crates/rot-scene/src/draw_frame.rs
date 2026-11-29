@@ -1177,6 +1177,8 @@ mod tests {
         scene.objects = vec![
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "joint-root".into(),
                 name: "JointRoot".into(),
                 parent: None,
@@ -1189,6 +1191,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "joint-tip".into(),
                 name: "JointTip".into(),
                 parent: Some("joint-root".into()),
@@ -1202,6 +1206,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "mesh-node".into(),
                 name: "MeshNode".into(),
                 parent: None,

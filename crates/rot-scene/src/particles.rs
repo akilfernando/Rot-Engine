@@ -341,6 +341,8 @@ pub(crate) mod tests {
             enabled: true,
             parent: None,
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             transform: Transform::default(),
             components: vec![component.clone()],
         }];

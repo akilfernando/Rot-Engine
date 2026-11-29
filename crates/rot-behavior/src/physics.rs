@@ -1739,6 +1739,8 @@ mod tests {
         }
         ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,

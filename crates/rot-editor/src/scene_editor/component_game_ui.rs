@@ -23,6 +23,8 @@ impl ComponentWorkspace {
             };
             let object = |id, name: &str, parent, components| ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id,
                 name: name.into(),
                 parent,

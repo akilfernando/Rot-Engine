@@ -346,6 +346,8 @@ impl ComponentWorkspace {
             .map_err(|error| ("invalid_arguments", error.to_string()))?;
         let sensor = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: object_id.clone(),
             name: "Box Sensor".into(),
             enabled: true,

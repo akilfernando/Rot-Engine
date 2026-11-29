@@ -3242,6 +3242,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut draft = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "camera".into(),
             name: "Camera".into(),
             parent: None,

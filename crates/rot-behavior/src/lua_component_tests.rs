@@ -78,6 +78,8 @@ fn attach_file_script(
 fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
     ObjectNode {
         tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
         id: id.into(),
         name: id.into(),
         enabled: true,

@@ -27,6 +27,8 @@ pub fn scene(objects: usize) -> Result<ComponentScene, String> {
     scene.objects = (0..objects)
         .map(|index| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: format!("object-{index}"),
             name: format!("Object {index}"),
             enabled: true,

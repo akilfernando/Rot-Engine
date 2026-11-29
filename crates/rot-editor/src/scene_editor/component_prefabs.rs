@@ -657,6 +657,8 @@ mod tests {
         for id in ["bay-a", "bay-b"] {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: "Bay".into(),
                 parent: None,

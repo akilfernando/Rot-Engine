@@ -1169,6 +1169,8 @@ mod tests {
         scene.objects[0].transform.translation = [4096., 0., 0.];
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "large-scale".into(),
             name: "Large Scale".into(),
             enabled: true,
@@ -1211,6 +1213,8 @@ mod tests {
         scene.objects[2].parent = Some(scene.objects[1].id.clone());
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "wrapper".into(),
             name: "Wrapper".into(),
             enabled: true,
@@ -1332,6 +1336,8 @@ mod tests {
         scene.objects[1].transform.translation = [9000., 0.0008, 0.];
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "wrapper".into(),
             name: "Wrapper".into(),
             enabled: true,

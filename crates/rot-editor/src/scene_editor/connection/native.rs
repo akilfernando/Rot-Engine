@@ -420,6 +420,8 @@ mod tests {
             enabled: true,
             parent: None,
             tags: vec![],
+            layer: 0,
+            layer_generation: 0,
             transform: Transform {
                 rotation: [-0.6, -1.1, 0.0],
                 ..Default::default()

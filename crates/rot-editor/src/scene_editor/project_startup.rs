@@ -3,6 +3,7 @@ use rot_app::creation::PlayerWindow;
 use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::input::InputSettings;
+use rot_scene::physics_settings::PhysicsSettings;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Write};
@@ -39,6 +40,8 @@ struct Settings {
     input: InputSettings,
     #[serde(default, skip_serializing_if = "AudioMixerSettings::is_default")]
     audio: AudioMixerSettings,
+    #[serde(default, skip_serializing_if = "PhysicsSettings::is_default")]
+    physics: PhysicsSettings,
 }
 
 fn present_startup<'de, D: serde::Deserializer<'de>>(
@@ -1194,6 +1197,7 @@ impl Observation {
             player: self.player_window()?.clone(),
             input: self.input_settings()?,
             audio: self.settings_value()?.audio,
+            physics: self.settings_value()?.physics,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1279,6 +1283,7 @@ impl Observation {
                         player: self.player_window()?.clone(),
                         input: self.input_settings()?,
                         audio: self.settings_value()?.audio,
+                        physics: self.settings_value()?.physics,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1414,6 +1419,29 @@ impl Observation {
         })
     }
 
+    pub(crate) fn physics_settings(&self) -> Result<PhysicsSettings, String> {
+        Ok(self.settings_value()?.physics)
+    }
+
+    pub(super) fn replace_physics_settings(
+        &self,
+        expected: &PhysicsSettings,
+        physics: PhysicsSettings,
+    ) -> Result<(), String> {
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.physics != *expected {
+                return Err(CHANGED.into());
+            }
+            if settings.physics == physics {
+                return Ok(());
+            }
+            settings.physics = physics;
+            self.publish_settings(&settings)
+        })
+    }
+
     fn settings_value(&self) -> Result<Settings, String> {
         self.settings
             .as_ref()
@@ -1455,6 +1483,7 @@ impl Observation {
             || !settings.player.is_default()
             || !settings.input.is_default()
             || !settings.audio.is_default()
+            || !settings.physics.is_default()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -1477,12 +1506,14 @@ impl Observation {
                 player,
                 input,
                 audio,
+                physics,
                 ..
             } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
                 player,
                 input,
                 audio,
+                physics,
                 ..Default::default()
             })
         })
@@ -1770,6 +1801,48 @@ mod tests {
         assert_eq!(
             directory.observe().unwrap().audio_settings().unwrap(),
             audio
+        );
+    }
+
+    #[test]
+    fn guarded_physics_settings_preserve_deleted_slots_after_reset() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = ProjectDirectory::capture(folder.path()).unwrap();
+        let first = project.observe().unwrap();
+        let defaults = PhysicsSettings::default();
+        assert_eq!(first.physics_settings().unwrap(), defaults);
+
+        let mut settings = defaults.clone();
+        settings.set_layer_name(31, Some("Ground".into())).unwrap();
+        let original = settings.assignment(31).unwrap();
+        first
+            .replace_physics_settings(&defaults, settings.clone())
+            .unwrap();
+        assert!(first
+            .replace_physics_settings(&defaults, settings.clone())
+            .is_err());
+
+        let before_delete = project.observe().unwrap();
+        let mut deleted = settings.clone();
+        deleted.set_layer_name(31, None).unwrap();
+        before_delete
+            .replace_physics_settings(&settings, deleted.clone())
+            .unwrap();
+        project.observe().unwrap().reset().unwrap();
+        assert!(folder.path().join(SETTINGS).is_file());
+
+        let after_reset = project.observe().unwrap();
+        assert_eq!(after_reset.physics_settings().unwrap(), deleted);
+        let mut reused = deleted.clone();
+        reused.set_layer_name(31, Some("Pickup".into())).unwrap();
+        after_reset
+            .replace_physics_settings(&deleted, reused)
+            .unwrap();
+        let reopened = project.observe().unwrap().physics_settings().unwrap();
+        assert_eq!(reopened.effective_layer(original), 0);
+        assert_eq!(
+            reopened.effective_layer(reopened.assignment(31).unwrap()),
+            31
         );
     }
 

@@ -3167,6 +3167,8 @@ mod tests {
         .enumerate()
         .map(|(index, (id, parent))| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             parent: parent.map(str::to_owned),
@@ -3806,6 +3808,8 @@ mod tests {
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "hero".into(),
             name: "Hero".into(),
             enabled: true,
@@ -3943,6 +3947,8 @@ mod tests {
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,
@@ -3952,6 +3958,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "hero".into(),
             name: "Hero".into(),
             enabled: true,
@@ -4137,6 +4145,8 @@ mod tests {
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,
@@ -4146,6 +4156,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,

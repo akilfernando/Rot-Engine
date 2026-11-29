@@ -990,6 +990,8 @@ impl ComponentScene {
             }
             objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: object.id.clone(),
                 name: object.name.clone().unwrap_or_else(|| object.id.clone()),
                 enabled: true,
@@ -1001,6 +1003,8 @@ impl ComponentScene {
         for (id, group) in &scene.hierarchy.groups {
             objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.clone(),
                 name: group.name.clone().unwrap_or_else(|| id.clone()),
                 enabled: true,
@@ -1014,6 +1018,8 @@ impl ComponentScene {
             Lighting::Authored { ambient, lights } => {
                 objects.extend(lights.iter().map(|(id, light)| ObjectNode {
                     tags: Vec::new(),
+                    layer: 0,
+                    layer_generation: 0,
                     id: id.clone(),
                     name: light.display_name(id).into(),
                     enabled: true,
@@ -1041,6 +1047,8 @@ impl ComponentScene {
             let index = objects.len();
             objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id,
                 name: "Application".into(),
                 enabled: true,
@@ -1095,6 +1103,8 @@ impl ComponentScene {
             let camera = component_id(&id, "camera");
             objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id,
                 name: "Gameplay Camera".into(),
                 enabled: true,
@@ -2128,6 +2138,17 @@ pub enum Geometry {
 pub struct ObjectNode {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::physics_settings::is_default_layer",
+        deserialize_with = "crate::physics_settings::deserialize_layer"
+    )]
+    pub layer: u8,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::physics_settings::is_zero_generation"
+    )]
+    pub layer_generation: u32,
     pub id: String,
     pub name: String,
     pub enabled: bool,
@@ -2137,6 +2158,18 @@ pub struct ObjectNode {
 }
 
 impl ObjectNode {
+    pub fn layer_assignment(&self) -> crate::physics_settings::LayerAssignment {
+        crate::physics_settings::LayerAssignment {
+            layer: self.layer,
+            layer_generation: self.layer_generation,
+        }
+    }
+
+    pub fn set_layer_assignment(&mut self, assignment: crate::physics_settings::LayerAssignment) {
+        self.layer = assignment.layer;
+        self.layer_generation = assignment.layer_generation;
+    }
+
     /// The first Mesh Renderer supplies an object's collision geometry even if hidden.
     pub fn collider_geometry(&self) -> Option<&Geometry> {
         self.components
@@ -2207,6 +2240,10 @@ impl ObjectHierarchy {
         for (index, object) in objects.iter().enumerate() {
             validate_id(&object.id)?;
             validate_name(Some(&object.name))?;
+            object
+                .layer_assignment()
+                .validate()
+                .map_err(SceneError::Invalid)?;
             let mut tags = HashSet::new();
             for tag in &object.tags {
                 validate_name(Some(tag))?;
@@ -2279,6 +2316,8 @@ mod tests {
     fn object(id: String, parent: Option<String>, enabled: bool) -> ObjectNode {
         ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             name: id.clone(),
             id,
             enabled,
@@ -3248,6 +3287,8 @@ mod tests {
         scene.objects = vec![
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "armature-root".into(),
                 name: "Root".into(),
                 parent: None,
@@ -3257,6 +3298,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "bone-1".into(),
                 name: "Bone1".into(),
                 parent: Some("armature-root".into()),
@@ -3269,6 +3312,8 @@ mod tests {
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "body".into(),
                 name: "Body".into(),
                 parent: None,

@@ -210,6 +210,7 @@ struct BuildRequest {
     player: PlayerWindow,
     input: rot_scene::input::InputSettings,
     audio: rot_scene::audio_mixer::AudioMixerSettings,
+    physics: rot_scene::physics_settings::PhysicsSettings,
     bytes: Vec<u8>,
     lua_scene: Option<ComponentScene>,
     scene: RuntimeScene,
@@ -309,6 +310,7 @@ impl BuildRequest {
             player: PlayerWindow::default(),
             input: Default::default(),
             audio: Default::default(),
+            physics: Default::default(),
             bytes,
             lua_scene,
             scene,
@@ -544,6 +546,7 @@ impl BuildRequest {
             player: self.player,
             input: self.input,
             audio: self.audio,
+            physics: self.physics,
             scene: "scene.json".into(),
             meshes: BTreeMap::new(),
             mesh_normal_policies: BTreeMap::new(),
@@ -1481,6 +1484,7 @@ impl BuildUi {
                 let player = observation.observed.player_window()?.clone();
                 let input = observation.observed.input_settings()?;
                 let audio = observation.observed.audio_settings()?;
+                let physics = observation.observed.physics_settings()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
                     request.game_name = observation
                         .observed
@@ -1490,6 +1494,7 @@ impl BuildUi {
                     request.player = player;
                     request.input = input;
                     request.audio = audio.clone();
+                    request.physics = physics.clone();
                     if let Some(transition) = &observation.transition {
                         let mut target = BuildRequest::capture(&transition.session, assets)
                             .map_err(|failure| {
@@ -1497,6 +1502,7 @@ impl BuildUi {
                             })?;
                         target.input = input;
                         target.audio = audio.clone();
+                        target.physics = physics.clone();
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
                             transition.action_id.clone(),
@@ -1532,6 +1538,7 @@ impl BuildUi {
                                 let mut extra = BuildRequest::capture(scene, assets)?;
                                 extra.input = input;
                                 extra.audio = audio.clone();
+                                extra.physics = physics.clone();
                                 extra.run_lifecycle = false;
                                 requests.push((format!("scenes/{index}"), extra));
                             }
@@ -1919,6 +1926,7 @@ mod tests {
         second.id = "second".into();
         let mut second = ComponentScene::from_legacy(&Session::new(second).unwrap()).unwrap();
         let object_id = second.objects[0].id.clone();
+        second.objects[0].layer = 31;
         second.objects[0].components.push(ComponentInstance {
             id: "destination-script".into(),
             enabled: true,
@@ -1951,6 +1959,15 @@ mod tests {
             .unwrap()
             .replace_audio_settings(&defaults, audio.clone())
             .unwrap();
+        let default_physics = rot_scene::physics_settings::PhysicsSettings::default();
+        let mut physics = default_physics.clone();
+        physics.set_layer_name(31, Some("Ground".into())).unwrap();
+        physics.set_collision(31, 0, false).unwrap();
+        project
+            .observe()
+            .unwrap()
+            .replace_physics_settings(&default_physics, physics.clone())
+            .unwrap();
         let observed = project.observe().unwrap();
         let scenes = observed.explicit_build_scenes().unwrap();
         let saved = observed.load_startup().unwrap();
@@ -1979,6 +1996,13 @@ mod tests {
             let root = rot_app::ResourceRoot::new(output.join(relative)).unwrap();
             let manifest = CreationManifest::load(&root).unwrap();
             assert_eq!(manifest.audio, audio);
+            assert_eq!(manifest.physics, physics);
+            if relative == "scenes/1" {
+                let built =
+                    ComponentSession::open(output.join(relative).join(&manifest.scene)).unwrap();
+                let assignment = built.scene().objects[0].layer_assignment();
+                assert_eq!(manifest.physics.effective_layer(assignment), 31);
+            }
             assert_eq!(manifest.game_name.as_deref(), Some("project"));
             assert_eq!(manifest.save_game_name(), "project");
         }
@@ -2201,6 +2225,8 @@ mod tests {
         let mut startup = authored("title");
         startup.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "title-object".into(),
             name: "Title Object".into(),
             enabled: true,
@@ -2244,6 +2270,8 @@ f 1 2 3
                 0,
                 ObjectNode {
                     tags: Vec::new(),
+                    layer: 0,
+                    layer_generation: 0,
                     id: "draft".into(),
                     name: "Draft".into(),
                     enabled: true,
@@ -2554,6 +2582,8 @@ f 1 2 3
         };
         let object = |id: &str, parent: Option<&str>, components| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.to_owned(),
             name: id.to_owned(),
             parent: parent.map(str::to_owned),
@@ -2850,6 +2880,8 @@ f 1 2 3
             vec![mesh("hidden-child-mesh", true), light("hidden-child-light")];
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "lamp".into(),
             name: "Lamp".into(),
             enabled: true,
@@ -2981,6 +3013,8 @@ f 1 2 3
         let parent = authored.objects[0].id.clone();
         authored.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "lamp".into(),
             name: "Lamp".into(),
             enabled: true,
@@ -3169,6 +3203,8 @@ f 1 2 3
         authored.objects.extend([
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "nested".into(),
                 name: "Nested".into(),
                 enabled: true,
@@ -3181,6 +3217,8 @@ f 1 2 3
             },
             ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: "root".into(),
                 name: "Root".into(),
                 enabled: true,

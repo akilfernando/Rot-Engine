@@ -2172,6 +2172,8 @@ mod tests {
         let mut rig = Rig::new();
         let tile = |id: &str, x: f32, z: f32| ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,

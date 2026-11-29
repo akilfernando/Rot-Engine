@@ -830,6 +830,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "stand".into(),
             name: "Stand".into(),
             enabled: true,
@@ -1153,6 +1155,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "wrapper".into(),
             name: "Wrapper".into(),
             enabled: true,

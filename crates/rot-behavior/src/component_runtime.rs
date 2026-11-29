@@ -4710,6 +4710,8 @@ mod tests {
         for (id, speed) in [("left", 1.0), ("right", 2.0)] {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: id.into(),
                 enabled: true,
@@ -4877,6 +4879,8 @@ mod tests {
         ] {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: id.into(),
                 name: name.into(),
                 enabled: true,
@@ -4931,6 +4935,8 @@ mod tests {
     ) {
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -6295,6 +6301,8 @@ mod tests {
         );
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "parent".into(),
             name: "Parent".into(),
             enabled: true,
@@ -6330,6 +6338,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "child".into(),
             name: "Child".into(),
             enabled: true,
@@ -6407,6 +6417,8 @@ mod tests {
         );
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "active".into(),
             name: "Active".into(),
             enabled: true,
@@ -6456,6 +6468,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "active_child".into(),
             name: "ActiveChild".into(),
             enabled: true,
@@ -6465,6 +6479,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "off_parent".into(),
             name: "OffParent".into(),
             enabled: false,
@@ -6474,6 +6490,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "off_child".into(),
             name: "OffChild".into(),
             enabled: true,
@@ -6510,6 +6528,8 @@ mod tests {
         );
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "combo".into(),
             name: "Combo".into(),
             enabled: true,
@@ -6650,6 +6670,8 @@ mod tests {
         );
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -6672,6 +6694,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "arm".into(),
             name: "Arm".into(),
             enabled: true,
@@ -6689,6 +6713,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "mover".into(),
             name: "Mover".into(),
             enabled: true,
@@ -6725,6 +6751,8 @@ mod tests {
         for index in 0..397 {
             scene.objects.push(ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: format!("prop-{index}"),
                 name: format!("Prop {index}"),
                 enabled: true,
@@ -6790,6 +6818,8 @@ mod tests {
         scene.objects = (0..5_000)
             .map(|index| ObjectNode {
                 tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
                 id: format!("node-{index}"),
                 name: format!("Node {index}"),
                 enabled: true,
@@ -6873,6 +6903,8 @@ mod tests {
         );
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "mover".into(),
             name: "Mover".into(),
             enabled: true,
@@ -6926,6 +6958,8 @@ mod tests {
             .insert(GATE_FILE_ID.into(), file_script(script_text));
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "mover".into(),
             name: "KinematicMover".into(),
             enabled: true,
@@ -6973,6 +7007,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "wall".into(),
             name: "BlockerWall".into(),
             enabled: true,
@@ -6997,6 +7033,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "zone".into(),
             name: "CheckpointZone".into(),
             enabled: true,
@@ -7021,6 +7059,8 @@ mod tests {
         });
         scene.objects.push(ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: "marker".into(),
             name: "MarkerTemplate".into(),
             enabled: false,

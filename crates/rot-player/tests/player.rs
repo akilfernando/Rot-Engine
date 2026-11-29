@@ -682,6 +682,8 @@ fn measure_scripted_load_of_5000_renderers() {
             enabled: true,
             parent: None,
             tags: vec![],
+            layer: 0,
+            layer_generation: 0,
             transform: Default::default(),
             components: vec![ComponentInstance {
                 id: format!("mesh-{i}"),

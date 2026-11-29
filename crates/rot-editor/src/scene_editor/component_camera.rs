@@ -345,6 +345,8 @@ impl ComponentWorkspace {
         let id = format!("{object_id}-camera");
         let object = ObjectNode {
             tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
             id: object_id,
             name: Text::GameCameraName.plain().into(),
             parent: None,

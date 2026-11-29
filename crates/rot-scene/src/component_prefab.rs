@@ -68,6 +68,8 @@ pub struct PrefabPart {
     pub script_overrides: BTreeMap<String, BTreeMap<String, Option<PropertyValue>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_override: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_override: Option<crate::physics_settings::LayerAssignment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -124,6 +126,11 @@ impl PrefabInstance {
         if old.tags != new.tags {
             allowed.tags.clone_from(&new.tags);
             part.tag_override = Some(new.tags.clone());
+            changed = true;
+        }
+        if old.layer_assignment() != new.layer_assignment() {
+            allowed.set_layer_assignment(new.layer_assignment());
+            part.layer_override = Some(new.layer_assignment());
             changed = true;
         }
         for (source, id) in &part.components {
@@ -334,6 +341,15 @@ pub(super) fn validate_instances(
                     part.object
                 )));
             }
+            if part
+                .layer_override
+                .is_some_and(|layer| layer != object.layer_assignment())
+            {
+                return Err(invalid(format!(
+                    "Invalid prefab layer override on {}.",
+                    part.object
+                )));
+            }
             for id in part.components.keys() {
                 validate_id(id)?;
             }
@@ -498,6 +514,7 @@ impl PrefabSource {
                         material_overrides: BTreeMap::new(),
                         script_overrides: BTreeMap::new(),
                         tag_override: None,
+                        layer_override: None,
                     },
                 );
             }
@@ -512,6 +529,7 @@ impl PrefabSource {
                     material_overrides: BTreeMap::new(),
                     script_overrides: BTreeMap::new(),
                     tag_override: None,
+                    layer_override: None,
                 },
             );
         }
@@ -547,7 +565,8 @@ impl PrefabSource {
                     || !part.tint_overrides.is_empty()
                     || !part.material_overrides.is_empty()
                     || !part.script_overrides.is_empty()
-                    || part.tag_override.is_some())
+                    || part.tag_override.is_some()
+                    || part.layer_override.is_some())
         }) {
             return Err(invalid(
                 "A removed prefab part still has instance overrides.",
@@ -568,6 +587,7 @@ impl PrefabSource {
                     material_overrides: BTreeMap::new(),
                     script_overrides: BTreeMap::new(),
                     tag_override: None,
+                    layer_override: None,
                 });
             let live: HashSet<_> = object
                 .components
@@ -641,6 +661,9 @@ impl PrefabSource {
             object.id = part.object.clone();
             if let Some(tags) = &part.tag_override {
                 object.tags.clone_from(tags);
+            }
+            if let Some(assignment) = part.layer_override {
+                object.set_layer_assignment(assignment);
             }
             object.parent = object.parent.as_deref().map(scene_id).transpose()?;
             if source.id == self.root {
@@ -1498,6 +1521,90 @@ mod tests {
         session.save(&path).unwrap();
         let reopened = ComponentSession::open(&path).unwrap();
         assert_eq!(find(reopened.scene()), refreshed);
+    }
+
+    #[test]
+    fn linked_layer_overrides_survive_refresh_reopen_and_slot_reuse() {
+        use crate::physics_settings::{LayerAssignment, PhysicsSettings};
+
+        let mut settings = PhysicsSettings::default();
+        settings.set_layer_name(31, Some("Ground".into())).unwrap();
+        settings.set_layer_name(1, Some("Enemy".into())).unwrap();
+        let ground = settings.assignment(31).unwrap();
+        let enemy = settings.assignment(1).unwrap();
+
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.objects[0].set_layer_assignment(ground);
+        let source = PrefabSource::from_selection(&scene, "left").unwrap();
+        let mut session = ComponentSession::new(scene).unwrap();
+        for id in ["default", "override", "inherited"] {
+            session
+                .place_prefab(
+                    session.revision(),
+                    "shared".into(),
+                    source.content_hash().unwrap(),
+                    &source,
+                    id,
+                    Transform::default(),
+                    None,
+                )
+                .unwrap();
+        }
+        let find = |session: &ComponentSession, id| {
+            session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(find(&session, "default").layer_assignment(), ground);
+        for (id, assignment) in [
+            ("default", LayerAssignment::default()),
+            ("override", ground),
+        ] {
+            let mut edited = find(&session, id);
+            if id == "override" {
+                edited.set_layer_assignment(enemy);
+                session
+                    .put_object(session.revision(), edited.clone())
+                    .unwrap();
+            }
+            edited.set_layer_assignment(assignment);
+            session.put_object(session.revision(), edited).unwrap();
+        }
+
+        settings.set_layer_name(31, None).unwrap();
+        settings.set_layer_name(31, Some("Pickup".into())).unwrap();
+        let pickup = settings.assignment(31).unwrap();
+        let mut changed = source.scene().clone();
+        changed.objects[0].set_layer_assignment(pickup);
+        let changed = PrefabSource::from_document(changed).unwrap();
+        session
+            .refresh_prefab(
+                session.revision(),
+                "shared",
+                &changed.content_hash().unwrap(),
+                &changed,
+            )
+            .unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("level.scene.json");
+        session.save(&path).unwrap();
+        let reopened = ComponentSession::open(path).unwrap();
+        assert_eq!(
+            find(&reopened, "default").layer_assignment(),
+            LayerAssignment::default()
+        );
+        let stale = find(&reopened, "override").layer_assignment();
+        assert_eq!(stale, ground);
+        assert_eq!(settings.effective_layer(stale), 0);
+        assert_eq!(find(&reopened, "inherited").layer_assignment(), pickup);
+        assert_eq!(
+            settings.effective_layer(source.scene().objects[0].layer_assignment()),
+            0
+        );
     }
 
     #[test]
