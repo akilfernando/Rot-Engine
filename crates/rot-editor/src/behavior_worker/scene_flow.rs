@@ -22,10 +22,16 @@ impl PlayScenes {
         &self,
         file: &str,
         scene: &ComponentScene,
+        physics: &rot_scene::physics_settings::PhysicsSettings,
     ) -> Option<StartTransition> {
-        let (action_id, destination_file, saved) = self
+        let observation = self
             .observation
-            .active_transition(std::path::Path::new(file), scene)?;
+            .refresh_route_inputs(physics)
+            .ok()
+            .flatten()
+            .map_or_else(|| self.observation.clone(), Arc::new);
+        let (action_id, destination_file, saved) =
+            observation.active_transition(std::path::Path::new(file), scene)?;
         let mut sources = None;
         let target = saved.and_then(|target| {
             crate::behavior_ui::prepare_start_target(
@@ -41,7 +47,7 @@ impl PlayScenes {
             action_id,
             destination_file,
             target,
-            observation: Some(self.observation.clone()),
+            observation: Some(observation),
             sources,
         })
     }
@@ -147,10 +153,10 @@ fn install_scene(
 ) -> Option<Event> {
     let key = execution.key?;
     let verify = || {
-        route
-            .observation
-            .as_ref()
-            .map_or(Ok(()), |value| value.verify_route_inputs())
+        if let (Some(observation), Some(runtime)) = (&route.observation, &execution.runtime) {
+            observation.refresh_route_inputs(runtime.physics_settings())?;
+        }
+        Ok::<(), String>(())
     };
     let staged = route
         .target
@@ -179,10 +185,9 @@ fn install_scene(
             if let Some(command) = runtime.take_binding_command() {
                 keys.binding_command(command);
             }
-            let next_route = execution
-                .play_scenes
-                .as_ref()
-                .and_then(|scenes| scenes.legacy_route(&route.destination_file, &scene));
+            let next_route = execution.play_scenes.as_ref().and_then(|scenes| {
+                scenes.legacy_route(&route.destination_file, &scene, runtime.physics_settings())
+            });
             Ok((engine, runtime, keys, target.sounds, next_route))
         })
         .and_then(|target| verify().map(|()| target));

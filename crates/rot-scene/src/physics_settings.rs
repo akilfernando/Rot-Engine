@@ -33,7 +33,7 @@ pub(crate) fn is_zero_generation(generation: &u32) -> bool {
 }
 
 impl LayerAssignment {
-    pub(crate) fn validate(self) -> Result<(), String> {
+    pub fn validate(self) -> Result<(), String> {
         layer_index(self.layer)?;
         if self.layer == DEFAULT_LAYER && self.layer_generation != 0 {
             return Err("The Default layer always uses generation 0.".into());

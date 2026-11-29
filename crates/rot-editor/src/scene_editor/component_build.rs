@@ -670,7 +670,8 @@ impl BuildRequest {
         engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
         let frame = if self.run_lifecycle {
             let session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
-                .with_audio_settings(manifest.audio.clone());
+                .with_audio_settings(manifest.audio.clone())
+                .with_physics_settings(manifest.physics.clone());
             engine
                 .reset_component_with_session(scene.scene(), 0, false, session)
                 .map_err(|diagnostic| asset_error(diagnostic.message))?

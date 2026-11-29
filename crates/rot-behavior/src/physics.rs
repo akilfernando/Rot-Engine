@@ -13,7 +13,7 @@ use rapier3d_f64::dynamics::{
 };
 use rapier3d_f64::geometry::{
     ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, DefaultBroadPhase,
-    NarrowPhase, Ray, SharedShape,
+    Group, InteractionGroups, InteractionTestMode, NarrowPhase, Ray, SharedShape,
 };
 use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rapier3d_f64::parry::query::ShapeCastOptions;
@@ -24,7 +24,10 @@ use rapier3d_f64::pipeline::{
     QueryPipeline,
 };
 use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent};
-use rot_scene::component_scene::{Component, ComponentScene, JointKind, ObjectHierarchy};
+use rot_scene::component_scene::{
+    Component, ComponentScene, JointKind, ObjectHierarchy, ObjectNode,
+};
+use rot_scene::physics_settings::PhysicsSettings;
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
 use super::physics_mesh::{collider_mesh, cook_mesh};
@@ -380,6 +383,15 @@ fn locked_axes(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> LockedA
     axes
 }
 
+fn layer_groups(object: &ObjectNode, settings: &PhysicsSettings) -> InteractionGroups {
+    let layer = settings.effective_layer(object.layer_assignment());
+    InteractionGroups::new(
+        Group::from_bits_retain(1 << layer),
+        Group::from_bits_retain(settings.mask(layer)),
+        InteractionTestMode::And,
+    )
+}
+
 impl PhysicsState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn build(
@@ -392,6 +404,7 @@ impl PhysicsState {
         meshes: &CollisionMeshes,
         fixed_dt: f64,
         collect_events: bool,
+        settings: &PhysicsSettings,
     ) -> Result<Option<Self>, Diagnostic> {
         let mut authored_bodies = Vec::new();
         let mut authored_joints = Vec::new();
@@ -658,6 +671,7 @@ impl PhysicsState {
                 .restitution(f64::from(slot.bounciness))
                 .restitution_combine_rule(CoefficientCombineRule::Max)
                 .active_events(active_events)
+                .collision_groups(layer_groups(&scene.objects[slot.owner_index], settings))
                 .user_data(slot.owner_index as u128);
             if collect_events {
                 cb = cb.active_collision_types(
@@ -767,6 +781,7 @@ impl PhysicsState {
             let collider = ColliderBuilder::capsule_y(half_height, radius)
                 .position(Pose::from_translation(Vector::from_array(offset)))
                 .active_events(active_events)
+                .collision_groups(layer_groups(&scene.objects[cc.owner_index], settings))
                 .active_collision_types(if collect_events {
                     ActiveCollisionTypes::default()
                         | ActiveCollisionTypes::KINEMATIC_FIXED
@@ -844,6 +859,34 @@ impl PhysicsState {
             collect_events,
             has_simulation,
         }))
+    }
+
+    pub(crate) fn sync_collision_layers(
+        &mut self,
+        scene: &ComponentScene,
+        settings: &PhysicsSettings,
+    ) {
+        for (&handle, &owner) in &self.collider_to_owner {
+            let groups = layer_groups(&scene.objects[owner], settings);
+            if self.world.colliders[handle].collision_groups() != groups {
+                self.world.colliders[handle].set_collision_groups(groups);
+            }
+        }
+        self.retain_allowed_events(scene, settings);
+    }
+
+    fn retain_allowed_events(&mut self, scene: &ComponentScene, settings: &PhysicsSettings) {
+        self.pending_events.retain(|event| {
+            let layer = |owner: usize| {
+                scene
+                    .objects
+                    .get(owner)
+                    .map(|object| settings.effective_layer(object.layer_assignment()))
+            };
+            layer(event.owner_a)
+                .zip(layer(event.owner_b))
+                .is_some_and(|(a, b)| settings.collides(a, b))
+        });
     }
 
     pub(crate) fn has_simulation(&self) -> bool {
@@ -1104,6 +1147,7 @@ impl PhysicsState {
         let filter = QueryFilter::default()
             .exclude_rigid_body(slot.body_handle)
             .exclude_collider(slot.collider_handle)
+            .groups(self.world.colliders[slot.collider_handle].collision_groups())
             .exclude_sensors();
         let queries = self.queries(filter);
         let mut collisions = Vec::new();
@@ -1164,6 +1208,7 @@ impl PhysicsState {
                 let filter = QueryFilter::default()
                     .exclude_rigid_body(body_handle)
                     .exclude_collider(collider_handle)
+                    .groups(self.world.colliders[collider_handle].collision_groups())
                     .exclude_sensors();
                 let broad_phase = self
                     .initial_queries
@@ -1205,6 +1250,7 @@ impl PhysicsState {
         meshes: &CollisionMeshes,
         fixed_dt: f64,
         collect_events: bool,
+        settings: &PhysicsSettings,
     ) -> Result<Option<Self>, Diagnostic> {
         let Some(mut next) = Self::build(
             scene,
@@ -1216,6 +1262,7 @@ impl PhysicsState {
             meshes,
             fixed_dt,
             collect_events,
+            settings,
         )?
         else {
             return Ok(None);
@@ -1253,6 +1300,7 @@ impl PhysicsState {
                 }
             }
             next.pending_events = prev.pending_events.clone();
+            next.retain_allowed_events(scene, settings);
         }
         Ok(Some(next))
     }
@@ -1469,7 +1517,13 @@ impl PhysicsState {
                     let Some(&owner2) = self.collider_to_owner.get(&ev.collider2()) else {
                         continue;
                     };
-                    if owner1 == owner2 {
+                    let collider1 = &self.world.colliders[ev.collider1()];
+                    let collider2 = &self.world.colliders[ev.collider2()];
+                    if owner1 == owner2
+                        || !collider1
+                            .collision_groups()
+                            .test(collider2.collision_groups())
+                    {
                         continue;
                     }
                     let kind = match (ev.started(), ev.sensor()) {
@@ -1861,6 +1915,126 @@ mod tests {
             target_x > 0.5,
             "target must be pushed forward on +X after impact, got x={target_x}"
         );
+    }
+
+    #[test]
+    fn collision_layers_live_matrix_and_object_edits_keep_velocity_and_filter_callbacks() {
+        let mut scene = base_scene();
+        scene.gravity = Some([0.0, 0.0, 0.0]);
+        scene.objects.push(box_object(
+            "mover",
+            [-2.0, 0.0, 0.0],
+            [0.25, 0.25, 0.25],
+            Some(rb_component("mover-rb", RigidBodyType::Dynamic)),
+        ));
+        scene.objects.push(box_object(
+            "target",
+            [0.0, 0.0, 0.0],
+            [0.25, 0.25, 0.25],
+            Some(rb_component("target-rb", RigidBodyType::Dynamic)),
+        ));
+        let mut zone = box_object("zone", [-2.0, 0.0, 0.0], [0.5, 0.5, 0.5], None);
+        if let Component::Collider { role, .. } = &mut zone.components[1].kind {
+            *role = ColliderRole::Sensor;
+        }
+        scene.objects.push(zone);
+        let mut physics = rot_scene::physics_settings::PhysicsSettings::default();
+        physics.set_layer_name(31, Some("Obstacle".into())).unwrap();
+        let obstacle = physics.assignment(31).unwrap();
+        for object in &mut scene.objects[1..] {
+            object.set_layer_assignment(obstacle);
+        }
+        scene.script_files.insert(
+            "layer-script".into(),
+            ScriptFile {
+                asset_id: "layer-script".into(),
+                path: "Scripts/layers.lua".into(),
+                text: r#"return {
+    on_start = function(o, props, host)
+        host.self:component("RigidBody"):set_velocity({10, 0, 0})
+    end,
+    on_collision_enter = function(o, props, other, host) host.log("collision:" .. other.id) end,
+    on_trigger_enter = function(o, props, other, host) host.log("trigger:" .. other.id) end,
+    on_trigger_exit = function(o, props, other, host) host.log("exit:" .. other.id) end,
+}"#
+                .into(),
+            },
+        );
+        scene.objects[0].components.push(ComponentInstance {
+            id: "mover-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("mover".into()),
+                    source_id: "layer-script".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        let reset = |engine: &mut Engine, settings| {
+            let session =
+                crate::SceneSession::new(vec![], scene.id.clone()).with_physics_settings(settings);
+            engine
+                .reset_component_with_session(&scene, 0, false, session)
+                .unwrap()
+        };
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = reset(&mut engine, physics.clone());
+        engine.step(&mut runtime).unwrap();
+        let rapier = runtime
+            .component_world
+            .as_ref()
+            .unwrap()
+            .physics
+            .as_ref()
+            .unwrap()
+            .clone();
+        assert!(rapier
+            .borrow()
+            .pending_events()
+            .iter()
+            .any(|event| event.kind == super::ContactEventKind::TriggerEnter));
+        let before = rapier.borrow().component_velocities("mover-rb").unwrap();
+
+        physics.set_collision(0, 31, false).unwrap();
+        assert!(runtime.set_physics_settings(physics.clone()));
+        assert_eq!(runtime.tick(), 1);
+        assert_eq!(
+            rapier.borrow().component_velocities("mover-rb").unwrap(),
+            before
+        );
+        assert!(rapier.borrow().pending_events().is_empty());
+        for _ in 0..30 {
+            engine.step(&mut runtime).unwrap();
+            assert!(runtime.script_logs.is_empty());
+        }
+        assert_eq!(runtime.object_translation("target").unwrap(), [0.0; 3]);
+        assert!(runtime.object_translation("mover").unwrap()[0] > 1.0);
+
+        let mut runtime = reset(&mut engine, physics);
+        let mut authored = scene.clone();
+        authored.objects[1].set_layer_assignment(Default::default());
+        let patch = LiveComponentPatch::from_scene_diff(&scene, &authored).unwrap();
+        assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+        let mut collision = false;
+        for _ in 0..30 {
+            engine.step(&mut runtime).unwrap();
+            collision |= runtime
+                .script_logs
+                .iter()
+                .any(|log| log.message == "collision:target");
+            assert!(runtime
+                .script_logs
+                .iter()
+                .all(|log| !log.message.contains("zone")));
+        }
+        assert!(collision);
+        assert!(runtime.object_translation("target").unwrap()[0] > 1.0);
     }
 
     #[test]
@@ -2773,6 +2947,25 @@ return {
             "CC must not climb 60 deg steep ramp, y={}",
             after_steep[1]
         );
+
+        let mut settings = rot_scene::physics_settings::PhysicsSettings::default();
+        settings.set_layer_name(31, Some("Wall".into())).unwrap();
+        settings.set_collision(0, 31, false).unwrap();
+        scene
+            .objects
+            .iter_mut()
+            .find(|object| object.id == "wall")
+            .unwrap()
+            .set_layer_assignment(settings.assignment(31).unwrap());
+        let session =
+            crate::SceneSession::new(vec![], scene.id.clone()).with_physics_settings(settings);
+        let mut unblocked = engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .unwrap();
+        for _ in 0..35 {
+            engine.step(&mut unblocked).unwrap();
+        }
+        assert!(unblocked.object_translation("player").unwrap()[0] > 6.0);
     }
 
     #[test]

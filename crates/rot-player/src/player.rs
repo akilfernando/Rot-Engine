@@ -94,6 +94,7 @@ pub struct PlayerApp {
     action_keys: KeyEventAccumulator,
     input_settings: InputSettings,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
+    physics_settings: rot_scene::physics_settings::PhysicsSettings,
     gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
@@ -164,6 +165,7 @@ impl PlayerApp {
             action_keys,
             input_settings: InputSettings::default(),
             audio_settings: Default::default(),
+            physics_settings: Default::default(),
             gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
@@ -390,6 +392,7 @@ impl PlayerApp {
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
         candidate.set_audio_settings(self.audio_settings.clone());
+        candidate.set_physics_settings(self.physics_settings.clone());
         candidate.gamepad_connected = self.gamepad_connected;
         candidate.reset()?;
         candidate.content.validate()?;
@@ -465,6 +468,10 @@ impl PlayerApp {
     pub fn set_input_settings(&mut self, settings: InputSettings) {
         self.input_settings = settings;
         self.action_keys.set_settings(settings);
+    }
+
+    pub fn set_physics_settings(&mut self, settings: rot_scene::physics_settings::PhysicsSettings) {
+        self.physics_settings = settings;
     }
 
     pub fn set_audio_settings(&mut self, settings: rot_scene::audio_mixer::AudioMixerSettings) {
@@ -860,8 +867,9 @@ impl Application for PlayerApp {
             let file = self
                 .current_file()
                 .unwrap_or_else(|| self.prepared.scene().id.clone());
-            let session =
-                SceneSession::new(entries, file).with_audio_settings(self.audio_settings.clone());
+            let session = SceneSession::new(entries, file)
+                .with_audio_settings(self.audio_settings.clone())
+                .with_physics_settings(self.physics_settings.clone());
             match &self.save_store {
                 Some(store) => session.with_save_store(store.clone()),
                 None => session,

@@ -208,6 +208,7 @@ pub(super) enum Command {
         sounds: Sounds,
         clips: Arc<rot_behavior::Clips>,
         meshes: rot_behavior::CollisionMeshes,
+        physics: rot_scene::physics_settings::PhysicsSettings,
     },
     ReloadScript {
         key: RunKey,
@@ -1712,7 +1713,11 @@ fn finish_reset(
                 .map(|(_, route)| route)
                 .or_else(|| {
                     let scenes = execution.play_scenes.as_ref()?;
-                    scenes.legacy_route(&scenes.initial_file, &scenes.initial_scene)
+                    scenes.legacy_route(
+                        &scenes.initial_file,
+                        &scenes.initial_scene,
+                        runtime.physics_settings(),
+                    )
                 });
             execution.native_hud_action_epoch = None;
             execution.engine = Some(engine);
@@ -1773,6 +1778,7 @@ fn process(
             sounds,
             clips,
             meshes,
+            physics,
             ..
         } => {
             let (mut engine, allow_audio) =
@@ -1808,7 +1814,8 @@ fn process(
                         .with_save_store(scenes.saves.clone())
                     },
                 )
-                .with_audio_settings(settings);
+                .with_audio_settings(settings)
+                .with_physics_settings(physics);
             let result = engine.reset_component_with_session(
                 &scene,
                 key.authored_revision,
@@ -3196,6 +3203,7 @@ mod tests {
         let key = worker.advance(1, 0).unwrap();
         worker
             .try_request(Command::ResetComponent {
+                physics: Default::default(),
                 meshes: Default::default(),
                 key,
                 scene: Arc::new(scene.clone()),
@@ -3478,6 +3486,7 @@ mod tests {
         );
         worker
             .try_request(Command::ResetComponent {
+                physics: Default::default(),
                 key,
                 scene: Arc::new(scene),
                 sounds: Default::default(),
@@ -4637,6 +4646,7 @@ mod tests {
         let key = worker.advance(1, 0).unwrap();
         worker
             .try_request(Command::ResetComponent {
+                physics: Default::default(),
                 meshes: Default::default(),
                 key,
                 scene: Arc::new(scene.clone()),

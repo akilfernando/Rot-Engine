@@ -6,6 +6,7 @@ use crate::{
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
+use rot_scene::physics_settings::PhysicsSettings;
 use rot_support::save_data::{SaveMap, SaveStore};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
@@ -26,6 +27,7 @@ pub struct SceneSession {
     time_scale: f64,
     time: f64,
     mixer: Arc<AudioMixerState>,
+    physics: Arc<PhysicsSettings>,
 }
 
 impl SceneSession {
@@ -40,6 +42,7 @@ impl SceneSession {
             time_scale: 1.0,
             time: 0.0,
             mixer: Arc::default(),
+            physics: Arc::default(),
         }
     }
 
@@ -47,6 +50,12 @@ impl SceneSession {
     /// stays in memory for tools that validate or prepare speculative scenes.
     pub fn with_save_store(mut self, store: SaveStore) -> Self {
         Arc::make_mut(&mut self.saves).store = Some(store);
+        self
+    }
+
+    /// Seed a fresh Play session from authored collision layers and matrix.
+    pub fn with_physics_settings(mut self, settings: PhysicsSettings) -> Self {
+        self.physics = Arc::new(settings);
         self
     }
 
@@ -101,7 +110,16 @@ impl SceneFlow {
             time_scale: self.session.time_scale,
             time: self.session.time,
             mixer: self.session.mixer.clone(),
+            physics: self.session.physics.clone(),
         }
+    }
+
+    pub(super) fn physics_settings(&self) -> &PhysicsSettings {
+        &self.session.physics
+    }
+
+    pub(super) fn set_physics_settings(&mut self, settings: PhysicsSettings) {
+        self.session.physics = Arc::new(settings);
     }
 
     pub(super) fn mixer(&self) -> &Arc<AudioMixerState> {

@@ -21,7 +21,7 @@ struct Startup {
     scene_id: String,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
     #[serde(
@@ -1027,8 +1027,34 @@ impl Observation {
         Ok(())
     }
 
-    pub(crate) fn verify_route_inputs(&self) -> Result<(), String> {
-        self.with_current(|_| self.verify_transition_target())
+    /// Refresh a route pin after an approved physics edit without accepting a
+    /// different startup scene, target, or unrelated project setting.
+    pub(crate) fn refresh_route_inputs(
+        &self,
+        physics: &PhysicsSettings,
+    ) -> Result<Option<Self>, String> {
+        if self.verify_settings().is_ok() {
+            self.with_current(|_| self.verify_transition_target())?;
+            return Ok(None);
+        }
+        let mut expected = self.settings_value()?;
+        expected.physics = physics.clone();
+        let current = Self::read_expected(&self.root, Some(&self.identity))?;
+        current.with_lock(|| {
+            if current.settings_value()? != expected
+                || current.target != self.target
+                || current.transition != self.transition
+            {
+                return Err(CHANGED.into());
+            }
+            self.choice().map_err(str::to_owned)?;
+            if let Some((startup, stamp)) = self.target.as_ref().map_err(Clone::clone)? {
+                self.verify_target(startup, stamp)?;
+            }
+            self.verify_transition_target()?;
+            current.verify_settings()
+        })?;
+        Ok(Some(current))
     }
 
     pub(crate) fn active_transition(
@@ -2056,9 +2082,20 @@ mod tests {
         assert_eq!(route.action_id, "start");
         assert_eq!(route.session.scene().id, "rail");
 
+        let defaults = PhysicsSettings::default();
+        let mut physics = defaults.clone();
+        physics.set_layer_name(31, Some("Ground".into())).unwrap();
+        configured
+            .replace_physics_settings(&defaults, physics.clone())
+            .unwrap();
+        assert!(configured.refresh_route_inputs(&defaults).is_err());
+        let refreshed = configured.refresh_route_inputs(&physics).unwrap().unwrap();
+        assert!(refreshed.load_transition(source.scene()).unwrap().is_some());
+
         fs::remove_file(&target_path).unwrap();
+        assert!(configured.refresh_route_inputs(&physics).is_err());
         symlink(&source_path, &target_path).unwrap();
-        assert!(configured.load_transition(source.scene()).is_err());
+        assert!(refreshed.load_transition(source.scene()).is_err());
         fs::remove_file(&source_path).unwrap();
         let (_, file, result) = project
             .observe()

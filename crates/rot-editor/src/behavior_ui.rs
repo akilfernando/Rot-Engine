@@ -2056,6 +2056,7 @@ enum Request {
         sounds: rot_app::audio::Sounds,
         clips: Arc<rot_behavior::Clips>,
         meshes: rot_behavior::CollisionMeshes,
+        physics: rot_scene::physics_settings::PhysicsSettings,
     },
     Play(RunKey),
     Pause(RunKey),
@@ -2100,12 +2101,14 @@ impl Request {
                 sounds,
                 clips,
                 meshes,
+                physics,
             } => VmCommand::ResetComponent {
                 key: *key,
                 scene: Arc::clone(scene),
                 sounds: sounds.clone(),
                 clips: clips.clone(),
                 meshes: Arc::clone(meshes),
+                physics: physics.clone(),
             },
             Self::Play(key) => VmCommand::Play { key: *key },
             Self::Pause(key) => VmCommand::Pause { key: *key },
@@ -2761,10 +2764,12 @@ impl RuntimeUi {
                 self.project_sources = project_sources;
                 self.synced_scene = Some(Arc::new(scene.clone()));
                 self.synced_revision = Some(revision);
+                let mut physics = rot_scene::physics_settings::PhysicsSettings::default();
                 let play_scenes = match project_route {
                     Some((project, path)) => {
                         let observation = Arc::new(project.observe()?);
                         self.set_audio_settings(observation.audio_settings()?);
+                        physics = observation.physics_settings()?;
                         let entries = observation.play_scene_list()?;
                         let saves = project.play_save_store()?;
                         path.file_name().and_then(|name| name.to_str()).map(|name| {
@@ -2797,6 +2802,7 @@ impl RuntimeUi {
                     scene: component_scene,
                     sounds,
                     clips,
+                    physics,
                     meshes: Arc::new(
                         assets
                             .map(rot_assets::AssetStore::mesh_snapshots)

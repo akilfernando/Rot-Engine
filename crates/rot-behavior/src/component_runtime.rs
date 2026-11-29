@@ -43,6 +43,7 @@ use super::{
     Phase, ResolveSnapshot, Runtime, RuntimeState, GROUP_ROTATION_HOST_API_VERSION,
     KINEMATIC_HOST_API_VERSION, LIFECYCLE_HOST_API_VERSION, STATE_HOST_API_VERSION,
 };
+use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 
 #[derive(Clone, Debug)]
 pub(super) struct ComponentScriptSlot {
@@ -883,6 +884,7 @@ pub struct LiveComponentPatch {
     pub object_enabled: BTreeMap<String, bool>,
     pub object_names: BTreeMap<String, String>,
     pub object_tags: BTreeMap<String, Vec<String>>,
+    pub object_layers: BTreeMap<String, LayerAssignment>,
     pub components: Vec<(String, ComponentInstance)>,
     pub animator_params: Vec<LiveAnimatorParamPatch>,
     pub audio_values: Vec<rot_scene::component_audio::AudioCommand>,
@@ -898,6 +900,7 @@ impl LiveComponentPatch {
             && self.object_enabled.is_empty()
             && self.object_names.is_empty()
             && self.object_tags.is_empty()
+            && self.object_layers.is_empty()
             && self.components.is_empty()
             && self.animator_params.is_empty()
             && self.audio_values.is_empty()
@@ -912,6 +915,7 @@ impl LiveComponentPatch {
         self.object_enabled.extend(newer.object_enabled);
         self.object_names.extend(newer.object_names);
         self.object_tags.extend(newer.object_tags);
+        self.object_layers.extend(newer.object_layers);
         for (object_id, component) in newer.components {
             if let Some((_, existing)) = self
                 .components
@@ -1003,6 +1007,11 @@ impl LiveComponentPatch {
                 patch
                     .object_names
                     .insert(next.id.clone(), next.name.clone());
+            }
+            if prev.layer_assignment() != next.layer_assignment() {
+                patch
+                    .object_layers
+                    .insert(next.id.clone(), next.layer_assignment());
             }
             if prev.tags != next.tags {
                 patch.object_tags.insert(next.id.clone(), next.tags.clone());
@@ -1110,6 +1119,28 @@ fn sound_assets_differ(
     sound_assets(before) != sound_assets(after)
 }
 
+impl Runtime {
+    pub fn physics_settings(&self) -> &PhysicsSettings {
+        self.scene_flow.physics_settings()
+    }
+
+    /// Replace project collision settings in place, retaining the current Play state.
+    pub fn set_physics_settings(&mut self, settings: PhysicsSettings) -> bool {
+        if self.physics_settings() == &settings {
+            return false;
+        }
+        if let Some(world) = &self.component_world {
+            if let Some(physics) = &world.physics {
+                physics
+                    .borrow_mut()
+                    .sync_collision_layers(&world.scene, &settings);
+            }
+        }
+        self.scene_flow.set_physics_settings(settings);
+        true
+    }
+}
+
 impl Engine {
     /// Apply live transform, component, material, and display edits to a running
     /// or paused Play session without resetting scripts, tick, or local state.
@@ -1209,6 +1240,7 @@ impl Engine {
         let needs_scene = !patch.object_enabled.is_empty()
             || !patch.object_names.is_empty()
             || !patch.object_tags.is_empty()
+            || !patch.object_layers.is_empty()
             || !patch.components.is_empty()
             || !patch.materials.is_empty()
             || patch.display.is_some()
@@ -1256,6 +1288,14 @@ impl Engine {
             for (object_id, name) in &patch.object_names {
                 if let Some(&index) = world.object_indices.get(object_id) {
                     next_scene.objects[index].name.clone_from(name);
+                }
+            }
+            for (id, &assignment) in &patch.object_layers {
+                if let Some(&index) = world.object_indices.get(id) {
+                    assignment.validate().map_err(|error| {
+                        diag(DiagnosticCode::InvalidOutput, Phase::Commit, &error)
+                    })?;
+                    next_scene.objects[index].set_layer_assignment(assignment);
                 }
             }
             for (id, tags) in &patch.object_tags {
@@ -1667,6 +1707,7 @@ impl Engine {
                     &world.collision_meshes,
                     self.limits.fixed_dt,
                     !world.scripts.is_empty(),
+                    runtime.scene_flow.physics_settings(),
                 )?
                 .map(|p| Rc::new(RefCell::new(p))),
             )
@@ -1725,6 +1766,10 @@ impl Engine {
             world_mut.physics = next_physics;
         } else if let Some(physics) = world_mut.physics.as_ref() {
             let mut physics = physics.borrow_mut();
+            if !patch.object_layers.is_empty() {
+                physics
+                    .sync_collision_layers(&world_mut.scene, runtime.scene_flow.physics_settings());
+            }
             for (component, friction, bounciness) in collider_materials {
                 physics.set_collider_material(&component, friction, bounciness);
             }
@@ -3117,6 +3162,7 @@ impl Engine {
                 &world.collision_meshes,
                 self.limits.fixed_dt,
                 !world.scripts.is_empty(),
+                runtime.scene_flow.physics_settings(),
             )? {
                 let physics_rc = Rc::new(RefCell::new(physics));
                 if let Some(writes) = reset_writes.as_ref() {
@@ -4209,6 +4255,7 @@ impl Engine {
                         &world.collision_meshes,
                         self.limits.fixed_dt,
                         !world.scripts.is_empty(),
+                        runtime.scene_flow.physics_settings(),
                     )
                     .map(|physics| physics.map(|physics| Rc::new(RefCell::new(physics))))
                 })
