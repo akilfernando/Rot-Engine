@@ -1081,23 +1081,84 @@ pub(super) fn skin_fields(ui: &mut egui::Ui, joints: &[String], scene_objects: &
     ui_kit::property_row(ui, Text::ComponentJoints.plain(), |ui| {
         ui.label(joints.len().to_string());
     });
-    if !joints.is_empty() {
-        egui::ScrollArea::vertical()
-            .id_salt("skin_joints_list")
-            .max_height(110.0)
-            .show(ui, |ui| {
-                for (slot, joint_id) in joints.iter().enumerate() {
-                    let label = scene_objects
-                        .iter()
-                        .find(|object| object.id == *joint_id)
-                        .map_or(joint_id.as_str(), |object| object.name.as_str());
-                    ui.horizontal(|ui| {
-                        ui.weak(format!("{slot}:"));
-                        ui.add(egui::Label::new(label).truncate())
-                            .on_hover_text(joint_id);
-                    });
-                }
+    if joints.is_empty() {
+        return;
+    }
+
+    const LIST_HEIGHT: f32 = 110.0;
+    let focus_id = ui.make_persistent_id("skin_joints_keyboard");
+    let scroll = egui::ScrollArea::vertical()
+        .id_salt("skin_joints_list")
+        .max_height(LIST_HEIGHT)
+        .auto_shrink([false, true])
+        .animated(false);
+    let list = ui_kit::visible_scrollbar(ui, scroll, |ui| {
+        let (home, end, delta) = if ui.memory(|memory| memory.has_focus(focus_id)) {
+            let line = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+            let page = LIST_HEIGHT - line;
+            ui.input_mut(|input| {
+                let up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+                let down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+                let page_up = input.consume_key(egui::Modifiers::NONE, egui::Key::PageUp);
+                let page_down = input.consume_key(egui::Modifiers::NONE, egui::Key::PageDown);
+                (
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::Home),
+                    input.consume_key(egui::Modifiers::NONE, egui::Key::End),
+                    line * (i32::from(up) - i32::from(down)) as f32
+                        + page * (i32::from(page_up) - i32::from(page_down)) as f32,
+                )
+            })
+        } else {
+            (false, false, 0.0)
+        };
+        if home {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        } else if delta != 0.0 {
+            ui.scroll_with_delta(egui::vec2(0.0, delta));
+        }
+        for (slot, joint_id) in joints.iter().enumerate() {
+            let label = scene_objects
+                .iter()
+                .find(|object| object.id == *joint_id)
+                .map_or(joint_id.as_str(), |object| object.name.as_str());
+            ui.horizontal(|ui| {
+                ui.weak(format!("{slot}:"));
+                ui.add(egui::Label::new(label).truncate())
+                    .on_hover_text(joint_id);
             });
+        }
+        if end {
+            ui.scroll_to_cursor(Some(egui::Align::Max));
+        }
+    });
+    if list.content_size.y > list.inner_rect.height() {
+        let focus = ui.interact(
+            list.inner_rect.expand(ui_kit::tokens::SPACE_XXS),
+            focus_id,
+            egui::Sense::focusable_noninteractive(),
+        );
+        focus.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::List,
+                focus.enabled(),
+                Text::ComponentJoints.plain(),
+            )
+        });
+        if focus.gained_focus() {
+            focus.scroll_to_me(None);
+        }
+        if focus.has_focus() {
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    focus_id,
+                    egui::EventFilter {
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                );
+            });
+        }
+        crate::editor_theme::paint_focus_ring(ui, &focus);
     }
 }
 
@@ -2973,6 +3034,98 @@ impl ComponentPicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skin_joint_list_scrolls_as_one_keyboard_stop_only_when_it_overflows() {
+        use egui::Key;
+
+        let joints: Vec<_> = (0..58).map(|slot| format!("Joint {slot}")).collect();
+        for count in [0, 1, joints.len()] {
+            let ctx = egui::Context::default();
+            crate::editor_theme::configure(&ctx);
+            let mut next = egui::Id::NULL;
+            let mut list_id = egui::Id::NULL;
+            let mut time = 0.0;
+            let mut frame = |key: Option<Key>| {
+                time += 0.125;
+                let events = key
+                    .into_iter()
+                    .flat_map(|key| {
+                        [true, false].map(|pressed| egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        })
+                    })
+                    .collect();
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        focused: true,
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(320.0, 280.0),
+                        )),
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        list_id = ui.make_persistent_id("skin_joints_keyboard");
+                        skin_fields(ui, &joints[..count], &[]);
+                        next = ui.button("Next").id;
+                    },
+                );
+                output.textures_delta.clear();
+                (next, list_id, output.shapes)
+            };
+            let visible = |shapes: &[egui::epaint::ClippedShape], label| {
+                shapes.iter().any(|shape| {
+                    matches!(
+                        &shape.shape,
+                        egui::Shape::Text(text)
+                            if text.galley.job.text == label
+                                && shape.clip_rect.contains_rect(text.visual_bounding_rect())
+                    )
+                })
+            };
+            frame(None);
+            let (next, list_id, top) = frame(Some(Key::Tab));
+            assert_eq!(visible(&top, "Joint 0"), count > 0);
+            assert!(!visible(&top, "Joint 57"));
+            if count < 2 {
+                assert_eq!(ctx.memory(|memory| memory.focused()), Some(next));
+                assert!(ctx.read_response(next).unwrap().rect.top() < 80.0);
+                continue;
+            }
+            assert_eq!(ctx.memory(|memory| memory.focused()), Some(list_id));
+            frame(Some(Key::End));
+            let (_, _, bottom) = frame(None);
+            assert!(
+                visible(&bottom, "Joint 57"),
+                "painted joint rows: {:?}",
+                bottom
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) => Some((
+                            text.galley.job.text.as_str(),
+                            text.visual_bounding_rect(),
+                            shape.clip_rect,
+                        )),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            );
+            assert!(visible(&bottom, "57:"));
+            assert!(!visible(&bottom, "Joint 0"));
+            frame(Some(Key::Home));
+            let (_, _, top) = frame(None);
+            assert!(visible(&top, "Joint 0"));
+            frame(Some(Key::Tab));
+            assert_eq!(ctx.memory(|memory| memory.focused()), Some(next));
+        }
+    }
 
     #[test]
     fn tabbing_transform_and_lens_keeps_the_authored_floats() {

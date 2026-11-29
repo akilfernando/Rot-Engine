@@ -4,6 +4,10 @@ Use a GLB with named clips. To follow these steps, copy `runner.glb` from
 the [Rot Platformer sample](../../examples/rot-platformer/Assets/runner.glb)
 into your project's `Assets/` folder. It has Idle, Jump and Run clips.
 
+For a rigged mesh, expand **Skin** in the Inspector to see its joint count
+and slot order. Tab to a long **Joints** list, then use the arrow keys,
+Page Up, Page Down, Home or End to scroll.
+
 ## Place the character and preview a clip
 
 1. Select `runner.glb` in **Assets** and click **Place in Scene**.

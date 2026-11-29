@@ -24,7 +24,9 @@ Use the **Basic 3D** project so you have a cube, ground and a sun to light.
 4. Under **Post-Processing**, choose **Custom** and try **Cinematic**.
    You can tune **Anti-Aliasing**, **Tonemapper**, **SSAO**, **Bloom** and
    color adjustments here.
-5. Click **Done**, then choose **File → Save** to keep the display settings.
+5. Use the scrollbar or press Tab through the later controls. **Done** stays
+   below the form. Select **Done**, then choose **File → Save** to keep the
+   display settings.
 
 ## Inspect the result
 

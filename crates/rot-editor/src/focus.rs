@@ -49,7 +49,6 @@ pub fn track_focus(ctx: &egui::Context) {
 /// widget in this column, scroll it into view, so Tab never lands on a control
 /// the creator cannot see. (egui only honours scroll requests made from
 /// inside the scroll area.)
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn scroll_focus_into_view(ui: &mut egui::Ui) {
     let Some(id) = ui.data(|data| data.get_temp::<egui::Id>(pending_id())) else {
         return;
@@ -58,7 +57,10 @@ pub fn scroll_focus_into_view(ui: &mut egui::Ui) {
         return;
     };
     let column = ui.max_rect().x_range();
-    if response.rect.max.x <= column.min || response.rect.min.x >= column.max {
+    if response.layer_id != ui.layer_id()
+        || response.rect.max.x <= column.min
+        || response.rect.min.x >= column.max
+    {
         return;
     }
     ui.data_mut(|data| data.remove::<egui::Id>(pending_id()));

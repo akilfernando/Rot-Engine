@@ -160,8 +160,11 @@ fn edit_fog_field(ui: &mut egui::Ui, text: Text, buf: &mut String) {
     ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
         let before = buf.clone();
         let width = ui.available_width();
-        component_field::text(ui, buf, |field| field.char_limit(16).desired_width(width))
-            .labelled_by(label);
+        let _field =
+            component_field::text(ui, buf, |field| field.char_limit(16).desired_width(width))
+                .labelled_by(label);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, text, _field.id);
         if *buf != before {
             component_field::note(ui, text);
         }
@@ -732,6 +735,7 @@ impl ComponentWorkspace {
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(ui.available_width().min(360.));
+                let top = ui.cursor().top();
                 ui.heading(Text::SceneDisplay.plain());
                 ui_kit::property_row_with_label(
                     ui,
@@ -781,14 +785,23 @@ impl ComponentWorkspace {
                         }
                     });
                 }
-                egui::ScrollArea::vertical()
-                    .max_height(520.0)
-                    .show(ui, |ui| {
-                        edit_background(ui, &mut draft.background);
-                        edit_sky(ui, &mut draft.sky);
-                        edit_fog(ui, &mut draft.fog);
-                        edit_post_process(ui, &mut draft.post_process);
-                    });
+                use ui_kit::tokens::{CONTROL_HEIGHT, ROW_HEIGHT, SPACE_L};
+                // Leave room for the dialog margins, status text, and Close at any UI scale.
+                let header_height = ui.cursor().top() - top;
+                let body_height =
+                    (ctx.content_rect().height() - header_height - CONTROL_HEIGHT - 4.0 * SPACE_L)
+                        .clamp(ROW_HEIGHT, 520.0);
+                let scroll = egui::ScrollArea::vertical()
+                    .id_salt("scene_display_fields")
+                    .max_height(body_height)
+                    .auto_shrink([false, true]);
+                ui_kit::visible_scrollbar(ui, scroll, |ui| {
+                    crate::focus::scroll_focus_into_view(ui);
+                    edit_background(ui, &mut draft.background);
+                    edit_sky(ui, &mut draft.sky);
+                    edit_fog(ui, &mut draft.fog);
+                    edit_post_process(ui, &mut draft.post_process);
+                });
                 if let Some(error) = &draft.error {
                     ui_kit::status_warning(ui, error);
                 }
@@ -1044,6 +1057,92 @@ mod tests {
         );
         let legacy_json = serde_json::to_value(legacy.scene()).unwrap();
         assert!(legacy_json.get("background").is_none());
+    }
+
+    #[test]
+    fn scene_display_tabs_to_the_last_field_and_keeps_the_footer_visible() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let mut scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.background = Some(BackgroundColor::new([0.52, 0.73, 0.86]).unwrap());
+        scene.sky = Some(Sky::daylight());
+        scene.fog = Some(Fog::mist());
+        scene.post_process = Some(PostProcess::cinematic());
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.begin_display();
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut time = 0.0;
+        let mut frame = |tab| {
+            time += 0.3;
+            let events = if tab {
+                vec![true, false]
+                    .into_iter()
+                    .map(|pressed| egui::Event::Key {
+                        key: egui::Key::Tab,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    time: Some(time),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    crate::focus::track_focus(ui.ctx());
+                    editor.show_display_draft(ui.ctx());
+                },
+            );
+            out.textures_delta.clear();
+            out.shapes
+        };
+        let fully_visible = |shapes: &[egui::epaint::ClippedShape], label: Text| {
+            shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text == label.plain()
+                        && shape.clip_rect.contains_rect(text.visual_bounding_rect()) =>
+                {
+                    Some((text.visual_bounding_rect(), shape.clip_rect))
+                }
+                _ => None,
+            })
+        };
+        frame(false);
+        let start = frame(false);
+        assert!(fully_visible(&start, Text::ComponentCloseEditor).is_some());
+        assert!(fully_visible(&start, Text::ScenePostVignette).is_none());
+        let vignette = component_field::test_field(&ctx, Text::ScenePostVignette).unwrap();
+        let mut focused_last = false;
+        for _ in 0..42 {
+            frame(true);
+            frame(false);
+            let shapes = frame(false);
+            assert!(fully_visible(&shapes, Text::ComponentCloseEditor).is_some());
+            if ctx.memory(|memory| memory.focused()) == Some(vignette) {
+                focused_last = (0..8).any(|_| {
+                    let settled = frame(false);
+                    fully_visible(&settled, Text::ScenePostVignette).is_some()
+                });
+                break;
+            }
+        }
+        assert!(focused_last, "Tab must bring the Vignette field into view");
+        assert_eq!(editor.session.revision(), 0);
     }
 
     #[test]

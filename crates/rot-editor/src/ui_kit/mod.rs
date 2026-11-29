@@ -25,6 +25,22 @@ const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf");
 
+/// Keep the scrollbar visible while the content overflows.
+pub fn visible_scrollbar<R>(
+    ui: &mut egui::Ui,
+    scroll: egui::ScrollArea,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    ui.scope(|ui| {
+        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+            foreground_color: true,
+            ..egui::style::ScrollStyle::solid()
+        };
+        scroll.show(ui, contents)
+    })
+    .inner
+}
+
 /// Inter for the UI, Inter SemiBold for titles and JetBrains Mono for code.
 /// egui's own fonts stay as fallbacks for symbols and emoji.
 pub fn font_definitions() -> egui::FontDefinitions {
