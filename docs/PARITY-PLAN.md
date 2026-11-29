@@ -73,7 +73,7 @@ small projects need. **4** parity for the common jobs.
 | Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding, menu navigation and device-free Play Check replay | Physical gamepad walkthrough and saved bindings | P4-10c |
 | Game UI | 2 | Anchored Canvas text, images and Lua buttons, with focus, keyboard, mouse and gamepad navigation | Layout groups, sliders, scrolling and text entry | Future UI work |
 | Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
-| Scenes and game flow | 1 | Several scenes per project, a startup scene, one authored title-to-level change | Loading a scene from a script, pause, time scale, quit, values kept between scenes | P4-10a |
+| Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
 | Save data | 0 | | Everything | P4-10c |
 | Particles and effects | 0 | | Everything | P4-10b, 5B |
 | Terrain, foliage, water | 0 | | Everything | 5B |

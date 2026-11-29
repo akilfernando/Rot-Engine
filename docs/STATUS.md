@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) and [audio listening check](briefs/P4-07a.md) await the user. Next in Play is loading scenes from Lua. See the [backlog](BACKLOG.md).
+The [editor walkthrough](briefs/U-EXIT.md) and [audio listening check](briefs/P4-07a.md) await the user. Next in Play is particles. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -34,22 +34,23 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas buttons support mouse, keyboard and gamepad. Canopy opens with Play, Options and Quit. Escape or Start pauses gameplay. Options rebinds Jump.
+Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
 Editor and AI apps share Undo, breakpoints, stack frames and stepping.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
 with controller or keyboard and mouse. Jump with South or Space and rebind
-with F4. Collect ten coins across four islands. Lua exposes Inspector fields,
+with F4. Collect 30 coins across three courses. Lua exposes Inspector fields,
 references, tag queries and prefab spawning.
 
 See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 817 Rust tests and 28 Python runner tests. The
-  default run skipped 24 opt-in tests.
+- The full gate passed 828 Rust tests and 28 Python runner tests. The
+  default run skipped 27 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- A real Codex client authored a Canvas label, button and Audio Source. Native
-  Build preserved HUD-only textures and WAVs. The button ran its Lua once for a click and once for Enter in a relocated build.
+- A real Codex client authored a two-scene game. It loaded and reloaded the second
+  scene with its nested globals intact in both editor Play and a relocated build.
+  Stop returned to the original editing scene with an unsaved change intact.
 - Native player recordings confirmed stereo direction, distance, pitch, volume,
   pause, stop, the 64-voice limit and silent stepping. Inspector Preview produced stereo PCM.
 - A virtual gamepad navigated a grid, skipped a disabled button and activated once.
@@ -58,13 +59,16 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
   Wayland confirmed cursor lock and release in Play and both player window modes.
-- The relocated game collected 10/10 coins after a prefab moved. Two spawned
-  subtrees ran their own child scripts and resolved their respective parents.
+- The relocated Canopy game replayed 979 input frames, collected 30/30 coins
+  and reached all three flags.
+- In ten focused release runs loading 5,000 cube renderers, the worst main-thread
+  frame used 10.70 ms CPU (16 ms budget). The longest interval between
+  presents was 26.71 ms at 60 Hz.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.541 ms p50 and transform writes 1.774 ms
-  p50. The full 1,000-rigid-body step took 0.71 ms p50.
+  limits: 10,000 logic scripts 1.581 ms p50 and transform writes 1.793 ms
+  p50. The full 1,000-rigid-body step took 0.65 ms p50.
   With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
   frame took 0.156 µs, up from 0.138 µs.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
@@ -96,7 +100,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`89ad7d6e` on 2026-11-29. The installed editor, player and MCP adapter match
+`f23df696` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
