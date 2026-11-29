@@ -6,10 +6,11 @@ use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::{
-    AssetKind, AssetStateIdentity, AssetStatus, MaterialFile, MeshNormalPolicy, PrefabFile,
-    ProjectFileIssue, TextureRole,
+    AssetKind, AssetStateIdentity, AssetStatus, MaterialFile, MeshNormalPolicy, ModelInfo,
+    ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -107,6 +108,7 @@ struct AssetRow {
     diagnostic: Option<Arc<str>>,
     last_good_available: bool,
     warnings: Vec<String>,
+    details: String,
 }
 
 impl AssetRow {
@@ -135,6 +137,7 @@ impl AssetRow {
             diagnostic: None,
             last_good_available: false,
             warnings: Vec::new(),
+            details: String::new(),
         }
     }
 
@@ -218,7 +221,7 @@ impl AssetDrag {
     }
 }
 
-pub(super) struct Browser {
+pub(in crate::scene_editor) struct Browser {
     pub(super) open: bool,
     pub(super) focus_search: bool,
     pub(super) selected: Option<String>,
@@ -235,6 +238,7 @@ pub(super) struct Browser {
     move_folders: Vec<PathBuf>,
     rows: Vec<AssetRow>,
     by_id: HashMap<String, usize>,
+    model_mesh_labels: HashMap<String, String>,
     visible: Vec<usize>,
     thumbnails: TextureThumbnails,
     #[cfg(target_os = "linux")]
@@ -264,6 +268,7 @@ impl Default for Browser {
             move_folders: Vec::new(),
             rows: Vec::new(),
             by_id: HashMap::new(),
+            model_mesh_labels: HashMap::new(),
             visible: Vec::new(),
             thumbnails: TextureThumbnails::new(),
             #[cfg(target_os = "linux")]
@@ -625,12 +630,19 @@ impl Browser {
             };
             self.rows.push(row);
         }
-        self.rows.extend(assets.models().map(|model| {
+        self.model_mesh_labels.clear();
+        for model in assets.models() {
             let mut row = AssetRow::new(&model.id, &model.source, "Model", AssetStatus::Ready);
             row.model = true;
             row.warnings.clone_from(&model.warnings);
-            row
-        }));
+            for (path, node) in &model.nodes {
+                if let Some(id) = &node.mesh_id {
+                    self.model_mesh_labels
+                        .insert(id.clone(), model_mesh_label(&row.label, model, path, node));
+                }
+            }
+            self.rows.push(row);
+        }
         self.rows.extend(
             prefabs.iter().map(|prefab| {
                 AssetRow::new(&prefab.id, &prefab.source, "Prefab", AssetStatus::Ready)
@@ -825,6 +837,7 @@ impl Browser {
             *names.entry(row.source.clone()).or_insert(0) += 1;
         }
         for row in &mut self.rows {
+            row.details = format!("{} · {}\n{}", row.kind, row.status_label(), row.source);
             row.can_import_roughness = row.source.ends_with(".png")
                 && Path::new(&row.source).starts_with("Assets")
                 && row.status != AssetStatus::Missing
@@ -908,6 +921,20 @@ impl Browser {
         self.reveal_focus = Some(id.to_owned());
         self.filter();
         true
+    }
+
+    pub(in crate::scene_editor) fn imported_mesh_label(&self, id: &str) -> Option<&str> {
+        self.model_mesh_labels
+            .get(id)
+            .map(String::as_str)
+            .or_else(|| {
+                let row = &self.rows[*self.by_id.get(id)?];
+                (row.registered
+                    && row.kind == "Mesh"
+                    && id.starts_with("asset-")
+                    && row.source.starts_with("Assets/"))
+                .then_some(row.source.as_str())
+            })
     }
 
     pub(super) fn show(
@@ -1465,6 +1492,51 @@ fn folder_name(folder: &Path) -> &str {
         .unwrap_or("Project")
 }
 
+fn model_mesh_label(filename: &str, model: &ModelInfo, path: &str, mesh: &ModelNode) -> String {
+    let (node_path, surface) = mesh
+        .parent
+        .as_deref()
+        .filter(|_| ModelInfo::is_primitive_path(path))
+        .map_or((path, None), |parent| (parent, path.rsplit('/').next()));
+    let mut label = format!("{filename} · ");
+    for (index, prefix) in node_path
+        .match_indices('/')
+        .map(|(offset, _)| &node_path[..offset])
+        .chain(std::iter::once(node_path))
+        .enumerate()
+    {
+        if index > 0 {
+            label.push_str(" / ");
+        }
+        let segment = prefix.rsplit('/').next().unwrap_or(prefix);
+        let slot = segment.strip_prefix(" node-");
+        let node = model.nodes.get(prefix).or((prefix == path).then_some(mesh));
+        let name = node.map_or_else(
+            || {
+                if slot.is_some() {
+                    Text::AssetModelNode.plain()
+                } else {
+                    segment
+                }
+            },
+            |node| node.name.as_str(),
+        );
+        label.push_str(name);
+        // The importer uses an ordinal when siblings share a name or have
+        // no usable path name. Show it without the internal path marker.
+        if let Some(ordinal) = slot
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| index.checked_add(1))
+        {
+            let _ = write!(label, " ({ordinal})");
+        }
+    }
+    if let Some(number) = surface {
+        let _ = write!(label, " / {} ({number})", mesh.name);
+    }
+    label
+}
+
 fn asset_tile(
     ui: &mut egui::Ui,
     row: &AssetRow,
@@ -1543,12 +1615,17 @@ fn asset_tile(
         color,
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &row.label));
-    response.on_hover_text(format!(
-        "{} · {}\n{}",
-        row.kind,
-        row.status_label(),
-        row.source
-    ))
+    if response.has_focus()
+        && !response.hovered()
+        && response.interact_rect.is_positive()
+        && !egui::Popup::is_any_open(ui.ctx())
+    {
+        egui::Tooltip::for_widget(&response).show(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(&row.details);
+        });
+    }
+    response.on_hover_text(row.details.as_str())
 }
 
 impl ComponentWorkspace {
@@ -1891,6 +1968,165 @@ mod tests {
         frame(&mut browser, Vec::new());
         assert!(frame(&mut browser, vec![press(egui::Key::Escape)]).is_none());
         assert!(!browser.file_dialog_open());
+    }
+
+    #[test]
+    fn generated_mesh_name_follows_the_model_rename_with_the_same_reference() {
+        use crate::scene_editor::component_inspector::geometry_name;
+
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join("Assets");
+        fs::create_dir(&folder).unwrap();
+        let source = "Sliding Gate.glb";
+        let destination = "Loading Gate.glb";
+        fs::write(
+            folder.join(source),
+            include_bytes!("../../../../examples/rot-yard/Assets/Sliding Gate.glb"),
+        )
+        .unwrap();
+        fs::write(
+            folder.join(format!("{source}.rotmeta")),
+            r#"{"id":"sliding-gate-model"}"#,
+        )
+        .unwrap();
+        let (mut store, diagnostics) =
+            rot_assets::AssetStore::open_project(project.path()).unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let model = store.model("sliding-gate-model").unwrap();
+        let mesh = model
+            .nodes
+            .values()
+            .find(|node| node.mesh_id.is_some())
+            .unwrap();
+        let mesh_id = mesh.mesh_id.clone().unwrap();
+        // An older catalog may retain the mesh and path without a parent entry.
+        assert_eq!(
+            model_mesh_label(source, model, "Gate frame/Sliding Gate Panel", mesh),
+            "Sliding Gate.glb · Gate frame / Sliding Gate Panel"
+        );
+        let unrepresentable = format!(" node-{}/Sliding Gate Panel", usize::MAX);
+        assert_eq!(
+            model_mesh_label(source, model, &unrepresentable, mesh),
+            "Sliding Gate.glb · Node / Sliding Gate Panel"
+        );
+        let geometry = Geometry::Imported {
+            asset: mesh_id.clone(),
+        };
+        let mut browser = Browser::default();
+        browser.refresh(&store, Vec::new(), &[], &[], &[]);
+        assert_eq!(
+            geometry_name(&geometry, &browser),
+            "Sliding Gate.glb · Sliding Gate Panel"
+        );
+
+        fs::rename(folder.join(source), folder.join(destination)).unwrap();
+        fs::rename(
+            folder.join(format!("{source}.rotmeta")),
+            folder.join(format!("{destination}.rotmeta")),
+        )
+        .unwrap();
+        let issues = store.reconcile_project_files(&BTreeSet::new(), || true);
+        assert!(issues.is_empty(), "{issues:?}");
+        browser.refresh(&store, Vec::new(), &issues, &[], &[]);
+        assert_eq!(
+            geometry_name(&geometry, &browser),
+            "Loading Gate.glb · Sliding Gate Panel"
+        );
+        assert!(store.mesh(&mesh_id).is_some());
+        let owner = store.model_mesh_owner(&mesh_id).unwrap();
+        assert!(browser.reveal(&owner.id));
+        assert_eq!(browser.rows[browser.by_id[&owner.id]].label, destination);
+        let missing = Geometry::Imported {
+            asset: "missing-mesh".into(),
+        };
+        assert_eq!(geometry_name(&missing, &browser), "missing-mesh");
+    }
+
+    #[test]
+    fn keyboard_focus_identifies_truncated_model_and_script_tiles() {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.enable_accesskit();
+        let mut rows = [
+            AssetRow::new(
+                "model",
+                "Assets/Sliding Gate.glb",
+                "Model",
+                AssetStatus::Ready,
+            ),
+            AssetRow::new(
+                "script",
+                "Assets/Sliding Gate Motion.lua",
+                "Script",
+                AssetStatus::Ready,
+            ),
+        ];
+        for row in &mut rows {
+            row.details = format!("{} · {}\n{}", row.kind, row.status_label(), row.source);
+        }
+        let paint = |key: Option<egui::Key>| {
+            let mut clicked = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events: key
+                        .into_iter()
+                        .map(|key| egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.horizontal(|ui| {
+                        for row in &rows {
+                            let response =
+                                asset_tile(ui, row, egui::vec2(88.0, 88.0), 64.0, None, false);
+                            assert!(!response.hovered());
+                            if response.clicked() {
+                                clicked = Some(row.id.as_str());
+                            }
+                        }
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            let tree = output.platform_output.accesskit_update.unwrap();
+            let focused = tree.nodes.into_iter().find_map(|(id, node)| {
+                (id == tree.focus)
+                    .then(|| node.label().map(str::to_owned))
+                    .flatten()
+            });
+            let labels: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| {
+                    if let egui::Shape::Text(text) = &shape.shape {
+                        Some(text.galley.job.text.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            (focused, labels, clicked)
+        };
+        paint(None::<egui::Key>);
+        for row in &rows {
+            paint(Some(egui::Key::Tab));
+            let (focused, text, clicked) = paint(None);
+            assert_eq!(focused.as_deref(), Some(row.label.as_str()));
+            assert!(
+                text.contains(&row.details),
+                "missing {} details in {text:?}",
+                row.id
+            );
+            assert_eq!(clicked, None);
+            assert_eq!(paint(Some(egui::Key::Enter)).2, Some(row.id.as_str()));
+        }
     }
 
     #[test]

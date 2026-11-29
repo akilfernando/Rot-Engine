@@ -3,6 +3,7 @@ use super::component_inspector::{
     component_label, geometry_choices, geometry_name, rigid_body_type_label, ColliderKind,
     TransformEdit,
 };
+use super::component_workspace::asset_panel::Browser;
 use super::{component_field, component_menu};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
@@ -513,7 +514,7 @@ impl SharedComponent {
         &mut self,
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
-        assets: Option<&rot_assets::AssetStore>,
+        asset_browser: &Browser,
         materials: &BTreeMap<String, OpaqueMaterial>,
         material_files: &BTreeMap<String, rot_assets::MaterialFile>,
         clipboard: Option<&ComponentInstance>,
@@ -544,7 +545,7 @@ impl SharedComponent {
                         fields.geometry.combo(
                             ui,
                             Text::ComponentGeometry,
-                            |geometry| geometry_name(geometry, assets).to_owned(),
+                            |geometry| geometry_name(geometry, asset_browser).to_owned(),
                             geometry_choices(meshes),
                         );
                         fields.material.combo(
@@ -950,7 +951,7 @@ impl MultiInspector {
         &mut self,
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
-        assets: Option<&rot_assets::AssetStore>,
+        asset_browser: &Browser,
         materials: &BTreeMap<String, OpaqueMaterial>,
         material_files: &BTreeMap<String, rot_assets::MaterialFile>,
         clipboard: Option<&ComponentInstance>,
@@ -958,8 +959,14 @@ impl MultiInspector {
         let mut edit = TransformEdit::default();
         let mut menu = None;
         for component in &mut self.components {
-            let (field, chosen) =
-                component.show(ui, meshes, assets, materials, material_files, clipboard);
+            let (field, chosen) = component.show(
+                ui,
+                meshes,
+                asset_browser,
+                materials,
+                material_files,
+                clipboard,
+            );
             edit.merge(field);
             menu = menu.or(chosen);
         }

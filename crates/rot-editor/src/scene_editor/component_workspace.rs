@@ -2133,7 +2133,7 @@ impl ComponentWorkspace {
                 draft.components(
                     ui,
                     &self.meshes,
-                    self.assets.as_ref(),
+                    &self.asset_browser,
                     &self.session.scene().materials,
                     &self.material_files,
                     self.workspace.component_clipboard.as_ref(),

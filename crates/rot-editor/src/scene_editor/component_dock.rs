@@ -1605,6 +1605,7 @@ impl ComponentWorkspace {
                                     references: &references,
                                     actions: &self.session.scene().actions,
                                     scene_objects: &self.session.scene().objects,
+                                    asset_browser: &self.asset_browser,
                                     allow_new_material: allow_new,
                                     allow_light_aim: allow_inspector_actions,
                                     allow_sound_cues: allow_inspector_actions,

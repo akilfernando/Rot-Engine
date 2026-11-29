@@ -19,6 +19,11 @@ when moving or backing up the project.
    replace the source at the same path, then use **Asset Actions →
    Reimport** to retry.
 
+Tab to an asset tile to see its full filename, type and project path. For
+an imported model mesh, **Mesh Renderer → Geometry** shows the model file
+and node name. Hover over a shortened name to read it in full. **Reveal in
+Assets** selects the model file.
+
 ## Make and assign a material
 
 1. Choose **Assets → Create → Material…**. Enter a name such as
