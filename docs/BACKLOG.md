@@ -30,7 +30,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 One line each. Anyone may add. The user or a planning pass orders them.
 
 - User on 2026-11-29 wrote “Looks all good to me. One thing I noticed was that the camera look axes were both inverted but that might be intended. It was the same for both mouse and controller”. Fixed Canopy horizontal look and upward range.
-- Canopy audio: the user heard a clean music loop and rapid ticking that stayed at the same level after lowering Music and stopped on game pause. They heard it before the new music. The Canopy Wind recording has audible-band bursts repeating at 11 Hz. Confirm in-game by isolating the ambience source.
+- Canopy audio: the user heard a clean music loop and rapid ticking that stayed at the same level after lowering Music and stopped on game pause. They heard it before the new music. The Canopy Wind recording has audible-band bursts repeating at 11 Hz. The ambience was replaced for P4-EXIT; user listening on the revised build is pending.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
@@ -58,6 +58,9 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - The legacy Game HUD caps label text at 32 KiB and panel metadata at 16 KiB.
   Canvas stores its text on individual objects.
 
+- A normal exported player shows Pause/Step/Reset, input values, and tracked objects next to the game. Narrow windows lose usable menu width. Give release builds a full game view in P5A-05.
+- The Game Stats panel covers Canopy’s top-left hearts and coin counter. Keep diagnostics clear of authored HUD content in P5A-15.
+
 ## Now
 
 Three lanes. They mostly touch different files and can run at the same
@@ -81,8 +84,8 @@ All UX packages are complete. The user finished the six-task walkthrough on 2026
 
 ### Play lane (Phase 4)
 
-The first playable sample is in [examples/rot-platformer](../examples/rot-platformer/README.md).
-The packages below extend it in order.
+The Phase 4 sample is in [examples/rot-platformer](../examples/rot-platformer/README.md).
+Its exit is waiting for the physical walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
@@ -90,12 +93,39 @@ The packages below extend it in order.
 
 ## Next
 
-No briefs yet. The reviewer of `P4-EXIT` writes them. Contents are listed
-under each phase in the [plan](PARITY-PLAN.md#3-phases).
+### Phase 5A — Ship and scale
 
-- **Phase 5A — Ship and scale.** Windows editor and builds, profiler, cooked
-  assets and texture compression, LOD, occlusion culling, several 3D views
-  per frame, 50,000 objects at 60 fps.
+Every lane starts after P4-EXIT closes. Within a lane, use the first open
+package whose dependencies are done. The package order and lane names are
+the reviewer's proposed implementation sequence.
+
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-01](briefs/P5A-01.md) | Open and edit a project on Windows | Ship | open |
+| [P5A-02](briefs/P5A-02.md) | Watch project assets on Windows | Ship | open |
+| [P5A-03](briefs/P5A-03.md) | Connect an approved AI app on Windows | Ship | open |
+| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
+| [P5A-05](briefs/P5A-05.md) | Ship a clean game window with build settings | Ship | open |
+| [P5A-06](briefs/P5A-06.md) | Import JPEG, TGA and HDR texture files | Assets | open |
+| [P5A-07](briefs/P5A-07.md) | Cook scenes and meshes into the player build | Assets | open |
+| [P5A-08](briefs/P5A-08.md) | Cook GPU-compressed textures | Assets | open |
+| [P5A-09](briefs/P5A-09.md) | Cook compressed audio and expose import settings | Assets | open |
+| [P5A-10](briefs/P5A-10.md) | Record CPU, GPU and memory frames in a Profiler | Tools | open |
+| [P5A-11](briefs/P5A-11.md) | Find slow Lua callbacks in the Profiler | Tools | open |
+| [P5A-12](briefs/P5A-12.md) | Inspect a frame’s render passes and draws | Tools | open |
+| [P5A-13](briefs/P5A-13.md) | Author and render mesh LOD groups | Scale | open |
+| [P5A-14](briefs/P5A-14.md) | Cull fully occluded meshes conservatively | Scale | open |
+| [P5A-15](briefs/P5A-15.md) | Draw Scene, Game and camera preview together | Scale | open |
+| [P5A-16](briefs/P5A-16.md) | Render split-screen cameras and render textures | Scale | open |
+| [P5A-17](briefs/P5A-17.md) | Inspect physics contacts and joints in Play | Tools | open |
+| [P5A-18](briefs/P5A-18.md) | Pick Scene icons and snap objects to surfaces | Tools | open |
+| [P5A-19](briefs/P5A-19.md) | Show model and material thumbnails in Assets | Assets | open |
+| [P5A-20](briefs/P5A-20.md) | Browse Undo history | Tools | open |
+| [P5A-21](briefs/P5A-21.md) | Show recent AI activity | Tools | open |
+| [P5A-22](briefs/P5A-22.md) | Connect multiple approved AI apps to one editor | Ship | open |
+| [P5A-23](briefs/P5A-23.md) | Sustain 60 fps in a 50,000-object editor scene | Scale | open |
+| [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | open |
+
 - **Phase 5B — Production tools.** World, look, motion and tool depth.
 - **Phase 6 — High end and reach.**
 

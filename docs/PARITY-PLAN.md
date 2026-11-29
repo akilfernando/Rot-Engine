@@ -42,11 +42,11 @@ in steps. Each step is accepted by building a reference project.
 
 ## 2. Where we are
 
-Measured at `c67b7d3` on 2026-11-27 from: the full gate; the GPU probes in
-debug and release; both release benchmarks; code surveys of rendering,
-runtime and editor with their claims spot-checked; and screenshots of the
-running editor. The levels are the reviewing agent's judgement. They are not
-a user decision and not a human evaluation.
+Updated on 2026-11-30 from the Phase 4 candidate at `570fa99d`. The
+independent reviewer read the sample and phase changes, ran the full gate
+and Vulkan probes, measured a focused release build and exercised the
+editor, native MCP and a relocated Linux build. The levels are the
+reviewer's judgement. The Phase 4 physical walkthrough is still pending.
 
 Levels: **0** absent. **1** prototype: works on one narrow path. **2**
 usable: the common job can be done, with clear gaps. **3** solid: what most
@@ -54,12 +54,12 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 2 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Deeper cross-platform usability testing | 5A |
+| Editor shell | 2 | Docked panels, saved layouts, standard menus, Play toolbar, command palette, shortcuts, Preferences, Rot and Plain styles. The user completed the six-task Linux walkthrough | Native Windows authoring and cross-platform M1 walkthrough | 5A |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Larger production hierarchies | 5A |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for three components, declared script fields and reference pickers | Broader multi-object component editing | 5B |
-| Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play | Icons for lights, cameras and sounds, camera preview and surface snap | 5A |
-| Game view and Play | 2 | Game camera preview, aspect ratios, Maximize on Play, live Scene view, Play Checks, docked Script Debugger | Camera priorities and transitions | P4-09b |
-| Assets and import | 2 | Files-first Assets folder, stable ids, automatic reimport on Linux, OBJ, glTF and GLB with hierarchy, lights, cameras, clips and skins, PNG, WAV | FBX; JPEG, TGA and HDR files; texture compression; editable import settings; thumbnails for models and materials; morph targets, vertex colors, second UV set | 5A, 5B |
+| Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | Consistent camera and light icons, camera preview and surface snap | 5A |
+| Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | Simultaneous Scene and Game views, Stats placement clear of game HUDs | 5A |
+| Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips and skins, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | Standalone JPEG/TGA/HDR, compression, import controls and model/material thumbnails. FBX, morph targets, vertex colors and second UVs remain later work | 5A, 5B |
 | Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, a prefab edit mode, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, alpha modes, double-sided, tiling, material files | Material instances, a preview, the glTF material extensions | 5B |
 | Shaders | 0 | A developer-only command line can load one WGSL file | Any way to write a shader or build a material graph in the editor. This is a user requirement | 5B |
@@ -67,44 +67,35 @@ small projects need. **4** parity for the common jobs.
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | It is off by default (a new scene is SDR); per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
 | Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields and a [Lua reference](LUA-API.md) | Array and nested Inspector fields | Future scripting work |
-| Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
-| Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
+| Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build | Contact and joint visualization, motors, ragdolls and vehicles | 5A, 5B |
+| Animation | 2 | Skinned clips, state machines, crossfades, 1D blend trees and events authored in Inspector or MCP. Canopy blends Idle/Walk/Run and uses markers for footsteps | Layers, 2D trees, root motion, IK, retargeting and timeline | 5B |
 | Audio | 2 | WAV, OGG, MP3 and FLAC, disk streaming, spatial sources and listeners, mixer buses, Lua gain and pause, Inspector Preview | Mixer effects and Windows listening | 5A, 5B |
-| Input | 1 | Keyboard, mouse and gamepad actions, raw mouse look, cursor lock, project dead zone, session rebinding, menu navigation and device-free Play Check replay | Saved bindings and broader hardware coverage | P4-10c |
+| Input | 2 | Keyboard, mouse, gamepad actions and dead zones, raw look, cursor lock, menu focus, saved rebinding and device-free replay. Virtual gamepad coverage includes the three courses | Broader physical controller and Windows coverage | 5A |
 | Game UI | 2 | Anchored Canvas text, images and Lua buttons, with focus, keyboard, mouse and gamepad navigation | Layout groups, sliders, scrolling and text entry | Future UI work |
-| Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
+| Cameras | 2 | Perspective and orthographic cameras, priorities, runtime switching and timed blending. Canopy orbits, avoids obstacles and blends to the finish camera | Multiple simultaneous outputs, camera preview and authorable camera rigs | 5A, 5B |
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
-| Save data | 0 | | Everything | P4-10c |
+| Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, Lua controls and editor preview | Collision, trails, sub-emitters, GPU simulation and deeper authoring | 5B |
 | Terrain, foliage, water | 0 | | Everything | 5B |
 | Navigation and AI | 0 | | Everything | 5B |
 | Timeline and cinematics | 0 | | Everything | 5B |
-| Build and platforms | 1 | One-click Linux folder or archive with its own player | Windows (compile check only; about 320 Linux-only or Unix-only gates in the editor), macOS, cooked assets, build settings | 5A |
+| Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Native Windows export and editor, clean shipping presentation, cooked assets and build settings | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | Profiler, frame debugger | 5A |
-| AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.6 KB, shared Undo, screenshots, Play control, component and Lua references | An activity list; one AI app at a time | U-03 |
+| AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Recent activity list, simultaneous approved apps and native Windows transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
 
-Of 32 areas: none at level 4, one at 3, fourteen at 2, eight at 1, nine at 0.
+Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 2 at level 1
+and 7 at level 0.
 
-What the review found, beyond the levels:
-
-- The trunk is healthy. The full gate passes: format, Clippy, 695 tests.
-- Performance claims hold. The gallery scene, 1,000 rigid bodies and the
-  10,000-script logic case all reproduce within noise.
-- The editor shell built in Phase 1 was deleted by the Phase 2 cutover and
-  never rebuilt. The status page kept listing it as done.
-- Three of eight GPU probes fail in a debug build. Two of them pass in
-  release only because a `u8` addition wraps.
-- Phases 3A, 3B and six Phase 4 packages landed in about 26 hours with no
-  written briefs. Their exit checks were run by the agent that wrote the
-  code. Three commits have no message body.
-- No package of Phases 3 or 4 updated the creator guide, and no AI client
-  can discover the components those phases added.
-- The Phase 4 sample game was not started, so the six finished Phase 4
-  packages have not been used together.
+The Phase 4 review reproduced 905 Rust tests, 28 Python tests and 11 native
+Vulkan probes. In a fresh relocated folder, Level 1 completed with 10/10
+coins; the native MCP replay reached its results screen at tick 268.
+The independent review of the six menu states and the editor captures found
+two presentation issues: exported games show developer controls, and Game
+Stats covers Canopy's HUD. Both are in [BACKLOG](BACKLOG.md#inbox).
 
 ## 3. Phases
 
@@ -124,13 +115,11 @@ image-based lighting, transparency, culling and instancing, clustered
 lights, shadows, fog, post-processing, debug views. `R-01` repaired its
 probes on 2026-11-27.
 
-**Phase 4 — Play: real games.** Active. Done: the Lua component API, live
-editing during Play, rigid bodies, joints, character controller, physics
-queries and events, skinning, the animation state machine and the first playable
-[Canopy Crossing](../examples/rot-platformer/README.md) level. Remaining in
-the Play lane: physics and script essentials, mouse and gamepad, cameras, audio,
-game UI, scene loading, particles, save data, locomotion blending, collision
-layers.
+**Phase 4 — Play: real games.** In exit review. The Linux export of
+[Canopy Crossing](../examples/rot-platformer/README.md) contains a title
+and three courses with animated locomotion, two enemy types, checkpoints,
+menus, audio, particles, camera blending and persistent settings/progress.
+The user's physical controller and Build and Run walkthrough remains open.
 *Exit:* a third-person platformer (animated character, enemies, pickups,
 menus, sound, gamepad) built in the editor and shipped, reviewed by the
 strongest available model and played by the user.
@@ -278,10 +267,10 @@ engines.
 | Cold start to the project hub | 1.5 s | 306 ms median (`P-01`) |
 | Open a small project | 2 s | 319 ms median (`P-01`) |
 | Gizmo drag or field scrub | Visible on the next frame | Checked in app-scoped tests. Physical latency not measured |
-| Enter Play, small scene | 300 ms | 70 ms (`P-01`) |
+| Enter Play, small scene | 300 ms | Canopy Level 1, five private focused release runs: 48.5–66.5 ms from the Play request to a Wayland buffer (P4-EXIT review) |
 | AI edit of one object, round trip | 30 ms at p95 | 3.8 ms p50, 6.6 ms p95 (`P-01`) |
 | AI screenshot | 250 ms | 58 ms median (`P-01`) |
-| MCP tool list | 15 KB | 14,559 bytes (`R-03`) |
+| MCP tool list | 15 KB | 14,982 bytes for a compact native JSON-RPC tools/list response with 34 tools (P4-EXIT review) |
 | Editor memory, empty project | 300 MB | 284 MB at the hub, 293 MB with a small scene (`P-01`) |
 | Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
@@ -291,8 +280,9 @@ engines.
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
 | Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
-| 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Paired medians (p50/p95) before and after `P4-12b`: logic 1.577/1.656 to 1.565/1.642 ms, transform writes 1.796/1.891 to 1.765/1.873 ms (2026-11-29) |
-| 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
+| Built Canopy, Level 1 at 1920×1080 | 60 fps | Focused private Wayland on RTX 4060, three release runs: Stats CPU p50/p95 medians 2.822/3.202 ms, 301 frames per run. These are CPU work times. Title first buffer at authored size: 778.6 ms fresh profile and 166.0–166.6 ms warm (P4-EXIT review) |
+| 10,000 script updates per frame | 2 ms | Five CPU-pinned release runs, shipping limits. Independent median p50/p95: logic 1.596/1.654 ms, transform writes 1.760/1.870 ms (P4-EXIT) |
+| 1,000 active rigid bodies | 4 ms per step | Full step 0.646 ms p50, 1.555 ms p95 in the same five runs (P4-EXIT) |
 | 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Release p50/p95 CPU step and extraction 1.125/1.346 ms. Offscreen Vulkan GPU scene pass 0.160/0.160 ms across three runs, 1080p at 1× MSAA on RTX 4060 Laptop GPU, one system with two-pixel billboards (`P4-10b`) |
 | 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
