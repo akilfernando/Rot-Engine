@@ -28,6 +28,8 @@ struct Settings {
     )]
     startup_scene: Option<Startup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    scenes_in_build: Option<Vec<Startup>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     startup_transition: Option<StartupTransition>,
     #[serde(default, skip_serializing_if = "PlayerWindow::is_default")]
     player: PlayerWindow,
@@ -341,6 +343,115 @@ impl ProjectDirectory {
         }
     }
 
+    /// Ordered project scenes as (direct filename, saved scene ID).
+    pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
+        let observed = self.observe()?;
+        let settings = observed.settings_value()?;
+        let scenes = match settings.scenes_in_build {
+            Some(scenes) => scenes,
+            None => {
+                let mut scenes = Vec::new();
+                if let Some(startup) = settings.startup_scene {
+                    scenes.push(startup);
+                }
+                if let Some(route) = settings.startup_transition {
+                    scenes.push(route.target_scene);
+                }
+                scenes
+            }
+        };
+        let mut files = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for scene in &scenes {
+            validate_filename(&scene.file)?;
+            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
+            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
+                return Err("Scenes in Build must have unique files and scene IDs.".into());
+            }
+        }
+        observed.verify_settings()?;
+        Ok(scenes
+            .into_iter()
+            .map(|scene| (scene.file, scene.scene_id))
+            .collect())
+    }
+
+    /// Load one listed saved scene on the caller's worker thread.
+    pub(crate) fn load_play_scene(&self, filename: &str) -> Result<ComponentScene, String> {
+        let scenes = self.play_scene_list()?;
+        let (_, scene_id) = scenes
+            .iter()
+            .find(|(file, _)| file == filename)
+            .ok_or_else(|| format!("{filename} is not in Scenes in Build."))?;
+        let observed = self.observe()?;
+        let saved = Startup {
+            file: filename.into(),
+            scene_id: scene_id.clone(),
+        };
+        let expected = observed.child_stamp(filename)?;
+        let session = observed.load_saved(&saved, &expected)?;
+        observed.verify_settings()?;
+        if self.play_scene_list()? != scenes {
+            return Err(CHANGED.into());
+        }
+        Ok(session.scene().clone())
+    }
+
+    pub(super) fn edit_build_scenes(&self, scenes: Vec<(String, String)>) -> Result<(), String> {
+        let previous = self.play_scene_list()?;
+        let observed = self.observe()?;
+        let entries: Vec<Startup> = scenes
+            .into_iter()
+            .map(|(file, scene_id)| Startup { file, scene_id })
+            .collect();
+        let mut files = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for entry in &entries {
+            validate_filename(&entry.file)?;
+            rot_scene::validate_id(&entry.scene_id).map_err(error)?;
+            if !files.insert(&entry.file) || !ids.insert(&entry.scene_id) {
+                return Err("Scenes in Build must have unique files and scene IDs.".into());
+            }
+            let expected = observed.child_stamp(&entry.file)?;
+            if !previous
+                .iter()
+                .any(|(file, id)| file == &entry.file && id == &entry.scene_id)
+            {
+                observed.load_saved(entry, &expected)?;
+            }
+        }
+        observed.with_lock(|| {
+            observed.verify_settings()?;
+            let mut settings = observed.settings_value()?;
+            let previous_startup = settings.startup_scene.clone();
+            settings.startup_scene = entries.first().cloned();
+            if settings.startup_transition.as_ref().is_some_and(|route| {
+                previous_startup != settings.startup_scene
+                    || entries
+                        .first()
+                        .is_none_or(|first| first.file == route.target_scene.file)
+            }) {
+                settings.startup_transition = None;
+            }
+            settings.scenes_in_build = Some(entries);
+            observed.publish_settings(&settings)
+        })
+    }
+
+    pub(super) fn scene_for_build(&self, filename: &str) -> Result<(String, String), String> {
+        validate_filename(filename)?;
+        let observed = self.observe()?;
+        let file = observed.open_regular(filename).map_err(error)?;
+        let expected = stamp(&file)?;
+        let session =
+            ComponentSession::from_open_file(&observed.root.join(filename), file).map_err(error)?;
+        if observed.child_stamp(filename)? != expected {
+            return Err(CHANGED.into());
+        }
+        observed.verify_settings()?;
+        Ok((filename.to_owned(), session.scene().id.clone()))
+    }
+
     pub(crate) fn observe(&self) -> Result<Observation, String> {
         Observation::read_expected(&self.root, Some(&self.identity))
     }
@@ -568,9 +679,20 @@ impl Observation {
             match serde_json::from_slice::<Settings>(&file.bytes) {
                 Ok(settings) => {
                     observed.player = settings.player.validate().map(|()| settings.player);
-                    observed.startup_locator = settings.startup_scene.clone();
-                    observed.target = settings
-                        .startup_scene
+                    let effective_startup = settings
+                        .scenes_in_build
+                        .as_ref()
+                        .and_then(|scenes| scenes.first())
+                        .cloned()
+                        .or_else(|| {
+                            if settings.scenes_in_build.is_none() {
+                                settings.startup_scene.clone()
+                            } else {
+                                None
+                            }
+                        });
+                    observed.startup_locator = effective_startup.clone();
+                    observed.target = effective_startup
                         .map(|startup| {
                             validate_filename(&startup.file)?;
                             rot_scene::validate_id(&startup.scene_id).map_err(error)?;
@@ -806,6 +928,27 @@ impl Observation {
         Ok(session)
     }
 
+    pub(super) fn explicit_build_scenes(
+        &self,
+    ) -> Result<Option<Vec<(String, ComponentSession)>>, String> {
+        let settings = self.settings_value()?;
+        let Some(scenes) = settings.scenes_in_build else {
+            return Ok(None);
+        };
+        if scenes.is_empty() {
+            return Err("Add at least one scene to Scenes in Build.".into());
+        }
+        let mut result = Vec::new();
+        for scene in scenes {
+            validate_filename(&scene.file)?;
+            let expected = self.child_stamp(&scene.file)?;
+            let session = self.load_saved(&scene, &expected)?;
+            result.push((scene.file, session));
+        }
+        self.verify_settings()?;
+        Ok(Some(result))
+    }
+
     pub(super) fn verify_transition_target(&self) -> Result<(), String> {
         if let Some((route, stamp)) = &self.transition {
             self.verify_target(&route.target_scene, stamp.as_ref().map_err(Clone::clone)?)?;
@@ -978,6 +1121,7 @@ impl Observation {
         };
         let bytes = serde_json::to_vec(&Settings {
             startup_scene: Some(startup.clone()),
+            scenes_in_build: self.settings_value()?.scenes_in_build,
             startup_transition: Some(transition.clone()),
             player: self.player_window()?.clone(),
             input: self.input_settings()?,
@@ -1053,6 +1197,15 @@ impl Observation {
                     }
                     let bytes = serde_json::to_vec(&Settings {
                         startup_scene: Some(startup.clone()),
+                        scenes_in_build: self.settings_value()?.scenes_in_build.map(
+                            |mut scenes| {
+                                scenes.retain(|scene| {
+                                    scene.file != startup.file && scene.scene_id != startup.scene_id
+                                });
+                                scenes.insert(0, startup.clone());
+                                scenes
+                            },
+                        ),
                         startup_transition: None,
                         player: self.player_window()?.clone(),
                         input: self.input_settings()?,
@@ -1197,7 +1350,8 @@ impl Observation {
     }
 
     fn publish_settings(&self, settings: &Settings) -> Result<(), String> {
-        if settings.startup_scene.is_some()
+        if settings.scenes_in_build.is_some()
+            || settings.startup_scene.is_some()
             || settings.startup_transition.is_some()
             || !settings.player.is_default()
             || !settings.input.is_default()
@@ -1405,6 +1559,43 @@ mod tests {
             .save_new(path)
             .unwrap();
         ComponentSession::open(path).unwrap()
+    }
+
+    #[test]
+    fn build_scene_order_persists_and_legacy_startup_still_resolves() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = scene(&dir.path().join("a.scene.json"), "a");
+        scene(&dir.path().join("b.scene.json"), "b");
+        let project = ProjectDirectory::capture(dir.path()).unwrap();
+        project
+            .observe()
+            .unwrap()
+            .use_saved(&dir.path().join("a.scene.json"), &a)
+            .unwrap();
+        assert_eq!(
+            project.play_scene_list().unwrap(),
+            vec![("a.scene.json".into(), "a".into())]
+        );
+        let order = vec![
+            ("b.scene.json".into(), "b".into()),
+            ("a.scene.json".into(), "a".into()),
+        ];
+        project.edit_build_scenes(order.clone()).unwrap();
+        assert_eq!(project.play_scene_list().unwrap(), order);
+        assert_eq!(
+            project.observe().unwrap().choice().unwrap(),
+            Some(("b.scene.json", "b"))
+        );
+        assert_eq!(project.load_play_scene("a.scene.json").unwrap().id, "a");
+        assert!(project.load_play_scene("other.scene.json").is_err());
+        let mut changed = ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::empty("different")).unwrap(),
+        )
+        .unwrap();
+        changed.id = "different".into();
+        std::fs::remove_file(dir.path().join("a.scene.json")).unwrap();
+        changed.save_new(&dir.path().join("a.scene.json")).unwrap();
+        assert!(project.load_play_scene("a.scene.json").is_err());
     }
 
     #[test]

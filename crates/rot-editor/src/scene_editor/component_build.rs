@@ -13,9 +13,9 @@ use crate::{
 };
 use eframe::egui;
 use rot_app::creation::{
-    CreationManifest, DrawDependencies, PlayerWindow, RuntimeScene, StartupTransition,
-    DESCRIPTOR_NAME, FORMAT, NO_ANIMATION_VERSION, NO_AUDIO_VERSION, STARTUP_TARGET_DIRECTORY,
-    STARTUP_TRANSITION_NAME, VERSION,
+    BuildScene, CreationManifest, DrawDependencies, PlayerWindow, RuntimeScene, SceneCatalog,
+    StartupTransition, DESCRIPTOR_NAME, FORMAT, NO_ANIMATION_VERSION, NO_AUDIO_VERSION,
+    SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME, VERSION,
 };
 use rot_assets::{AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
@@ -215,6 +215,7 @@ struct BuildRequest {
     assets: Option<rot_assets::ExportSnapshot>,
     script_prefabs: ScriptPrefabs,
     transition: Option<(StartupTransition, Box<BuildRequest>)>,
+    catalog: Option<(SceneCatalog, Vec<(String, BuildRequest)>)>,
 }
 
 impl BuildRequest {
@@ -310,6 +311,7 @@ impl BuildRequest {
             assets,
             script_prefabs,
             transition: None,
+            catalog: None,
         })
     }
 
@@ -401,6 +403,7 @@ impl BuildRequest {
             .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
         let stage = staging.path();
         let transition = self.transition.take();
+        let catalog = self.catalog.take();
         self.stage_scene(stage, cancel, cancelled)?;
         if let Some((route, target)) = transition {
             cancelled()?;
@@ -418,6 +421,19 @@ impl BuildRequest {
                 serde_json::to_vec_pretty(&route).map_err(|error| error.to_string())?;
             fs::write(stage.join(STARTUP_TRANSITION_NAME), descriptor)
                 .map_err(|error| error.to_string())?;
+        }
+        if let Some((catalog, scenes)) = catalog {
+            for (directory, request) in scenes {
+                cancelled()?;
+                let child = stage.join(directory);
+                fs::create_dir_all(&child).map_err(|error| error.to_string())?;
+                request.stage_scene(&child, cancel, cancelled)?;
+            }
+            fs::write(
+                stage.join(SCENE_CATALOG_NAME),
+                serde_json::to_vec_pretty(&catalog).map_err(|error| error.to_string())?,
+            )
+            .map_err(|error| error.to_string())?;
         }
         cancelled()?;
         fs::copy(player, stage.join(APPLICATION)).map_err(|error| error.to_string())?;
@@ -671,6 +687,7 @@ struct BuildStartup {
     observed: super::project_startup::Observation,
     saved: Option<Box<ComponentSession>>,
     transition: Option<super::project_startup::TransitionInput>,
+    scenes: Option<Vec<(String, ComponentSession)>>,
 }
 
 enum StartupSelection {
@@ -690,11 +707,15 @@ impl StartupSelection {
         let file = match observed.choice() {
             Ok(Some((file, _))) => file.to_owned(),
             Ok(None) => {
-                return Self::Ready(Ok(Box::new(BuildStartup {
-                    observed,
-                    saved: None,
-                    transition: None,
-                })))
+                return match observed.explicit_build_scenes() {
+                    Err(error) => Self::Ready(Err(error)),
+                    Ok(_) => Self::Ready(Ok(Box::new(BuildStartup {
+                        observed,
+                        saved: None,
+                        transition: None,
+                        scenes: None,
+                    }))),
+                }
             }
             Err(reason) => return Self::Ready(Err(reason.to_owned())),
         };
@@ -705,10 +726,12 @@ impl StartupSelection {
                 let loaded = (|| {
                     let saved = observed.load_startup()?;
                     let transition = observed.load_transition(saved.scene())?;
+                    let scenes = observed.explicit_build_scenes()?;
                     Ok(Box::new(BuildStartup {
                         observed,
                         saved: Some(Box::new(saved)),
                         transition,
+                        scenes,
                     }))
                 })();
                 let _ = sender.send(loaded);
@@ -1434,6 +1457,36 @@ impl BuildUi {
                         );
                         request.transition = Some((route, Box::new(target)));
                     }
+                    if let Some(scenes) = &observation.scenes {
+                        let mut catalog_entries = Vec::new();
+                        let mut requests = Vec::new();
+                        for (index, (file, scene)) in scenes.iter().enumerate() {
+                            let reused_transition = index > 0
+                                && observation.transition.as_ref().is_some_and(|route| {
+                                    route.session.scene().id == scene.scene().id
+                                });
+                            let manifest = if index == 0 {
+                                DESCRIPTOR_NAME.to_owned()
+                            } else if reused_transition {
+                                format!("{STARTUP_TARGET_DIRECTORY}/{DESCRIPTOR_NAME}")
+                            } else {
+                                format!("scenes/{index}/{DESCRIPTOR_NAME}")
+                            };
+                            catalog_entries.push(BuildScene {
+                                scene_id: scene.scene().id.clone(),
+                                file: file.clone(),
+                                manifest,
+                            });
+                            if index > 0 && !reused_transition {
+                                let mut extra = BuildRequest::capture(scene, assets)?;
+                                extra.input = input;
+                                requests.push((format!("scenes/{index}"), extra));
+                            }
+                        }
+                        let catalog = SceneCatalog::new(catalog_entries)
+                            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+                        request.catalog = Some((catalog, requests));
+                    }
                     Ok(request)
                 });
                 observation.observed.verify_transition_target()?;
@@ -1722,6 +1775,54 @@ mod tests {
         assert_eq!(published["output_format"], "linux_archive");
         assert_eq!(published["published"], true);
         assert_eq!(published["archive_bytes"], "241");
+    }
+
+    #[test]
+    fn build_publishes_ordered_project_scene_catalog_and_each_scene() {
+        use super::super::project_startup::ProjectDirectory;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir(&root).unwrap();
+        let make = |id: &str, name: &str| {
+            let scene =
+                ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap()).unwrap();
+            let path = root.join(name);
+            scene.save_new(&path).unwrap();
+            ComponentSession::open(&path).unwrap()
+        };
+        let first = make("first", "first.scene.json");
+        make("second", "second.scene.json");
+        let project = ProjectDirectory::capture(&root).unwrap();
+        project
+            .edit_build_scenes(vec![
+                ("first.scene.json".into(), "first".into()),
+                ("second.scene.json".into(), "second".into()),
+            ])
+            .unwrap();
+        let observed = project.observe().unwrap();
+        let scenes = observed.explicit_build_scenes().unwrap();
+        let saved = observed.load_startup().unwrap();
+        let mut ui = BuildUi::default();
+        ui.startup = Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
+            observed,
+            saved: Some(Box::new(saved)),
+            transition: None,
+            scenes,
+        }))));
+        let request = ui.capture_project_request(&first, None).unwrap();
+        let player = dir.path().join(PLAYER);
+        fs::write(&player, b"test player").unwrap();
+        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = dir.path().join("built");
+        request
+            .publish(&output, &player, &AtomicBool::new(false))
+            .unwrap();
+        let catalog: serde_json::Value =
+            serde_json::from_slice(&fs::read(output.join(SCENE_CATALOG_NAME)).unwrap()).unwrap();
+        assert_eq!(catalog["scenes"][0]["scene_id"], "first");
+        assert_eq!(catalog["scenes"][1]["scene_id"], "second");
+        assert!(output.join("app.json").is_file());
+        assert!(output.join("scenes/1/app.json").is_file());
     }
 
     #[test]
