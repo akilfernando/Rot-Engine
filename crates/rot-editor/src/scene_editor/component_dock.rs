@@ -15,16 +15,18 @@ pub(super) enum Pane {
     Inspector,
     Assets,
     Console,
+    ScriptDebugger,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
         Self::Inspector,
         Self::Assets,
         Self::Console,
+        Self::ScriptDebugger,
     ];
 
     /// Scene and Game never close: they are the one render surface.
@@ -40,12 +42,31 @@ impl Pane {
             Self::Inspector => Text::ComponentInspector.plain(),
             Self::Assets => Text::ComponentAssets.plain(),
             Self::Console => "Console",
+            Self::ScriptDebugger => Text::ScriptDebugger.plain(),
         }
     }
 }
 
 /// Unity's default arrangement: Hierarchy | Scene, Game | Inspector over
 /// Assets, Console (UX-STANDARDS section 3).
+fn insert_debugger(tree: &mut Tree<Pane>) {
+    let parent = [Pane::Console, Pane::Assets, Pane::Scene]
+        .into_iter()
+        .find_map(|pane| tree.tiles.parent_of(tile_of(tree, pane)?));
+    if let Some(parent) = parent.filter(|parent| {
+        matches!(
+            tree.tiles.get(*parent),
+            Some(Tile::Container(Container::Tabs(_)))
+        )
+    }) {
+        let debugger = tree.tiles.insert_pane(Pane::ScriptDebugger);
+        if let Some(Tile::Container(Container::Tabs(tabs))) = tree.tiles.get_mut(parent) {
+            tabs.add_child(debugger);
+        }
+        tree.set_visible(debugger, false);
+    }
+}
+
 pub(super) fn default_tree() -> Tree<Pane> {
     let mut tiles = Tiles::default();
     let hierarchy = tiles.insert_pane(Pane::Hierarchy);
@@ -67,7 +88,9 @@ pub(super) fn default_tree() -> Tree<Pane> {
     root.shares.set_share(top, 0.755);
     root.shares.set_share(bottom, 0.245);
     let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
-    Tree::new(egui::Id::unique("rot_dock"), root, tiles)
+    let mut tree = Tree::new(egui::Id::unique("rot_dock"), root, tiles);
+    insert_debugger(&mut tree);
+    tree
 }
 
 /// The two layouts. Each keeps its own arrangement.
@@ -119,7 +142,9 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     root.shares.set_share(left, 0.64);
     root.shares.set_share(right, 0.36);
     let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
-    Tree::new(egui::Id::unique("rot_dock_side_by_side"), root, tiles)
+    let mut tree = Tree::new(egui::Id::unique("rot_dock_side_by_side"), root, tiles);
+    insert_debugger(&mut tree);
+    tree
 }
 
 /// What layout.json holds.
@@ -178,6 +203,12 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         value.as_ref().and_then(|value| {
             serde_json::from_value::<Tree<Pane>>(value["layouts"][kind.key()].clone())
                 .ok()
+                .map(|mut tree| {
+                    if tile_of(&tree, Pane::ScriptDebugger).is_none() {
+                        insert_debugger(&mut tree);
+                    }
+                    tree
+                })
                 .filter(complete)
         })
     };
@@ -333,9 +364,18 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                     editor.assets_panel(ui, env.blocked || env.transform_active);
                 });
             }
+            Pane::ScriptDebugger => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.debugger_ui(ui, env.blocked);
+                });
+            }
             Pane::Console => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    let _ = editor.console.ui(ui);
+                    if let Some(crate::console::Request::OpenSource(location)) =
+                        editor.console.ui(ui)
+                    {
+                        editor.open_console_source(location);
+                    }
                 });
             }
         }
@@ -573,8 +613,18 @@ impl ComponentWorkspace {
 
     fn game_should_maximize(&self, tree: &Tree<Pane>) -> bool {
         self.runtime.in_play_mode()
+            && self.runtime.debug_snapshot().is_none()
             && self.workspace.prefs.maximize_on_play
             && active_view(tree) == Pane::Game
+    }
+
+    pub(super) fn active_console(&self) -> bool {
+        let Some(tree) = &self.dock else {
+            return false;
+        };
+        tile_of(tree, Pane::Console)
+            .filter(|id| tree.is_visible(*id))
+            .is_some_and(|console| tree.active_tiles().contains(&console))
     }
 
     pub(super) fn game_view_active(&self) -> bool {
@@ -728,6 +778,7 @@ impl ComponentWorkspace {
             (Action::ToggleInspector, Pane::Inspector),
             (Action::ToggleAssets, Pane::Assets),
             (Action::ToggleConsole, Pane::Console),
+            (Action::ScriptDebugger, Pane::ScriptDebugger),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;

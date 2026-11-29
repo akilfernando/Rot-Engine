@@ -16,6 +16,9 @@ pub(super) struct DebugUi {
     active: Option<Receipt>,
     recent: VecDeque<Receipt>,
     last_stop: Option<rot_behavior::debug::StopId>,
+    editor_points: Vec<Breakpoint>,
+    settings_pending: bool,
+    resume_pending: Option<(RunKey, rot_behavior::debug::StopId, Resume)>,
 }
 struct Receipt {
     id: u64,
@@ -132,12 +135,17 @@ impl RuntimeUi {
             self.retain_receipt(receipt);
         }
     }
-    pub(super) fn show_new_debug_stop(&mut self) {
-        if let Some(stop) = self.debug_snapshot() {
-            if self.debug.last_stop != Some(stop.stop) {
+    pub(super) fn show_new_debug_stop(&mut self, ctx: &egui::Context) {
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        match worker.debug_stop(worker.current_key()) {
+            Ok(Some(stop)) if self.debug.last_stop != Some(stop.stop) => {
                 self.debug.last_stop = Some(stop.stop);
                 self.debug.open = true;
             }
+            Err(DebugRequestError::Busy) => ctx.request_repaint(),
+            _ => {}
         }
     }
     pub(super) fn reported_run_id(&self, key: RunKey, frame: Option<&Frame>) -> String {
@@ -150,6 +158,76 @@ impl RuntimeUi {
             format!("{id}:destination")
         } else {
             id
+        }
+    }
+
+    pub(crate) fn take_debugger_open(&mut self) -> bool {
+        std::mem::take(&mut self.debug.open)
+    }
+
+    pub(crate) fn replace_debugger_points(&mut self, points: Vec<Breakpoint>) {
+        if points != self.debug.editor_points {
+            self.debug.editor_points = points;
+            self.debug.settings_pending = true;
+        }
+    }
+
+    /// Project asset IDs survive scene edits. The worker matches the baked
+    /// source IDs and hashes captured for this run, including movement variants.
+    pub(super) fn resolved_debugger_points(&self) -> Vec<Breakpoint> {
+        let mut points = self.debug.points.clone();
+        for point in &self.debug.editor_points {
+            let project_ids = self
+                .project_sources
+                .iter()
+                .chain(self.transition_project_sources.iter())
+                .filter(|(id, source)| source.asset_id == point.source_id && !id.contains('/'))
+                .map(|(id, _)| id);
+            let mut matched_asset = false;
+            for id in project_ids {
+                matched_asset = true;
+                let mut mapped = point.clone();
+                mapped.source_id.clone_from(id);
+                if !points.contains(&mapped) {
+                    points.push(mapped);
+                }
+            }
+            if !matched_asset && !points.contains(point) {
+                points.push(point.clone());
+            }
+        }
+        points
+    }
+
+    pub(crate) fn request_debug_resume(&mut self, resume: Resume) {
+        if let (Some(key), Some(stop)) = (self.current_run(), self.debug_snapshot()) {
+            self.debug.resume_pending = Some((key, stop.stop, resume));
+        }
+    }
+
+    pub(crate) fn flush_editor_debugger(&mut self, ctx: &egui::Context) {
+        let Some(worker) = self.worker.as_ref() else {
+            return;
+        };
+        if self.debug.settings_pending {
+            match worker.set_breakpoints(worker.current_key(), self.resolved_debugger_points()) {
+                Err(DebugRequestError::Busy) => ctx.request_repaint(),
+                Ok(state) => {
+                    self.debug.settings_pending = false;
+                    if state == crate::behavior_worker::BreakpointState::ResetRequired
+                        && self.in_play_mode()
+                    {
+                        self.status = "Restart Play to arm new breakpoints.".into();
+                    }
+                }
+                Err(_) => self.debug.settings_pending = false,
+            }
+        }
+        if let Some((key, stop, resume)) = self.debug.resume_pending {
+            match worker.debug_resume(key, stop, resume) {
+                Err(DebugRequestError::Busy) => ctx.request_repaint(),
+                _ => self.debug.resume_pending = None,
+            }
         }
     }
 

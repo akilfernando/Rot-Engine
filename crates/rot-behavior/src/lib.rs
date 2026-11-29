@@ -257,6 +257,7 @@ pub struct ScriptLog {
     pub object_id: String,
     pub level: ScriptLogLevel,
     pub message: String,
+    pub location: Option<(String, u32)>,
 }
 
 /// Committed scene and state snapshot. Live Lua module instances stay on their owning thread.

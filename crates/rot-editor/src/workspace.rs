@@ -102,6 +102,9 @@ pub(super) enum Action {
     AiConnection,
     PlayChecks,
     ScriptDebugger,
+    DebugContinue,
+    DebugStep,
+    DebugStop,
     RecoveryCheckpoints,
     LayoutDefault,
     LayoutSideBySide,
@@ -133,7 +136,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 87] = [
+    pub const ALL: [Self; 90] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -201,6 +204,9 @@ impl Action {
         Self::AiConnection,
         Self::PlayChecks,
         Self::ScriptDebugger,
+        Self::DebugContinue,
+        Self::DebugStep,
+        Self::DebugStop,
         Self::RecoveryCheckpoints,
         Self::LayoutDefault,
         Self::LayoutSideBySide,
@@ -291,7 +297,10 @@ impl Action {
             Self::ToggleConsole => Text::LabelToggleConsole.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
-            Self::ScriptDebugger => Text::LabelScriptDebugger.plain(),
+            Self::ScriptDebugger => Text::ScriptDebugger.plain(),
+            Self::DebugContinue => "Continue Script",
+            Self::DebugStep => "Step Script",
+            Self::DebugStop => "Stop Debugging",
             Self::RecoveryCheckpoints => Text::LabelRecoveryCheckpoints.plain(),
             Self::LayoutDefault => Text::LabelLayoutDefault.plain(),
             Self::LayoutSideBySide => Text::LabelLayoutSideBySide.plain(),
@@ -383,6 +392,9 @@ impl Action {
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
             Self::ScriptDebugger => "Script debugger",
+            Self::DebugContinue => "Continue Script",
+            Self::DebugStep => "Step Script",
+            Self::DebugStop => "Stop Debugging",
             Self::RecoveryCheckpoints => "Recovery checkpoints",
             Self::LayoutDefault => "Default layout",
             Self::LayoutSideBySide => "Side by side layout",
@@ -555,6 +567,9 @@ impl Default for Preferences {
             (Action::FocusRuntime, Key::G, true, true),
             (Action::GroupSelection, Key::G, true, false),
             (Action::Play, Key::P, true, false),
+            (Action::DebugContinue, Key::F5, false, false),
+            (Action::DebugStep, Key::F10, false, false),
+            (Action::DebugStop, Key::F5, false, true),
             (Action::Pause, Key::P, true, true),
             (Action::NextPanel, Key::F6, false, false),
             (Action::CommandPalette, Key::K, true, false),
@@ -1693,6 +1708,9 @@ impl Workspace {
                         | Action::Play
                         | Action::Pause
                         | Action::Step
+                        | Action::DebugContinue
+                        | Action::DebugStep
+                        | Action::DebugStop
                         | Action::NextPanel
                         | Action::PreviousPanel
                 )

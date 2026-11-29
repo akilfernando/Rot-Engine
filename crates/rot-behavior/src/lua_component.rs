@@ -1578,11 +1578,27 @@ fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Resu
     }
     let slot = snapshot.active_slot();
     let message = format_lua_log(value)?;
+    let location = (1..=8)
+        .map_while(|depth| {
+            lua.inspect_stack(depth, |frame| {
+                let source = frame.source().source?;
+                let source = source.strip_prefix("@rot/").or_else(|| {
+                    source
+                        .strip_prefix('@')
+                        .filter(|path| path.starts_with("Assets/"))
+                })?;
+                let line = u32::try_from(frame.current_line()?).ok()?;
+                Some((source.to_owned(), line))
+            })
+        })
+        .flatten()
+        .next();
     logs.push(ScriptLog {
         binding_id: slot.component_id.clone(),
         object_id: slot.owner_id.clone(),
         level,
         message,
+        location,
     });
     snapshot.logs_dirty.set(true);
     Ok(())

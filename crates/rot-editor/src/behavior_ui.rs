@@ -2314,6 +2314,13 @@ fn prepare_start_target(
 }
 
 impl RuntimeUi {
+    pub(crate) fn project_script_source(
+        &self,
+        id: &str,
+    ) -> Option<&crate::scene_editor::script_assets::ProjectSource> {
+        self.project_sources.get(id)
+    }
+
     pub(super) fn project_error_source(
         &self,
     ) -> Option<&crate::scene_editor::script_assets::ProjectSource> {
@@ -2521,7 +2528,7 @@ impl RuntimeUi {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.playing
+        self.playing && self.debug_snapshot().is_none()
     }
     /// Retained frame currently selected for display, including stale frames.
     /// Callers classify currency separately without replacing its shown pose.
@@ -2699,9 +2706,6 @@ impl RuntimeUi {
                 self.transition_source = None;
                 let worker = self.worker.as_mut().unwrap();
                 worker.set_start_transition(key, None);
-                worker
-                    .set_breakpoints(key, self.debug.points.clone())
-                    .map_err(|e| e.to_string())?;
                 let authoring = Arc::new(session.authoring().clone());
                 self.captured = Some(authoring.clone());
                 self.pending = Some(Request::Reset {
@@ -2747,9 +2751,6 @@ impl RuntimeUi {
                 self.transition_source = route.as_ref().map(|_| component_scene.id.clone());
                 let worker = self.worker.as_mut().unwrap();
                 worker.set_start_transition(key, route);
-                worker
-                    .set_breakpoints(key, self.debug.points.clone())
-                    .map_err(|e| e.to_string())?;
                 self.captured = Some(Arc::new(rot_scene::Authoring {
                     sources: component_scene.script_sources_snapshot(),
                     actions: component_scene.actions.clone(),
@@ -2882,6 +2883,19 @@ impl RuntimeUi {
         };
         let command = request.command();
         let key = command.key();
+        if self.reset_key == Some(key) {
+            match worker.set_breakpoints(key, self.resolved_debugger_points()) {
+                Ok(_) => {}
+                Err(crate::behavior_worker::DebugRequestError::Busy) => return,
+                Err(error) => {
+                    self.status = error.to_string();
+                    self.fail_operation();
+                    self.pending = None;
+                    self.clear_reset();
+                    return;
+                }
+            }
+        }
         match worker.try_request(command) {
             Ok(()) => {
                 self.awaiting = Some((
@@ -3110,7 +3124,8 @@ impl RuntimeUi {
         }
         self.accept_latest_frame();
         self.flush();
-        self.show_new_debug_stop();
+        self.flush_editor_debugger(ctx);
+        self.show_new_debug_stop(ctx);
         if self.pending.is_some() || self.reset_ack.is_some() || self.hud_activation_busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -3209,7 +3224,7 @@ impl RuntimeUi {
             blocked,
             assets,
             None,
-            || {},
+            |_, _| {},
         )
     }
 
@@ -3222,7 +3237,7 @@ impl RuntimeUi {
         blocked: bool,
         assets: Option<&rot_assets::AssetStore>,
         workspace: Option<&crate::workspace::Workspace>,
-        mut before_start: impl FnMut(),
+        mut before_start: impl FnMut(Operation, bool),
     ) -> Option<RunKey> {
         let mut reset = None;
         let focus_controls = std::mem::take(&mut self.focus_controls);
@@ -3242,7 +3257,7 @@ impl RuntimeUi {
             // is not ready for it, they reset from the scene first.
             let ctx = ui.ctx().clone();
             let mut start = |runtime: &mut Self, operation: Operation| {
-                before_start();
+                before_start(operation, !runtime.in_play_mode());
                 if let Some(key) = runtime
                     .worker
                     .as_ref()
@@ -3293,7 +3308,7 @@ impl RuntimeUi {
                 ui,
                 idle && in_play_mode,
                 PlaybackIcon::Pause,
-                in_play_mode && !self.playing,
+                in_play_mode && (!self.playing || stopped),
                 &hint(Action::Pause),
             );
             self.restore_control_focus(&pause_button);
