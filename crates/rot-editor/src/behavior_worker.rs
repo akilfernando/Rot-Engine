@@ -4044,10 +4044,17 @@ mod tests {
         if let Component::Light { intensity, .. } = &mut light_obj.components[0].kind {
             *intensity = 12.0;
         }
-        p2.components
+        p1.components
             .push(("lamp".into(), light_obj.components[0].clone()));
+
+        // Coalescing applies to patches that are pending together. Hold the
+        // worker between passes so it cannot publish p1 before p2 arrives.
+        let (parked, release) = gate(&worker.shared.park_gate);
+        worker.wake();
+        parked.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(worker.submit_live_patch(key, p1));
         assert!(worker.submit_live_patch(key, p2));
+        release.send(()).unwrap();
 
         let until = Instant::now() + Duration::from_secs(5);
         let paused_frame = loop {
@@ -4098,7 +4105,8 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(5);
         let running = loop {
             if let Some(f) = worker.last_good_frame() {
-                if f.tick >= 3 && f.component_transforms.as_ref().unwrap()[0].translation[0] > 10.0
+                if f.tick >= 3
+                    && f.component_transforms.as_ref().unwrap()[0].translation[0] > f.tick as f32
                 {
                     break f;
                 }
