@@ -451,6 +451,40 @@
         ]
       },
       {
+        "id": "goal-camera",
+        "name": "Goal Camera",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            5.4,
+            4.9,
+            -13.0
+          ],
+          "rotation": [
+            -0.445,
+            0.802,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "goal-overlook",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 52.0
+            },
+            "priority": -10
+          }
+        ]
+      },
+      {
         "id": "goal",
         "name": "Summit Flag",
         "enabled": true,

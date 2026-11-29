@@ -132,7 +132,9 @@ impl ComponentWorkspace {
                     .filter(|_| frame.is_none())
                     .and_then(|(_, result)| result.as_ref().ok())
             });
-        let camera = draw.and_then(SceneDrawFrame::transform_camera);
+        let camera = draw.and_then(|frame| {
+            rot_app::blended_game_camera(frame, &ctx).or_else(|| frame.transform_camera())
+        });
         let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
         let valid = draw.is_some_and(has_game_camera) && content.is_positive();
         self.game_view.navigation.focusable = playing;
@@ -159,6 +161,7 @@ impl ComponentWorkspace {
             &[],
             &mut self.game_view.navigation,
         );
+        surface.set_transform_camera(camera);
         let game_locked = self.runtime.input_cursor_locked();
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;

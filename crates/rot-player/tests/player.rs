@@ -470,3 +470,111 @@ fn packaged_player_replays_sixty_fractional_mouse_ticks_into_camera_yaw() {
         .unwrap();
     assert!((yaw - 1.875).abs() < 1e-6, "expected yaw 1.875, got {yaw}");
 }
+
+#[test]
+fn packaged_player_switches_camera_from_lua_and_keeps_saved_priorities() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "camera-switch");
+    let scene_path = directory.path().join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    let camera = |id: &str, fov, priority| {
+        json!({"id":id,"enabled":true,"type":"camera","priority":priority,"view":{
+            "type":"transform_perspective","vertical_fov_degrees":fov
+        }})
+    };
+    document["scene"]["objects"] = json!([
+        {"id":"follow","name":"Follow Camera","enabled":true,"transform":Transform::default(),
+         "components":[camera("follow-lens", 45, 3),{
+            "id":"director","enabled":true,"type":"script",
+            "binding":{"object_id":"follow","source_id":"director","enabled":true,"properties":{}}
+         }]},
+        {"id":"overlook","name":"Goal Camera","enabled":true,
+         "transform":Transform { translation: [5.0, 4.0, -3.0], ..Default::default() },
+         "components":[camera("goal-lens", 70, -12)]}
+    ]);
+    document["scene"]["gameplay_camera"] = json!("follow-lens");
+    document["scene"]["script_files"] = json!({"director":{
+        "asset_id":"director","path":"Assets/director.lua","text":r#"return {
+            on_start = function(_, _, h) assert(h.active_camera().priority == 3) end,
+            on_update = function(_, _, _, h)
+                if h.frame() == 1 then
+                    local goal = h.find("overlook"):component("Camera")
+                    assert(goal.priority == -12)
+                    h.set_active_camera(goal, {blend = 1})
+                else
+                    assert(h.active_camera().priority == 4 and h.active_camera().fov == 70)
+                end
+            end
+        }"#
+    }});
+    fs::write(&scene_path, serde_json::to_vec(&document).unwrap()).unwrap();
+
+    let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+        .arg("--creation")
+        .arg(directory.path().join("app.json"))
+        .args(["--headless", "--ticks", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let result: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(
+        result["runtime_scene"]["objects"][1]["components"][0]["priority"],
+        4
+    );
+    assert_eq!(result["player_view"]["eye"], json!([5.0, 4.0, -3.0]));
+    let files: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    assert_eq!(
+        files["scene"]["objects"][1]["components"][0]["priority"],
+        -12
+    );
+}
+
+#[test]
+fn legacy_initial_framing_can_coexist_with_an_undesignated_camera() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "undesignated-camera");
+    let manifest_path = directory.path().join("app.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["initial_camera"] = json!({
+        "target":[0,0,0], "yaw":0.25, "pitch":0.5, "distance":8, "orthographic":false
+    });
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let scene_path = directory.path().join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    document["scene"]["objects"] = json!([{
+        "id":"camera","name":"Camera","enabled":true,
+        "transform":Transform {translation:[1.0,2.0,3.0], ..Default::default()},
+        "components":[{"id":"lens","enabled":true,"type":"camera","view":{
+            "type":"transform_perspective","vertical_fov_degrees":45
+        }}]
+    }]);
+    let play = |document: &Value| {
+        fs::write(&scene_path, serde_json::to_vec(document).unwrap()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(&manifest_path)
+            .args(["--headless", "--ticks", "1"])
+            .output()
+            .unwrap()
+    };
+    let run = play(&document);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let report: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(report["player_view"]["eye"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(report["initial_camera"], manifest["initial_camera"]);
+
+    document["scene"]["gameplay_camera"] = json!("lens");
+    let rejected = play(&document);
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("Remove legacy initial camera framing")
+    );
+}

@@ -21,6 +21,21 @@ mod tests;
 
 pub use eframe::egui;
 pub use host::{run, run_with_deferred_scene_renderer, HostOptions};
+
+/// Sample the current committed endpoints at presentation time in either game host.
+pub fn blended_game_camera(
+    frame: &rot_scene::SceneDrawFrame,
+    ctx: &egui::Context,
+) -> Option<rot_scene::component_scene::TransformCameraPose> {
+    let blend = frame.camera_blend()?;
+    let now = std::time::Instant::now();
+    if blend.in_progress(now) {
+        ctx.request_repaint();
+        Some(blend.sample(now))
+    } else {
+        None
+    }
+}
 pub use resources::ResourceRoot;
 
 use rot_assets::Mesh;

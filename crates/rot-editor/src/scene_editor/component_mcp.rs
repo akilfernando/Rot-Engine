@@ -1382,15 +1382,33 @@ impl ComponentWorkspace {
 
         let scene = self.session.scene();
         let designated = scene.designated_camera();
-        let active = designated.is_some_and(|(index, component, _)| {
-            component.enabled && self.camera_owner_enabled(index)
+        let active = self
+            .preview
+            .as_ref()
+            .ok()
+            .and_then(|preview| preview.active_camera());
+        let selected_view = active.and_then(|active| {
+            scene
+                .objects
+                .iter()
+                .find(|object| object.id == active.object_id)?
+                .components
+                .iter()
+                .find_map(|component| match &component.kind {
+                    rot_scene::component_scene::Component::Camera { view, .. }
+                        if component.id == active.component_id =>
+                    {
+                        Some(view)
+                    }
+                    _ => None,
+                })
         });
         let mode = designated.map(|(_, _, view)| match view {
             CameraView::Transform(lens) => lens.projection().mode(),
             CameraView::Orbit(view) if view.followed_target().is_some() => "follow",
             CameraView::Orbit(_) => "fixed",
         });
-        let authored = designated.filter(|_| active).and_then(|(_, _, view)| {
+        let authored = selected_view.and_then(|view| {
             let CameraView::Orbit(view) = view else {
                 let camera = self.preview.as_ref().ok()?.transform_camera()?;
                 return Some(transform_camera_observation(camera));
@@ -1422,16 +1440,24 @@ impl ComponentWorkspace {
                 vertical_fov_degrees: view.vertical_fov_degrees,
             }))
         });
-        let runtime = self.runtime.displayed_frame().map(|frame| json!({
-            "tick":frame.tick.to_string(),"authored_revision":frame.key.authored_revision.to_string(),
-            "stale":self.runtime.stale,"camera":frame.transform_camera()
-                .map_or_else(|| camera_observation(&frame.scene), transform_camera_observation),
-        }));
+        let runtime = self.runtime.displayed_frame().map(|frame| {
+            let draw = frame.draw_frame.as_ref();
+            let orbit = draw.and_then(|draw| draw.hierarchy()).and_then(|hierarchy| hierarchy.player_view());
+            let presented = draw.and_then(|draw| draw.blended_camera(std::time::Instant::now()));
+            json!({
+                "tick":frame.tick.to_string(),"authored_revision":frame.key.authored_revision.to_string(),
+                "stale":self.runtime.stale,"active_camera":draw.and_then(rot_scene::SceneDrawFrame::active_camera),
+                "camera":frame.transform_camera().map(transform_camera_observation)
+                    .or_else(|| orbit.map(resolved_camera_observation)).unwrap_or_else(|| camera_observation(&frame.scene)),
+                "blend_camera":presented.map(transform_camera_observation),
+            })
+        });
         json!({
             "mode": if self.game_view_active() {"player"} else {"scene"},
             "object_id": designated.map(|(index, _, _)| &scene.objects[index].id),
             "component_id": designated.map(|(_, component, _)| &component.id),
-            "effective_state": if active {"active"} else if designated.is_some() {"suspended"} else {"unset"},
+            "effective_state": if active.is_some() {"active"} else if designated.is_some() {"suspended"} else {"unset"},
+            "active_camera":active,
             "player_view": designated.map(|(_, _, view)| view),
             "camera_mode": mode,
             "authored_camera": authored,

@@ -3,8 +3,8 @@ use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
     component_scene::{
-        CameraView, Component, ComponentInstance, ObjectNode, OrthographicClip, TransformLens,
-        TransformOrthographic,
+        CameraSelectionReason, CameraView, Component, ComponentInstance, ObjectNode,
+        OrthographicClip, TransformLens, TransformOrthographic,
     },
     PlayerAnchor, PlayerView, SceneError, Transform,
 };
@@ -51,7 +51,7 @@ fn camera_choices(objects: &[ObjectNode]) -> Vec<CameraChoice> {
     let mut choices = Vec::new();
     for object in objects {
         for component in &object.components {
-            if let Component::Camera { view } = &component.kind {
+            if let Component::Camera { view, .. } = &component.kind {
                 *names.entry(object.name.as_str()).or_insert(0usize) += 1;
                 choices.push((&object.name, component.id.as_str(), camera_mode(view)));
             }
@@ -313,7 +313,10 @@ impl ComponentWorkspace {
             .iter_mut()
             .find(|component| component.id == id)
             .expect("camera owner was found");
-        camera.kind = Component::Camera { view: view.into() };
+        let Component::Camera { view: old_view, .. } = &mut camera.kind else {
+            unreachable!("View capture found a Camera component");
+        };
+        *old_view = view.into();
         self.put_game_camera(revision, id.to_owned(), object)
     }
 
@@ -350,7 +353,7 @@ impl ComponentWorkspace {
             components: vec![ComponentInstance {
                 id: id.clone(),
                 enabled: true,
-                kind: Component::Camera { view },
+                kind: Component::Camera { view, priority: 0 },
             }],
         };
         self.put_game_camera(revision, id, object)
@@ -528,57 +531,78 @@ impl ComponentWorkspace {
         self.camera_authoring.draft = Some(draft);
     }
 
-    pub(super) fn camera_owner_enabled(&self, mut index: usize) -> bool {
-        let objects = &self.session.scene().objects;
-        loop {
-            if !objects[index].enabled {
-                return false;
-            }
-            match self.parents.get(index).copied().flatten() {
-                Some(parent) => index = parent,
-                None => return true,
-            }
-        }
-    }
-
     pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui) {
-        let Some((index, object)) = self.selected_index.zip(self.draft.as_ref()) else {
+        let Some(object) = self.draft.as_ref().filter(|object| {
+            object
+                .components
+                .iter()
+                .any(|component| matches!(component.kind, Component::Camera { .. }))
+        }) else {
             return;
         };
-        let active = self.session.scene().gameplay_camera.as_deref();
-        let owner_enabled = self.camera_owner_enabled(index);
+        let scene = self.session.scene();
+        let runtime = self.runtime.displayed_frame();
+        let (active, world) = if let Some(frame) = runtime {
+            (
+                frame
+                    .draw_frame
+                    .as_ref()
+                    .and_then(rot_scene::SceneDrawFrame::active_camera),
+                frame.component_scene.as_deref().unwrap_or(scene),
+            )
+        } else {
+            (
+                self.preview
+                    .as_ref()
+                    .ok()
+                    .and_then(|preview| preview.active_camera()),
+                scene,
+            )
+        };
+        ui_kit::property_row(ui, Text::CameraActive.plain(), |ui| {
+            if let Some(active) = active {
+                let name = world
+                    .objects
+                    .iter()
+                    .find(|object| object.id == active.object_id)
+                    .map_or(active.object_id.as_str(), |object| object.name.as_str());
+                let reason = match active.reason {
+                    CameraSelectionReason::OnlyEnabled => Text::CameraOnlyEnabled,
+                    CameraSelectionReason::HighestPriority => Text::CameraHighestPriority,
+                    CameraSelectionReason::PreferredTie => Text::CameraPreferredTie,
+                    CameraSelectionReason::HierarchyTie => Text::CameraHierarchyTie,
+                };
+                ui.vertical(|ui| {
+                    ui.label(name).on_hover_text(&active.component_id);
+                    ui.weak(reason.plain());
+                });
+            } else {
+                ui.weak(Text::CameraNoneEnabled.plain());
+            }
+        });
         let editable = !self.authored_edit_pending() && !self.runtime.in_play_mode();
         let mut intent = None;
-        for component in &object.components {
-            let Component::Camera { .. } = &component.kind else {
-                continue;
+        for component in object
+            .components
+            .iter()
+            .filter(|component| matches!(component.kind, Component::Camera { .. }))
+        {
+            let preferred = scene.gameplay_camera.as_deref() == Some(component.id.as_str());
+            let label = if preferred {
+                Text::CameraClearPreference
+            } else {
+                Text::CameraMakeActive
             };
-            let designated = active == Some(component.id.as_str());
-            ui.horizontal(|ui| {
-                ui.label(if designated {
-                    if owner_enabled && component.enabled {
-                        Text::CameraActive.plain()
-                    } else {
-                        Text::CameraSuspended.plain()
-                    }
-                } else {
-                    Text::CameraInactive.plain()
-                });
-                let label = if designated {
-                    Text::GameCameraClear
-                } else {
-                    Text::CameraMakeActive
-                };
-                if ui
-                    .push_id(&component.id, |ui| {
-                        ui.add_enabled(editable, egui::Button::new(label.plain()))
-                    })
-                    .inner
-                    .clicked()
-                {
-                    intent = Some((!designated).then(|| component.id.clone()));
-                }
-            });
+            if ui
+                .push_id(&component.id, |ui| {
+                    ui.add_enabled(editable, egui::Button::new(label.plain()))
+                })
+                .inner
+                .on_hover_text(&component.id)
+                .clicked()
+            {
+                intent = Some((!preferred).then(|| component.id.clone()));
+            }
         }
         if let Some(intent) = intent {
             self.error = self
@@ -661,6 +685,7 @@ mod tests {
             id: "prior-camera".into(),
             enabled: true,
             kind: Component::Camera {
+                priority: 0,
                 view: PlayerView {
                     anchor: PlayerAnchor::Fixed { position: [0.0; 3] },
                     yaw: 0.8,

@@ -986,7 +986,20 @@ impl CreationManifest {
                 )
             }
         }
-        if self.initial_camera.is_some() && scene.has_player_camera() {
+        // Older descriptors could carry fallback framing alongside cameras
+        // that were not yet selected by priority. Keep accepting them.
+        if self.initial_camera.is_some()
+            && scene
+                .scene()
+                .designated_camera()
+                .is_some_and(|(owner, camera, _)| {
+                    camera.enabled
+                        && scene
+                            .scene()
+                            .validate()
+                            .is_ok_and(|hierarchy| hierarchy.effectively_enabled[owner])
+                })
+        {
             return Err(
                 "Remove legacy initial camera framing when the scene owns a player view.".into(),
             );
@@ -1317,7 +1330,7 @@ mod tests {
     }
 
     #[test]
-    fn behavior_accepts_active_and_dormant_transform_lenses() {
+    fn behavior_selects_undesignated_transform_lenses_and_keeps_disabled_ones_dormant() {
         use rot_scene::{
             component_scene::{CameraView, ComponentInstance},
             BehaviorSource,
@@ -1349,6 +1362,9 @@ mod tests {
                 },
             },
         });
+        assert!(!RuntimeScene::from_components(Box::new(scene.clone()))
+            .unwrap()
+            .has_player_camera());
         scene.objects.push(rot_scene::component_scene::ObjectNode {
             tags: Vec::new(),
             id: "detached-camera".into(),
@@ -1363,11 +1379,12 @@ mod tests {
                 id: "lens".into(),
                 enabled: true,
                 kind: Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(45.),
                 },
             }],
         });
-        assert!(!RuntimeScene::from_components(Box::new(scene.clone()))
+        assert!(RuntimeScene::from_components(Box::new(scene.clone()))
             .unwrap()
             .has_player_camera());
         scene.gameplay_camera = Some("lens".into());
@@ -1375,6 +1392,12 @@ mod tests {
             .unwrap()
             .has_player_camera());
         scene.objects.last_mut().unwrap().components[0].enabled = false;
+        assert!(!RuntimeScene::from_components(Box::new(scene.clone()))
+            .unwrap()
+            .has_player_camera());
+        let owner = scene.objects.last_mut().unwrap();
+        owner.components[0].enabled = true;
+        owner.enabled = false;
         assert!(!RuntimeScene::from_components(Box::new(scene))
             .unwrap()
             .has_player_camera());

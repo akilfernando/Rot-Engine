@@ -84,7 +84,10 @@ fn run_host<A: Application>(
     {
         return Err("invalid application initial camera".into());
     }
-    if options.initial_camera.is_some() && app.content().has_player_camera() {
+    if options.initial_camera.is_some()
+        && app.content().has_player_camera()
+        && app.content().draw_frame().active_camera().is_none()
+    {
         return Err(
             "Remove legacy initial camera framing when the scene owns a player view".into(),
         );
@@ -508,7 +511,8 @@ impl<A: Application> Host<A> {
         self.report(valid);
         egui::CentralPanel::default().show(root, |ui| {
             if can_render {
-                self.navigation.player_view = self.runtime.app().content().has_player_camera();
+                self.navigation.player_view = self.runtime.app().content().has_player_camera()
+                    || self.options.player_window_controls && self.options.initial_camera.is_none();
                 let mut surface = {
                     let app = self.runtime.app();
                     let selected = app.selected();
@@ -534,7 +538,9 @@ impl<A: Application> Host<A> {
                 };
                 surface.input_owned = ownership.pointer || ownership.keyboard || grabbed;
                 self.action_content_rect = if native_pointer && !ownership.pointer {
-                    let camera = self.runtime.app().content().transform_camera();
+                    let content = self.runtime.app().content();
+                    let camera = crate::blended_game_camera(content.draw_frame(), &ctx)
+                        .or_else(|| content.transform_camera());
                     match camera.and_then(|camera| camera.aspect_ratio) {
                         Some(aspect) => rot_render::transform_camera_viewport(surface.rect, ctx.pixels_per_point(), aspect)
                             .map(|(rect, _)| rect.intersect(ui.clip_rect())),
@@ -562,7 +568,10 @@ impl<A: Application> Host<A> {
                     let app = self.runtime.app();
                     let content = app.content();
                     let selected = app.selected();
-                    surface.set_transform_camera(content.transform_camera());
+                    self.navigation.player_view = content.has_player_camera()
+                        || self.options.player_window_controls && self.options.initial_camera.is_none();
+                    surface.set_transform_camera(crate::blended_game_camera(content.draw_frame(), &ctx)
+                        .or_else(|| content.transform_camera()));
                     if self.metrics.is_none() {
                         surface.allow_solid_sdr();
                     }

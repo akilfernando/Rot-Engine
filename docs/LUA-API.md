@@ -127,6 +127,8 @@ seed.
 | `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
 | `host.set_cursor_locked(locked)` | Requests a cursor grab while the Game view owns input. Mouse X and Y use raw motion while grabbed. Escape releases input and the native grab. |
 | `host.set_cursor_visible(visible)` | Shows or hides the cursor while Game owns input. The host restores visibility when you release input. |
+| `host.active_camera()` | Returns the current Camera handle from the committed game state, or `nil` when no enabled camera is available. The destination is active during a blend. Compare Camera handles with `==`. |
+| `host.set_active_camera(camera [, { blend = seconds }])` | Raises an enabled Camera in this Play session above the others. `blend` is a finite non-negative number of seconds. Omit it or pass `0` for a cut. |
 | `host.find(id_or_name)` | Finds an exact object ID first, then the first exact, case-sensitive name in scene order. Returns an Object or `nil`. Input IDs and lookup strings are limited to 128 UTF-8 bytes. |
 | `host.find_all(name)` | Returns all exact, case-sensitive object name matches in scene order as a 1-based array. |
 | `host.find_with_tag(tag)` | Returns the first exact tag match in scene order or `nil`. |
@@ -239,8 +241,18 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | --- | --- |
 | `Camera.fov` | Vertical field of view in degrees for Transform Perspective, or `nil` for other views. |
 | `Camera.enabled` | Component enabled flag. |
+| `Camera.priority` | The committed signed 32-bit priority. The highest enabled priority wins. Equal priorities prefer the saved Game Camera, then the first camera in Hierarchy order. |
 | `Camera:set_fov(degrees)` | Stages a vertical FOV in `[10, 120]` on a Transform Perspective camera. |
 | `Camera:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `Camera:set_priority(priority)` | Stages a signed 32-bit whole-number priority for this Play session. A change in the active camera cuts. |
+
+These requests take effect when the callback's tick commits. A blend eases
+position, orientation and perspective FOV on rendered frames using the
+current camera poses. Two orthographic cameras blend their vertical size.
+Changes in projection type, clip planes or fixed aspect take effect at the
+midpoint. A new target during a blend starts from the current blended view.
+The transition clock advances while the Game view is paused. Stop or Reset
+restores the saved priorities.
 
 ### RigidBody
 

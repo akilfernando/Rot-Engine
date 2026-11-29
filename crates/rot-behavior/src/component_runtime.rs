@@ -30,6 +30,7 @@ use super::lua_component::{
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
 use super::physics::PhysicsState;
+use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
 use super::{
@@ -633,7 +634,9 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         ov.tint.is_some() || ov.enabled.is_some()
     });
     overrides.object_enabled.clear();
-    overrides.camera_enabled = None;
+    overrides
+        .camera_fovs
+        .retain(|id, _| lookup.contains_camera(id));
 }
 
 fn build_trial_overrides(
@@ -669,8 +672,8 @@ fn build_trial_overrides(
                 visual_changed = true;
             }
         }
-        if let Some(fov) = writes.camera_fov {
-            next.camera_fov = Some(fov);
+        if !writes.cameras.fovs.is_empty() {
+            next.camera_fovs.extend(writes.cameras.fovs.clone());
             visual_changed = true;
         }
     }
@@ -688,14 +691,12 @@ fn scene_with_write_toggles(
     let has_scene_edits = !writes.object_enabled.is_empty()
         || has_light_en
         || has_mesh_en
-        || writes.camera_enabled.is_some()
-        || !writes.secondary_camera_enabled.is_empty()
-        || !writes.secondary_camera_fovs.is_empty();
+        || !writes.cameras.enabled.is_empty()
+        || !writes.cameras.priorities.is_empty();
     if !has_scene_edits {
         return None;
     }
     let mut scene = base_scene.clone();
-    let gameplay_cam = scene.gameplay_camera.as_deref().map(str::to_owned);
     for (index, &enabled) in &writes.object_enabled {
         if let Some(obj) = scene.objects.get_mut(*index) {
             obj.enabled = enabled;
@@ -714,24 +715,8 @@ fn scene_with_write_toggles(
                         comp.enabled = enabled;
                     }
                 }
-                Component::Camera { view } => {
-                    if gameplay_cam.as_deref() == Some(comp.id.as_str()) {
-                        if let Some(enabled) = writes.camera_enabled {
-                            comp.enabled = enabled;
-                        }
-                    } else {
-                        if let Some(&enabled) = writes.secondary_camera_enabled.get(&comp.id) {
-                            comp.enabled = enabled;
-                        }
-                        if let Some(&fov) = writes.secondary_camera_fovs.get(&comp.id) {
-                            if let rot_scene::component_scene::CameraView::Transform(
-                                rot_scene::component_scene::TransformLens::Perspective(lens),
-                            ) = view
-                            {
-                                lens.vertical_fov_degrees = fov;
-                            }
-                        }
-                    }
+                Component::Camera { priority, .. } => {
+                    writes.cameras.apply(&comp.id, priority, &mut comp.enabled);
                 }
                 _ => {}
             }
@@ -1078,6 +1063,7 @@ impl Engine {
         if patch.is_empty() {
             return Ok(false);
         }
+        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, None);
         let Some(world) = &runtime.component_world else {
             return Ok(false);
         };
@@ -1221,11 +1207,6 @@ impl Engine {
             }
             if let Some(gameplay_camera) = &patch.gameplay_camera {
                 next_scene.gameplay_camera.clone_from(gameplay_camera);
-                if next_overrides.camera_fov.take().is_some()
-                    || next_overrides.camera_enabled.take().is_some()
-                {
-                    overrides_changed = true;
-                }
             }
             if let Some(gravity) = &patch.gravity {
                 next_scene.gravity = *gravity;
@@ -1300,9 +1281,7 @@ impl Engine {
                         }
                     }
                     Component::Camera { .. } => {
-                        if next_overrides.camera_fov.take().is_some()
-                            || next_overrides.camera_enabled.take().is_some()
-                        {
+                        if next_overrides.camera_fovs.remove(&updated.id).is_some() {
                             overrides_changed = true;
                         }
                     }
@@ -1730,6 +1709,9 @@ impl Engine {
                 ));
             }
         }
+        if let Some(presentation) = camera_presentation {
+            presentation.commit(&mut runtime.draw_frame, world_mut, None);
+        }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
         Ok(true)
@@ -1852,7 +1834,7 @@ impl Engine {
         let Some(world) = &runtime.component_world else {
             return Ok(false);
         };
-        let Some(modules) = &world.modules else {
+        let Some(modules) = world.modules.clone() else {
             return Ok(false);
         };
         let mut modules = modules.borrow_mut();
@@ -2018,6 +2000,7 @@ impl Engine {
         let cursor = callback.cursor_writes();
         let binding_command = callback.take_binding_command();
         drop(callback);
+        drop(audio_cues);
         let (trial_overrides, _) =
             build_trial_overrides(&world.visual_overrides, writes.as_ref(), &modules.lookup);
         let scene_with_enabled = scene_with_write_toggles(&world.scene, writes.as_ref());
@@ -2066,6 +2049,10 @@ impl Engine {
                 )?;
             }
         }
+        let camera_writes = writes.as_ref().map(|writes| &writes.cameras);
+        let camera_update =
+            CameraReload::stage(camera_writes, world, runtime.draw_frame.scene().revision)
+                .map_err(invalid_commit)?;
         self.check_cancelled()?;
         let merged_events = Rc::try_unwrap(trial_events)
             .expect("callback dropped")
@@ -2107,6 +2094,34 @@ impl Engine {
             authoring.sources.insert(id.clone(), source.clone());
         }
         cursor.apply(&mut runtime.cursor);
+        if let Some(CameraReload {
+            scene,
+            draw_plan,
+            overrides,
+            mut draw,
+        }) = camera_update
+        {
+            let switch = camera_writes.and_then(|writes| writes.switch.as_ref());
+            let presentation = CameraPresentation::stage(&runtime.draw_frame, switch);
+            let world = runtime.component_world.as_mut().expect("component reload");
+            if !Arc::ptr_eq(&scene, &world.scene) {
+                modules.lookup = Rc::new(ObjectLookup::new(
+                    Rc::clone(&modules.lookup.session),
+                    Arc::clone(&scene),
+                    &world.hierarchy,
+                    Arc::clone(&world.object_indices),
+                    modules.lookup.raw_protections(),
+                    Arc::clone(&modules.lookup.slots),
+                ));
+            }
+            world.scene = scene;
+            world.visual_overrides = Arc::new(overrides);
+            world.draw_plan = draw_plan;
+            if let Some(presentation) = presentation {
+                presentation.commit(&mut draw, world, switch);
+            }
+            runtime.draw_frame = draw;
+        }
         if let Some(command) = binding_command {
             if command == BindingCommand::Reset {
                 runtime.input_bindings = Arc::new(runtime.input_bindings.reset());
@@ -2736,6 +2751,10 @@ impl Engine {
                 coroutines_sched.unwrap_or_default(),
             )
         });
+        let camera_switch = reset_writes
+            .as_ref()
+            .and_then(|writes| writes.cameras.switch.as_ref());
+        let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch);
         let mut runtime = Runtime {
             draw_frame,
             authoring,
@@ -2830,6 +2849,9 @@ impl Engine {
                         &world.visual_overrides,
                     )
                     .map_err(invalid_commit)?;
+            }
+            if let Some(presentation) = camera_presentation {
+                presentation.commit(&mut runtime.draw_frame, world, camera_switch);
             }
             if let Some(physics) = PhysicsState::build(
                 &world.scene,
@@ -3681,6 +3703,10 @@ impl Engine {
         if has_external_xform {
             force_resync = true;
         }
+        let camera_switch = writes
+            .as_ref()
+            .and_then(|writes| writes.cameras.switch.as_ref());
+        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, camera_switch);
         let (mut trial_overrides_owned, visual_changed) =
             if let (Some(modules), Some(writes)) = (&modules, writes.as_ref()) {
                 let (next_overrides, changed) =
@@ -3991,6 +4017,9 @@ impl Engine {
         }
         if let Some(next_anim_states) = staged_animator_states {
             world_mut.animator_states = next_anim_states;
+        }
+        if let Some(presentation) = camera_presentation {
+            presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
         }
         runtime.tick = next;
         runtime.commit_revision = commit_revision;
@@ -4711,6 +4740,7 @@ mod tests {
                 id: "game-view".into(),
                 enabled: true,
                 kind: Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(60.0),
                 },
             }],
@@ -5281,6 +5311,7 @@ mod tests {
                 id: "camera-view".into(),
                 enabled: true,
                 kind: Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(50.0),
                 },
             }],
@@ -5913,6 +5944,7 @@ mod tests {
                     id: "child-cam".into(),
                     enabled: true,
                     kind: Component::Camera {
+                        priority: 0,
                         view: CameraView::transform_perspective(45.0),
                     },
                 },

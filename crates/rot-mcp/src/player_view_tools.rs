@@ -27,11 +27,11 @@ pub fn list() -> Vec<Value> {
     });
     vec![
         json!({"name":"player_view_inspect",
-            "description":"Inspect the authored player view, current viewport mode, and committed authored/runtime camera projections at 4:3 and 16:9. Runtime observations identify tick, authored revision and stale status.",
+            "description":"Inspect the preferred camera, the active authored and runtime Camera with its priority and selection reason, and the effective projections at 4:3 and 16:9. Runtime observations identify tick, authored revision and stale status.",
             "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
             "annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":"scene_player_view_set",
-            "description":"Set or clear the optional authored player view as one undoable scene edit. Use the current scene token and revision. Follow an existing Object or Group by world-space offset. Yaw/pitch use radians; vertical FOV uses degrees. Use null to clear. For v23 capture of the painted Orthographic Scene view, use from_scene_view_revision from viewport_inspect.",
+            "description":"Set or clear the saved camera preference for equal priorities as one undoable scene edit. Use the current scene token and revision. Follow an existing Object or Group by world-space offset. Yaw/pitch use radians; vertical FOV uses degrees. Use null to clear. For v23 capture of the painted Orthographic Scene view, use from_scene_view_revision from viewport_inspect.",
             "inputSchema":{"type":"object","additionalProperties":false,
                 "required":["expected_session_token","expected_revision"],
                 "anyOf":[{"required":["player_view"]},{"required":["component_id"]},{"required":["from_scene_view_revision"]}],

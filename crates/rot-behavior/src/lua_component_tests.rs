@@ -887,6 +887,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
         id: "main-cam".into(),
         enabled: true,
         kind: Component::Camera {
+            priority: 0,
             view: CameraView::transform_perspective(60.0),
         },
     });
@@ -1758,4 +1759,151 @@ fn clock_and_random_replay_and_lifecycle_removes_only_live_objects() {
         sequences.push(rng);
     }
     assert_eq!(sequences[0], sequences[1]);
+}
+
+#[test]
+fn lua_camera_switch_blends_moving_endpoints_and_commits_only_on_success() {
+    use rot_scene::component_scene::CameraView;
+    use std::time::Duration;
+
+    let mut scene = empty_component_scene("camera-switch");
+    for (id, x, angle, fov, priority) in [
+        ("follow", 0.0, 0.0, 40.0, 0),
+        ("goal", 10.0, std::f32::consts::PI, 80.0, -10),
+    ] {
+        let mut object = simple_object(id, None);
+        object.transform.translation[0] = x;
+        object.transform.rotation[1] = angle;
+        object.components.push(ComponentInstance {
+            id: format!("{id}-lens"),
+            enabled: true,
+            kind: Component::Camera {
+                view: CameraView::transform_perspective(fov),
+                priority,
+            },
+        });
+        scene.objects.push(object);
+    }
+    attach_file_script(
+        &mut scene,
+        "follow",
+        "director",
+        "director",
+        "Assets/director.lua",
+        r#"return {
+            on_update = function(_, _, _, h)
+                local follow = h.find("follow")
+                local goal = h.find("goal")
+                local camera = goal:component("Camera")
+                local tick = h.frame()
+                for _, object in ipairs({follow, goal}) do
+                    local pose = object.transform
+                    pose.translation[1] = pose.translation[1] + 1
+                    object:set_transform(pose)
+                end
+                if tick == 1 then
+                    assert(h.active_camera().priority == 0)
+                    assert(camera.priority == -10)
+                    h.set_active_camera(camera, { blend = 10 })
+                    assert(h.active_camera().fov == 40)
+                elseif tick == 2 then
+                    assert(h.active_camera() == camera and camera.priority == 1 and camera.fov == 80)
+                elseif tick == 3 then
+                    h.set_active_camera(camera, { blend = 0 })
+                elseif tick == 4 then
+                    camera:set_enabled(false)
+                elseif tick == 5 then
+                    camera:set_enabled(true)
+                    h.set_active_camera(camera, { blend = 10 })
+                    error("discard this switch")
+                end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let active = |runtime: &crate::Runtime| {
+        runtime
+            .draw_frame()
+            .active_camera()
+            .unwrap()
+            .component_id
+            .clone()
+    };
+    assert_eq!(active(&runtime), "follow-lens");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(active(&runtime), "goal-lens");
+    let frame = runtime.draw_frame();
+    let blend = frame.camera_blend().unwrap();
+    let start = blend.started;
+    let quarter = frame
+        .blended_camera(start + Duration::from_millis(2500))
+        .unwrap();
+    let half = frame
+        .blended_camera(start + Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(quarter.eye[0], 2.5625);
+    assert_eq!(half.eye[0], 6.0);
+    assert!(half.forward[2].abs() < 1e-5);
+    assert!((half.forward[0].abs() - 1.0).abs() < 1e-5);
+    assert_eq!(
+        half.projection,
+        rot_scene::component_scene::TransformProjection::Perspective {
+            vertical_fov_degrees: 60.0
+        }
+    );
+    assert!(frame
+        .blended_camera(start + Duration::from_secs(10))
+        .is_none());
+
+    engine.step(&mut runtime).unwrap();
+    let blend = runtime.draw_frame().camera_blend().unwrap();
+    assert_eq!(blend.started, start);
+    assert_eq!(blend.from.eye[0], 2.0);
+    assert_eq!(blend.to.eye[0], 12.0);
+    assert_eq!(blend.sample(start + Duration::from_secs(5)).eye[0], 7.0);
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.draw_frame().camera_blend().is_none());
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(active(&runtime), "follow-lens");
+    assert_eq!(
+        engine.step(&mut runtime).unwrap_err().code,
+        DiagnosticCode::Runtime
+    );
+    assert_eq!(active(&runtime), "follow-lens");
+    assert!(runtime.draw_frame().camera_blend().is_none());
+    assert_eq!(runtime.tick(), 4);
+    let mut reset = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(active(&reset), "follow-lens");
+    let reload = |engine: &mut Engine, runtime: &mut crate::Runtime, body: &str| {
+        let mut file = scene.script_files["director"].clone();
+        file.text = format!("return {{ on_start = function(_, _, h) {body} end }}");
+        engine.reload_component_file(runtime, "director", file)
+    };
+    assert!(reload(
+        &mut engine,
+        &mut reset,
+        r#"
+        local goal = h.find('goal'):component('Camera')
+        goal:set_priority(7)
+        h.set_active_camera(goal, {blend = 10})
+    "#
+    )
+    .unwrap());
+    assert_eq!(active(&reset), "goal-lens");
+    assert_eq!(reset.draw_frame().active_camera().unwrap().priority, 7);
+    let first_blend = reset.draw_frame().camera_blend().unwrap().clone();
+    assert!(reload(
+        &mut engine,
+        &mut reset,
+        r#"
+        h.set_active_camera(h.find('follow'):component('Camera'), {blend = 10})
+    "#
+    )
+    .unwrap());
+    assert_eq!(active(&reset), "follow-lens");
+    let second_blend = reset.draw_frame().camera_blend().unwrap();
+    assert_eq!(second_blend.from, first_blend.sample(second_blend.started));
+    assert!(second_blend.source_id.is_none());
 }

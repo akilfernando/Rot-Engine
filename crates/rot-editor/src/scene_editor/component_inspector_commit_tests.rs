@@ -207,9 +207,20 @@ fn camera_fov_enter_saves_one_edit() {
         "65",
         |kind| {
             kind == &Component::Camera {
+                priority: 0,
                 view: rot_scene::component_scene::CameraView::transform_perspective(65.0),
             }
         },
+    );
+}
+
+#[test]
+fn camera_priority_enter_saves_one_signed_edit() {
+    numeric(
+        AddComponent::Camera.instance("camera".into()).kind,
+        Text::CameraPriority,
+        "-23",
+        |kind| matches!(kind, Component::Camera { priority: -23, .. }),
     );
 }
 

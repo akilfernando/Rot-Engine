@@ -1,4 +1,5 @@
 //! Immutable runtime scene data shared by simulation and viewport consumers.
+mod camera;
 use crate::component_scene::{
     CameraView, Component, ComponentScene, Geometry, ObjectHierarchy, TransformCameraPose,
     TransformLens, TransformProjection,
@@ -7,9 +8,12 @@ use crate::{
     Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
     SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
 };
+use camera::{orbit_pose, ActiveSelection};
+pub use camera::{ActiveCamera, CameraBlend};
 use glam::{DMat4, DQuat, EulerRot, Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::time::Instant;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightRuntimeOverride {
@@ -29,8 +33,7 @@ pub struct RuntimeVisualOverrides {
     pub lights: BTreeMap<String, LightRuntimeOverride>,
     pub meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub object_enabled: BTreeMap<usize, bool>,
-    pub camera_fov: Option<f32>,
-    pub camera_enabled: Option<bool>,
+    pub camera_fovs: BTreeMap<String, f32>,
 }
 
 impl RuntimeVisualOverrides {
@@ -38,8 +41,7 @@ impl RuntimeVisualOverrides {
         self.lights.is_empty()
             && self.meshes.is_empty()
             && self.object_enabled.is_empty()
-            && self.camera_fov.is_none()
-            && self.camera_enabled.is_none()
+            && self.camera_fovs.is_empty()
     }
 }
 
@@ -49,6 +51,8 @@ pub struct SceneDrawFrame {
     hierarchy: Option<Arc<HierarchyDraw>>,
     transform_camera: Option<TransformCameraPose>,
     component_backed: bool,
+    active_camera: ActiveSelection,
+    camera_blend: Option<Arc<CameraBlend>>,
 }
 
 impl SceneDrawFrame {
@@ -62,6 +66,8 @@ impl SceneDrawFrame {
             hierarchy,
             transform_camera: None,
             component_backed: false,
+            active_camera: None,
+            camera_blend: None,
         }
     }
 
@@ -76,6 +82,8 @@ impl SceneDrawFrame {
             hierarchy: Some(hierarchy),
             transform_camera,
             component_backed: true,
+            active_camera: None,
+            camera_blend: None,
         }
     }
 
@@ -102,6 +110,35 @@ impl SceneDrawFrame {
 
     pub fn transform_camera(&self) -> Option<TransformCameraPose> {
         self.transform_camera
+    }
+
+    pub fn active_camera(&self) -> Option<&ActiveCamera> {
+        self.active_camera.as_deref()
+    }
+
+    pub fn camera_pose(&self) -> Option<TransformCameraPose> {
+        self.transform_camera
+            .or_else(|| self.hierarchy.as_ref()?.player_view().map(orbit_pose))
+    }
+
+    pub fn camera_blend(&self) -> Option<&CameraBlend> {
+        self.camera_blend.as_deref()
+    }
+
+    pub fn set_camera_blend(&mut self, blend: Option<CameraBlend>) {
+        self.camera_blend = blend.map(Arc::new);
+    }
+
+    /// Return a render-only pose while a transition is in progress.
+    pub fn blended_camera(&self, now: Instant) -> Option<TransformCameraPose> {
+        self.camera_blend()
+            .filter(|blend| blend.in_progress(now))
+            .map(|blend| blend.sample(now))
+    }
+
+    fn with_active_camera(mut self, camera: ActiveSelection) -> Self {
+        self.active_camera = camera;
+        self
     }
 
     /// Replace visible component light properties while retaining resolved geometry, matrices, and camera.
@@ -172,7 +209,10 @@ impl SceneDrawFrame {
                 ..(**hierarchy).clone()
             }));
         }
-        if let Some(fov) = overrides.camera_fov {
+        if let Some(&fov) = self
+            .active_camera()
+            .and_then(|camera| overrides.camera_fovs.get(&camera.component_id))
+        {
             if !fov.is_finite() || !(10.0..=120.0).contains(&fov) {
                 return Err(SceneError::Invalid(
                     "Camera FOV must be finite and between 10 and 120 degrees.".into(),
@@ -242,6 +282,8 @@ impl SceneDrawFrame {
     pub fn scene_mut(&mut self) -> &mut Scene {
         self.hierarchy = None;
         self.transform_camera = None;
+        self.active_camera = None;
+        self.camera_blend = None;
         Arc::make_mut(&mut self.scene)
     }
 }
@@ -396,7 +438,6 @@ pub fn draw_matrix(transform: &Transform) -> Mat4 {
 
 #[derive(Clone, Debug)]
 enum RuntimeCamera {
-    None,
     Transform {
         owner_index: usize,
         lens: TransformLens,
@@ -430,7 +471,8 @@ pub struct ComponentDrawPlan {
     draw_skins: Vec<Option<usize>>,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
-    camera: RuntimeCamera,
+    cameras: BTreeMap<String, RuntimeCamera>,
+    active_camera: ActiveSelection,
     light_budget_exceeded: bool,
 }
 
@@ -449,23 +491,7 @@ impl ComponentDrawPlan {
         base.sky = scene.sky;
         base.fog = scene.fog;
         base.post_process = scene.post_process;
-        let camera = match scene.effective_camera(hierarchy) {
-            Some((owner_index, CameraView::Transform(lens))) => RuntimeCamera::Transform {
-                owner_index,
-                lens: lens.clone(),
-            },
-            Some((_, CameraView::Orbit(view))) => {
-                base.player_view = Some(view.clone());
-                let follow_index = view
-                    .followed_target()
-                    .and_then(|id| indices.get(id).copied());
-                RuntimeCamera::Orbit {
-                    view: view.clone(),
-                    follow_index,
-                }
-            }
-            None => RuntimeCamera::None,
-        };
+        let mut cameras = BTreeMap::new();
         let mut draw_owners = Vec::new();
         let mut draw_component_ids = Vec::new();
         let mut draw_skins = Vec::new();
@@ -477,6 +503,23 @@ impl ComponentDrawPlan {
         let mut light_budget_exceeded = false;
         let mut authored_lighting = scene.ambient.is_some();
         for (index, object) in scene.objects.iter().enumerate() {
+            for component in &object.components {
+                if let Component::Camera { view, .. } = &component.kind {
+                    let camera = match view {
+                        CameraView::Transform(lens) => RuntimeCamera::Transform {
+                            owner_index: index,
+                            lens: lens.clone(),
+                        },
+                        CameraView::Orbit(view) => RuntimeCamera::Orbit {
+                            view: view.clone(),
+                            follow_index: view
+                                .followed_target()
+                                .and_then(|id| indices.get(id).copied()),
+                        },
+                    };
+                    cameras.insert(component.id.clone(), camera);
+                }
+            }
             authored_lighting |= object
                 .components
                 .iter()
@@ -591,6 +634,15 @@ impl ComponentDrawPlan {
                 lights,
             };
         }
+        let active_camera = (!cameras.is_empty())
+            .then(|| scene.camera_selection(hierarchy))
+            .flatten()
+            .map(|camera| {
+                if let CameraView::Orbit(view) = camera.view {
+                    base.player_view = Some(view.clone());
+                }
+                Arc::new(ActiveCamera::from_selection(scene, camera))
+            });
         base.lighting.validate_clustered()?;
         Ok(Self {
             base_scene: Arc::new(base),
@@ -599,7 +651,8 @@ impl ComponentDrawPlan {
             draw_skins,
             skin_bindings,
             light_owners,
-            camera,
+            cameras,
+            active_camera,
             light_budget_exceeded,
         })
     }
@@ -609,7 +662,55 @@ impl ComponentDrawPlan {
     }
 
     pub fn has_transform_camera(&self) -> bool {
-        matches!(self.camera, RuntimeCamera::Transform { .. })
+        self.active_camera.as_ref().is_some_and(|camera| {
+            matches!(
+                self.cameras.get(&camera.component_id),
+                Some(RuntimeCamera::Transform { .. })
+            )
+        })
+    }
+
+    fn resolve_camera(
+        &self,
+        id: &str,
+        world: &[DMat4],
+        rotations: &[DQuat],
+        fov: Option<f32>,
+    ) -> Result<(Option<ResolvedPlayerView>, Option<TransformCameraPose>), SceneError> {
+        match self.cameras.get(id) {
+            None => Ok((None, None)),
+            Some(RuntimeCamera::Transform { owner_index, lens }) => {
+                let mut pose = lens.resolve_pose(world[*owner_index], rotations[*owner_index])?;
+                if let Some(fov) = fov {
+                    if !matches!(lens, TransformLens::Perspective(_))
+                        || !fov.is_finite()
+                        || !(10.0..=120.0).contains(&fov)
+                    {
+                        return Err(SceneError::Invalid("Camera FOV requires a perspective Camera and a value from 10 to 120 degrees.".into()));
+                    }
+                    pose.projection = TransformProjection::Perspective {
+                        vertical_fov_degrees: fov,
+                    };
+                }
+                Ok((None, Some(pose)))
+            }
+            Some(RuntimeCamera::Orbit { view, follow_index }) => {
+                let pos = follow_index.map(|i| world[i].w_axis.truncate().to_array());
+                Ok((Some(view.resolve_world_anchor(pos)?), None))
+            }
+        }
+    }
+
+    pub fn camera_pose(
+        &self,
+        id: &str,
+        world: &[DMat4],
+        rotations: &[DQuat],
+        overrides: &RuntimeVisualOverrides,
+    ) -> Result<Option<TransformCameraPose>, SceneError> {
+        let (orbit, pose) =
+            self.resolve_camera(id, world, rotations, overrides.camera_fovs.get(id).copied())?;
+        Ok(pose.or_else(|| orbit.map(orbit_pose)))
     }
 
     pub fn base_scene(&self) -> &Arc<Scene> {
@@ -801,54 +902,14 @@ impl ComponentDrawPlan {
             lighting.validate_clustered()?;
         }
 
-        let (player_view, transform_camera) = match &self.camera {
-            RuntimeCamera::None => (None, None),
-            RuntimeCamera::Transform { owner_index, lens } => {
-                let cam_enabled =
-                    overrides.camera_enabled.unwrap_or(true) && effective[*owner_index];
-                if !cam_enabled {
-                    (None, None)
-                } else if let Some(fov) = overrides.camera_fov {
-                    if !fov.is_finite() || !(10.0..=120.0).contains(&fov) {
-                        return Err(SceneError::Invalid(
-                            "Camera FOV must be finite and between 10 and 120 degrees.".into(),
-                        ));
-                    }
-                    let mut adjusted = lens.clone();
-                    match &mut adjusted {
-                        TransformLens::Perspective(perspective) => {
-                            perspective.vertical_fov_degrees = fov;
-                        }
-                        TransformLens::Orthographic(_) => {
-                            return Err(SceneError::Invalid(
-                                "set_fov requires a perspective Camera component".into(),
-                            ));
-                        }
-                    }
-                    (
-                        None,
-                        Some(adjusted.resolve_pose(world[*owner_index], rotations[*owner_index])?),
-                    )
-                } else {
-                    (
-                        None,
-                        Some(lens.resolve_pose(world[*owner_index], rotations[*owner_index])?),
-                    )
-                }
-            }
-            RuntimeCamera::Orbit { view, follow_index } => {
-                if overrides.camera_fov.is_some() {
-                    return Err(SceneError::Invalid(
-                        "set_fov requires a Transform Perspective Camera component".into(),
-                    ));
-                }
-                if overrides.camera_enabled == Some(false) {
-                    (None, None)
-                } else {
-                    let pos = follow_index.map(|i| world[i].w_axis.truncate().to_array());
-                    (Some(view.resolve_world_anchor(pos)?), None)
-                }
-            }
+        let (player_view, transform_camera) = match &self.active_camera {
+            Some(camera) => self.resolve_camera(
+                &camera.component_id,
+                world,
+                rotations,
+                overrides.camera_fovs.get(&camera.component_id).copied(),
+            )?,
+            None => (None, None),
         };
 
         Ok(SceneDrawFrame::component_frame(
@@ -861,7 +922,8 @@ impl ComponentDrawPlan {
                 player_view,
             )),
             transform_camera,
-        ))
+        )
+        .with_active_camera(self.active_camera.clone()))
     }
 
     /// Apply runtime intensity overrides when rebuilding from component poses.
@@ -916,16 +978,9 @@ impl ComponentDrawPlan {
             }
             lighting.validate_clustered()?;
         }
-        let (player_view, transform_camera) = match &self.camera {
-            RuntimeCamera::None => (None, None),
-            RuntimeCamera::Transform { owner_index, lens } => (
-                None,
-                Some(lens.resolve_pose(world[*owner_index], rotations[*owner_index])?),
-            ),
-            RuntimeCamera::Orbit { view, follow_index } => {
-                let pos = follow_index.map(|i| world[i].w_axis.truncate().to_array());
-                (Some(view.resolve_world_anchor(pos)?), None)
-            }
+        let (player_view, transform_camera) = match &self.active_camera {
+            Some(camera) => self.resolve_camera(&camera.component_id, world, rotations, None)?,
+            None => (None, None),
         };
         Ok(SceneDrawFrame::component_frame(
             Arc::clone(&self.base_scene),
@@ -937,7 +992,8 @@ impl ComponentDrawPlan {
                 player_view,
             )),
             transform_camera,
-        ))
+        )
+        .with_active_camera(self.active_camera.clone()))
     }
 }
 

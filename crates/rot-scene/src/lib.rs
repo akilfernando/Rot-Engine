@@ -25,8 +25,8 @@ mod imported;
 pub use imported::ImportedPlacement;
 mod draw_frame;
 pub use draw_frame::{
-    draw_matrix, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshRuntimeOverride,
-    RuntimeVisualOverrides, SceneDrawFrame,
+    draw_matrix, ActiveCamera, CameraBlend, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride,
+    MeshRuntimeOverride, RuntimeVisualOverrides, SceneDrawFrame,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};

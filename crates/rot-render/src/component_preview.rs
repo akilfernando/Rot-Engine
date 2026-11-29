@@ -40,6 +40,7 @@ pub struct ComponentPreview {
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    active_camera: Option<rot_scene::ActiveCamera>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
 
@@ -54,6 +55,10 @@ impl ComponentPreview {
 
     pub fn transform_camera(&self) -> Option<rot_scene::component_scene::TransformCameraPose> {
         self.transform_camera
+    }
+
+    pub fn active_camera(&self) -> Option<&rot_scene::ActiveCamera> {
+        self.active_camera.as_ref()
     }
 
     pub fn static_hud(&self) -> Option<(&rot_scene::hud::Hud, &rot_scene::hud::ResolvedHud)> {
@@ -477,7 +482,8 @@ pub fn project_editor_with_world(
     scene.sky = component_scene.sky;
     scene.fog = component_scene.fog;
     scene.post_process = component_scene.post_process;
-    let transform_camera = match component_scene.effective_camera(&hierarchy) {
+    let selection = component_scene.camera_selection(&hierarchy);
+    let transform_camera = match selection.map(|camera| (camera.owner, camera.view)) {
         Some((index, CameraView::Transform(lens))) => {
             Some(component_scene.transform_camera_pose(index, &hierarchy, &world, lens)?)
         }
@@ -647,6 +653,8 @@ pub fn project_editor_with_world(
             unpickable,
             light_budget_exceeded,
             transform_camera,
+            active_camera: selection
+                .map(|camera| rot_scene::ActiveCamera::from_selection(component_scene, camera)),
         },
         world,
     ))
@@ -733,11 +741,11 @@ mod tests {
                 id: "lens".into(),
                 enabled: true,
                 kind: Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(45.),
                 },
             }],
         });
-        authored.gameplay_camera = Some("lens".into());
         let observed = project(&authored).unwrap().transform_camera().unwrap();
         assert!(Vec3::from(observed.eye).abs_diff_eq(Vec3::new(15., 10., 3.), 1e-5));
         assert!(Vec3::from(observed.forward).abs_diff_eq(-Vec3::Y, 1e-6));
@@ -758,6 +766,7 @@ mod tests {
             * glam::DMat3::from_rotation_x(f64::from(0.2_f32));
         assert!(Vec3::from(observed.forward).abs_diff_eq((-reference.z_axis).as_vec3(), 1e-6));
         assert!(Vec3::from(observed.up).abs_diff_eq(reference.y_axis.as_vec3(), 1e-6));
+        authored.gameplay_camera = Some("lens".into());
         authored.objects[0].enabled = false;
         assert!(!project(&authored).unwrap().has_player_camera());
         assert_eq!(authored.gameplay_camera.as_deref(), Some("lens"));

@@ -108,7 +108,6 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
         if let Some(&enabled) = overrides.object_enabled.get(&index) {
             object.enabled = enabled;
         }
-        let gameplay_cam = scene.gameplay_camera.as_deref();
         for component in &mut object.components {
             match &mut component.kind {
                 Component::Light {
@@ -136,14 +135,12 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                     }
                 }
-                Component::Camera { view } if gameplay_cam == Some(component.id.as_str()) => {
-                    if let Some(fov) = overrides.camera_fov {
-                        if let CameraView::Transform(TransformLens::Perspective(lens)) = view {
-                            lens.vertical_fov_degrees = fov;
-                        }
-                    }
-                    if let Some(e) = overrides.camera_enabled {
-                        component.enabled = e;
+                Component::Camera {
+                    view: CameraView::Transform(TransformLens::Perspective(lens)),
+                    ..
+                } => {
+                    if let Some(&fov) = overrides.camera_fovs.get(&component.id) {
+                        lens.vertical_fov_degrees = fov;
                     }
                 }
                 _ => {}
@@ -352,7 +349,8 @@ pub(super) fn show(
                                     },
                                 );
                             }
-                            Component::Camera { view } => {
+                            Component::Camera { view, priority } => {
+                                component_inspector::camera_priority_field(ui, priority);
                                 if matches!(view, CameraView::Transform(_)) {
                                     component_inspector::transform_camera_fields(ui, view);
                                 }

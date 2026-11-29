@@ -29,7 +29,8 @@ pub(super) fn list() -> [Value; 2] {
                 "half_extents":{"type":"array","items":{"type":"number","minimum":0.001,"maximum":1000},"minItems":3,"maxItems":3}}},
             "friction":{"type":"number","minimum":0,"maximum":1,"default":rot_scene::DEFAULT_COLLIDER_FRICTION},
             "bounciness":{"type":"number","minimum":0,"maximum":1,"default":0},
-            "view":{"type":"object","description":"Camera view: orbit, {type:transform_perspective,vertical_fov_degrees:45}, or {type:transform_orthographic,vertical_size:8,clip:{near:0.1,far:1000}}. Optional aspect_ratio."},"binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},"source_kind":{"enum":["asset"]},
+            "view":{"type":"object","description":"Camera view: orbit, {type:transform_perspective,vertical_fov_degrees:45}, or {type:transform_orthographic,vertical_size:8,clip:{near:0.1,far:1000}}. Optional aspect_ratio."},
+            "priority":{"type":"integer","minimum":i32::MIN,"maximum":i32::MAX,"default":0,"description":"Camera priority. The enabled camera with the highest priority supplies Game."},"binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},"source_kind":{"enum":["asset"]},
             "color":{"type":"array","items":{"type":"number"}},"intensity":{"type":"number"},
             "kind":{"type":["object","string"]}
         }
