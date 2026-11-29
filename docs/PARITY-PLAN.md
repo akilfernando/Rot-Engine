@@ -284,7 +284,7 @@ engines.
 | AI screenshot | 250 ms | 58 ms median (`P-01`) |
 | MCP tool list | 15 KB | 14,559 bytes (`R-03`) |
 | Editor memory, empty project | 300 MB | 284 MB at the hub, 293 MB with a small scene (`P-01`) |
-| Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.47–1.50 ms p95 (`U-04`, 2026-11-29) |
+| Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
 | Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
 | Scene view, 50,000 instanced objects | 60 fps | Offscreen 4.94 ms p50, 5.65 ms p95 (`L-06`) |
@@ -294,7 +294,7 @@ engines.
 | Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
 | 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Median p50/p95: logic 1.532/1.603 ms, transform writes 1.738/1.850 ms. Transform p50 range 1.722–1.798 ms (2026-11-29, `R-04`) |
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
-| 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.459–2.523 ms p50, 3.756–3.888 ms p95, five pinned runs. Settling p95 reached 4.091 ms (`P4-11`) |
+| 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |
 | 500 game UI elements | 0.5 ms CPU | Not built (`P4-09a`) |
 

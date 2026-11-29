@@ -47,7 +47,8 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- `python3 scripts/check.py --full`: passed. 732 tests, 22 ignored.
+- The full gate passed 760 Rust tests and 27 Python runner tests. The
+  default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
   viewport in its dock tab.
@@ -61,13 +62,15 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.53 ms p50, transform writes 1.74 ms p50
-  and 1.85 ms p95, and 1,000 rigid bodies 0.71 ms p50 for the full step.
+  limits: 10,000 logic scripts 1.56 ms p50 and transform writes 1.77 ms
+  p50 and 1.89 ms p95. The full 1,000-rigid-body step took 0.70 ms p50.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
-  Scrubbing a field across that selection took 1.47–1.50 ms p95.
-- The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.52 ms
-  p50 and 3.76–3.89 ms p95 per full step at steady state over five pinned
-  runs. The settling period reached 4.09 ms p95.
+  Scrubbing a field across that selection took 1.46–1.49 ms p95.
+- The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
+  p50 and 3.70–3.85 ms p95 per full step at steady state over five pinned
+  runs. The settling period reached 4.20 ms p95.
+- In the native Inspector, Enter committed Capsule friction in one revision.
+  An AI client saw that value, and shared Undo restored the previous value.
 - The editor shell in both themes at 1280×800, 1920×1080 and 960×1080.
   App-scoped Tab input reached the menus, toolbar, panels and status bar.
 
