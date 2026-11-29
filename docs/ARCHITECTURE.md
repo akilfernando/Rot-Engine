@@ -30,6 +30,10 @@ The editor's Play and the shipped player run the same runtime.
   and live edits and receives draw frames.
 - **Shipped game:** `rot-player/src/player.rs` reads `app.json` and the scene
   from the build folder and drives the same `Engine`.
+- **Script prefab references:** `script_prefab_assets.rs` resolves stable
+  prefab IDs and their dependencies for Play, Play Checks and Build.
+  `component_topology.rs` materializes each instance and
+  `component_population.rs` stages its runtime scripts and animation.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which
   calls `step_component_with_input` (`component_runtime.rs`). The tick is
   fixed, 1/60 s by default. In order: input snapshot, physics events from the

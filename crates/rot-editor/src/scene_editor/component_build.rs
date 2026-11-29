@@ -2360,6 +2360,10 @@ f 1 2 3
                         "target".into(),
                         PropertyValue::ObjectRef(Some("target".into())),
                     ),
+                    (
+                        "retired".into(),
+                        PropertyValue::PrefabRef(Some("removed-prefab".into())),
+                    ),
                 ]),
             )],
         ));

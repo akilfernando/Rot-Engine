@@ -187,6 +187,7 @@ editor_text! {
     ScriptEditCue => "Edit Sound Cue",
     ScriptSearchReferences => "Search",
     ScriptPickReference => "Choose {name}",
+    ScriptRevealReference => "Reveal {name}",
     ObjectTags => "Tags",
     ObjectAddTag => "Add Tag",
     ObjectRemoveTag => "Remove tag {tag}",

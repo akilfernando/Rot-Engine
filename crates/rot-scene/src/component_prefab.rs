@@ -1403,6 +1403,102 @@ mod tests {
     }
 
     #[test]
+    fn linked_script_reference_and_tags_survive_source_refresh_and_reopen() {
+        use super::super::{ComponentInstance, ScriptMovement, ScriptSourceKind};
+        use crate::BehaviorBinding;
+
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.objects[0].tags.push("source-tag".into());
+        scene.objects[0].components.push(ComponentInstance {
+            id: "script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("left".into()),
+                    source_id: "targeting".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        let source = PrefabSource::from_selection(&scene, "left").unwrap();
+        let mut session = ComponentSession::new(scene).unwrap();
+        session
+            .place_prefab(
+                0,
+                "shared".into(),
+                source.content_hash().unwrap(),
+                &source,
+                "instance",
+                Transform::default(),
+                None,
+            )
+            .unwrap();
+        let find = |scene: &ComponentScene| {
+            scene
+                .objects
+                .iter()
+                .find(|object| object.id == "instance")
+                .unwrap()
+                .clone()
+        };
+        let before = session.scene().clone();
+        let mut edited = find(&before);
+        edited.tags = vec!["instance-tag".into()];
+        let Component::Script { binding, .. } = &mut edited.components[1].kind else {
+            panic!("a Script at index 1")
+        };
+        binding.properties.insert(
+            "target".into(),
+            PropertyValue::ObjectRef(Some("right".into())),
+        );
+        session.put_object(1, edited.clone()).unwrap();
+        session.undo(2).unwrap();
+        assert_eq!(session.scene(), &before);
+        session.redo(3).unwrap();
+        assert_eq!(find(session.scene()), edited);
+
+        let mut changed = source.scene().clone();
+        changed.objects[0].tags.push("new-source-tag".into());
+        let Component::Script { binding, .. } = &mut changed.objects[0].components[1].kind else {
+            unreachable!()
+        };
+        binding
+            .properties
+            .insert("label".into(), PropertyValue::Text("new source".into()));
+        let changed = PrefabSource::from_document(changed).unwrap();
+        session
+            .refresh_prefab(4, "shared", &changed.content_hash().unwrap(), &changed)
+            .unwrap();
+        let refreshed = find(session.scene());
+        assert_eq!(refreshed.tags, edited.tags);
+        let Component::Script { binding, .. } = &refreshed.components[1].kind else {
+            unreachable!()
+        };
+        assert_eq!(
+            binding.properties["target"],
+            PropertyValue::ObjectRef(Some("right".into()))
+        );
+        assert_eq!(
+            binding.properties["label"],
+            PropertyValue::Text("new source".into())
+        );
+        assert!(!changed.scene().objects[0].components.iter().any(|component| {
+            matches!(&component.kind, Component::Script { binding, .. } if binding.properties.contains_key("target"))
+        }));
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("level.scene.json");
+        session.save(&path).unwrap();
+        let reopened = ComponentSession::open(&path).unwrap();
+        assert_eq!(find(reopened.scene()), refreshed);
+    }
+
+    #[test]
     fn external_reload_keeps_override_but_cannot_undo_into_old_source_or_alias_resources() {
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects[1].parent = Some("left".into());

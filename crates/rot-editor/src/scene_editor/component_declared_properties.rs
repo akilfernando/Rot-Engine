@@ -79,16 +79,16 @@ impl ComponentWorkspace {
                 }
             }
             Reveal::Object(id) => {
-                if let Some(index) = self
+                if self
                     .session
                     .scene()
                     .objects
                     .iter()
-                    .position(|object| object.id == id)
+                    .any(|object| object.id == id)
                 {
+                    self.hierarchy_search = Default::default();
+                    self.hierarchy_search_reveal = Some(id.clone());
                     self.select(Some(id));
-                    self.reveal_hierarchy_ancestors(index);
-                    self.hierarchy_focus = Some((index, true));
                 }
             }
         }
@@ -448,6 +448,14 @@ fn reference_field(
                 .min_size(egui::vec2(width, picker_width)),
         )
         .labelled_by(label);
+    if let Some(display) = display {
+        let reveal = Text::ScriptRevealReference
+            .plain()
+            .replace("{name}", leaf(kind, display));
+        target.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, target.enabled(), &reveal)
+        });
+    }
     let target = if let Some(display) = display {
         target.on_hover_text(display)
     } else {

@@ -487,6 +487,9 @@ impl ComponentWorkspace {
         if std::mem::take(&mut self.asset_browser.open) {
             self.show_pane(Pane::Assets, false);
         }
+        if self.hierarchy_search_reveal.is_some() {
+            self.show_pane(Pane::Hierarchy, false);
+        }
         let mut tree = self.dock.take().unwrap_or_else(default_tree);
         for tile in std::mem::take(&mut self.closing_tabs) {
             tree.set_visible(tile, false);

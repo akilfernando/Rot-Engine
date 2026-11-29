@@ -404,7 +404,7 @@ pub(super) fn sample_initial_animations(
     animations: &[ResolvedComponentAnimation],
     states: &[RuntimeAnimatorState],
     authored: &[Transform],
-    local: &mut Vec<Transform>,
+    local: &mut [Transform],
 ) -> Result<(), Diagnostic> {
     let mut scratch = BlendedPoseScratch::default();
     for (animation, state) in animations.iter().zip(states) {
