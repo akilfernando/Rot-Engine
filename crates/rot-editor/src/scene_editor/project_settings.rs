@@ -79,6 +79,12 @@ pub(super) fn settings_window(
                 });
                 ui.separator();
                 ui.vertical(|ui| {
+                    if *page == ProjectPage::InputActions {
+                        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                            foreground_color: true,
+                            ..egui::style::ScrollStyle::solid()
+                        };
+                    }
                     egui::ScrollArea::vertical()
                         .id_salt("project-settings-page")
                         .max_height(body)

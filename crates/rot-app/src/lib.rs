@@ -5,6 +5,8 @@ pub mod creation;
 pub use rot_render::{
     player_view_projection, transform_camera_output_projection, transform_camera_projection,
 };
+mod gamepad;
+pub use gamepad::Gamepads;
 mod native_actions;
 pub use native_actions::{
     action_source_hint, captured_modifier, conflicting_modifiers, escape_pressed, mouse_button,
@@ -292,6 +294,10 @@ pub trait Application: 'static {
     fn content(&self) -> &Content;
     fn tick(&mut self, step: Step) -> Result<(), String>;
     fn reset(&mut self) -> Result<(), String>;
+    /// Called by the native host after it has reported attached input devices.
+    fn initialize_native(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// A scene switch starts a new simulation. Drop old catch-up debt so the
     /// first presented scene is its initial committed frame.
     fn take_scene_switch(&mut self) -> bool {
@@ -374,7 +380,8 @@ pub trait Application: 'static {
             .iter()
             .filter_map(|(input, pressed)| match input {
                 rot_scene::input::PhysicalInput::Key(key) => Some((*key, *pressed)),
-                rot_scene::input::PhysicalInput::Mouse(_) => None,
+                rot_scene::input::PhysicalInput::Mouse(_)
+                | rot_scene::input::PhysicalInput::Gamepad(_) => None,
             })
             .collect::<Vec<_>>();
         self.action_input(true, &keys)
@@ -385,6 +392,11 @@ pub trait Application: 'static {
     ) -> Result<(), String> {
         self.action_physical_input(&frame.transitions)
     }
+    fn gamepad_connection_changed(&mut self, _connected: bool) {}
+    fn binding_capture_active(&self) -> bool {
+        false
+    }
+
     /// When present the game uses pointer input, even with an empty action map.
     fn game_cursor_settings(&self) -> Option<rot_scene::input::CursorSettings> {
         None

@@ -13,11 +13,15 @@ camera. The **Game** overlay lets you choose an aspect ratio or enable
 
 | Input | Action |
 | --- | --- |
-| **W A S D** or **arrow keys** | Move relative to the camera |
+| **W A S D**, **arrow keys**, or **left stick** | Move relative to the camera |
 | **Either Shift** | Run |
-| **Mouse movement** | Orbit the camera |
+| **Mouse movement** or **right stick** | Orbit the camera |
 | **Scroll wheel** | Zoom |
-| **Space** | Jump |
+| **Space** or the **lower face button** | Jump |
+| **F4** | Change the first Jump control for this Play session |
+
+After **F4**, press another key or gamepad button. The Console reports the
+new binding. **Esc** cancels a pending capture and releases Game input.
 
 The editor Console reports your score and logs when you reach the flag.
 In a standalone game these messages go to the terminal. Choose **File →
@@ -39,8 +43,8 @@ See the [getting started guide](../../docs/guide/getting-started.md).
   The Kill Plane's `game.lua` keeps score and requests a respawn. The
   Summit Flag sensor reports the finish.
 
-The sample covers one level. An on-screen score, menus, enemies, music,
-gamepad controls and additional levels are still missing.
+The sample covers one level. An on-screen score, menus, enemies, music, and
+additional levels are still missing.
 
 ## Asset credits
 

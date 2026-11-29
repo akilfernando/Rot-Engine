@@ -932,6 +932,7 @@ mod tests {
                 kind: ActionKind::Button {
                     keys: vec![InputKey::A],
                     mouse_buttons: vec![rot_scene::input::MouseButton::Left],
+                    gamepad_buttons: vec![],
                 },
             },
         );
@@ -1043,6 +1044,7 @@ mod tests {
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::A],
                         mouse_buttons: vec![],
+                        gamepad_buttons: vec![],
                     },
                 }),
             )

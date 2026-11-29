@@ -1835,6 +1835,7 @@ mod tests {
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Space],
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             },
         );

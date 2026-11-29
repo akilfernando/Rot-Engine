@@ -2,7 +2,9 @@
 use super::*;
 use crate::behavior_worker::{InputLease, InputMeta, InputOrigin};
 use crate::strings::Text;
-use rot_scene::input::{ActionKind, ActionValue, CursorSettings, NativeInputFrame};
+use rot_scene::input::{
+    ActionKind, ActionValue, CursorSettings, GamepadFrame, InputSettings, NativeInputFrame,
+};
 
 fn focus_lost(focused: bool, events: &[egui::Event]) -> bool {
     !focused
@@ -22,7 +24,10 @@ pub(super) struct InputControl {
     last_frame: Option<u64>,
     last_escape_frame: Option<u64>,
     raw_escape: bool,
-    pending_mouse: Option<NativeInputFrame>,
+    pending_motion: Option<NativeInputFrame>,
+    gamepad: Option<GamepadFrame>,
+    pub(super) gamepad_connected: bool,
+    settings: InputSettings,
     release_pointer_gesture: bool,
     help_open: bool,
     help_focus: bool,
@@ -59,6 +64,26 @@ impl RuntimeUi {
         self.input_control.native.attach_window(frame, ctx);
     }
 
+    pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
+        self.input_control.gamepad_connected = frame.connected;
+        if let Some(worker) = &self.worker {
+            worker.observe_gamepad(frame.connected);
+        }
+        self.input_control.gamepad =
+            (frame.device_changed || !frame.events.is_empty()).then_some(frame);
+    }
+
+    pub(crate) fn set_input_settings(&mut self, settings: InputSettings) {
+        self.input_control.settings = settings;
+        if let Some(worker) = &self.worker {
+            worker.set_input_settings(settings);
+        }
+    }
+
+    pub(crate) fn input_settings(&self) -> InputSettings {
+        self.input_control.settings
+    }
+
     pub(crate) fn input_cursor_locked(&self) -> bool {
         self.input_control.native.locked()
     }
@@ -91,7 +116,7 @@ impl RuntimeUi {
     }
     fn revoke_input_control(&mut self) {
         self.input_control.native.clear();
-        self.input_control.pending_mouse = None;
+        self.input_control.pending_motion = None;
         if self.input_control.lease.take().is_some() || self.input_control.intent.take().is_some() {
             self.input_control.intent = None;
             if let Some(worker) = &self.worker {
@@ -124,12 +149,16 @@ impl RuntimeUi {
             || self.shutdown
             || ctx.input(|input| focus_lost(input.focused, &input.events))
             || self.debug_snapshot().is_some()
-            || ctx.input(|input| {
-                rot_app::conflicting_modifiers(
-                    self.frame.as_ref().map(|f| &f.authoring.actions),
-                    input,
-                )
-            })
+            || !self
+                .frame
+                .as_ref()
+                .is_some_and(|frame| frame.capture_active)
+                && ctx.input(|input| {
+                    rot_app::conflicting_modifiers(
+                        self.frame.as_ref().map(|f| f.action_map()),
+                        input,
+                    )
+                })
             || egui::Popup::is_any_open(ctx)
             || (self.input_control.activation_frame != Some(frame) && outside_pointer);
         if cancel {
@@ -492,6 +521,7 @@ impl RuntimeUi {
                     self.input_control.intent = None;
                     self.input_control.lease = Some(lease);
                     self.input_control.activation_frame = Some(frame);
+                    self.input_control.native.begin_control(ctx);
                     response.request_focus();
                 }
                 Ok(None) => return,
@@ -546,17 +576,30 @@ impl RuntimeUi {
         }
         self.input_control.last_frame = Some(frame);
         let previous_position = self.input_control.native.mouse_position();
-        let pending_mouse = self.input_control.pending_mouse.take();
+        let pending_motion = self.input_control.pending_motion.take();
         let mut events = self.input_control.native.frame(ctx, game_content);
-        let changed = pending_mouse.is_some()
+        events.gamepad = self.input_control.gamepad.take();
+        let changed = pending_motion.is_some()
             || previous_position != events.position
             || !events.transitions.is_empty()
             || events.motion != [0.0; 2]
-            || events.scroll != 0.0;
-        if let Some(pending) = pending_mouse {
+            || events.scroll != 0.0
+            || events.gamepad.is_some();
+        if let Some(pending) = pending_motion {
             events.motion[0] += pending.motion[0];
             events.motion[1] += pending.motion[1];
             events.scroll += pending.scroll;
+            if let Some(mut old) = pending.gamepad {
+                if let Some(new) = events.gamepad.as_mut() {
+                    if !new.device_changed {
+                        old.events.append(&mut new.events);
+                        new.events = old.events;
+                        new.device_changed = old.device_changed;
+                    }
+                } else {
+                    events.gamepad = Some(old);
+                }
+            }
         }
         if events.transitions.len() > 256 {
             self.release_input(ctx);
@@ -569,8 +612,8 @@ impl RuntimeUi {
         // A fresh metadata read detects debug/Reset revocation even in an eventless
         // UI frame. A failed event publication must never leave held state armed.
         let meta = match worker.current_input_meta(lease.key) {
-            Err(crate::behavior_worker::InputError::Busy) if events.transitions.is_empty() => {
-                self.input_control.pending_mouse = changed.then_some(events);
+            Err(crate::behavior_worker::InputError::Busy) if !events.has_transitions() => {
+                self.input_control.pending_motion = changed.then_some(events);
                 return;
             }
             result => result,
@@ -592,9 +635,9 @@ impl RuntimeUi {
                     }
                 }
                 if result == Err(crate::behavior_worker::InputError::Busy)
-                    && events.transitions.is_empty()
+                    && !events.has_transitions()
                 {
-                    self.input_control.pending_mouse = Some(events);
+                    self.input_control.pending_motion = Some(events);
                     return Ok(());
                 }
                 result.map_err(|error| format!("{error:?}"))?;
@@ -715,6 +758,7 @@ mod tests {
                         negative: vec![InputKey::A],
                         positive: vec![InputKey::D],
                         mouse: None,
+                        gamepad: None,
                         sensitivity: 1.0,
                     },
                 }),
@@ -831,6 +875,8 @@ mod tests {
                     scene: Arc::new(snapshot),
                     input: None,
                     cursor: Default::default(),
+                    capture_active: false,
+                    active_bindings: None,
                     script_logs: Arc::from([]),
                     query_observations: Some(Arc::from([
                         QueryObservation {
@@ -929,6 +975,7 @@ mod tests {
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],
                         mouse_buttons: vec![],
+                        gamepad_buttons: vec![],
                     },
                 }),
             )

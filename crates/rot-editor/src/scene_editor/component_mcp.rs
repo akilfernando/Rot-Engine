@@ -209,6 +209,9 @@ impl ComponentWorkspace {
                     "keys": "Use lowercase letters, 0–9, arrow_up, arrow_down, arrow_left, arrow_right, space, enter, navigation keys, f1–f12, left_shift, right_shift, left_ctrl, right_ctrl, left_alt, or right_alt. Escape and Tab are reserved. F11 toggles fullscreen in the Linux player.",
                     "mouse_buttons": ["left", "right", "middle"],
                     "mouse_axes": ["x", "y", "scroll"],
+                    "gamepad_buttons": rot_scene::input::GamepadButton::ALL,
+                    "gamepad_axes": rot_scene::input::GamepadAxis::ALL,
+                    "gamepad_dead_zone": self.runtime.input_settings().gamepad_dead_zone,
                     "file_lua_api": 2,
                 },
             }));

@@ -347,6 +347,8 @@ mod tests {
                 scene: Arc::new(scene),
                 input: None,
                 cursor: Default::default(),
+                capture_active: false,
+                active_bindings: None,
                 script_logs: Arc::from([]),
                 query_observations: Some(Arc::from([observation])),
             }),

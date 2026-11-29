@@ -554,6 +554,13 @@ Mouse buttons are `left`, `right` and `middle`. Mouse axes are `x`, `y` and
 the equivalent Left Mouse binding. Guarded Steps accept fractional values
 for a mouse axis, and keyboard-only axes still take `-1`, `0` or `1`.
 
+Use an optional `gamepad_buttons` array on a Button, for example
+`["south","right_shoulder"]`. On an Axis use an optional `gamepad` source
+such as `"left_x"` or `"right_trigger"`. Describe `behavior_action_set`
+for all accepted source IDs. A device-free Step can supply a fractional
+gamepad axis value from `-1` to `1`. The action definition in MCP remains
+the authored map when Lua rebinds controls during Play.
+
 ### Number properties on file-backed Object Lua
 
 Call `scene_components_inspect` with exact `object_id` and `component_id` to

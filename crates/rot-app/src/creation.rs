@@ -638,6 +638,11 @@ pub struct CreationManifest {
     pub title: String,
     #[serde(default, skip_serializing_if = "PlayerWindow::is_default")]
     pub player: PlayerWindow,
+    #[serde(
+        default,
+        skip_serializing_if = "rot_scene::input::InputSettings::is_default"
+    )]
+    pub input: rot_scene::input::InputSettings,
     pub scene: String,
     #[serde(deserialize_with = "unique_meshes")]
     pub meshes: BTreeMap<String, String>,
@@ -816,6 +821,7 @@ impl CreationManifest {
         }
         validate_title(&self.title)?;
         self.player.validate()?;
+        self.input.validate().map_err(|error| error.to_string())?;
         match (self.version, self.tick_millis, self.tick_nanos) {
             (1..=4, Some(millis), None) if (1..=1000).contains(&millis) => {},
             (5..=VERSION, None, Some(nanos)) if (1_000_000..=1_000_000_000).contains(&nanos) => {},
@@ -1149,6 +1155,29 @@ impl CreationManifest {
 mod tests {
     use super::*;
     use crate::Content;
+
+    #[test]
+    fn old_descriptor_defaults_gamepad_settings_and_new_values_are_validated() {
+        let legacy = serde_json::json!({
+            "format":"rot-application","version":5,"title":"Existing Game",
+            "scene":"scene.json","meshes":{},"texture_roles":{},"tick_nanos":16_666_667
+        });
+        let manifest: CreationManifest = serde_json::from_value(legacy.clone()).unwrap();
+        manifest.validate().unwrap();
+        assert_eq!(manifest.input, rot_scene::input::InputSettings::default());
+        assert!(serde_json::to_value(manifest)
+            .unwrap()
+            .get("input")
+            .is_none());
+        let mut new = legacy;
+        new["input"] = serde_json::json!({"gamepad_dead_zone":0.24});
+        let manifest: CreationManifest = serde_json::from_value(new.clone()).unwrap();
+        manifest.validate().unwrap();
+        assert_eq!(manifest.input.gamepad_dead_zone, 0.24);
+        new["input"]["gamepad_dead_zone"] = serde_json::json!(1.5);
+        let invalid: CreationManifest = serde_json::from_value(new).unwrap();
+        assert!(invalid.validate().is_err());
+    }
 
     #[test]
     fn grouped_object_lua_preserves_static_hud_and_refuses_state_labels() {
@@ -1685,6 +1714,7 @@ mod tests {
             format: FORMAT.into(),
             version: NO_AUDIO_VERSION,
             title: "My creation 世界".into(),
+            input: Default::default(),
             player: PlayerWindow::default(),
             scene: "scene.json".into(),
             meshes: [("marker".into(), "marker.obj".into())].into(),

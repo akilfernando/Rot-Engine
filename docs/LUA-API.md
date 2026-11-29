@@ -119,7 +119,11 @@ seed.
 | --- | --- |
 | `host.self` | The current script's owner as an Object handle. |
 | `host.button(id)` | Returns `{held, pressed, released}` booleans from the current input frame. Requires an existing Button action ID. |
-| `host.axis(id)` | Returns a number for an existing 1D Axis action. Keys contribute `-1`, `0` or `1`. A mouse source adds its accumulated movement or scroll times the action's sensitivity. Mouse deltas are consumed once per tick. |
+| `host.axis(id)` | Returns a number for an existing 1D Axis action. Keys contribute `-1`, `0` or `1`. The gamepad value after its dead zone adds to the keys and the sum is clamped to `[-1, 1]`. A mouse source then adds its accumulated movement or scroll times its sensitivity. Mouse deltas are consumed once per tick. |
+| `host.gamepad_connected()` | Returns whether a gamepad is connected. Play Checks and other device-free runs return false. |
+| `host.bindings(action)` | Returns the active source IDs in a 1-based array. Examples include `key:space`, `negative:a`, `mouse:x`, and `gamepad:south`. Authored Button slots start with keys, mouse buttons, then gamepad buttons. Axis slots start with negative keys, then positive keys, the mouse axis, and the gamepad axis. |
+| `host.capture_binding(action, slot)` | Arms capture for a 1-based source slot. Use the next slot after the current array to add a source. Buttons accept a key, mouse button, or gamepad button. Axes accept a key, mouse motion or wheel, or gamepad axis. A new axis key uses the original slot's direction when replacing a key and otherwise contributes in the positive direction. Escape, Tab, and F11 are reserved. |
+| `host.reset_bindings()` | Restores the authored map and cancels any ongoing capture for the current Play session. |
 | `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
 | `host.set_cursor_locked(locked)` | Requests a cursor grab while the Game view owns input. Mouse X and Y use raw motion while grabbed. Escape releases input and the native grab. |
 | `host.set_cursor_visible(visible)` | Shows or hides the cursor while Game owns input. The host restores visibility when you release input. |
@@ -143,6 +147,12 @@ their required meshes, textures, scripts, animation clips and sound cues.
 Authored object templates support Mesh Renderer, Light, Collider, Rigid
 Body and Skin. The queue and live spawned population each allow 100,000
 combined object and component rows.
+
+An accepted capture emits `binding_changed` with `{action, slot, source}`.
+Register for it with `host.on("binding_changed", callback)`. The capture
+input itself doesn't activate the newly bound action. Escape cancels
+capture and releases Game input. Rebindings stay in the current Play
+scene run. Resetting or entering another scene restores authored sources.
 
 ### Physics queries and Kinematic Sphere movement
 

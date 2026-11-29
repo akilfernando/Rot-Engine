@@ -345,6 +345,7 @@ fn button_animators_use_independent_playback_speeds_and_source_clip_endpoints() 
             kind: ActionKind::Button {
                 keys: vec![InputKey::F],
                 mouse_buttons: vec![],
+                gamepad_buttons: vec![],
             },
         },
     );
@@ -452,6 +453,7 @@ fn button_animators_wait_restart_per_placement_and_keep_the_clock_on_rejection()
                 kind: ActionKind::Button {
                     keys: vec![key],
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             },
         );

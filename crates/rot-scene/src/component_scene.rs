@@ -2542,6 +2542,7 @@ mod tests {
             kind: ActionKind::Button {
                 keys: vec![InputKey::Space],
                 mouse_buttons: vec![],
+                gamepad_buttons: vec![],
             },
         };
         let revision = session.set_action(0, "jump", Some(action.clone())).unwrap();

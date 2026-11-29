@@ -873,6 +873,7 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
                     negative: vec![InputKey::ArrowLeft],
                     positive: vec![InputKey::ArrowRight],
                     mouse: None,
+                    gamepad: None,
                     sensitivity: 1.0,
                 },
             }),
@@ -887,6 +888,7 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
                 kind: ActionKind::Button {
                     keys: vec![InputKey::H],
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             }),
         )
@@ -975,6 +977,7 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
         negative: vec![InputKey::A],
         positive: vec![InputKey::D],
         mouse: None,
+        gamepad: None,
         sensitivity: 1.0,
     };
     remapped.set_action(4, "travel", Some(definition)).unwrap();

@@ -11,7 +11,9 @@ use mlua::{
     UserDataMethods, Value,
 };
 use rot_scene::component_scene::{Component, ComponentScene, RigidBodyType, TransformLens};
-use rot_scene::input::{CursorSettings, ValidatedActionFrame};
+use rot_scene::input::{
+    BindingChange, BindingCommand, CaptureTarget, CursorSettings, ValidatedActionFrame,
+};
 use rot_scene::{
     BehaviorSource, Light, LightRuntimeOverride, MeshRuntimeOverride, PropertyValue,
     RuntimeVisualOverrides, Transform,
@@ -457,6 +459,51 @@ fn build_host_table(
     host.raw_set(
         "axis",
         lua.create_function(|lua, id: LuaString| action_axis(&current_callback(lua)?.input, &id))?,
+    )?;
+    host.raw_set(
+        "gamepad_connected",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.input.gamepad_connected()))?,
+    )?;
+    host.raw_set(
+        "bindings",
+        lua.create_function(|lua, action: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let action = action.to_str()?;
+            let sources = snapshot
+                .input
+                .binding_view()
+                .and_then(|bindings| bindings.sources(action.as_ref()))
+                .ok_or_else(|| mlua::Error::runtime(format!("unknown input action '{action}'")))?;
+            lua.create_sequence_from(sources.into_iter().map(|source| source.id()))
+        })?,
+    )?;
+    host.raw_set(
+        "capture_binding",
+        lua.create_function(|lua, (action, slot): (LuaString, usize)| {
+            let snapshot = current_callback(lua)?;
+            let action = action.to_str()?;
+            if !snapshot
+                .input
+                .binding_view()
+                .is_some_and(|bindings| bindings.can_capture(action.as_ref(), slot))
+            {
+                return Err(mlua::Error::runtime(
+                    "capture_binding needs an action and a valid one-based source slot",
+                ));
+            }
+            *snapshot.binding_command.borrow_mut() = Some(BindingCommand::Capture(CaptureTarget {
+                action: action.to_string(),
+                slot,
+            }));
+            Ok(())
+        })?,
+    )?;
+    host.raw_set(
+        "reset_bindings",
+        lua.create_function(|lua, ()| {
+            *current_callback(lua)?.binding_command.borrow_mut() = Some(BindingCommand::Reset);
+            Ok(())
+        })?,
     )?;
     host.raw_set(
         "mouse_position",
@@ -2111,6 +2158,7 @@ impl CursorWrites {
 pub(super) struct CallbackSnapshot {
     input: Rc<ValidatedActionFrame>,
     cursor: Cell<CursorWrites>,
+    binding_command: RefCell<Option<BindingCommand>>,
     lookup: Rc<ObjectLookup>,
     transforms: Arc<Vec<Transform>>,
     world_matrices: Arc<Vec<DMat4>>,
@@ -2247,6 +2295,7 @@ impl CurrentCallback {
         let previous = lua.set_app_data(CallbackSnapshot {
             input: ctx.input,
             cursor: Cell::default(),
+            binding_command: RefCell::default(),
             lookup: Rc::clone(ctx.lookup),
             transforms: Arc::clone(ctx.transforms),
             world_matrices: Arc::clone(ctx.world_matrices),
@@ -2285,6 +2334,19 @@ impl CurrentCallback {
             .expect("live callback snapshot")
             .active_slot
             .set(slot_index);
+    }
+
+    pub(super) fn take_binding_command(&self) -> Option<BindingCommand> {
+        self.snapshot().binding_command.take()
+    }
+
+    pub(super) fn dispatch_binding_change(&self, change: &BindingChange) -> mlua::Result<()> {
+        let event = self.0.create_table()?;
+        event.raw_set("action", change.target.action.as_str())?;
+        event.raw_set("slot", change.target.slot)?;
+        event.raw_set("source", change.source.id())?;
+        let name = self.0.create_string("binding_changed")?;
+        emit_event_lua(&self.0, (name, Value::Table(event)))
     }
 
     pub(super) fn cursor_writes(&self) -> CursorWrites {

@@ -2662,9 +2662,10 @@ impl RuntimeUi {
     fn ensure_worker(&mut self, ctx: &egui::Context) -> Result<(), String> {
         if self.worker.is_none() {
             let ctx = ctx.clone();
-            self.worker = Some(VmWorker::start(Some(Arc::new(move || {
-                ctx.request_repaint()
-            })))?);
+            let worker = VmWorker::start(Some(Arc::new(move || ctx.request_repaint())))?;
+            worker.set_input_settings(self.input_settings());
+            worker.observe_gamepad(self.input_control.gamepad_connected);
+            self.worker = Some(worker);
         }
         Ok(())
     }
@@ -4775,6 +4776,8 @@ mod tests {
                 scene: old_scene.clone(),
                 input: None,
                 cursor: Default::default(),
+                capture_active: false,
+                active_bindings: None,
                 script_logs: Arc::from([]),
             }),
             visible: true,
@@ -4812,6 +4815,8 @@ mod tests {
             scene: Arc::new(rot_scene::Scene::empty("obsolete-assets")),
             input: None,
             cursor: Default::default(),
+            capture_active: false,
+            active_bindings: None,
             script_logs: Arc::from([]),
         });
         assert!(runtime.reset_succeeded.is_none());
@@ -4841,6 +4846,8 @@ mod tests {
             scene: Arc::new(rot_scene::Scene::empty("new-assets")),
             input: None,
             cursor: Default::default(),
+            capture_active: false,
+            active_bindings: None,
             script_logs: Arc::from([]),
         });
         assert_eq!(runtime.reset_succeeded, Some(second));

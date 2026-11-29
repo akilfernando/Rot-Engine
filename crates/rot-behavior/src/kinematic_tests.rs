@@ -72,6 +72,7 @@ end}}
                 negative: vec![InputKey::A],
                 positive: vec![InputKey::D],
                 mouse: None,
+                gamepad: None,
                 sensitivity: 1.0,
             },
         },

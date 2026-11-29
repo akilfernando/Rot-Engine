@@ -34,9 +34,18 @@ are separate key choices. Add an **Axis** for directional keys, **Mouse X**,
 **Mouse Y** or the **Scroll Wheel**. Sensitivity scales the mouse value. A
 negative sensitivity reverses the direction.
 
+Choose a **Gamepad Button** or **Gamepad Axis** on the same page. **South**
+is the lower face button. **Gamepad Dead Zone** applies throughout the
+project and is included in builds. Rot uses the first connected controller.
+Left and right stick Y use negative values when pushed up, as Mouse Y does.
+Triggers range from resting at zero to fully pressed at one.
+
 Read actions in Lua with `host.button(id)` and `host.axis(id)`. Mouse axes
 sum movement between fixed ticks. **Play Checks** can save and replay those
-fractional values in their input frames.
+fractional values in their input frames. A game can add session-only
+rebinding with `host.capture_binding(action, slot)`. Use
+`host.bindings(action)` to show the current controls and
+`host.reset_bindings()` to restore the authored controls.
 
 In Play, click the **Game** image or use **Window → Focus Game Controls**.
 A script can grab and hide the cursor while Game has input. Press **Esc**

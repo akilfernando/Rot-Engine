@@ -95,6 +95,11 @@ impl NativeActionInput {
         self.cursor.grab.is_some()
     }
 
+    /// Remember where the pointer ended the activation frame, whose inputs the game skips.
+    pub fn begin_control(&mut self, ctx: &egui::Context) {
+        self.hover = ctx.input(|input| input.pointer.hover_pos());
+    }
+
     pub fn clear(&mut self) {
         self.apply_cursor(CursorSettings::default());
         self.held = [false; 3];
@@ -206,7 +211,7 @@ impl NativeActionInput {
         }
         let inside_content =
             |pos| content.is_some_and(|rect| rect.is_positive() && rect.contains(pos));
-        let mut pointer = self.hover.or(hover);
+        let mut pointer = self.hover;
         for (index, event) in events.into_iter().map(Some).chain([None]).enumerate() {
             while modifiers
                 .peek()
@@ -284,6 +289,7 @@ impl NativeActionInput {
                 break;
             }
         }
+        self.hover = pointer;
         if !locked {
             self.position =
                 hover
@@ -321,9 +327,11 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
         ActionKind::Button {
             keys,
             mouse_buttons,
+            gamepad_buttons,
         } => {
             let mut sources = names(keys);
             sources.extend(mouse_buttons.iter().map(mouse));
+            sources.extend(gamepad_buttons.iter().map(|button| button.label()));
             if sources.is_empty() {
                 "Unbound".into()
             } else {
@@ -334,6 +342,7 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
             negative,
             positive,
             mouse,
+            gamepad,
             ..
         } => {
             let sources = match mouse {
@@ -345,6 +354,9 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
             let mut parts = Vec::new();
             if !sources.is_empty() {
                 parts.push(sources.to_owned());
+            }
+            if let Some(axis) = gamepad {
+                parts.push(axis.label().to_owned());
             }
             if !negative.is_empty() {
                 parts.push(format!("− {}", names(negative).join(" / ")));
@@ -435,6 +447,62 @@ pub fn conflicting_modifiers(actions: Option<&ActionMap>, input: &egui::InputSta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wheel_uses_pointer_location_at_the_event_across_batches() {
+        let mut input = NativeActionInput::default();
+        let content = Some(egui::Rect::from_min_max(
+            egui::pos2(10.0, 10.0),
+            egui::pos2(90.0, 90.0),
+        ));
+        let inside = egui::pos2(30.0, 30.0);
+        let outside = egui::pos2(100.0, 30.0);
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let scroll = |input: &mut NativeActionInput, events: &[egui::Event], hover| {
+            input.events(events, &[], hover, content, 1.0).scroll
+        };
+        let moved = egui::Event::PointerMoved;
+        assert_eq!(
+            scroll(&mut input, &[wheel.clone(), moved(inside)], Some(inside)),
+            0.0
+        );
+        assert_eq!(
+            scroll(
+                &mut input,
+                &[wheel.clone(), moved(outside), wheel.clone()],
+                Some(outside)
+            ),
+            1.0
+        );
+
+        scroll(&mut input, &[moved(inside)], Some(inside));
+        assert_eq!(
+            scroll(&mut input, &[egui::Event::PointerGone, wheel.clone()], None),
+            0.0
+        );
+        assert_eq!(scroll(&mut input, std::slice::from_ref(&wheel), None), 0.0);
+        scroll(&mut input, &[moved(inside)], Some(inside));
+        input.clear();
+        assert_eq!(
+            scroll(&mut input, std::slice::from_ref(&wheel), Some(inside)),
+            0.0
+        );
+        let ctx = egui::Context::default();
+        let activation = egui::RawInput {
+            events: vec![moved(inside)],
+            ..Default::default()
+        };
+        ctx.run_ui(activation, |ui| input.begin_control(ui.ctx()))
+            .textures_delta
+            .clear();
+        assert_eq!(scroll(&mut input, &[wheel], Some(inside)), 1.0);
+    }
 
     #[test]
     fn grabbed_pointer_reaches_the_game_without_a_host_click_or_scroll() {

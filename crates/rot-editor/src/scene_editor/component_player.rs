@@ -13,7 +13,7 @@ use rot_scene::{component_scene::ProjectPlayerEdit, SceneError};
 pub(super) fn publish_history(
     project: Result<&ProjectDirectory, &String>,
     edit: &ProjectPlayerEdit,
-) -> Result<(), SceneError> {
+) -> Result<bool, SceneError> {
     let observe = project
         .map_err(Clone::clone)
         .and_then(ProjectDirectory::observe);
@@ -21,10 +21,22 @@ pub(super) fn publish_history(
     let decode = |bytes: &[u8]| {
         serde_json::from_slice(bytes).map_err(|error| SceneError::Invalid(error.to_string()))
     };
+    if let Ok(before) =
+        serde_json::from_slice::<super::component_input_settings::InputProfile>(&edit.before)
+    {
+        let after: super::component_input_settings::InputProfile =
+            serde_json::from_slice(&edit.after)
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        observed
+            .replace_input_settings(before.input, after.input)
+            .map_err(SceneError::Invalid)?;
+        return Ok(true);
+    }
     let before = decode(&edit.before)?;
     let after = decode(&edit.after)?;
     observed
         .replace_player_window(&before, after)
+        .map(|()| false)
         .map_err(SceneError::Invalid)
 }
 

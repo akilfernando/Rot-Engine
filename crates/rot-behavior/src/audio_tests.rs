@@ -16,6 +16,7 @@ fn fixture(late: &str) -> (Scene, Authoring) {
             kind: ActionKind::Button {
                 keys: vec![InputKey::A],
                 mouse_buttons: vec![],
+                gamepad_buttons: vec![],
             },
         },
     );

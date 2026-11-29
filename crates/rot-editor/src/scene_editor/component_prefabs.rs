@@ -203,6 +203,7 @@ impl ComponentWorkspace {
     pub(super) fn prefab_history(&mut self, revision: u64, undo: bool) -> Result<u64, SceneError> {
         let mut published = None;
         let mut material_published = None;
+        let mut input_published = false;
         let root = project_directory(&self.path);
         let files = &self.prefab_files;
         let project = self.startup_project.as_ref();
@@ -219,7 +220,8 @@ impl ComponentWorkspace {
                 use rot_scene::component_scene::ProjectFileEdit;
                 match edit {
                     ProjectFileEdit::Player(edit) => {
-                        super::component_player::publish_history(project, edit)
+                        input_published = super::component_player::publish_history(project, edit)?;
+                        Ok(())
                     }
                     ProjectFileEdit::Material(edit) => {
                         super::component_material::publish_material_history(root, edit)?;
@@ -232,6 +234,9 @@ impl ComponentWorkspace {
         self.player_settings = None;
         self.game_view.project_size = None;
         self.startup_settings = None;
+        if input_published {
+            self.refresh_input_settings();
+        }
         if let Some(edit) = material_published {
             self.accept_material_history(edit);
         }

@@ -272,6 +272,7 @@ mod tests {
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![],
                         mouse_buttons: vec![],
+                        gamepad_buttons: vec![],
                     },
                 }),
             )

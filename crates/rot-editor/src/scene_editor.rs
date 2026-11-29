@@ -702,6 +702,9 @@ impl eframe::App for Host {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if let Some(component) = &mut self.editor.component {
+            component.poll_gamepad(ctx);
+        }
         self.logic_tick(ctx);
         if let Some(component) = &mut self.editor.component {
             component.attach_input_window(frame, ctx);

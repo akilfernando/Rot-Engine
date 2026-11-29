@@ -45,7 +45,7 @@ jobs:
         if: steps.setup.outputs.scope != 'docs'
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y pkg-config libwayland-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libasound2-dev
+          sudo apt-get install --no-install-recommends -y pkg-config libwayland-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libasound2-dev libudev-dev
       - name: Install pinned Rust toolchain
         if: steps.setup.outputs.scope != 'docs'
         run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy

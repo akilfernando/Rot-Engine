@@ -15,8 +15,8 @@ use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::hud::{resolve_hud, HudCache, ResolvedHud};
 use rot_scene::input::{
-    ActionFrame, ActionMap, ActionValue, CursorSettings, InputKey, KeyEventAccumulator,
-    NativeInputFrame, PhysicalInput,
+    ActionFrame, ActionMap, ActionValue, CursorSettings, GamepadFrame, InputKey, InputSettings,
+    KeyEventAccumulator, NativeInputFrame, PhysicalInput,
 };
 use rot_scene::{Authoring, ComponentDrawPlan};
 
@@ -73,6 +73,8 @@ pub struct PlayerApp {
     needs_reset: bool,
     diagnostic: Option<Diagnostic>,
     action_keys: KeyEventAccumulator,
+    input_settings: InputSettings,
+    gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
     pending_input: Option<ActionFrame>,
@@ -132,6 +134,8 @@ impl PlayerApp {
             needs_reset: true,
             diagnostic: None,
             action_keys,
+            input_settings: InputSettings::default(),
+            gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
             pending_input: None,
@@ -307,11 +311,15 @@ impl PlayerApp {
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
+        candidate.set_input_settings(self.input_settings);
+        candidate.gamepad_connected = self.gamepad_connected;
         candidate.reset()?;
         candidate.content.validate()?;
         candidate.physical_input_owned = self.physical_input_owned;
-        let next_keys = KeyEventAccumulator::new(candidate.scene.actions.clone())
-            .expect("destination map validated");
+        let next_keys = std::mem::replace(
+            &mut candidate.action_keys,
+            KeyEventAccumulator::new(ActionMap::new()).expect("empty map is valid"),
+        );
         self.action_keys.switch_scene(next_keys);
         std::mem::swap(&mut candidate.action_keys, &mut self.action_keys);
         candidate.run_epoch = next_epoch;
@@ -324,6 +332,11 @@ impl PlayerApp {
 
     pub fn diagnostic(&self) -> Option<&Diagnostic> {
         self.diagnostic.as_ref()
+    }
+
+    pub fn set_input_settings(&mut self, settings: InputSettings) {
+        self.input_settings = settings;
+        self.action_keys.set_settings(settings);
     }
 
     pub fn runtime_tick(&self) -> Option<u64> {
@@ -424,7 +437,7 @@ impl PlayerApp {
             return Err("Input control or a supplied frame already owns the next step".into());
         }
         let frame = frame
-            .validate_against(&self.scene.actions)
+            .validate_against(self.action_keys.map())
             .map_err(|e| e.to_string())?
             .into_frame();
         self.action_keys.cancel();
@@ -589,6 +602,10 @@ impl Application for PlayerApp {
         &self.content
     }
 
+    fn initialize_native(&mut self) -> Result<(), String> {
+        self.reset()
+    }
+
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
         self.host_tick_origin = 0;
@@ -605,7 +622,7 @@ impl Application for PlayerApp {
             .run_epoch
             .checked_add(1)
             .ok_or("Runtime identity exhausted")?;
-        let keys =
+        let mut keys =
             KeyEventAccumulator::new(self.scene.actions.clone()).map_err(|e| e.to_string())?;
         if self.engine.is_none() {
             let result = Engine::new(Limits {
@@ -617,8 +634,16 @@ impl Application for PlayerApp {
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
-        let result = engine.reset_component(&self.scene, 0);
-        let candidate = self.report(result)?;
+        let result = engine.reset_component_with_gamepad(&self.scene, 0, self.gamepad_connected);
+        let mut candidate = self.report(result)?;
+        keys.set_settings(self.input_settings);
+        keys.gamepad_frame(&GamepadFrame {
+            connected: self.gamepad_connected,
+            ..Default::default()
+        });
+        if let Some(command) = candidate.take_binding_command() {
+            keys.binding_command(command);
+        }
         emit_script_logs(&candidate, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(candidate.draw_frame());
         self.hud_cache.clear();
@@ -720,7 +745,7 @@ impl Application for PlayerApp {
     }
 
     fn keyboard_actions(&self) -> Option<&ActionMap> {
-        Some(&self.scene.actions)
+        Some(self.action_keys.map())
     }
 
     fn action_input(&mut self, owned: bool, events: &[(InputKey, bool)]) -> Result<(), String> {
@@ -745,8 +770,25 @@ impl Application for PlayerApp {
             return Err("Reset or finish the supplied step before claiming input".into());
         }
         self.physical_input_owned = true;
+        if let Some(gamepad) = &frame.gamepad {
+            self.gamepad_connected = gamepad.connected;
+        }
         self.action_keys.native_frame(frame);
         Ok(())
+    }
+
+    fn gamepad_connection_changed(&mut self, connected: bool) {
+        self.gamepad_connected = connected;
+        if !self.physical_input_owned {
+            self.action_keys.gamepad_frame(&GamepadFrame {
+                connected,
+                ..GamepadFrame::default()
+            });
+        }
+    }
+
+    fn binding_capture_active(&self) -> bool {
+        self.action_keys.capture_active()
     }
 
     fn game_cursor_settings(&self) -> Option<CursorSettings> {
@@ -757,7 +799,9 @@ impl Application for PlayerApp {
     }
 
     fn cancel_action_input(&mut self) {
-        self.action_keys.cancel();
+        if self.physical_input_owned {
+            self.action_keys.cancel();
+        }
         self.physical_input_owned = false;
         self.pending_input = None;
     }
@@ -788,6 +832,8 @@ impl Application for PlayerApp {
             "neutral"
         };
         let mouse_position = self.action_keys.mouse_position();
+        let mut devices = self.action_keys.take_devices();
+        devices.gamepad_connected = self.gamepad_connected;
         let mut input = supplied.unwrap_or_else(|| self.action_keys.take_snapshot().into_frame());
         if let Some(runtime) = &mut self.runtime {
             runtime.merge_hud_action(&mut input);
@@ -802,7 +848,7 @@ impl Application for PlayerApp {
             .engine
             .as_mut()
             .expect("Reset initialized engine")
-            .step_with_pointer_input(runtime, &input, mouse_position);
+            .step_with_device_input(runtime, &input, mouse_position, &devices);
         if result.is_err() {
             self.cancel_action_input();
             self.audio.stop();
@@ -810,7 +856,13 @@ impl Application for PlayerApp {
         }
         self.report(result)?;
         self.last_input = Some((local_tick, input, origin));
-        let runtime = self.runtime.as_ref().expect("active runtime");
+        let runtime = self.runtime.as_mut().expect("active runtime");
+        if let Some(change) = devices.binding_change.take() {
+            self.action_keys.commit_binding_change(change);
+        }
+        if let Some(command) = runtime.take_binding_command() {
+            self.action_keys.binding_command(command);
+        }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
         self.diagnostic = None;
@@ -1068,6 +1120,7 @@ mod tests {
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Enter],
                     mouse_buttons: vec![],
+                    gamepad_buttons: vec![],
                 },
             },
         );

@@ -1,7 +1,7 @@
 #[path = "host_window_mode.rs"]
 mod window_mode;
 use crate::creation::{PlayerWindow, PlayerWindowMode, MIN_WINDOW_SIZE};
-use crate::{egui, Application, InputFrame, Runtime};
+use crate::{egui, Application, Gamepads, InputFrame, Runtime};
 use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
 use std::{
     sync::{Arc, Mutex},
@@ -68,7 +68,7 @@ pub fn run_with_deferred_scene_renderer<A: Application>(
 }
 
 fn run_host<A: Application>(
-    app: A,
+    mut app: A,
     options: HostOptions,
     defer_scene_renderer: bool,
 ) -> Result<(), String> {
@@ -89,8 +89,6 @@ fn run_host<A: Application>(
             "Remove legacy initial camera framing when the scene owns a player view".into(),
         );
     }
-    let mut runtime = Runtime::new(app, options.tick_duration)?;
-    runtime.set_running(options.start_running);
     if log::set_logger(&DIAGNOSTICS).is_ok() {
         log::set_max_level(log::LevelFilter::Warn);
     }
@@ -120,6 +118,13 @@ fn run_host<A: Application>(
     let host_error = exit_error.clone();
     eframe::run_native(&title, native, Box::new(move |cc| {
         let render = cc.wgpu_render_state.as_ref().ok_or("Vulkan renderer unavailable")?;
+        let mut gamepads = Gamepads::default();
+        if app.keyboard_actions().is_some() {
+            app.gamepad_connection_changed(gamepads.poll().connected);
+        }
+        app.initialize_native()?;
+        let mut runtime = Runtime::new(app, options.tick_duration)?;
+        runtime.set_running(options.start_running);
         let metrics = (!defer_scene_renderer).then(|| rot_render::install(render));
         Ok(Box::new(Host {
             window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &options.player_window)),
@@ -127,6 +132,9 @@ fn run_host<A: Application>(
             action_surface_rect: None,
             action_content_rect: None,
             native_action_input: Default::default(),
+            gamepads,
+            gamepad_frame: None,
+            last_gamepad_frame: None,
             action_control_owned: false,
             action_claim_frame: None,
             last_control_frame: None,
@@ -162,6 +170,9 @@ struct Host<A: Application> {
     action_surface_rect: Option<egui::Rect>,
     action_content_rect: Option<egui::Rect>,
     native_action_input: crate::NativeActionInput,
+    gamepads: crate::Gamepads,
+    gamepad_frame: Option<rot_scene::input::GamepadFrame>,
+    last_gamepad_frame: Option<u64>,
     action_control_owned: bool,
     action_claim_frame: Option<u64>,
     last_control_frame: Option<u64>,
@@ -296,7 +307,9 @@ impl<A: Application> Host<A> {
         let forbidden_modifier = ctx.input(|input| {
             crate::conflicting_modifiers(self.runtime.app().keyboard_actions(), input)
         });
-        if forbidden_modifier || egui::Popup::is_any_open(ctx) {
+        if forbidden_modifier && !self.runtime.app().binding_capture_active()
+            || egui::Popup::is_any_open(ctx)
+        {
             self.release_action_control(ctx);
             self.last_action_frame = Some(frame);
             return;
@@ -342,9 +355,10 @@ impl<A: Application> Host<A> {
             return;
         }
         self.last_action_frame = Some(frame);
-        let events = self
+        let mut events = self
             .native_action_input
             .frame(ctx, self.action_content_rect);
+        events.gamepad = self.gamepad_frame.take();
         if events.transitions.len() > 256 {
             self.release_action_control(ctx);
             self.report(Err(
@@ -413,6 +427,7 @@ impl<A: Application> Host<A> {
                         } else if !ctx.input(|input| crate::escape_pressed(&input.events)) {
                             self.action_control_owned = true;
                             self.action_claim_frame = Some(ctx.cumulative_frame_nr());
+                            self.native_action_input.begin_control(&ctx);
                         }
                     }
                 }
@@ -649,6 +664,17 @@ impl<A: Application> eframe::App for Host<A> {
     }
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.native_action_input.attach_window(frame, ctx);
+        let frame_id = ctx.cumulative_frame_nr();
+        if self.last_gamepad_frame != Some(frame_id)
+            && self.runtime.app().keyboard_actions().is_some()
+        {
+            self.last_gamepad_frame = Some(frame_id);
+            let gamepad = self.gamepads.poll();
+            self.runtime
+                .app_mut()
+                .gamepad_connection_changed(gamepad.connected);
+            self.gamepad_frame = Some(gamepad);
+        }
         #[cfg(feature = "inspection")]
         if let Some(mode) = &mut self.window_mode {
             mode.inspection_input(ctx);
@@ -803,6 +829,9 @@ mod tests {
                 action_surface_rect: None,
                 action_content_rect: None,
                 native_action_input: Default::default(),
+                gamepads: Default::default(),
+                gamepad_frame: None,
+                last_gamepad_frame: None,
                 action_control_owned: false,
                 action_claim_frame: None,
                 last_control_frame: None,
@@ -979,6 +1008,7 @@ mod tests {
                         kind: ActionKind::Button {
                             keys: vec![InputKey::Space],
                             mouse_buttons: vec![],
+                            gamepad_buttons: vec![],
                         },
                     },
                 ),
@@ -990,6 +1020,7 @@ mod tests {
                             negative: vec![InputKey::ArrowLeft],
                             positive: vec![InputKey::ArrowRight],
                             mouse: None,
+                            gamepad: None,
                             sensitivity: 1.0,
                         },
                     },
@@ -1002,6 +1033,7 @@ mod tests {
                             negative: vec![InputKey::ArrowDown],
                             positive: vec![InputKey::ArrowUp],
                             mouse: None,
+                            gamepad: None,
                             sensitivity: 1.0,
                         },
                     },
@@ -1020,6 +1052,9 @@ mod tests {
             action_surface_rect: None,
             action_content_rect: None,
             native_action_input: Default::default(),
+            gamepads: Default::default(),
+            gamepad_frame: None,
+            last_gamepad_frame: None,
             action_control_owned: false,
             action_claim_frame: None,
             last_control_frame: None,
@@ -1376,6 +1411,9 @@ mod tests {
             action_surface_rect: None,
             action_content_rect: None,
             native_action_input: Default::default(),
+            gamepads: Default::default(),
+            gamepad_frame: None,
+            last_gamepad_frame: None,
             action_control_owned: false,
             action_claim_frame: None,
             last_control_frame: None,

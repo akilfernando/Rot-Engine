@@ -157,13 +157,15 @@ impl Engine {
         let _closing = ClosingPlay(&self.closing_play);
         self.begin()?;
         let input = Rc::new(
-            ValidatedActionFrame::neutral(&runtime.authoring.actions).map_err(|error| {
-                diag(
-                    DiagnosticCode::InvalidInput,
-                    Phase::Setup,
-                    &error.to_string(),
-                )
-            })?,
+            ValidatedActionFrame::neutral(runtime.input_bindings.actions())
+                .map_err(|error| {
+                    diag(
+                        DiagnosticCode::InvalidInput,
+                        Phase::Setup,
+                        &error.to_string(),
+                    )
+                })?
+                .with_devices(runtime.input_bindings(), false),
         );
         let queries = self
             .query_invocation_component(

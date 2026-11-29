@@ -57,6 +57,7 @@ fn fixture(source: &str) -> (Scene, Authoring) {
                 negative: Vec::new(),
                 positive: Vec::new(),
                 mouse: None,
+                gamepad: None,
                 sensitivity: 1.0,
             },
         },

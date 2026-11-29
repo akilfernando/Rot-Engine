@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_inspect","Page through full action definitions with binding warnings, at most 16 rows.",&["kind"]),
     ("behavior_action","Read one complete authored action definition under current scene session/revision authority, with any Linux player F11 conflict.",&["action_id"]),
-    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons; axes accept mouse and sensitivity. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
+    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
     ("behavior_action_remove","Remove one authored action definition through shared Undo. Reversible action IDs remain reserved; Undo restores them. Existing script references remain available for repair; no live runtime map mutation.",&["action_id"]),
 ];
 pub fn supported(name: &str) -> bool {
@@ -26,14 +26,24 @@ fn action_keys_schema() -> Value {
     json!({"type":"array","maxItems":rot_scene::input::MAX_KEYS_PER_ACTION,"items":{"type":"string","minLength":1,"maxLength":16,"pattern":"^[a-z0-9_]+$"},
         "description":"Logical IDs: a..z, 0..9, arrow_left/right/up/down, space, enter, backspace, delete, insert, home, end, page_up/down, f1..f12. Escape/Tab are reserved. F11 is valid in saved maps but toggles fullscreen in the Linux player. The sided modifiers are left_shift, right_shift, left_ctrl, right_ctrl, left_alt, and right_alt. Each key is an independent source. Empty means unbound. The editor validates membership, repeats and axis overlap."})
 }
+fn gamepad_buttons() -> impl Iterator<Item = &'static str> {
+    rot_scene::input::GamepadButton::ALL
+        .iter()
+        .map(|button| button.id())
+}
+fn gamepad_axes() -> impl Iterator<Item = &'static str> {
+    rot_scene::input::GamepadAxis::ALL
+        .iter()
+        .map(|axis| axis.id())
+}
 fn action_definition_schema() -> Value {
     super::object_schema(
         json!({
             "label":{"type":["string","null"],"minLength":1,"maxLength":128,
                 "description":"Optional display label;1..128 UTF-8 bytes without surrounding whitespace or controls."},
             "kind":{"oneOf":[
-                super::object_schema(json!({"type":{"const":"button"},"keys":action_keys_schema(),"mouse_buttons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"enum":["left","right","middle"]}},"primary_mouse":{"type":"boolean","deprecated":true,"description":"Legacy alias for Left Mouse."}}), vec!["type","keys"]),
-                super::object_schema(json!({"type":{"const":"axis1d"},"negative":action_keys_schema(),"positive":action_keys_schema(),"mouse":{"enum":["x","y","scroll",null]},"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse delta only. Negative values invert it."}}), vec!["type","negative","positive"])
+                super::object_schema(json!({"type":{"const":"button"},"keys":action_keys_schema(),"mouse_buttons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"enum":["left","right","middle"]}},"gamepad_buttons":{"type":"array","maxItems":rot_scene::input::GamepadButton::ALL.len(),"uniqueItems":true,"items":{"enum":gamepad_buttons().collect::<Vec<_>>()}},"primary_mouse":{"type":"boolean","deprecated":true,"description":"Legacy alias for Left Mouse."}}), vec!["type","keys"]),
+                super::object_schema(json!({"type":{"const":"axis1d"},"negative":action_keys_schema(),"positive":action_keys_schema(),"mouse":{"enum":["x","y","scroll",null]},"gamepad":{"enum":gamepad_axes().map(Some).chain([None]).collect::<Vec<_>>() },"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse delta only. Negative values invert it."}}), vec!["type","negative","positive"])
             ],"description":"Complete typed binding; present arrays are required. Axis directions share the total key limit. Opposite held directions cancel; the scaled mouse delta is added."}
         }),
         vec!["kind"],
@@ -67,8 +77,21 @@ fn valid_action_definition(value: &Value) -> bool {
         definition["kind"].as_object().is_some_and(|kind| {
             match kind.get("type").and_then(Value::as_str) {
                 Some("button") => {
-                    super::exact_keys(kind, &["type", "keys"], &["mouse_buttons", "primary_mouse"])
-                        && kind.get("primary_mouse").is_none_or(Value::is_boolean)
+                    super::exact_keys(
+                        kind,
+                        &["type", "keys"],
+                        &["mouse_buttons", "primary_mouse", "gamepad_buttons"],
+                    ) && kind.get("primary_mouse").is_none_or(Value::is_boolean)
+                        && kind.get("gamepad_buttons").is_none_or(|value| {
+                            value.as_array().is_some_and(|buttons| {
+                                buttons.len() <= rot_scene::input::GamepadButton::ALL.len()
+                                    && buttons.iter().all(|button| {
+                                        button.as_str().is_some_and(|id| {
+                                            gamepad_buttons().any(|valid| valid == id)
+                                        })
+                                    })
+                            })
+                        })
                         && kind.get("mouse_buttons").is_none_or(|value| {
                             value.as_array().is_some_and(|buttons| {
                                 buttons.len() <= 3
@@ -83,9 +106,14 @@ fn valid_action_definition(value: &Value) -> bool {
                     super::exact_keys(
                         kind,
                         &["type", "negative", "positive"],
-                        &["mouse", "sensitivity"],
+                        &["mouse", "sensitivity", "gamepad"],
                     ) && kind.get("mouse").is_none_or(|value| {
                         value.is_null() || matches!(value.as_str(), Some("x" | "y" | "scroll"))
+                    }) && kind.get("gamepad").is_none_or(|value| {
+                        value.is_null()
+                            || value
+                                .as_str()
+                                .is_some_and(|id| gamepad_axes().any(|valid| valid == id))
                     }) && kind
                         .get("sensitivity")
                         .is_none_or(|value| value.as_f64().is_some_and(|n| (n as f32).is_finite()))
@@ -260,8 +288,8 @@ mod tests {
         }
         let mut native = set.clone();
         for kind in [
-            json!({"type":"button","keys":["right_shift"],"mouse_buttons":["right","middle"]}),
-            json!({"type":"axis1d","negative":["left_ctrl"],"positive":[],"mouse":"scroll","sensitivity":0.25}),
+            json!({"type":"button","keys":["right_shift"],"mouse_buttons":["right","middle"],"gamepad_buttons":["south","dpad_up"]}),
+            json!({"type":"axis1d","negative":["left_ctrl"],"positive":[],"mouse":"scroll","sensitivity":0.25,"gamepad":"right_trigger"}),
         ] {
             native["definition"] = json!({"kind":kind});
             assert!(valid("behavior_action_set", &native));
