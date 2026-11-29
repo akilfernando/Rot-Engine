@@ -156,8 +156,9 @@ combined object and component rows.
 An accepted capture emits `binding_changed` with `{action, slot, source}`.
 Register for it with `host.on("binding_changed", callback)`. The capture
 input itself doesn't activate the newly bound action. Escape cancels
-capture and releases Game input. Reset restores authored sources. The configured Startup Transition carries
-rebindings for actions with the same authored definition in both scenes.
+capture and releases Game input. Accepted rebindings persist in save data
+and are restored for actions that still match their authored definitions.
+`host.reset_bindings()` restores and saves the authored controls.
 
 ### Scenes and time scale
 
@@ -184,6 +185,31 @@ at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
+
+### Save data
+
+Use `host.save` inside callbacks for progress and preferences that should
+survive restarting the game.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.save.get(key, default?)` | Read a key in the default slot. Returns the supplied default or nil when the key is missing. Saved tables are returned as fresh copies. |
+| `host.save.set(key, value)` | Stage a value in the default slot. Pass a UTF-8 string for the key. |
+| `host.save.delete(key)` | Remove a key from the default slot. |
+| `host.save.clear()` | Remove script data from the default slot while preserving engine settings. |
+| `host.save.slot(name)` | Select a named slot with the same four operations. Call them with a dot, for example `host.save.slot("profile-2").get("best_time")`. |
+| `host.save.slots()` | Return existing slot names in sorted order. |
+
+Values can be booleans, finite numbers, UTF-8 strings, or plain nested
+tables. Each table uses either string keys or consecutive integer keys
+starting at 1. Slot names use 1–64 ASCII letters, digits, hyphens or
+underscores. Names are case-insensitive and OS device names are reserved.
+Each slot can hold up to 16 MiB of serialized data.
+
+A callback can read its staged changes immediately. Accepted changes are
+written at the end of the tick and on quit. The engine reserves
+`rot.settings` in the default slot for input binding overrides and mixer
+gains. Editor Play keeps its own save data under the project.
 
 ### Physics queries and Kinematic Sphere movement
 
@@ -290,9 +316,9 @@ built game. Editor Play uses its own saves under `.rot-cache/play-saves`.
 
 ### Audio mixer
 
-The mixer starts with the volumes in **Project Settings → Audio**. Changes
-made in Lua carry across scene loads and reloads during Play. Starting a
-new Play session restores the authored volumes and clears the script pause.
+The mixer starts with the volumes in **Project Settings → Audio** and
+applies any saved gains for buses that still exist. Committed gain changes
+survive scene loads and restarts. A new Play session clears the script pause.
 
 | Signature | Behavior |
 | --- | --- |

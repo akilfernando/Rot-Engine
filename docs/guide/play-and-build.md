@@ -53,7 +53,7 @@ Triggers range from resting at zero to fully pressed at one.
 
 Read actions in Lua with `host.button(id)` and `host.axis(id)`. Mouse axes
 sum movement between fixed ticks. **Play Checks** can save and replay those
-fractional values in their input frames. A game can add session-only
+fractional values in their input frames. A game can add persistent
 rebinding with `host.capture_binding(action, slot)`. Use
 `host.bindings(action)` to show the current controls and
 `host.reset_bindings()` to restore the authored controls.
@@ -63,6 +63,19 @@ A script can grab and hide the cursor while Game has input. Press **Esc**
 to release it. In a built game, choose **Control runtime** to take control.
 See the [Lua input API](../LUA-API.md#input-objects-and-audio) for cursor and
 pointer functions.
+
+## Save progress and settings
+
+Use `host.save.set("best_time", seconds)` when a run finishes and
+`host.save.get("best_time")` when you open the results screen. Store a
+whole profile as a table or use a named slot for each player. Runtime
+binding overrides and mixer gains save automatically.
+
+Play in the editor uses `.rot-cache/play-saves/` inside the project. Stop
+and use **Edit → Clear Play Save Data** to test a fresh start. A packaged
+game keeps its saves in the current user's application data directory
+under the game's save directory name, so the game can be moved without
+losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
 ## Package the game on Linux
 
