@@ -338,12 +338,7 @@ impl ComponentWorkspace {
                                 ui.label(current);
                                 return;
                             }
-                            let mut name = current.to_owned();
-                            let width = ui.available_width();
-                            component_field::text(ui, &mut name, |edit| edit.desired_width(width))
-                                .labelled_by(label_id)
-                                .on_hover_text(&label);
-                            if name != current {
+                            if let Some(name) = layer_name(ui, current, &label, label_id) {
                                 rename = Some((layer, name));
                             }
                         });
@@ -377,6 +372,27 @@ impl ComponentWorkspace {
             self.physics_error = result.err().map(|failure| failure.to_string());
         }
     }
+}
+
+fn layer_name(ui: &mut egui::Ui, current: &str, label: &str, label_id: egui::Id) -> Option<String> {
+    let mut name = current.to_owned();
+    let mut width = ui.available_width();
+    if !current.is_empty() {
+        width = (width - ui_kit::tokens::MIN_HIT - ui.spacing().item_spacing.x).max(0.0);
+    }
+    let id = ui.make_persistent_id("layer-name");
+    component_field::text_with_id(ui, id, &mut name, |edit| edit.desired_width(width))
+        .labelled_by(label_id)
+        .on_hover_text(label);
+    if !current.is_empty() {
+        let remove = Text::PhysicsRemoveNamedLayer
+            .plain()
+            .replace("{layer}", current);
+        if ui_kit::icon_button(ui, "×", &remove, None, false).clicked() {
+            name.clear();
+        }
+    }
+    (name != current).then_some(name)
 }
 
 fn collision_matrix(ui: &mut egui::Ui, settings: &PhysicsSettings) -> Option<(u8, u8, bool)> {
@@ -607,6 +623,45 @@ mod tests {
             ComponentSession::open(path).unwrap().scene().objects[1].layer_assignment(),
             assignment
         );
+    }
+
+    #[test]
+    fn clearing_a_layer_name_commits_when_tab_leaves_the_field() {
+        let ctx = egui::Context::default();
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let frame = |focus, events| {
+            let mut edit = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui_kit::property_row_with_label(ui, "Layer 4", |ui, label_id| {
+                        if focus {
+                            let id = ui.make_persistent_id("layer-name");
+                            ui.memory_mut(|memory| memory.request_focus(id));
+                        }
+                        edit = layer_name(ui, "Pickup", "Layer 4", label_id);
+                    });
+                    ui.button("Next").on_hover_text("Next");
+                },
+            );
+            output.textures_delta.clear();
+            edit
+        };
+        assert_eq!(frame(true, vec![]), None);
+        assert_eq!(frame(false, vec![key(egui::Key::End)]), None);
+        for _ in "Pickup".chars() {
+            assert_eq!(frame(false, vec![key(egui::Key::Backspace)]), None);
+        }
+        assert_eq!(frame(false, vec![key(egui::Key::Tab)]), Some(String::new()));
     }
 
     #[test]

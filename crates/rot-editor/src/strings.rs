@@ -781,6 +781,7 @@ editor_text! {
     PhysicsCollisionMatrix => "Layer Collision Matrix",
     PhysicsCollisionPair => "{first} with {second}",
     PhysicsRemoveLayer => "Remove Layer",
+    PhysicsRemoveNamedLayer => "Remove {layer} Layer",
     PhysicsCountingLayers => "Counting objects using this layer…",
     PhysicsRemoveLayerOne => "One object uses {layer} and will move to Default.",
     PhysicsRemoveLayerMany => "{count} objects use {layer} and will move to Default.",
