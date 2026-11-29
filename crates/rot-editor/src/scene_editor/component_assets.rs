@@ -966,8 +966,24 @@ impl Browser {
                 }
                 filter_changed = search.changed() || escape || clear;
             });
+            let type_label = Text::AssetType.plain();
+            let combo_width = 90.0;
+            let label_width = ui
+                .painter()
+                .layout_no_wrap(
+                    type_label.to_owned(),
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    ui.visuals().text_color(),
+                )
+                .size()
+                .x;
+            if ui.available_size_before_wrap().x
+                < label_width + ui.spacing().item_spacing.x + combo_width
+            {
+                ui.end_row();
+            }
             ui.horizontal(|ui| {
-                let label = ui.label(Text::AssetType.plain());
+                let label = ui.label(type_label);
                 let focus =
                     crate::scene_editor::combo_focus::ComboFocus::capture(ui, "asset_type_filter");
                 let mut selected = false;
@@ -975,7 +991,7 @@ impl Browser {
                 let current = prior.unwrap_or(Text::AssetAllTypes).plain();
                 let combo = egui::ComboBox::from_id_salt("asset_type_filter")
                     .selected_text(current)
-                    .width(90.0)
+                    .width(combo_width)
                     .truncate()
                     .show_ui(ui, |ui| {
                         for option in std::iter::once(None).chain(ASSET_TYPES.into_iter().map(Some))

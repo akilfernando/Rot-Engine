@@ -5,6 +5,7 @@ use crate::strings::Text;
 #[derive(Clone, Default)]
 pub(super) struct NativeUi {
     open: bool,
+    return_focus: Option<egui::Id>,
     preview: Option<Preview>,
     focus_cancel: bool,
     notice: String,
@@ -110,20 +111,26 @@ impl Host {
         let mut state = ctx
             .data_mut(|data| data.get_temp::<NativeUi>(id))
             .unwrap_or_default();
-        if std::mem::take(&mut self.editor.ai_connection_requested) {
+        let toggled = std::mem::take(&mut self.editor.ai_connection_requested);
+        if toggled {
             state.open = !state.open;
+            if state.open {
+                state.return_focus = ctx.memory(|memory| memory.focused());
+            }
             if let Some(component) = &mut self.editor.component {
                 component.release_input(&ctx);
             }
         }
         if state.open {
             let available = ui.available_size();
-            let panel = if available.x >= 700.0 {
-                egui::Panel::right(id.with("dock"))
-                    .exact_size((available.x * 0.34).clamp(310.0, 416.0))
+            let side_width = (available.x * 0.34).clamp(310.0, 416.0);
+            let dock_id = id.with("dock");
+            // Keep at least the editor's supported 960-point width for the dock.
+            // The same ID keeps keyboard focus when the panel changes sides.
+            let panel = if available.x - side_width >= 960.0 {
+                egui::Panel::right(dock_id).exact_size(side_width)
             } else {
-                egui::Panel::top(id.with("compact_dock"))
-                    .exact_size((available.y * 0.52).min(280.0))
+                egui::Panel::top(dock_id).exact_size((available.y * 0.52).min(280.0))
             };
             panel
                 .resizable(false)
@@ -132,12 +139,16 @@ impl Host {
                     ui.horizontal(|ui| {
                         ui.heading(Text::AiConnection.plain());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
+                            let close = ui
                                 .button(Text::CloseErrorDetails.plain())
-                                .on_hover_text(Text::CloseAiConnection.plain())
-                                .clicked()
-                            {
+                                .on_hover_text(Text::CloseAiConnection.plain());
+                            if toggled {
+                                close.request_focus();
+                            }
+                            crate::editor_theme::paint_focus_ring(ui, &close);
+                            if close.clicked() {
                                 state.open = false;
+                                ctx.request_repaint();
                             }
                         });
                     });
@@ -150,6 +161,9 @@ impl Host {
         }
         if !state.open {
             state.preview = None;
+            if let Some(return_focus) = state.return_focus.take() {
+                ctx.memory_mut(|memory| memory.request_focus(return_focus));
+            }
         }
         ctx.data_mut(|data| data.insert_temp(id, state));
     }
@@ -383,6 +397,144 @@ mod tests {
     fn disk_bytes(host: &Host) -> Vec<u8> {
         let path = host.editor.component.as_ref().unwrap().ai_document().0;
         std::fs::read(path).unwrap()
+    }
+
+    #[test]
+    fn connection_keeps_the_narrow_dock_and_keyboard_controls_usable() {
+        use egui::accesskit::{Role, TreeUpdate};
+        use rot_scene::component_scene::{ComponentScene, ObjectNode};
+        use rot_scene::{Scene, Session, Transform};
+
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::editor_theme::configure(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.scene.json");
+        let mut scene = ComponentScene::from_legacy(
+            &Session::new(Scene::authored_empty("connection-layout")).unwrap(),
+        )
+        .unwrap();
+        scene.objects.push(ObjectNode {
+            id: "sun".into(),
+            name: "Sun".into(),
+            enabled: true,
+            parent: None,
+            tags: vec![],
+            transform: Transform {
+                rotation: [-0.6, -1.1, 0.0],
+                ..Default::default()
+            },
+            components: vec![
+                component_inspector::AddComponent::DirectionalLight.instance("sunlight".into())
+            ],
+        });
+        scene.save_new(&path).unwrap();
+        let mut host = Host {
+            editor: SceneEditor::with_component_for_test(
+                path.clone(),
+                ComponentSession::open(path).unwrap(),
+            ),
+            input: Default::default(),
+            bridge: None,
+        };
+        let mut draw = |width, height, events| {
+            let mut dock_width = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, height),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    host.native_connection_ui(ui);
+                    dock_width = ui.available_width();
+                    let editor = &mut host.editor;
+                    let component = editor.component.as_mut().unwrap();
+                    component.show(ui, &editor.ai_status);
+                    if std::mem::take(&mut component.request_connection) {
+                        editor.ai_connection_requested = true;
+                    }
+                },
+            );
+            output.textures_delta.clear();
+            (dock_width, output.platform_output.accesskit_update.unwrap())
+        };
+        let button_id = |tree: &TreeUpdate, label| {
+            tree.nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::Button && node.label() == Some(label))
+                .unwrap()
+                .0
+        };
+        let assert_clickable = |tree: &TreeUpdate, role, label| {
+            let (_, node) = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.role() == role && node.label().or_else(|| node.value()) == Some(label)
+                })
+                .unwrap_or_else(|| panic!("missing {label}"));
+            let bounds = node.bounds().unwrap();
+            let rect = egui::Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            );
+            assert!(
+                ctx.interactive_rects_last_pass().contains(&rect),
+                "the full {label} hit box must be clickable: {rect:?}"
+            );
+        };
+        let key = |key, modifiers| {
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+        let (_, closed) = draw(960.0, 1080.0, vec![]);
+        assert_clickable(&closed, Role::Button, Text::ComponentOptions.plain());
+        let opener = button_id(&closed, Text::AiConnection.plain());
+        draw(
+            960.0,
+            1080.0,
+            vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Focus,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node: opener,
+                    data: None,
+                },
+            )],
+        );
+        draw(960.0, 1080.0, key(egui::Key::Enter, egui::Modifiers::NONE));
+        let (width, open) = draw(960.0, 1080.0, vec![]);
+        assert_eq!(
+            width, 960.0,
+            "AI Connection must leave the narrow dock its width"
+        );
+        assert_clickable(&open, Role::ComboBox, Text::AssetAllTypes.plain());
+        assert_clickable(&open, Role::Button, Text::ComponentOptions.plain());
+        let close = open.focus;
+        assert!(open.nodes.iter().any(
+            |(id, node)| *id == close && node.label() == Some(Text::CloseErrorDetails.plain())
+        ));
+        let (_, tab) = draw(960.0, 1080.0, key(egui::Key::Tab, egui::Modifiers::NONE));
+        assert_eq!(tab.focus, button_id(&tab, "Start Listening"));
+        let (width, resized) = draw(1920.0, 1080.0, vec![]);
+        assert_eq!(width, 1504.0);
+        assert_eq!(resized.focus, tab.focus, "moving the panel must keep focus");
+        draw(1920.0, 1080.0, key(egui::Key::Tab, egui::Modifiers::SHIFT));
+        assert_eq!(draw(1920.0, 1080.0, vec![]).1.focus, close);
+        draw(1920.0, 1080.0, key(egui::Key::Enter, egui::Modifiers::NONE));
+        let (width, closed) = draw(1920.0, 1080.0, vec![]);
+        assert_eq!(width, 1920.0);
+        assert_eq!(closed.focus, opener);
     }
 
     #[test]

@@ -18,6 +18,10 @@ edits can be used together in the same scene.
 4. Check the app's name in **AI Connection**. When working with multiple
    open projects, ask the app to confirm which one it is editing.
 
+**AI Connection** opens above the workspace in narrow editor windows and
+along the right edge in wider windows. Press Tab to reach its controls and
+Enter on **Close** to dismiss the panel.
+
 ## Try and undo a change
 
 1. Ask the app to inspect the scene and add an object named **Guide Cube**.

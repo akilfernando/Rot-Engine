@@ -453,7 +453,14 @@ pub(super) fn components(
         )
         .show_header(ui, |ui| {
             let title = ui.add(egui::Label::new(heading.as_ref()).sense(egui::Sense::click()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // A wide field elsewhere in the scroll area can expand its content
+            // width. Keep the header actions inside the visible Inspector.
+            let mut actions = ui.available_rect_before_wrap();
+            actions.max.x = actions.max.x.min(ui.clip_rect().right()).max(actions.min.x);
+            let actions = egui::UiBuilder::new()
+                .max_rect(actions)
+                .layout(egui::Layout::right_to_left(egui::Align::Center));
+            ui.scope_builder(actions, |ui| {
                 if let Some(action) =
                     component_menu::show(ui, can_paste, index > 0, index + 1 < count)
                 {
