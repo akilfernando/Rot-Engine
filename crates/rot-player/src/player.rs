@@ -1315,6 +1315,12 @@ mod tests {
     use rot_scene::{Scene, Session};
 
     fn canopy_runtime() -> (rot_app::Runtime<PlayerApp>, usize, tempfile::TempDir) {
+        canopy_runtime_with_footstep_markers(true)
+    }
+
+    fn canopy_runtime_with_footstep_markers(
+        with_markers: bool,
+    ) -> (rot_app::Runtime<PlayerApp>, usize, tempfile::TempDir) {
         use std::{fs, path::Path};
 
         fn copy_assets(source: &Path, target: &Path) {
@@ -1338,6 +1344,24 @@ mod tests {
         let mut scene =
             ComponentScene::read_json(fs::File::open(example.join("level-1.scene.json")).unwrap())
                 .unwrap();
+        if !with_markers {
+            let machine = scene
+                .objects
+                .iter_mut()
+                .flat_map(|object| &mut object.components)
+                .find_map(|component| match &mut component.kind {
+                    Component::Animator { state_machine, .. } => state_machine.as_mut(),
+                    _ => None,
+                })
+                .unwrap();
+            machine
+                .states
+                .iter_mut()
+                .find(|state| state.name == "Locomotion")
+                .unwrap()
+                .events
+                .clear();
+        }
         assert_eq!(scene.materials["runner-rig-material-0"].opacity, 1.0);
         let floor = scene
             .objects
@@ -1488,6 +1512,70 @@ mod tests {
                     assert!(sky[1] > 0.35, "{device} held up: {sky:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn canopy_footsteps_follow_locomotion_markers_in_the_player() {
+        use rot_scene::{component_audio::SourceAction, input::InputKey};
+        for (with_markers, run) in [(true, false), (true, true), (false, false)] {
+            let (mut runtime, _, _assets) = canopy_runtime_with_footstep_markers(with_markers);
+            let footsteps = |runtime: &rot_app::Runtime<PlayerApp>| {
+                runtime
+                    .app()
+                    .audio_batch()
+                    .into_iter()
+                    .flat_map(|batch| {
+                        batch
+                            .commands
+                            .iter()
+                            .filter(|command| command.source_id == "player-footsteps")
+                    })
+                    .map(|command| command.action)
+                    .collect::<Vec<_>>()
+            };
+
+            for _ in 0..90 {
+                runtime.step().unwrap();
+                assert!(footsteps(&runtime).is_empty(), "idle should be silent");
+            }
+
+            let mut movement = vec![(InputKey::W, true)];
+            if run {
+                movement.push((InputKey::LeftShift, true));
+            }
+            runtime.app_mut().action_input(true, &movement).unwrap();
+            let mut shots = 0;
+            let mut reached_speed = false;
+            for _ in 0..26 {
+                runtime.step().unwrap();
+                let game = runtime.app().runtime.as_ref().unwrap();
+                let animator = &game.animator_snapshots()[0];
+                assert_eq!(animator.current_state, "Locomotion");
+                let rot_behavior::RuntimeParamValue::Float(speed) = animator.params["speed"] else {
+                    unreachable!("Canopy locomotion speed is a Float");
+                };
+                let target = if run { 8.48 } else { 5.3 };
+                reached_speed |= (speed - target).abs() < 0.1;
+                let actions = footsteps(&runtime);
+                if !actions.is_empty() {
+                    let pitch = if shots % 2 == 0 { 1.05 } else { 0.92 };
+                    assert_eq!(
+                        actions,
+                        [SourceAction::SetPitch(pitch), SourceAction::OneShot(1.0)]
+                    );
+                    shots += 1;
+                }
+            }
+            assert!(
+                reached_speed,
+                "expected the {run:?} run modifier to reach its speed"
+            );
+            assert_eq!(
+                shots > 0,
+                with_markers,
+                "only markers may produce footsteps"
+            );
         }
     }
 
@@ -1651,7 +1739,13 @@ mod tests {
                 );
             }
             if tick == 220 {
-                assert_eq!(game.animator_snapshots()[0].current_state, "Run");
+                let snapshots = game.animator_snapshots();
+                assert_eq!(snapshots[0].current_state, "Locomotion");
+                let rot_behavior::RuntimeParamValue::Float(speed) = snapshots[0].params["speed"]
+                else {
+                    unreachable!("Canopy locomotion speed is a Float");
+                };
+                assert!((speed - 5.3).abs() < 0.1, "{speed}");
             }
             if (233..=255).contains(&tick) {
                 took_off |= game.animator_snapshots()[0].current_state == "Jump";
@@ -1690,7 +1784,11 @@ mod tests {
                 }),
             "resting on the ledge leaves only the flag effect"
         );
-        assert_eq!(animator.current_state, "Idle");
+        assert_eq!(animator.current_state, "Locomotion");
+        let rot_behavior::RuntimeParamValue::Float(speed) = animator.params["speed"] else {
+            unreachable!("Canopy locomotion speed is a Float");
+        };
+        assert!(speed.abs() < 1e-6, "resting speed {speed}");
         assert_eq!(
             animator.params["grounded"],
             rot_behavior::RuntimeParamValue::Bool(true)

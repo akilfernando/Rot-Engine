@@ -2712,7 +2712,7 @@
               }
             },
             "state_machine": {
-              "entry_state": "Idle",
+              "entry_state": "Locomotion",
               "parameters": {
                 "grounded": {
                   "type": "bool",
@@ -2725,13 +2725,46 @@
               },
               "states": [
                 {
-                  "name": "Idle",
-                  "clip": "glb-clip-1910f6a14480be111e0e90ada00a26669a6e9b8e065eb232b9850e1cf3b555f0",
-                  "looping": true
-                },
-                {
-                  "name": "Run",
-                  "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86",
+                  "name": "Locomotion",
+                  "blend": {
+                    "parameter": "speed",
+                    "children": [
+                      {
+                        "clip": "glb-clip-1910f6a14480be111e0e90ada00a26669a6e9b8e065eb232b9850e1cf3b555f0",
+                        "threshold": 0.0
+                      },
+                      {
+                        "clip": "glb-clip-28fbc68bf06ee3d1be5420d7fdfbdd213e6d7ab532dfb7aa26101921e239003f",
+                        "threshold": 5.3
+                      },
+                      {
+                        "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86",
+                        "threshold": 8.48
+                      }
+                    ]
+                  },
+                  "events": [
+                    {
+                      "name": "Footstep",
+                      "time": 0.17,
+                      "clip": "glb-clip-28fbc68bf06ee3d1be5420d7fdfbdd213e6d7ab532dfb7aa26101921e239003f"
+                    },
+                    {
+                      "name": "Footstep",
+                      "time": 0.17,
+                      "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86"
+                    },
+                    {
+                      "name": "Footstep",
+                      "time": 0.88,
+                      "clip": "glb-clip-28fbc68bf06ee3d1be5420d7fdfbdd213e6d7ab532dfb7aa26101921e239003f"
+                    },
+                    {
+                      "name": "Footstep",
+                      "time": 0.88,
+                      "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86"
+                    }
+                  ],
                   "looping": true
                 },
                 {
@@ -2742,20 +2775,7 @@
               ],
               "transitions": [
                 {
-                  "from": "Idle",
-                  "to": "Jump",
-                  "duration": 0.1,
-                  "has_exit_time": false,
-                  "exit_time": 1.0,
-                  "conditions": [
-                    {
-                      "op": "is_false",
-                      "parameter": "grounded"
-                    }
-                  ]
-                },
-                {
-                  "from": "Run",
+                  "from": "Locomotion",
                   "to": "Jump",
                   "duration": 0.1,
                   "has_exit_time": false,
@@ -2769,7 +2789,7 @@
                 },
                 {
                   "from": "Jump",
-                  "to": "Run",
+                  "to": "Locomotion",
                   "duration": 0.1,
                   "has_exit_time": false,
                   "exit_time": 1.0,
@@ -2777,65 +2797,23 @@
                     {
                       "op": "is_true",
                       "parameter": "grounded"
-                    },
-                    {
-                      "op": "float_greater",
-                      "parameter": "speed",
-                      "value": 0.15
-                    }
-                  ]
-                },
-                {
-                  "from": "Jump",
-                  "to": "Idle",
-                  "duration": 0.1,
-                  "has_exit_time": false,
-                  "exit_time": 1.0,
-                  "conditions": [
-                    {
-                      "op": "is_true",
-                      "parameter": "grounded"
-                    }
-                  ]
-                },
-                {
-                  "from": "Idle",
-                  "to": "Run",
-                  "duration": 0.1,
-                  "has_exit_time": false,
-                  "exit_time": 1.0,
-                  "conditions": [
-                    {
-                      "op": "is_true",
-                      "parameter": "grounded"
-                    },
-                    {
-                      "op": "float_greater",
-                      "parameter": "speed",
-                      "value": 0.15
-                    }
-                  ]
-                },
-                {
-                  "from": "Run",
-                  "to": "Idle",
-                  "duration": 0.1,
-                  "has_exit_time": false,
-                  "exit_time": 1.0,
-                  "conditions": [
-                    {
-                      "op": "is_true",
-                      "parameter": "grounded"
-                    },
-                    {
-                      "op": "float_less",
-                      "parameter": "speed",
-                      "value": 0.15
                     }
                   ]
                 }
               ]
             }
+          },
+          {
+            "id": "runner-footsteps-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "runner-rig",
+              "source_id": "runner-footsteps-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
           }
         ]
       },

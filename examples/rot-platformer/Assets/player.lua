@@ -2,8 +2,7 @@ local gravity = 18
 local fall_speed_limit = 25
 
 local controller, rig, animator, spawn_pose, camera
-local footsteps, jump_audio, landing_dust
-local stride_distance, right_step = 0, false
+local jump_audio, landing_dust
 local vertical_speed = 0
 local respawn_pending = false
 local was_grounded
@@ -24,7 +23,6 @@ return {
         rig = assert(host.find("Runner Rig"))
         camera = assert(host.find("follow-camera"))
         animator = assert(rig:component("Animator"))
-        footsteps = assert(host.self:component("AudioSource", "player-footsteps"))
         jump_audio = assert(host.self:component("AudioSource", "player-jump"))
         local dust = host.find("player-landing-dust")
         landing_dust = dust and dust:component("ParticleSystem", "player-dust")
@@ -43,13 +41,14 @@ return {
         if respawn_pending then
             respawn_pending = false
             vertical_speed = 0
-            stride_distance = 0
             was_grounded = nil
             host.self:set_transform(spawn_pose)
             local pose = rig.transform
             pose.rotation[2] = math.pi
             rig:set_transform(pose)
-            animator:play("Idle")
+            animator:set_float("speed", 0)
+            animator:set_bool("grounded", true)
+            animator:play("Locomotion")
             return
         end
 
@@ -98,15 +97,6 @@ return {
 
         local dx, dz = move.translation[1], move.translation[3]
         local distance = math.sqrt(dx * dx + dz * dz)
-        if move.grounded and distance > 0.01 then
-            stride_distance = stride_distance + distance
-            if stride_distance >= 1.5 then
-                stride_distance = stride_distance - 1.5
-                right_step = not right_step
-                footsteps:set_pitch(right_step and 1.05 or 0.92)
-                footsteps:play_one_shot(1)
-            end
-        end
         animator:set_float("speed", distance / dt)
         animator:set_bool("grounded", move.grounded)
     end,

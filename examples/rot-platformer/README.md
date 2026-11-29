@@ -49,7 +49,9 @@ See the [getting started guide](../../docs/guide/getting-started.md).
   and Options canvases through `menus.lua`.
 - **Player** owns a capsule Character Controller. `player.lua` reads the
   movement actions, applies gravity and turns the skinned **Runner Rig**.
-  The rig's Animator selects Idle, Run or Jump from `speed` and `grounded`.
+  The rig's Locomotion state blends Idle, Walk and Run by speed, and
+  crossfades to Jump in the air. `runner_footsteps.lua` plays alternating-pitch
+  one-shots from the Walk and Run foot-contact markers.
   A Particle System emits a dust puff when the Player lands.
 - **Follow Camera** orbits the player using the mouse. Its sphere cast shortens
   the camera's distance when a blocker is behind the player.
