@@ -1341,6 +1341,13 @@ mod tests {
     fn canopy_runtime_with_footstep_markers(
         with_markers: bool,
     ) -> (rot_app::Runtime<PlayerApp>, usize, tempfile::TempDir) {
+        canopy_runtime_with_scene(with_markers, |_| {})
+    }
+
+    fn canopy_runtime_with_scene(
+        with_markers: bool,
+        prepare: impl FnOnce(&mut ComponentScene),
+    ) -> (rot_app::Runtime<PlayerApp>, usize, tempfile::TempDir) {
         use std::{fs, path::Path};
 
         fn copy_assets(source: &Path, target: &Path) {
@@ -1364,6 +1371,7 @@ mod tests {
         let mut scene =
             ComponentScene::read_json(fs::File::open(example.join("level-1.scene.json")).unwrap())
                 .unwrap();
+        prepare(&mut scene);
         if !with_markers {
             let machine = scene
                 .objects
@@ -1477,6 +1485,31 @@ mod tests {
         runtime.reset().unwrap();
 
         (runtime, route_coins, temp)
+    }
+
+    #[test]
+    fn canopy_camera_arm_only_hits_ground() {
+        let arm_length = |layer| {
+            let (mut runtime, _, _assets) = canopy_runtime_with_scene(true, |scene| {
+                let obstacle = scene
+                    .objects
+                    .iter_mut()
+                    .find(|object| object.id == "camera-obstacle")
+                    .unwrap();
+                assert_eq!(obstacle.layer, 2);
+                // Place the same solid box halfway along the starting camera arm.
+                obstacle.transform.translation = [0.0, 2.465, 4.55];
+                obstacle.layer = layer;
+            });
+            runtime.step().unwrap();
+            let camera = runtime.app().object_translation("follow-camera").unwrap();
+            let player = runtime.app().object_translation("player").unwrap();
+            camera[2] - player[2]
+        };
+        let ground = arm_length(2);
+        let enemy = arm_length(3);
+        assert!(ground < 4.0, "Ground obstacle left the arm at {ground}");
+        assert!(enemy > 6.0, "Enemy obstacle shortened the arm to {enemy}");
     }
 
     #[test]
