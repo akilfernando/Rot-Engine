@@ -9960,7 +9960,7 @@
     "prefabs": {
       "coin-01": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -9983,7 +9983,7 @@
       },
       "coin-02": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10006,7 +10006,7 @@
       },
       "coin-03": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10029,7 +10029,7 @@
       },
       "coin-04": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10052,7 +10052,7 @@
       },
       "coin-05": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10075,7 +10075,7 @@
       },
       "coin-06": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10098,7 +10098,7 @@
       },
       "coin-07": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10121,7 +10121,7 @@
       },
       "coin-08": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10144,7 +10144,7 @@
       },
       "coin-09": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -10167,7 +10167,7 @@
       },
       "coin-10": {
         "asset": "coin-prefab",
-        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
+        "source_hash": "236545ddaa53441bd50327575749a089baee5d2be467c4b35c0b3fd2863ff9a3",
         "source_root": "coin",
         "parts": {
           "coin": {

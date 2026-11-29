@@ -24,6 +24,10 @@ The project opens `title.scene.json` and imports its assets. Start editor
 it input. Switch to **Scene** for the editor camera or open `level-1.scene.json`
 to work directly on the first course.
 
+In `level-1.scene.json`, open **Window → Play Checks…** and choose **Run
+Saved Check**. The saved replay drives the runner to the flag and checks
+that the course results open.
+
 | Input | Action |
 | --- | --- |
 | **W A S D**, **arrow keys**, or **left stick** | Move relative to the camera |
