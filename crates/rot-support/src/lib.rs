@@ -1,6 +1,7 @@
 //! Shared workspace utilities: strict JSON parsing and local editor IPC.
 
 pub mod platform;
+pub mod save_data;
 pub mod strict_json;
 
 #[cfg(feature = "ipc")]

@@ -21,7 +21,7 @@ pub fn home_dir() -> Option<PathBuf> {
 pub fn config_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        resolve_windows_dir(
+        resolve_data_or_config_dir(
             std::env::var_os("APPDATA"),
             home_dir(),
             &["AppData", "Roaming"],
@@ -31,6 +31,26 @@ pub fn config_dir() -> Option<PathBuf> {
     {
         resolve_unix_config_dir(std::env::var_os("XDG_CONFIG_HOME"), home_dir())
     }
+}
+
+/// Per-user application data. Relative overrides and home directories are ignored.
+pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let (override_name, home_name, fallback) =
+        (Some("APPDATA"), "USERPROFILE", &["AppData", "Roaming"][..]);
+    #[cfg(target_os = "macos")]
+    let (override_name, home_name, fallback) =
+        (None, "HOME", &["Library", "Application Support"][..]);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let (override_name, home_name, fallback) =
+        (Some("XDG_DATA_HOME"), "HOME", &[".local", "share"][..]);
+    resolve_data_or_config_dir(
+        override_name.and_then(std::env::var_os),
+        std::env::var_os(home_name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute()),
+        fallback,
+    )
 }
 
 /// User state directory without filtering relative overrides so callers can
@@ -96,7 +116,7 @@ fn resolve_unix_runtime_dir(
 }
 
 #[allow(dead_code)]
-fn resolve_windows_dir(
+fn resolve_data_or_config_dir(
     env: Option<OsString>,
     home: Option<PathBuf>,
     fallback: &[&str],
@@ -157,8 +177,38 @@ mod tests {
     }
 
     #[test]
+    fn data_resolution_prefers_absolute_overrides_and_appends_platform_fallback() {
+        let home = Some(PathBuf::from(if cfg!(windows) {
+            "C:/Users/Creator"
+        } else {
+            "/home/creator"
+        }));
+        let absolute = home.as_ref().unwrap().join("custom");
+        assert_eq!(
+            resolve_data_or_config_dir(
+                Some(absolute.clone().into_os_string()),
+                home.clone(),
+                &["unused"]
+            ),
+            Some(absolute)
+        );
+        assert_eq!(
+            resolve_data_or_config_dir(
+                Some("relative".into()),
+                home.clone(),
+                &["Library", "Application Support"]
+            ),
+            home.map(|path| path.join("Library").join("Application Support"))
+        );
+        assert_eq!(
+            resolve_data_or_config_dir(Some("relative".into()), None, &["unused"]),
+            None
+        );
+    }
+
+    #[test]
     fn host_dirs_return_expected_shape() {
         assert!(!runtime_dir("rot").as_os_str().is_empty());
-        let _ = (home_dir(), config_dir(), state_dir_raw());
+        let _ = (home_dir(), config_dir(), data_dir(), state_dir_raw());
     }
 }

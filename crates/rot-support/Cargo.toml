@@ -16,12 +16,16 @@ audio-device = ["dep:cpal"]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 cpal = { version = "=0.18.2", optional = true }
+sha2 = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { version = "=0.18.2", features = ["pulseaudio"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "0.38.44", features = ["fs", "net", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+tempfile = "3"
 
 [dev-dependencies]
 tempfile = "3"
