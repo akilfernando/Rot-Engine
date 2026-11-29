@@ -46,8 +46,8 @@ with an empty Console. Uncheck it to compare messages across runs.
 ## Set a breakpoint
 
 1. Open **Window → Script Debugger**. Choose a Lua file, enter the line
-   number and click **Add Breakpoint**. For a sample, open the Rot Yard
-   Lift scene and choose an executable line in the sliding gate script.
+   number and click **Add Breakpoint**. In Rot Yard’s Lift scene, try
+   line 13 of `Assets/Sliding Gate Motion.lua` to inspect the `held` local.
 2. Start **Play**. The debugger opens when a script reaches a breakpoint.
    Select a frame in **Call Stack** to inspect its **Locals**. Expand a
    table to inspect its entries.
@@ -57,7 +57,7 @@ with an empty Console. Uncheck it to compare messages across runs.
 Use the check box to temporarily disable a breakpoint and **Remove** to
 delete it. Rot saves breakpoints with the project’s editor settings.
 Restart **Play** after adding the first enabled breakpoint to a running
-session.
+session. Breakpoints engage after the run finishes initializing.
 
 Use **File → Save** to keep the component and its properties in the
 scene. Keep the Lua file in the project with the scene.
