@@ -77,6 +77,7 @@ Eight Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
+| [R-09](briefs/R-09.md) | Add manual Script properties from one menu | S | open |
 
 ### UX lane
 
