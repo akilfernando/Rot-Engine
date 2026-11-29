@@ -5,6 +5,7 @@
     "id": "canopy-crossing",
     "objects": [
       {
+        "layer": 2,
         "id": "platform-1",
         "name": "Meadow · Start",
         "enabled": true,
@@ -60,6 +61,7 @@
         ]
       },
       {
+        "layer": 2,
         "id": "platform-2",
         "name": "Fern Ledge",
         "enabled": true,
@@ -115,6 +117,7 @@
         ]
       },
       {
+        "layer": 2,
         "id": "platform-3",
         "name": "Windward Rock",
         "enabled": true,
@@ -171,6 +174,7 @@
         ]
       },
       {
+        "layer": 2,
         "id": "platform-4",
         "name": "Lookout · Goal",
         "enabled": true,
@@ -226,6 +230,7 @@
         ]
       },
       {
+        "layer": 2,
         "id": "side-island-1",
         "name": "Side Meadow",
         "enabled": true,
@@ -282,6 +287,7 @@
         ]
       },
       {
+        "layer": 1,
         "id": "player",
         "name": "Player",
         "enabled": true,
@@ -403,6 +409,7 @@
         ]
       },
       {
+        "layer": 3,
         "id": "kill-plane",
         "name": "Kill Plane",
         "enabled": true,
@@ -632,6 +639,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-01",
         "name": "Coin 01",
         "enabled": true,
@@ -740,6 +748,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-02",
         "name": "Coin 02",
         "enabled": true,
@@ -848,6 +857,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-03",
         "name": "Coin 03",
         "enabled": true,
@@ -956,6 +966,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-04",
         "name": "Coin 04",
         "enabled": true,
@@ -1064,6 +1075,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-05",
         "name": "Coin 05",
         "enabled": true,
@@ -1172,6 +1184,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-06",
         "name": "Coin 06",
         "enabled": true,
@@ -1280,6 +1293,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-07",
         "name": "Coin 07",
         "enabled": true,
@@ -1388,6 +1402,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-08",
         "name": "Coin 08",
         "enabled": true,
@@ -1496,6 +1511,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-09",
         "name": "Coin 09",
         "enabled": true,
@@ -1604,6 +1620,7 @@
         ]
       },
       {
+        "layer": 4,
         "id": "coin-10",
         "name": "Coin 10",
         "enabled": true,
@@ -2502,6 +2519,7 @@
         ]
       },
       {
+        "layer": 2,
         "id": "camera-obstacle",
         "name": "Stone Overhang",
         "enabled": true,
@@ -2560,6 +2578,7 @@
         ]
       },
       {
+        "layer": 2,
         "id": "overhang-pillar",
         "name": "Overhang Pillar",
         "enabled": true,
@@ -7706,7 +7725,7 @@
     "prefabs": {
       "coin-01": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7729,7 +7748,7 @@
       },
       "coin-02": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7752,7 +7771,7 @@
       },
       "coin-03": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7775,7 +7794,7 @@
       },
       "coin-04": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7798,7 +7817,7 @@
       },
       "coin-05": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7821,7 +7840,7 @@
       },
       "coin-06": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7844,7 +7863,7 @@
       },
       "coin-07": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7867,7 +7886,7 @@
       },
       "coin-08": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7890,7 +7909,7 @@
       },
       "coin-09": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {
@@ -7913,7 +7932,7 @@
       },
       "coin-10": {
         "asset": "coin-prefab",
-        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_hash": "720dd443f21167ee1967776e41a264458d756c9e8084ec50b412934a62241236",
         "source_root": "coin",
         "parts": {
           "coin": {

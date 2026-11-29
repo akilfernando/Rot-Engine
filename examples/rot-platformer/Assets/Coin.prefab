@@ -8,6 +8,7 @@
         "tags": [
           "coin"
         ],
+        "layer": 4,
         "id": "coin",
         "name": "Coin",
         "enabled": true,

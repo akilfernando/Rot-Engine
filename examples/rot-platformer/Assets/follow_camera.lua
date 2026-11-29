@@ -24,7 +24,7 @@ return {
         local horizontal = distance * math.cos(elevation)
         local height = distance * math.sin(elevation)
         local pullback = {horizontal * math.sin(yaw), height, horizontal * math.cos(yaw)}
-        local hit = host.shapecast(probe, origin, pullback, distance, {exclude = player})
+        local hit = host.shapecast(probe, origin, pullback, distance, {exclude = player, layers = {"Ground"}})
         local available = hit and math.max(0, hit.distance - 0.07) or distance
         -- Push in immediately at obstacles. Ease out when the view clears.
         current_distance = math.min(available, current_distance + 7 * dt)

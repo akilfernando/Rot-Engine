@@ -54,7 +54,7 @@ See the [getting started guide](../../docs/guide/getting-started.md).
   one-shots from the Walk and Run foot-contact markers.
   A Particle System emits a dust puff when the Player lands.
 - **Follow Camera** orbits the player using the mouse. Its sphere cast shortens
-  the camera's distance when a blocker is behind the player.
+  the camera's distance when a blocker on the Ground layer is behind the player.
 - **Goal Camera** overlooks the summit. The first finish event asks Lua to
   blend to it over one second.
 - The islands use the imported geometry as Mesh Colliders. Windward Rock
@@ -68,6 +68,10 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 - Each route coin spawns a short golden particle burst, plays a chime and
   removes itself. The Kill Plane's `game.lua` keeps score and requests a
   respawn. A looping sparkle marks each flag, whose sensor reports the finish.
+- In **Project Settings → Physics**, Pickup interacts only with Player.
+  Route coins and spawned bonus coins inherit Pickup from the Coin prefab.
+  Islands, the overhang and its pillar use Ground. The Kill Plane uses Enemy
+  and the flag sensor uses Default.
 
 ## Asset credits
 
