@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **469**. Packages with no discovered readable license text: **70**.
+External locked package versions: **477**. Packages with no discovered readable license text: **72**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -155,6 +155,8 @@ External locked package versions: **469**. Packages with no discovered readable 
 | gethostname | 1.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://codeberg.org/swsnr/gethostname.rs.git](https://codeberg.org/swsnr/gethostname.rs.git) |
 | getrandom | 0.3.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-random/getrandom](https://github.com/rust-random/getrandom) |
 | getrandom | 0.4.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-random/getrandom](https://github.com/rust-random/getrandom) |
+| gilrs | 0.11.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0/MIT` | [https://gitlab.com/gilrs-project/gilrs](https://gitlab.com/gilrs-project/gilrs) |
+| gilrs-core | 0.6.8 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0/MIT` | [https://gitlab.com/gilrs-project/gilrs](https://gitlab.com/gilrs-project/gilrs) |
 | gl_generator | 0.14.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/brendanzab/gl-rs/](https://github.com/brendanzab/gl-rs/) |
 | glam | 0.30.10 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/bitshifter/glam-rs](https://github.com/bitshifter/glam-rs) |
 | glam | 0.31.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/bitshifter/glam-rs](https://github.com/bitshifter/glam-rs) |
@@ -184,6 +186,8 @@ External locked package versions: **469**. Packages with no discovered readable 
 | ident_case | 1.0.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/TedDriggs/ident_case](https://github.com/TedDriggs/ident_case) |
 | image | 0.25.10 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/image-rs/image](https://github.com/image-rs/image) |
 | indexmap | 2.14.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/indexmap-rs/indexmap](https://github.com/indexmap-rs/indexmap) |
+| inotify | 0.11.5 | `registry+https://github.com/rust-lang/crates.io-index` | `ISC` | [https://github.com/hannobraun/inotify-rs](https://github.com/hannobraun/inotify-rs) |
+| inotify-sys | 0.1.8 | `registry+https://github.com/rust-lang/crates.io-index` | `ISC` | [https://github.com/hannobraun/inotify-sys](https://github.com/hannobraun/inotify-sys) |
 | itertools | 0.15.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-itertools/itertools](https://github.com/rust-itertools/itertools) |
 | itoa | 1.0.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/itoa](https://github.com/dtolnay/itoa) |
 | jni | 0.22.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/jni-rs/jni-rs](https://github.com/jni-rs/jni-rs) |
@@ -200,6 +204,7 @@ External locked package versions: **469**. Packages with no discovered readable 
 | libloading | 0.8.9 | `registry+https://github.com/rust-lang/crates.io-index` | `ISC` | [https://github.com/nagisa/rust_libloading/](https://github.com/nagisa/rust_libloading/) |
 | libm | 0.2.16 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-lang/compiler-builtins](https://github.com/rust-lang/compiler-builtins) |
 | libredox | 0.1.25 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/libredox.git](https://gitlab.redox-os.org/redox-os/libredox.git) |
+| libudev-sys | 0.1.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/dcuddeback/libudev-sys](https://github.com/dcuddeback/libudev-sys) |
 | linebender_resource_handle | 0.1.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/linebender/raw_resource_handle](https://github.com/linebender/raw_resource_handle) |
 | linux-raw-sys | 0.12.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | [https://github.com/sunfishcode/linux-raw-sys](https://github.com/sunfishcode/linux-raw-sys) |
 | linux-raw-sys | 0.4.15 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | [https://github.com/sunfishcode/linux-raw-sys](https://github.com/sunfishcode/linux-raw-sys) |
@@ -227,6 +232,7 @@ External locked package versions: **469**. Packages with no discovered readable 
 | ndk | 0.9.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-mobile/ndk](https://github.com/rust-mobile/ndk) |
 | ndk-context | 0.1.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-windowing/android-ndk-rs](https://github.com/rust-windowing/android-ndk-rs) |
 | ndk-sys | 0.6.0+11769913 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-mobile/ndk](https://github.com/rust-mobile/ndk) |
+| nix | 0.31.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/nix-rust/nix](https://github.com/nix-rust/nix) |
 | nohash-hasher | 0.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/paritytech/nohash-hasher](https://github.com/paritytech/nohash-hasher) |
 | nom | 8.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-bakery/nom](https://github.com/rust-bakery/nom) |
 | num-bigint | 0.4.8 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-bigint](https://github.com/rust-num/num-bigint) |
@@ -257,6 +263,7 @@ External locked package versions: **469**. Packages with no discovered readable 
 | objc2-encode | 4.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | objc2-foundation | 0.2.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | objc2-foundation | 0.3.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
+| objc2-io-kit | 0.3.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR Apache-2.0 OR MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | objc2-io-surface | 0.3.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR Apache-2.0 OR MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | objc2-link-presentation | 0.2.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | objc2-metal | 0.2.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
@@ -391,6 +398,7 @@ External locked package versions: **469**. Packages with no discovered readable 
 | unicode-segmentation | 1.13.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/unicode-rs/unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation) |
 | unicode-width | 0.2.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/unicode-rs/unicode-width](https://github.com/unicode-rs/unicode-width) |
 | uuid | 1.29.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/uuid-rs/uuid](https://github.com/uuid-rs/uuid) |
+| vec_map | 0.8.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/contain-rs/vec-map](https://github.com/contain-rs/vec-map) |
 | vello_common | 0.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/linebender/vello](https://github.com/linebender/vello) |
 | vello_cpu | 0.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/linebender/vello](https://github.com/linebender/vello) |
 | version_check | 0.9.5 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/SergioBenitez/version_check](https://github.com/SergioBenitez/version_check) |
@@ -517,6 +525,7 @@ No readable matching source text was found for the following packages; metadata 
 - `egui_glow 0.37.0`
 - `emath 0.37.0`
 - `epaint 0.37.0`
+- `gilrs-core 0.6.8`
 - `gl_generator 0.14.0`
 - `jni 0.22.4`
 - `jni-macros 0.22.4`
@@ -544,6 +553,7 @@ No readable matching source text was found for the following packages; metadata 
 - `objc2-core-image 0.2.2`
 - `objc2-core-location 0.2.2`
 - `objc2-encode 4.1.0`
+- `objc2-io-kit 0.3.2`
 - `objc2-io-surface 0.3.2`
 - `objc2-link-presentation 0.2.2`
 - `objc2-metal 0.2.2`
