@@ -85,6 +85,7 @@ pub struct PlayerApp {
     diagnostic: Option<Diagnostic>,
     action_keys: KeyEventAccumulator,
     input_settings: InputSettings,
+    audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
@@ -152,6 +153,7 @@ impl PlayerApp {
             diagnostic: None,
             action_keys,
             input_settings: InputSettings::default(),
+            audio_settings: Default::default(),
             gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
@@ -373,6 +375,7 @@ impl PlayerApp {
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
+        candidate.set_audio_settings(self.audio_settings.clone());
         candidate.gamepad_connected = self.gamepad_connected;
         candidate.reset()?;
         candidate.content.validate()?;
@@ -446,6 +449,11 @@ impl PlayerApp {
     pub fn set_input_settings(&mut self, settings: InputSettings) {
         self.input_settings = settings;
         self.action_keys.set_settings(settings);
+    }
+
+    pub fn set_audio_settings(&mut self, settings: rot_scene::audio_mixer::AudioMixerSettings) {
+        self.audio_settings = settings;
+        self.needs_reset = true;
     }
 
     pub fn object_translation(&self, id: &str) -> Option<[f32; 3]> {
@@ -697,7 +705,6 @@ impl PlayerApp {
         let paused = runtime.ui_session().paused || runtime.time_scale() == 0.0;
         if was_paused != paused {
             self.action_keys.cancel();
-            self.audio.pause(!self.host_running || paused);
         }
         if let Some(change) = devices.binding_change {
             self.action_keys.commit_binding_change(change);
@@ -806,24 +813,25 @@ impl Application for PlayerApp {
             });
             self.engine = Some(self.report(result)?);
         }
-        let session = self.initial_session.take().or_else(|| {
-            let (_, catalog) = self.catalog.as_ref()?;
-            let file = self.current_file()?;
-            Some(SceneSession::new(
+        let session = self.initial_session.take().unwrap_or_else(|| {
+            let entries = self.catalog.as_ref().map_or_else(Vec::new, |(_, catalog)| {
                 catalog
                     .scenes
                     .iter()
-                    .map(|s| (s.file.clone(), s.scene_id.clone()))
-                    .collect(),
-                file,
-            ))
+                    .map(|scene| (scene.file.clone(), scene.scene_id.clone()))
+                    .collect()
+            });
+            let file = self
+                .current_file()
+                .unwrap_or_else(|| self.prepared.scene().id.clone());
+            SceneSession::new(entries, file).with_audio_settings(self.audio_settings.clone())
         });
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
         engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
         let result =
-            engine.reset_prepared_component(&self.prepared, self.gamepad_connected, session);
+            engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
         let mut candidate = self.report(result)?;
         keys.set_settings(self.input_settings);
         keys.gamepad_frame(&GamepadFrame {
@@ -840,6 +848,12 @@ impl Application for PlayerApp {
         self.collect_scene_request();
         self.audio.reset(self.sounds.clone());
         self.audio.pause(true);
+        if let Some(runtime) = &self.runtime {
+            self.audio.set_mixer(
+                runtime.audio_mixer(),
+                runtime.ui_session().paused || runtime.time_scale() == 0.0,
+            );
+        }
         self.run_epoch = next_epoch;
         self.command_receipt = None;
         self.action_keys = keys;
@@ -854,15 +868,10 @@ impl Application for PlayerApp {
 
     fn playback_changed(&mut self, playing: bool) {
         self.host_running = playing;
-        self.audio.pause(
-            !playing
-                || self
-                    .runtime
-                    .as_ref()
-                    .is_some_and(|r| r.ui_session().paused || r.time_scale() == 0.0),
-        );
         if playing {
             self.live_step_committed();
+        } else {
+            self.audio.pause(true);
         }
     }
 
@@ -873,9 +882,11 @@ impl Application for PlayerApp {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
-        self.audio.pause(
-            !self.host_running || runtime.ui_session().paused || runtime.time_scale() == 0.0,
+        self.audio.set_mixer(
+            runtime.audio_mixer(),
+            runtime.ui_session().paused || runtime.time_scale() == 0.0,
         );
+        self.audio.pause(!self.host_running);
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
         if let Some(batch) = runtime.audio_batch() {

@@ -467,6 +467,7 @@ struct Shared {
     gamepad_connected: AtomicBool,
     capture_active: AtomicBool,
     input_settings: Mutex<InputSettings>,
+    audio_settings: Mutex<rot_scene::audio_mixer::AudioMixerSettings>,
     input: Mutex<Option<InputSlot>>,
     latest: Mutex<Option<Frame>>,
     script_logs: Mutex<(u64, VecDeque<rot_behavior::ScriptLog>)>,
@@ -570,6 +571,7 @@ impl Worker {
             gamepad_connected: AtomicBool::new(false),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
+            audio_settings: Mutex::default(),
             input: Mutex::new(None),
             latest: Mutex::new(None),
             script_logs: Mutex::default(),
@@ -709,6 +711,14 @@ impl Worker {
         *self
             .shared
             .input_settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = settings;
+    }
+
+    pub fn set_audio_settings(&self, settings: rot_scene::audio_mixer::AudioMixerSettings) {
+        *self
+            .shared
+            .audio_settings
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = settings;
     }
@@ -1295,6 +1305,10 @@ impl Execution {
             return;
         }
         if let Some(runtime) = &self.runtime {
+            self.audio.set_mixer(
+                runtime.audio_mixer(),
+                runtime.ui_session().paused || runtime.time_scale() == 0.0,
+            );
             self.audio.frame(runtime.draw_frame(), Instant::now());
             if let Some(batch) = runtime.audio_batch() {
                 self.audio.consume_frame(
@@ -1694,6 +1708,12 @@ fn finish_reset(
                 });
                 execution.audio.reset_scoped(sounds, Some(guard));
                 execution.audio.pause(true);
+                if let Some(runtime) = &execution.runtime {
+                    execution.audio.set_mixer(
+                        runtime.audio_mixer(),
+                        runtime.ui_session().paused || runtime.time_scale() == 0.0,
+                    );
+                }
                 execution.audio_enabled = true;
                 execution.report_audio(shared, key);
             }
@@ -1748,17 +1768,30 @@ fn process(
                 .filter(|(run, _)| *run == key)
                 .map(|(_, scenes)| scenes);
             let connected = shared.gamepad_connected.load(Ordering::Relaxed);
-            let result = match &execution.play_scenes {
-                Some(scenes) => engine.reset_component_with_session(
-                    &scene,
-                    key.authored_revision,
-                    connected,
-                    scenes.session(),
-                ),
-                None => {
-                    engine.reset_component_with_gamepad(&scene, key.authored_revision, connected)
-                }
-            };
+            let settings = shared
+                .audio_settings
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
+            let session = execution
+                .play_scenes
+                .as_ref()
+                .map_or_else(
+                    || rot_behavior::SceneSession::new(Vec::new(), scene.id.clone()),
+                    |scenes| {
+                        rot_behavior::SceneSession::new(
+                            scenes.entries.clone(),
+                            scenes.initial_file.clone(),
+                        )
+                    },
+                )
+                .with_audio_settings(settings);
+            let result = engine.reset_component_with_session(
+                &scene,
+                key.authored_revision,
+                connected,
+                session,
+            );
             finish_reset(
                 execution,
                 shared,
@@ -2153,13 +2186,7 @@ fn process(
             }
             match operation {
                 Operation::Play => {
-                    execution.audio.pause(
-                        execution.game_paused()
-                            || execution
-                                .runtime
-                                .as_ref()
-                                .is_some_and(|runtime| runtime.time_scale() == 0.0),
-                    );
+                    execution.audio.pause(false);
                     execution.publish_audio(shared, key);
                     if !execution.playing {
                         execution.playing = true;
@@ -2363,9 +2390,6 @@ fn dispatch_game_ui(
                 slot.keys.cancel();
             }
         }
-        execution
-            .audio
-            .pause(!execution.playing || paused || runtime.time_scale() == 0.0);
         execution.due = (execution.playing && !paused)
             .then(|| Instant::now() + Duration::from_secs_f64(execution.limits.fixed_dt));
     }
@@ -2443,7 +2467,6 @@ fn step_with_admitted(
         return None;
     }
     let was_playing = execution.playing;
-    let was_frozen = execution.runtime.as_ref()?.time_scale() == 0.0;
     let result = execution.engine.as_mut()?.step_with_device_input(
         execution.runtime.as_mut()?,
         &admitted.frame,
@@ -2501,11 +2524,6 @@ fn step_with_admitted(
             }
             if execution.game_paused() {
                 execution.due = None;
-                execution.audio.pause(true);
-            } else if was_frozen != (execution.runtime.as_ref()?.time_scale() == 0.0) {
-                execution
-                    .audio
-                    .pause(!execution.playing || execution.runtime.as_ref()?.time_scale() == 0.0);
             }
             execution.publish_audio(shared, key);
             frame(shared, execution, repaint, false);

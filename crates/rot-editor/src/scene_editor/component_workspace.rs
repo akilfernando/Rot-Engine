@@ -560,6 +560,7 @@ impl ComponentWorkspace {
             .and_then(|observed| observed.audio_settings())
             .unwrap_or_default();
         let mut runtime = RuntimeUi::default();
+        runtime.set_audio_settings(audio_settings.clone());
         if let Ok(input) = startup_project
             .as_ref()
             .map_err(Clone::clone)

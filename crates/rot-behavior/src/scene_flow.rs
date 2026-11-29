@@ -1,5 +1,6 @@
 //! Committed Play session data and requests returned to the editor or player.
 use mlua::{Lua, Table, Value};
+use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub struct SceneSession {
     globals: Arc<GlobalGraph>,
     time_scale: f64,
     time: f64,
+    mixer: Arc<AudioMixerState>,
 }
 
 impl SceneSession {
@@ -27,7 +29,17 @@ impl SceneSession {
             globals: Arc::default(),
             time_scale: 1.0,
             time: 0.0,
+            mixer: Arc::default(),
         }
+    }
+
+    /// Seed a fresh Play session from authored mixer settings.
+    pub fn with_audio_settings(mut self, settings: AudioMixerSettings) -> Self {
+        self.mixer = Arc::new(AudioMixerState {
+            settings,
+            paused: false,
+        });
+        self
     }
 }
 
@@ -63,7 +75,12 @@ impl SceneFlow {
             globals: self.globals.committed.borrow().clone(),
             time_scale: self.session.time_scale,
             time: self.session.time,
+            mixer: self.session.mixer.clone(),
         }
+    }
+
+    pub(super) fn mixer(&self) -> &Arc<AudioMixerState> {
+        &self.session.mixer
     }
 
     pub(super) fn scale(&self) -> f64 {
@@ -86,6 +103,7 @@ impl SceneFlow {
             unscaled_dt,
             time_scale: self.scale(),
             time,
+            mixer: self.session.mixer.clone(),
             writes: RefCell::default(),
         }
     }
@@ -102,6 +120,23 @@ impl SceneFlow {
         if let Some(scale) = writes.scale {
             self.session.time_scale = scale;
         }
+        let paused = writes.mixer_paused.unwrap_or(self.session.mixer.paused);
+        let changes_volume = !writes.bus_volume.is_empty()
+            && self.session.mixer.settings.buses.iter().any(|bus| {
+                writes
+                    .bus_volume
+                    .get(&bus.id)
+                    .is_some_and(|volume| *volume != bus.volume)
+            });
+        if changes_volume || paused != self.session.mixer.paused {
+            let mixer = Arc::make_mut(&mut self.session.mixer);
+            mixer.paused = paused;
+            for bus in &mut mixer.settings.buses {
+                if let Some(volume) = writes.bus_volume.get(&bus.id) {
+                    bus.volume = *volume;
+                }
+            }
+        }
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -114,6 +149,8 @@ impl SceneFlow {
 pub(super) struct SceneWrites {
     scale: Option<f64>,
     request: Option<SceneRequest>,
+    bus_volume: HashMap<String, f32>,
+    mixer_paused: Option<bool>,
 }
 
 pub(super) struct SceneCallback {
@@ -123,6 +160,7 @@ pub(super) struct SceneCallback {
     pub(super) unscaled_dt: f64,
     pub(super) time_scale: f64,
     pub(super) time: f64,
+    mixer: Arc<AudioMixerState>,
     writes: RefCell<SceneWrites>,
 }
 
@@ -139,6 +177,37 @@ impl SceneCallback {
         }
         self.writes.borrow_mut().scale = Some(value);
         Ok(())
+    }
+
+    fn bus(&self, name: &str) -> mlua::Result<&AudioBus> {
+        self.mixer
+            .settings
+            .buses
+            .iter()
+            .find(|bus| bus.name == name)
+            .ok_or_else(|| mlua::Error::runtime(format!("Unknown audio bus {name:?}")))
+    }
+
+    pub(super) fn bus_volume(&self, name: &str) -> mlua::Result<f32> {
+        Ok(self.bus(name)?.volume)
+    }
+
+    pub(super) fn set_bus_volume(&self, name: &str, volume: f64) -> mlua::Result<()> {
+        if !(0.0..=1.0).contains(&volume) {
+            return Err(mlua::Error::runtime(
+                "Audio bus volume must be finite and between 0 and 1",
+            ));
+        }
+        let id = self.bus(name)?.id.clone();
+        self.writes
+            .borrow_mut()
+            .bus_volume
+            .insert(id, volume as f32);
+        Ok(())
+    }
+
+    pub(super) fn set_mixer_paused(&self, paused: bool) {
+        self.writes.borrow_mut().mixer_paused = Some(paused);
     }
 
     pub(super) fn load(&self, name: &str) -> mlua::Result<()> {

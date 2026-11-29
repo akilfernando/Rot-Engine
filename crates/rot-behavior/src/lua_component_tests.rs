@@ -126,6 +126,10 @@ fn button_click_runs_owner_and_emits_object_once_without_stepping() {
             assert(button.interactable)
             button:set_interactable(false)
             transform.translation[1] = 2
+            assert(host.audio.bus_volume("UI") == 1)
+            host.audio.set_bus_volume("UI", .25)
+            host.audio.set_paused(true)
+            assert(host.audio.bus_volume("UI") == 1)
             host.log("owner called once")
         end }"#,
         BTreeMap::new(),
@@ -159,6 +163,15 @@ fn button_click_runs_owner_and_emits_object_once_without_stepping() {
         .dispatch_game_ui(&mut runtime, &input, &devices)
         .unwrap());
     assert_eq!(runtime.tick(), 0);
+    assert!(runtime.audio_mixer().paused);
+    let ui = runtime
+        .audio_mixer()
+        .settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == "ui")
+        .unwrap();
+    assert_eq!(ui.volume, 0.25);
     assert_eq!(runtime.last_step_commit_revision(), None);
     let logs: Vec<_> = runtime
         .script_logs()
@@ -2272,12 +2285,18 @@ fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
                 host.globals.trail = nested
                 host.globals.alias = nested
                 host.globals.self = host.globals
+                assert(host.audio.bus_volume("Music") == .75)
+                host.audio.set_bus_volume("Music", .5)
+                assert(host.audio.bus_volume("Music") == .75)
             end,
             on_update = function(_, _, _, host)
                 host.load_scene("trail-two")
                 nested.score = nested.score + 7
                 host.set_time_scale(.5)
                 assert(host.time_scale() == 1)
+                assert(host.audio.bus_volume("Music") == .5)
+                host.audio.set_bus_volume("Music", .25)
+                host.audio.set_paused(true)
             end,
         }"#,
         BTreeMap::new(),
@@ -2299,6 +2318,7 @@ fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
                 local trail = session.trail
                 assert(trail.score == 10 and trail.earned and trail.items[1] == "gold")
                 assert(host.time_scale() == .5 and host.time() > 0)
+                assert(host.audio.bus_volume("Music") == .25)
                 session.visits = (session.visits or 0) + 1
                 host.log(session.visits)
             end,
@@ -2312,6 +2332,8 @@ fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
 
     let dt = Limits::default().fixed_dt;
     let target_file = "Levels/path-2.scene.json";
+    let mut settings = rot_scene::audio_mixer::AudioMixerSettings::default();
+    settings.buses[1].volume = 0.75;
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine
         .reset_component_with_session(
@@ -2324,10 +2346,13 @@ fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
                     (target_file.into(), target.id.clone()),
                 ],
                 "Levels/path-1.scene.json".into(),
-            ),
+            )
+            .with_audio_settings(settings.clone()),
         )
         .unwrap();
+    assert_eq!(runtime.audio_mixer().settings.buses[1].volume, 0.5);
     engine.step(&mut runtime).unwrap();
+    assert!(runtime.audio_mixer().paused);
     assert_eq!(runtime.tick(), 1);
     assert_eq!(runtime.scene_flow.time(), dt);
     assert_eq!(
@@ -2347,6 +2372,7 @@ fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
         .unwrap();
     assert_eq!(runtime.tick(), 0);
     assert_eq!(runtime.script_logs()[0].message, "1");
+    assert!(runtime.audio_mixer().paused);
     target_engine.step(&mut runtime).unwrap();
     assert_eq!(
         runtime.component_transforms().unwrap()[0].translation,
@@ -2370,6 +2396,32 @@ fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
         runtime.component_transforms().unwrap()[0].translation,
         [4.0, 0.0, 0.0]
     );
+    let fresh = engine
+        .reset_component_with_session(
+            &source,
+            0,
+            false,
+            SceneSession::new(Vec::new(), "Levels/path-1.scene.json".into())
+                .with_audio_settings(settings),
+        )
+        .unwrap();
+    assert_eq!(fresh.audio_mixer().settings.buses[1].volume, 0.5);
+    assert!(!fresh.audio_mixer().paused);
+    for (call, expected) in [
+        ("host.audio.bus_volume('music')", "Unknown audio bus"),
+        ("host.audio.set_bus_volume('Music', 1/0)", "between 0 and 1"),
+        (
+            "host.audio.set_bus_volume('Music', '0.5')",
+            "must be a number",
+        ),
+        ("host.audio.set_paused(1)", "requires a boolean"),
+        ("host.audio.bus_volume = false", "read-only"),
+    ] {
+        source.script_files.get_mut("start-file").unwrap().text =
+            format!("return {{ on_start=function(_, _, host) {call} end }}");
+        let diagnostic = engine.reset_component(&source, 0).unwrap_err();
+        assert!(diagnostic.message.contains(expected), "{diagnostic:?}");
+    }
 }
 
 #[test]
@@ -2404,6 +2456,8 @@ fn unknown_scene_reports_catalog_and_discards_request_scale_and_globals() {
                 host.set_time_scale(0)
                 host.load_scene("forest.scene.json")
                 host.quit()
+                host.audio.set_bus_volume("Music", .125)
+                host.audio.set_paused(true)
                 host.load_scene("missing")
             end,
         }"#,
@@ -2457,7 +2511,9 @@ fn unknown_scene_reports_catalog_and_discards_request_scale_and_globals() {
         )
         .unwrap();
     engine.step(&mut runtime).unwrap();
+    let mixer = runtime.audio_mixer().clone();
     let error = engine.step(&mut runtime).unwrap_err();
+    assert!(std::sync::Arc::ptr_eq(&mixer, runtime.audio_mixer()));
     for expected in [
         "missing",
         "Town (town.scene.json)",

@@ -23,6 +23,13 @@ pub struct AudioMixerSettings {
     pub buses: Vec<AudioBus>,
 }
 
+/// Committed mixer state for one running game session.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AudioMixerState {
+    pub settings: AudioMixerSettings,
+    pub paused: bool,
+}
+
 impl Default for AudioMixerSettings {
     fn default() -> Self {
         let buses = [

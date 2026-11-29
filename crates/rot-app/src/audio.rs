@@ -1,6 +1,7 @@
 //! Cross-platform device output for committed cues and Audio Source commands.
 use rot_assets::ResolvedSound;
 use rot_scene::{
+    audio_mixer::AudioMixerState,
     component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction},
     SceneDrawFrame,
 };
@@ -42,6 +43,9 @@ pub struct Output {
     guard: Option<PlaybackGuard>,
     last_commit: Option<u64>,
     paused: bool,
+    hard_paused: bool,
+    game_paused: bool,
+    mixer: Arc<AudioMixerState>,
     status: Option<OutputStatus>,
     unavailable: bool,
     device: Option<Device>,
@@ -68,7 +72,25 @@ impl Output {
         *self = Self::default();
     }
 
+    /// Host pause also covers the debugger and single-step.
     pub fn pause(&mut self, paused: bool) {
+        self.hard_paused = paused;
+        self.sync_pause();
+    }
+
+    pub fn set_mixer(&mut self, mixer: &Arc<AudioMixerState>, game_paused: bool) {
+        let changed = !Arc::ptr_eq(&self.mixer, mixer);
+        if changed {
+            self.mixer = Arc::clone(mixer);
+        }
+        if changed || self.game_paused != game_paused {
+            self.game_paused = game_paused;
+            self.sync_pause();
+        }
+    }
+
+    fn sync_pause(&mut self) {
+        let paused = self.hard_paused || self.game_paused || self.mixer.paused;
         if self.paused == paused {
             return;
         }

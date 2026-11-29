@@ -319,6 +319,10 @@ impl Runtime {
         self.scene_flow.request.take()
     }
 
+    pub fn audio_mixer(&self) -> &Arc<rot_scene::audio_mixer::AudioMixerState> {
+        self.scene_flow.mixer()
+    }
+
     pub fn time_scale(&self) -> f64 {
         self.scene_flow.scale()
     }

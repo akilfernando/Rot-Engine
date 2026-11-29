@@ -17,10 +17,6 @@ pub(crate) struct PlayScenes {
 }
 
 impl PlayScenes {
-    pub(super) fn session(&self) -> rot_behavior::SceneSession {
-        rot_behavior::SceneSession::new(self.entries.clone(), self.initial_file.clone())
-    }
-
     pub(super) fn legacy_route(
         &self,
         file: &str,
@@ -261,9 +257,7 @@ fn install_scene(
         let weak = Arc::downgrade(shared);
         let guard = Arc::new(move || weak.upgrade().is_some_and(|state| active(&state, key)));
         execution.audio.reset_scoped(sounds, Some(guard));
-        execution
-            .audio
-            .pause(!execution.playing || execution.runtime.as_ref()?.time_scale() == 0.0);
+        execution.audio.pause(!execution.playing);
         execution.audio_enabled = true;
         execution.publish_audio(shared, key);
     }

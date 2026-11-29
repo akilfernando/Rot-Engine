@@ -1379,7 +1379,7 @@ impl Observation {
         })
     }
 
-    pub(super) fn audio_settings(&self) -> Result<AudioMixerSettings, String> {
+    pub(crate) fn audio_settings(&self) -> Result<AudioMixerSettings, String> {
         let settings = self.settings_value()?.audio;
         settings.validate().map_err(error)?;
         Ok(settings)

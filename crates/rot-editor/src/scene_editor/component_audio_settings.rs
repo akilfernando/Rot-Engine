@@ -82,6 +82,7 @@ impl ComponentWorkspace {
             .observed_audio()
             .and_then(|observed| observed.audio_settings().map_err(SceneError::Invalid))
         {
+            self.runtime.set_audio_settings(settings.clone());
             self.audio_settings = settings;
         }
     }
@@ -153,6 +154,7 @@ impl ComponentWorkspace {
                     .map_err(SceneError::Invalid)
             },
         )?;
+        self.runtime.set_audio_settings(after.clone());
         self.audio_settings = after;
         self.observe_runtime();
         Ok(())

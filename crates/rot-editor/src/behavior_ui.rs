@@ -2153,6 +2153,7 @@ pub(super) struct RuntimeUi {
     control_focus: Option<ControlFocus>,
     debug: runtime_debug::DebugUi,
     input_control: runtime_input::InputControl,
+    audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     transition_source: Option<String>,
     project_sources: crate::scene_editor::script_assets::ProjectSources,
 
@@ -2668,11 +2669,22 @@ impl RuntimeUi {
                 || self.synced_revision == Some(authored_revision))
     }
 
+    pub(super) fn set_audio_settings(
+        &mut self,
+        settings: rot_scene::audio_mixer::AudioMixerSettings,
+    ) {
+        if let Some(worker) = &self.worker {
+            worker.set_audio_settings(settings.clone());
+        }
+        self.audio_settings = settings;
+    }
+
     fn ensure_worker(&mut self, ctx: &egui::Context) -> Result<(), String> {
         if self.worker.is_none() {
             let ctx = ctx.clone();
             let worker = VmWorker::start(Some(Arc::new(move || ctx.request_repaint())))?;
             worker.set_input_settings(self.input_settings());
+            worker.set_audio_settings(self.audio_settings.clone());
             worker.observe_gamepad(self.input_control.gamepad_connected);
             self.worker = Some(worker);
         }
@@ -2745,6 +2757,7 @@ impl RuntimeUi {
                 let play_scenes = match project_route {
                     Some((project, path)) => {
                         let observation = Arc::new(project.observe()?);
+                        self.set_audio_settings(observation.audio_settings()?);
                         let entries = observation.play_scene_list()?;
                         path.file_name().and_then(|name| name.to_str()).map(|name| {
                             crate::behavior_worker::PlayScenes {

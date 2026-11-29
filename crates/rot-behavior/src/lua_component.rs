@@ -746,6 +746,40 @@ fn build_host_table(
         "set_time_scale",
         lua.create_function(|lua, value: f64| current_callback(lua)?.scene.set_scale(value))?,
     )?;
+    let audio = lua.create_table()?;
+    audio.raw_set(
+        "set_bus_volume",
+        lua.create_function(|lua, (name, value): (LuaString, Value)| {
+            let name = name.to_str()?;
+            let volume = match value {
+                Value::Integer(value) => value as f64,
+                Value::Number(value) => value,
+                _ => return Err(mlua::Error::runtime("Audio bus volume must be a number")),
+            };
+            current_callback(lua)?
+                .scene
+                .set_bus_volume(name.as_ref(), volume)
+        })?,
+    )?;
+    audio.raw_set(
+        "bus_volume",
+        lua.create_function(|lua, name: LuaString| {
+            current_callback(lua)?
+                .scene
+                .bus_volume(name.to_str()?.as_ref())
+        })?,
+    )?;
+    audio.raw_set(
+        "set_paused",
+        lua.create_function(|lua, value: Value| {
+            let Value::Boolean(paused) = value else {
+                return Err(mlua::Error::runtime("Audio pause requires a boolean"));
+            };
+            current_callback(lua)?.scene.set_mixer_paused(paused);
+            Ok(())
+        })?,
+    )?;
+    host.raw_set("audio", read_only_table(lua, &audio)?)?;
     host.raw_set(
         "load_scene",
         lua.create_function(|lua, name: LuaString| {

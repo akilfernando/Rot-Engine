@@ -170,14 +170,15 @@ fresh session.
 | Signature | Behavior and limits |
 | --- | --- |
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
-| `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale and globals. |
+| `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
+| `host.audio` | Read-only access to the Play session mixer. |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
 | `host.unscaled_dt()` | Returns the real fixed tick length in seconds regardless of scale. |
 | `host.quit()` | Stages closing the standalone game or stopping editor Play. |
 
-Scene requests, changes to time scale and changes to globals commit together
+Scene requests and changes to time scale, the audio mixer and globals commit together
 at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
@@ -262,6 +263,21 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `MeshRenderer.enabled` | Component enabled flag. |
 | `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+
+### Audio mixer
+
+The mixer starts with the volumes in **Project Settings → Audio**. Changes
+made in Lua carry across scene loads and reloads during Play. Starting a
+new Play session restores the authored volumes and clears the script pause.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.audio.set_bus_volume(name, volume)` | Stage a linear gain from 0 to 1. Use the current display name. Names are case-sensitive. |
+| `host.audio.bus_volume(name)` | Read the committed gain. A write in the same callback leaves the getter unchanged until commit. |
+| `host.audio.set_paused(paused)` | Stage a Boolean pause for the game audio mixer. |
+
+Unknown bus names and invalid values raise a Lua error. Mixer changes commit
+only when the callback pass succeeds.
 
 ### Audio Source
 
