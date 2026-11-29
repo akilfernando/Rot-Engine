@@ -25,6 +25,7 @@ struct SaveSlot {
     data: Arc<SaveMap>,
     revision: SlotRevision,
     dirty: bool,
+    needs_quarantine: bool,
     last_error: Option<String>,
 }
 
@@ -38,6 +39,7 @@ impl SaveSession {
                     data,
                     revision,
                     recovery,
+                    needs_quarantine,
                 } = self
                     .store
                     .as_ref()
@@ -54,6 +56,7 @@ impl SaveSession {
                 entry.insert(SaveSlot {
                     data: Arc::new(data),
                     revision,
+                    needs_quarantine,
                     ..SaveSlot::default()
                 })
             }
@@ -140,11 +143,21 @@ impl SaveSession {
         let Some(store) = &self.store else {
             return warnings;
         };
-        for (name, slot) in self.slots.iter_mut().filter(|(_, slot)| slot.dirty) {
-            match store.write(name, &slot.revision, &slot.data) {
+        for (name, slot) in self
+            .slots
+            .iter_mut()
+            .filter(|(_, slot)| slot.dirty || slot.needs_quarantine)
+        {
+            let result = if slot.dirty {
+                store.write(name, &slot.revision, &slot.data)
+            } else {
+                store.quarantine_empty(name, &slot.revision)
+            };
+            match result {
                 Ok(revision) => {
                     slot.revision = revision;
                     slot.dirty = false;
+                    slot.needs_quarantine = false;
                     slot.last_error = None;
                 }
                 Err(error) => {

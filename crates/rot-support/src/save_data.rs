@@ -93,9 +93,9 @@ pub enum Recovery {
 pub struct LoadedSlot {
     pub data: SaveMap,
     pub revision: SlotRevision,
-    /// Reported once per store and slot. Both damaged files are left intact
-    /// until a later write preserves them under quarantine names.
     pub recovery: Option<Recovery>,
+    /// The accepted runtime can quarantine an empty slot without saving data.
+    pub needs_quarantine: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -202,6 +202,7 @@ impl SaveStore {
                 primary: primary.revision,
                 backup: backup.revision,
             },
+            needs_quarantine: recovery == Some(Recovery::Empty),
             recovery: recovery.filter(|_| {
                 self.warned
                     .lock()
@@ -282,6 +283,46 @@ impl SaveStore {
             }
         }
         Ok(slots.into_iter().collect())
+    }
+
+    /// Move unrecoverable data aside once an accepted runtime has read it.
+    /// A candidate runtime's read alone never changes the filesystem.
+    pub fn quarantine_empty(
+        &self,
+        name: &str,
+        expected: &SlotRevision,
+    ) -> io::Result<SlotRevision> {
+        let id = slot_id(name)?;
+        let Some(directory) = SaveDirectory::open(&self.root, false)? else {
+            return Ok(SlotRevision::default());
+        };
+        let _lock = directory.lock()?;
+        let (primary, backup) = read_pair(&directory, &id)?;
+        if primary.revision != expected.primary || backup.revision != expected.backup {
+            return Err(io::Error::new(
+                ErrorKind::WouldBlock,
+                "save slot changed since it was loaded",
+            ));
+        }
+        if primary.data.is_some() || backup.data.is_some() {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "save slot is recoverable",
+            ));
+        }
+        let damaged = [
+            (primary.damaged(), format!("{id}.json")),
+            (backup.damaged(), format!("{id}.json.bak")),
+        ];
+        for (_, file) in damaged.iter().filter(|(bad, _)| *bad) {
+            directory.quarantine(file)?;
+        }
+        directory.sync()?;
+        for (_, file) in damaged.iter().filter(|(bad, _)| *bad) {
+            directory.remove(file)?;
+        }
+        directory.sync()?;
+        Ok(SlotRevision::default())
     }
 
     /// Remove managed files in the editor Play save directory only.
