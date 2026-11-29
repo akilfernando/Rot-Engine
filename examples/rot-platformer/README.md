@@ -7,8 +7,14 @@ Reaching a flag shows the overlook, then opens the next course with your score. 
 In the Rot Engine Project Hub, choose **Open Project** and select this
 folder. The project opens `title.scene.json` and imports its assets.
 Start editor **Play**, then choose **Play** on the title to load the trail.
-Choose **Options → Change Jump** to bind another key or button. The new
-binding follows you into the level for this Play session. **Quit** returns
+Each flag records a course time, and the first two flags unlock the next
+course. On a later launch, **Continue** opens the highest unlocked
+course. The Console reports your time and the best saved time for that course.
+
+Choose **Options → Change Jump** to bind another key or button. Jump and
+Music volume stay in effect across restarts. Editor Play saves belong to
+this project and can be cleared from **Edit → Clear Play Save Data…**.
+**Quit** returns
 to editing in the editor or closes the standalone game.
 
 Click the **Game** image to take control of the trail. **Esc** or gamepad
@@ -24,7 +30,7 @@ course, open `level-1.scene.json`.
 | **Mouse movement** or **right stick** | Look right to turn right and up to look toward the sky |
 | **Scroll wheel** | Zoom |
 | **Space** or the **lower face button** | Jump |
-| **F4** | Change the first Jump control for this Play session |
+| **F4** | Change the first Jump control |
 | **M** | Toggle the Music bus between full and quarter volume |
 
 After **F4**, press another key or gamepad button. The Console reports the
@@ -33,7 +39,7 @@ new binding. **Esc** cancels a pending capture.
 The editor Console reports your score and logs when you reach each flag.
 In a standalone game these messages go to the terminal. Choose **File →
 Build…** and select a Linux output folder. Run `application` from that
-folder, then choose **Play** on the title. The folder contains everything it
+folder, then choose **Play** or **Continue** on the title. The folder contains everything it
 needs and can be moved as a unit.
 See the [getting started guide](../../docs/guide/getting-started.md).
 

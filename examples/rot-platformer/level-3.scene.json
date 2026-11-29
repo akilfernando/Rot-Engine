@@ -472,6 +472,10 @@
                 "stage_name": {
                   "type": "text",
                   "value": "Amber Summit"
+                },
+                "course": {
+                  "type": "number",
+                  "value": 3
                 }
               }
             },

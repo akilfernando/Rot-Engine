@@ -473,6 +473,10 @@
                   "type": "text",
                   "value": "Canopy Crossing"
                 },
+                "course": {
+                  "type": "number",
+                  "value": 1
+                },
                 "next_scene": {
                   "type": "text",
                   "value": "level-2.scene.json"

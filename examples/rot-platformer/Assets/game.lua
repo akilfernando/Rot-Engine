@@ -1,4 +1,5 @@
 local util = require("Scripts/util")
+local progress = require("Scripts/progress")
 
 local player, hazard, bonus_anchor
 local score_text, heart_image, completion
@@ -7,6 +8,7 @@ local stage_base = 0
 local health = 3
 local last_damage_frame = -1
 local reached_goal = false
+local course_started = 0
 local bonus_coin
 
 local function replace_bonus(host, template)
@@ -37,6 +39,7 @@ end
 return {
     properties = {
         stage_name = "Canopy Crossing",
+        course = 1,
         next_scene = "",
         coin = "prefab",
         counter = "object",
@@ -54,6 +57,7 @@ return {
         score_text = assert(assert(properties.counter):component("UiText"))
         heart_image = assert(assert(properties.hearts):component("UiImage"))
         completion = assert(properties.level_complete)
+        course_started = host.time()
         -- Restarting the course resets its pickups and retains earlier courses.
         if host.globals.stage ~= properties.stage_name then
             host.globals.stage = properties.stage_name
@@ -84,6 +88,7 @@ return {
         host.on("finish", function(_, listener)
             if not reached_goal then
                 reached_goal = true
+                progress.finish(listener, properties.course, listener.time() - course_started)
                 completion:set_enabled(true)
                 listener.set_active_camera(goal_camera, { blend = 1 })
                 listener.log(string.format("Goal reached with %d / %d coins", coins, total_coins))

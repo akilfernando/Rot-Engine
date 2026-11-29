@@ -1,3 +1,5 @@
+local progress = require("Scripts/progress")
+
 local page
 local options_return
 
@@ -40,7 +42,11 @@ return {
         local click_audio = assert(host.self:component("AudioSource", "menu-click"))
         page = title and "title" or nil
         host.ui.enable_menu(not title)
-        if not title then
+        if title then
+            if progress.highest_unlocked(host) > 1 then
+                assert(host.find("title-play-label")):component("UiText"):set_text("Continue")
+            end
+        else
             host.on("ui_menu", function(_, h) toggle_pause(h) end)
         end
         host.on("binding_changed", function(change, h)
@@ -55,7 +61,7 @@ return {
             click_audio:play_one_shot(1)
             local id = target.id
             if id == "title-play" then
-                h.load_scene("level-1.scene.json")
+                h.load_scene(progress.course_file(progress.highest_unlocked(h)))
             elseif id == "title-options" or id == "pause-options" then
                 options_return = page
                 binding_label(h, h.bindings("jump")[1])

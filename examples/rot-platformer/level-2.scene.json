@@ -473,6 +473,10 @@
                   "type": "text",
                   "value": "Fern Ravine"
                 },
+                "course": {
+                  "type": "number",
+                  "value": 2
+                },
                 "next_scene": {
                   "type": "text",
                   "value": "level-3.scene.json"
