@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-29. The plan was reviewed against the code on 2026-11-27.
+Updated 2026-11-30. The plan was reviewed against the code on 2026-11-27.
 Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and checked Canopy's audio. Saves persist. Canopy now blends Idle, Walk and Run with timed footsteps.
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29). Canopy blends locomotion with timed footsteps and uses collision layers for pickups and camera probes.
 
 ## What a creator can do today
 
@@ -25,7 +25,8 @@ Create a project and scenes; build object hierarchies and prefabs; import
 OBJ, glTF, PNG, WAV, OGG, MP3 and FLAC; edit PBR materials, lights, shadows, sky, fog and
 post-processing; attach Lua scripts with shared modules, coroutines, events,
 a fixed-step clock and repeatable random numbers; add rigid
-bodies, joints, capsule and mesh colliders, and a character controller;
+bodies, joints, capsule and mesh colliders, collision layers and a project-wide
+collision matrix, and a character controller;
 play imported animation through a
 state machine; test in Play with live editing; build a Linux game folder.
 An approved AI app can do the scene editing through MCP and shares Undo.
@@ -43,11 +44,14 @@ references, tag queries and prefab spawning.
 
 See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
+## Checked on 2026-11-30
+
+- 901 Rust tests, 28 Python tests and 11 Vulkan probes passed. Physics
+  keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
+  collected 30/30 coins. Physics release timings stayed within 1% of baseline.
+
 ## Checked on 2026-11-29
 
-- The full gate passed 857 Rust tests and 28 Python runner tests. The
-  default run skipped 31 opt-in tests.
-- `python3 scripts/check.py --gpu` on the RTX 4060: 11 of 11 pass.
 - A real Codex client authored a two-scene game. It loaded and reloaded the second
   scene with its nested globals intact in both editor Play and a relocated build.
   Stop returned to the original editing scene with an unsaved change intact.
@@ -59,8 +63,6 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
   Wayland confirmed cursor lock and release in Play and both player window modes.
-- The relocated Canopy game replayed 979 input frames, collected 30/30 coins
-  and reached all three flags.
 - In ten focused release runs loading 5,000 cube renderers, the worst main-thread
   frame used 10.70 ms CPU (16 ms budget). The longest interval between
   presents was 26.71 ms at 60 Hz.
