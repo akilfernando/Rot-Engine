@@ -6,7 +6,7 @@ local score_text, heart_image, completion
 local coins = 0
 local stage_base = 0
 local health = 3
-local last_damage_frame = -1
+local next_damage_time = 0
 local reached_goal = false
 local course_started = 0
 local bonus_coin
@@ -18,22 +18,18 @@ local function replace_bonus(host, template)
     bonus_coin = host.spawn(template, util.meadow_coin_pose(), bonus_anchor)
 end
 
-local function respawn_after_damage(host)
-    local frame = host.frame()
-    if frame == last_damage_frame then return end
-    last_damage_frame = frame
-    if health > 0 then
-        health = health - 1
-        heart_image:set_fill(health / 3)
-        if health == 0 then
-            host.start_coroutine(function()
-                host.wait(1)
-                health = 3
-                heart_image:set_fill(1)
-            end)
-        end
+local function apply_damage(host)
+    local now = host.time()
+    if reached_goal or health == 0 or now < next_damage_time then return end
+    next_damage_time = now + 0.45
+    health = health - 1
+    heart_image:set_fill(health / 3)
+    host.play_sound("hurt")
+    if health == 0 then
+        host.emit("game_over")
+    else
+        host.emit("respawn")
     end
-    host.emit("respawn")
 end
 
 return {
@@ -45,6 +41,7 @@ return {
         counter = "object",
         hearts = "object",
         level_complete = "object",
+        hurt = "sound",
     },
 
     on_start = function(transform, properties, host)
@@ -73,6 +70,7 @@ return {
         end
         score_text:set_text(score_label())
         host.on("coin", function(_, listener)
+            if health == 0 then return end
             replace_bonus(listener, template)
             coins = coins + 1
             listener.globals.score = stage_base + coins
@@ -85,8 +83,11 @@ return {
                 replace_bonus(listener, template)
             end
         end)
+        host.on("player_hurt", function(_, listener)
+            apply_damage(listener)
+        end)
         host.on("finish", function(_, listener)
-            if not reached_goal then
+            if not reached_goal and health > 0 then
                 reached_goal = true
                 progress.finish(listener, properties.course, listener.time() - course_started)
                 completion:set_enabled(true)
@@ -109,13 +110,13 @@ return {
         end
         -- Also catch a fall outside the kill plane's finite bounds.
         if player.world_transform.translation[2] < hazard.world_transform.translation[2] - 1 then
-            respawn_after_damage(host)
+            apply_damage(host)
         end
     end,
 
     on_trigger_enter = function(transform, properties, other, host)
         if util.is_player(other) then
-            respawn_after_damage(host)
+            apply_damage(host)
         end
     end,
 }

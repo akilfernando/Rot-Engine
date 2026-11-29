@@ -1445,6 +1445,7 @@ mod tests {
         for (id, path) in [
             ("coin-prefab", "Assets/Coin.prefab"),
             ("coin-burst-prefab", "Assets/Coin Burst.prefab"),
+            ("enemy-burst-prefab", "Assets/Enemy Burst.prefab"),
         ] {
             let prefab = PrefabSource::open(example.join(path)).unwrap();
             let mut runtime_prefab = prefab.scene().clone();
@@ -1662,6 +1663,7 @@ mod tests {
             "canopy-goal-hum",
             "canopy-footstep",
             "canopy-jump",
+            "canopy-hurt",
             "canopy-menu-click",
         ] {
             assert!(runtime.app().sounds.contains_key(id), "{id}");
@@ -1740,6 +1742,7 @@ mod tests {
         let mut sounded = false;
         let mut footsteps = false;
         let mut jump_sound = false;
+        let mut hurt_sounds = 0;
         let mut took_off = false;
         let mut coin_burst = false;
         let mut landing_dust = false;
@@ -1757,6 +1760,11 @@ mod tests {
                 .audio_batch()
                 .is_some_and(|batch| batch.cues.iter().any(|cue| cue.asset_id == "coin-chime"));
             if let Some(batch) = runtime.app().audio_batch() {
+                hurt_sounds += batch
+                    .cues
+                    .iter()
+                    .filter(|cue| cue.asset_id == "canopy-hurt")
+                    .count();
                 for command in &batch.commands {
                     if matches!(command.action, SourceAction::OneShot(_)) {
                         footsteps |= command.source_id == "player-footsteps";
@@ -1814,6 +1822,7 @@ mod tests {
         );
         let animator = &game.animator_snapshots()[0];
         assert!(footsteps && jump_sound);
+        assert_eq!(hurt_sounds, 1, "the fall should play one hurt cue");
         assert!(took_off);
         assert!(
             coin_burst,

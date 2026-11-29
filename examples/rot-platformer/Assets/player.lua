@@ -1,3 +1,5 @@
+local enemy = require("Scripts/enemy")
+
 local gravity = 18
 local fall_speed_limit = 25
 
@@ -6,13 +8,17 @@ local jump_audio, landing_dust
 local checkpoint
 local vertical_speed = 0
 local respawn_pending = false
-local was_grounded
+local previous_feet, was_grounded
+local defeated = {}
+local bounce_pending = false
+local game_over = false
 
 return {
     properties = {
         speed = 5.3,
         jump_height = 6.8 * 6.8 / (2 * gravity),
         run_multiplier = 1.6,
+        enemy_burst = "prefab",
     },
 
     on_trigger_enter = function(transform, properties, other, host)
@@ -22,6 +28,22 @@ return {
                 spawn_pose.translation = other.world_transform.translation
                 other:component("MeshRenderer"):set_tint({0.38, 1, 0.49})
                 host.log("Checkpoint reached")
+            end
+            return
+        end
+        if other:has_tag("enemy") then
+            if not game_over and not defeated[other.id] then
+                local pose = other.world_transform
+                local feet = host.self.world_transform.translation
+                if enemy.is_stomp(previous_feet, feet, pose) then
+                    defeated[other.id] = true
+                    pose.translation[2] = pose.translation[2] + 0.35
+                    host.spawn(assert(properties.enemy_burst), pose)
+                    host.destroy(other)
+                    bounce_pending = true
+                else
+                    host.emit("player_hurt")
+                end
             end
             return
         end
@@ -45,13 +67,18 @@ return {
         host.on("respawn", function()
             respawn_pending = true
         end)
+        host.on("game_over", function()
+            game_over = true
+        end)
     end,
 
     on_update = function(transform, properties, dt, host)
+        if game_over then return end
         if respawn_pending then
             respawn_pending = false
             vertical_speed = 0
-            was_grounded = nil
+            previous_feet, was_grounded = nil, nil
+            bounce_pending = false
             host.self:set_transform(spawn_pose)
             local pose = rig.transform
             pose.rotation[2] = math.pi
@@ -81,13 +108,17 @@ return {
             speed = speed * properties.run_multiplier
         end
 
-        if controller.grounded and host.button("jump").pressed then
+        if bounce_pending then
+            bounce_pending = false
+            vertical_speed = 5.6
+        elseif controller.grounded and host.button("jump").pressed then
             vertical_speed = math.sqrt(2 * gravity * properties.jump_height)
             jump_audio:play_one_shot(1)
         else
             vertical_speed = math.max(vertical_speed - gravity * dt, -fall_speed_limit)
         end
 
+        previous_feet = host.self.world_transform.translation
         local move = controller:move({x * speed * dt, vertical_speed * dt, z * speed * dt})
         if move.grounded then
             if was_grounded == false and landing_dust then
