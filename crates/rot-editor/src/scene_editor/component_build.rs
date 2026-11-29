@@ -2114,7 +2114,10 @@ mod tests {
             configured.as_object_mut().unwrap().remove("player"),
             Some(json!(window))
         );
-        assert_eq!(configured, serde_json::to_value(&manifest).unwrap());
+        let mut expected = serde_json::to_value(&manifest).unwrap();
+        assert!(expected.get("game_name").is_none());
+        expected["game_name"] = json!("project");
+        assert_eq!(configured, expected);
         assert!(!output
             .join(STARTUP_TARGET_DIRECTORY)
             .join(APPLICATION)
