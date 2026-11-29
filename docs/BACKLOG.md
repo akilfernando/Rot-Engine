@@ -77,7 +77,11 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-All five Repair packages are complete.
+The first five Repair packages are complete.
+
+| Package | Outcome | Size | Status |
+| --- | --- | --- | --- |
+| [R-06](briefs/R-06.md) | Keep editor controls usable beside AI Connection | S | open |
 
 ### UX lane
 
