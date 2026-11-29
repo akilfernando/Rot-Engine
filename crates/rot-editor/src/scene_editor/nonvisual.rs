@@ -135,7 +135,6 @@ impl Host {
             self.editor.ai_wait = None;
             self.dispatch_one_ai_request(ctx);
             served += 1;
-            self.editor.ai_status.last_request = Some(std::time::Instant::now());
             if std::time::Instant::now() >= budget {
                 break;
             }
@@ -149,6 +148,7 @@ impl Host {
     fn dispatch_one_ai_request(&mut self, ctx: &egui::Context) {
         if let Some(bridge) = &mut self.bridge {
             let authority = bridge.authority();
+            let bridge_approved = bridge.approved();
             bridge.dispatch_request(|nonce, op, args, lease| {
                 if self.editor.ai_status.paused && !ai_indicator::read_only(op) {
                     // rot-mcp holds the call and asks again until resumed.
@@ -161,6 +161,9 @@ impl Host {
                     return;
                 };
                 let grant = self.editor.save_grant.as_ref();
+                if !ai_indicator::read_only(op) && bridge_approved {
+                    self.editor.ai_status.last_edit = Some(std::time::Instant::now());
+                }
                 if op == "scene_save" {
                     component.dispatch_save(ctx, &token, args, grant, lease);
                     return;

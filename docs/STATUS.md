@@ -19,7 +19,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-03](briefs/R-03.md), [U-03](briefs/U-03.md),
+package in each lane: [R-03](briefs/R-03.md), [U-04](briefs/U-04.md),
 [P4-S1](briefs/P4-S1.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -30,6 +30,8 @@ post-processing; attach Lua scripts with coroutines and events; add rigid
 bodies, joints and a character controller; play imported animation through a
 state machine; test in Play with live editing; build a Linux game folder.
 An approved AI app can do the scene editing through MCP and shares Undo.
+The toolbar gives quick access to Play, layouts and AI Connection, and the
+status bar opens Console from its warning and error counts.
 
 How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
@@ -49,10 +51,8 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Known problems
 
-- The editor still lacks a status bar, the AI indicator, a Component menu
-  and a Game view of its own: the Game tab shows the same view as Scene
-  ([U-03](briefs/U-03.md), [U-05](briefs/U-05.md)). The Inspector still has
-  an Apply button ([U-04](briefs/U-04.md)).
+- The Game tab shows the same view as Scene ([U-05](briefs/U-05.md)).
+  The Inspector still has an Apply button ([U-04](briefs/U-04.md)).
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - The creator guide and the Lua reference do not cover Phases 3 and 4, and
   an AI app cannot discover the newer components ([R-03](briefs/R-03.md)).

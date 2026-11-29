@@ -245,12 +245,34 @@ impl StyleProvider<ButtonStyle> for EditorButtons {
 /// Sampled from the opaque face of the bundled mushroom artwork.
 pub const ROT_RED: Color32 = rgb(0xfa2934);
 /// Menu text is quiet at rest and uses egui's normal hover and focus states.
-pub fn text_menu(ui: &mut egui::Ui, label: &str, contents: impl FnOnce(&mut egui::Ui)) {
+pub fn text_menu(
+    ui: &mut egui::Ui,
+    label: &str,
+    contents: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
     let button = egui::Button::new(label).frame_when_inactive(false);
-    if egui::containers::menu::is_in_menu(ui) {
-        egui::containers::menu::SubMenuButton::from_button(button).ui(ui, contents);
+    let response = if egui::containers::menu::is_in_menu(ui) {
+        egui::containers::menu::SubMenuButton::from_button(button)
+            .ui(ui, contents)
+            .0
     } else {
-        egui::containers::menu::MenuButton::from_button(button).ui(ui, contents);
+        egui::containers::menu::MenuButton::from_button(button)
+            .ui(ui, contents)
+            .0
+    };
+    paint_focus_ring(ui, &response);
+    response
+}
+
+/// Draw the focus stroke even when the control has no background frame.
+pub fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect,
+            crate::ui_kit::tokens::RADIUS_CONTROL,
+            ui.visuals().selection.stroke,
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -296,18 +318,19 @@ pub fn playback_button(
     enabled: bool,
     icon: PlaybackIcon,
     active: bool,
+    shortcut: &str,
 ) -> egui::Response {
     let label = match icon {
-        PlaybackIcon::Play => "Play",
-        PlaybackIcon::Pause => "Pause",
-        PlaybackIcon::Step => "Step",
-        PlaybackIcon::Stop => "Stop",
+        PlaybackIcon::Play => crate::strings::Text::LabelPlay.plain(),
+        PlaybackIcon::Pause => crate::strings::Text::LabelPause.plain(),
+        PlaybackIcon::Step => crate::strings::Text::LabelStep.plain(),
+        PlaybackIcon::Stop => crate::strings::Text::StopPlay.plain(),
     };
     let response = ui.add_enabled(
         enabled,
         egui::Button::new("")
             .selected(active)
-            .min_size(egui::vec2(28.0, ui.spacing().interact_size.y)),
+            .min_size(egui::Vec2::splat(crate::ui_kit::tokens::CONTROL_HEIGHT)),
     );
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
@@ -358,14 +381,14 @@ pub fn playback_button(
             }
         }
     }
-    let tooltip = match icon {
-        PlaybackIcon::Play => "Play (Ctrl+P)",
-        PlaybackIcon::Pause => "Pause (Ctrl+Shift+P)",
-        PlaybackIcon::Step => "Step (Ctrl+Alt+P)",
-        PlaybackIcon::Stop => "Stop (Ctrl+P)",
+    paint_focus_ring(ui, &response);
+    let tooltip = if shortcut.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label} ({shortcut})")
     };
     response
-        .on_hover_text(tooltip)
+        .on_hover_text(&tooltip)
         .on_disabled_hover_text(tooltip)
 }
 
@@ -411,6 +434,52 @@ mod tests {
         .unwrap();
         assert_eq!(saved.style, Some(Style::Plain));
         assert!(!saved.themed_wording);
+    }
+
+    #[test]
+    fn menu_keyboard_focus_uses_the_accent_ring_in_both_styles() {
+        use egui::epaint::Shape;
+        fn ring(shape: &Shape, stroke: Stroke) -> bool {
+            match shape {
+                Shape::Rect(rect) => rect.stroke == stroke,
+                Shape::Vec(shapes) => shapes.iter().any(|shape| ring(shape, stroke)),
+                _ => false,
+            }
+        }
+
+        for (style, theme) in [
+            (Style::Rot, ThemeChoice::Dark),
+            (Style::Plain, ThemeChoice::Light),
+        ] {
+            let ctx = egui::Context::default();
+            apply(&ctx, theme, style);
+            let mut focused = false;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events: vec![egui::Event::Key {
+                        key: egui::Key::Tab,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| {
+                    focused =
+                        text_menu(ui, crate::strings::Text::ComponentFileMenu.plain(), |_| {})
+                            .has_focus();
+                },
+            );
+            output.textures_delta.clear();
+            assert!(focused);
+            let stroke = Stroke::new(crate::ui_kit::tokens::FOCUS_RING, palette(&ctx).accent);
+            assert!(output
+                .shapes
+                .iter()
+                .any(|clipped| ring(&clipped.shape, stroke)));
+        }
     }
 
     // Unreadable theme: every theme must keep WCAG reading/interaction contrast

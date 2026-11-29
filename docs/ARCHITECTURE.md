@@ -14,7 +14,7 @@ code wins: correct this file in the same commit.
 | `rot-behavior` | The game runtime: tick loop, Lua, physics, animation, audio cue requests | `component_runtime.rs` (tick), `lua_component.rs` (Lua API), `physics.rs` (Rapier), `animator.rs`, `audio.rs` |
 | `rot-app` | The window host shared by editor Play and the player: input events, HUD drawing, audio output, package loading | `host.rs`, `hud.rs`, `audio.rs`, `creation.rs` |
 | `rot-player` | The shipped game binary | `player.rs` |
-| `rot-editor` | The editor | `scene_editor/component_workspace.rs` (menus, toolbar, `command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
+| `rot-editor` | The editor | `scene_editor/component_chrome.rs` (menus, toolbar, status bar), `scene_editor/component_workspace.rs` (`command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
 | `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery | `platform/`, `trust.rs`, `discovery.rs` |
 
@@ -108,7 +108,7 @@ in `lua_component_tests.rs` and an entry in `docs/LUA-API.md`.
    is missing. It returns `Handled::Done`. Put anything longer than a few
    lines in `scene_editor/component_commands.rs`. The tests there fail for a
    command with no handler and for one with no menu item.
-3. Add the menu item in `show_workspace()` (or `create_menu`,
+3. Add the menu item in `component_chrome.rs` (or `create_menu`,
    `window_panel_items`) with `menu_action`, which shows the shortcut, and
    allow it in `scene_editor/palette.rs`. Retiring a command: delete it and
    add its stored name to `RETIRED_ACTIONS` in `workspace.rs` so an old

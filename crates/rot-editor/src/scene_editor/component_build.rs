@@ -641,6 +641,7 @@ pub(super) struct BuildUi {
     startup: Option<StartupSelection>,
     focus: bool,
     worker: Option<BuildWorker>,
+    prefer_run: bool,
     outcome: Option<BuildOutcome>,
     show_failure: bool,
     details_open: bool,
@@ -719,6 +720,10 @@ impl BuildUi {
         id: &str,
         startup: Result<super::project_startup::Observation, String>,
     ) {
+        if self.worker.is_some() {
+            return;
+        }
+        self.prefer_run = false;
         let id = startup
             .as_ref()
             .ok()
@@ -749,6 +754,29 @@ impl BuildUi {
         self.show_failure = false;
         self.details_open = false;
         self.folder_open_error = None;
+    }
+
+    pub(super) fn prefer_run(&mut self, run: bool) {
+        self.prefer_run = run;
+    }
+
+    pub(super) fn progress(&self) -> Option<(Text, bool)> {
+        let worker = self.worker.as_ref()?;
+        let cancel = worker.cancel.load(Ordering::Relaxed);
+        let status = if cancel {
+            Text::BuildCancelling
+        } else if worker.compressing.load(Ordering::Relaxed) {
+            Text::BuildCompressingArchive
+        } else {
+            Text::Building
+        };
+        Some((status, !cancel))
+    }
+
+    pub(super) fn cancel_progress(&self) {
+        if let Some(worker) = &self.worker {
+            worker.cancel.store(true, Ordering::Relaxed);
+        }
     }
 
     fn reset_browse(&mut self) {
@@ -827,20 +855,21 @@ impl BuildUi {
     }
 
     pub(super) fn is_open(&self) -> bool {
-        self.path.is_some()
+        self.path.is_some() && self.worker.is_none()
     }
 
-    pub(super) fn status(&self) -> Option<Text> {
-        if self.is_open() {
+    pub(super) fn status(&self) -> Option<(crate::console::Level, Text)> {
+        use crate::console::Level;
+        if self.worker.is_some() {
             return None;
         }
-        match self.outcome.as_ref()? {
-            BuildOutcome::Cancelled => Some(Text::BuildCancelled),
-            BuildOutcome::Failed(_) => None,
-            BuildOutcome::Built => Some(Text::BuildFinished),
-            BuildOutcome::Launched => Some(Text::BuildLaunched),
-            BuildOutcome::LaunchFailed(_) => Some(Text::BuildLaunchFailed),
-        }
+        Some(match self.outcome.as_ref()? {
+            BuildOutcome::Cancelled => (Level::Info, Text::BuildCancelled),
+            BuildOutcome::Failed(failure) => (Level::Error, failure.kind.feedback().1),
+            BuildOutcome::Built => (Level::Info, Text::BuildFinished),
+            BuildOutcome::Launched => (Level::Info, Text::BuildLaunched),
+            BuildOutcome::LaunchFailed(_) => (Level::Error, Text::BuildLaunchFailed),
+        })
     }
 
     pub(super) fn inspect(&self) -> serde_json::Value {
@@ -1008,6 +1037,9 @@ impl BuildUi {
         assets: Option<&AssetStore>,
         draft_dirty: bool,
     ) {
+        if self.worker.is_some() {
+            return;
+        }
         let Some(mut path) = self.path.take() else {
             return;
         };
@@ -1029,33 +1061,6 @@ impl BuildUi {
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                     });
-                if let Some(worker) = &self.worker {
-                    let cancelling = worker.cancel.load(Ordering::Relaxed);
-                    let status = if cancelling {
-                        Text::BuildCancelling
-                    } else if worker.compressing.load(Ordering::Relaxed) {
-                        Text::BuildCompressingArchive
-                    } else {
-                        Text::Building
-                    };
-                    ui.label(crate::strings::tr(ctx, status));
-                    let button = ui
-                        .with_layout(egui::Layout::top_down(egui::Align::RIGHT), |ui| {
-                            ui.add_enabled_ui(!cancelling, |ui| {
-                                ui_kit::button(ui, Text::ComponentCancel.plain())
-                                    .on_hover_text(Text::BuildCancelShortcut.plain())
-                            })
-                            .inner
-                        })
-                        .inner;
-                    if std::mem::take(&mut self.focus) && !cancelling {
-                        button.request_focus();
-                    }
-                    if escape || button.clicked() {
-                        worker.cancel.store(true, Ordering::Relaxed);
-                    }
-                    return;
-                }
                 if let Some(BuildOutcome::LaunchFailed(failure)) =
                     self.outcome.as_ref().filter(|_| self.show_failure)
                 {
@@ -1290,15 +1295,24 @@ impl BuildUi {
                         && self.browse_result.is_none()
                         && !chooser_owned;
                     ui.add_enabled_ui(enabled, |ui| {
+                        let prefer_run = self.prefer_run && !archive;
                         let run = !archive
-                            && ui_kit::button(ui, Text::ComponentBuildRun.plain())
-                                .on_hover_text(Text::ComponentBuildRun.plain())
-                                .clicked();
-                        let build = editor_theme::primary_button(ui, Text::ComponentBuild.plain())
-                            .on_hover_text(Text::BuildSubmitShortcut.plain())
+                            && if prefer_run {
+                                editor_theme::primary_button(ui, Text::ComponentBuildRun.plain())
+                            } else {
+                                ui_kit::button(ui, Text::ComponentBuildRun.plain())
+                            }
+                            .on_hover_text(Text::ComponentBuildRun.plain())
                             .clicked();
+                        let build = if prefer_run {
+                            ui_kit::button(ui, Text::ComponentBuild.plain())
+                        } else {
+                            editor_theme::primary_button(ui, Text::ComponentBuild.plain())
+                        }
+                        .on_hover_text(Text::BuildSubmitShortcut.plain())
+                        .clicked();
                         if enabled && (build || run || enter) {
-                            submit = Some(run);
+                            submit = Some(run || !build && enter && prefer_run);
                         }
                     });
                 });

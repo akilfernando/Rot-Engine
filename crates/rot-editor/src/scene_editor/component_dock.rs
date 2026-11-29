@@ -59,13 +59,13 @@ pub(super) fn default_tree() -> Tree<Pane> {
     let right = tiles.insert_tab_tile(vec![inspector]);
     let bottom = tiles.insert_tab_tile(vec![assets, console]);
     let mut top = Linear::new(LinearDir::Horizontal, vec![left, views, right]);
-    top.shares.set_share(left, 0.14);
-    top.shares.set_share(views, 0.59);
+    top.shares.set_share(left, 0.1875);
+    top.shares.set_share(views, 0.5425);
     top.shares.set_share(right, 0.27);
     let top = tiles.insert_new(Tile::Container(Container::Linear(top)));
     let mut root = Linear::new(LinearDir::Vertical, vec![top, bottom]);
-    root.shares.set_share(top, 0.78);
-    root.shares.set_share(bottom, 0.22);
+    root.shares.set_share(top, 0.755);
+    root.shares.set_share(bottom, 0.245);
     let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
     Tree::new(egui::Id::unique("rot_dock"), root, tiles)
 }
@@ -299,6 +299,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             }
             Pane::Inspector => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = crate::ui_kit::tokens::SPACE_XXS;
                     editor.inspector_panel(ui, env);
                 });
             }
@@ -647,26 +648,30 @@ impl ComponentWorkspace {
                 ui.close();
             }
         }
-        ui.separator();
-        ui.menu_button("Layouts", |ui| {
-            for (action, kind) in [
-                (Action::LayoutDefault, LayoutKind::Default),
-                (Action::LayoutSideBySide, LayoutKind::SideBySide),
-            ] {
-                if ui
-                    .add(egui::RadioButton::new(
-                        self.active_layout == kind,
-                        action.label(),
-                    ))
-                    .clicked()
-                {
-                    self.switch_layout(kind);
-                    ui.close();
-                }
+    }
+
+    pub(super) fn layout_menu(&mut self, ui: &mut egui::Ui, label: Text) {
+        ui.menu_button(label.plain(), |ui| self.layout_items(ui));
+    }
+
+    pub(super) fn layout_items(&mut self, ui: &mut egui::Ui) {
+        for (action, kind) in [
+            (Action::LayoutDefault, LayoutKind::Default),
+            (Action::LayoutSideBySide, LayoutKind::SideBySide),
+        ] {
+            if ui
+                .add(egui::RadioButton::new(
+                    self.active_layout == kind,
+                    action.label(),
+                ))
+                .clicked()
+            {
+                self.switch_layout(kind);
+                ui.close();
             }
-            ui.separator();
-            self.menu_action(ui, Action::ResetLayout);
-        });
+        }
+        ui.separator();
+        self.menu_action(ui, Action::ResetLayout);
     }
 
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
@@ -757,6 +762,8 @@ impl ComponentWorkspace {
             self.hierarchy_focus = Some((index, true));
         }
         let focus = self.hierarchy_focus.take();
+        let item_spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         if let Some(row) = focus
             .filter(|&(_, scroll)| scroll)
             .and_then(|(index, _)| self.visible_row_of(index))
@@ -764,6 +771,11 @@ impl ComponentWorkspace {
             scroll = scroll
                 .vertical_scroll_offset(row as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y));
         }
+        let keyboard_focus = ui
+            .memory(|memory| memory.focused())
+            .and_then(|id| ui.ctx().read_response(id))
+            .filter(egui::Response::has_focus)
+            .map(|response| response.rect.center());
         scroll.show_rows(ui, ROW_HEIGHT, self.visible_row_count(), |ui, range| {
             for row in range.clone() {
                 let full_row = self.full_row_at(row);
@@ -776,19 +788,48 @@ impl ComponentWorkspace {
                 ui.push_id(&object.id, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_XS;
+                        use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON, TREE_INDENT};
+                        let row_rect = egui::Rect::from_min_size(
+                            ui.next_widget_position() - egui::vec2(0.0, ROW_HEIGHT / 2.0),
+                            egui::vec2(ui.available_width(), ROW_HEIGHT),
+                        );
+                        let active = self.selection.contains(&object.id);
+                        let hovered = ui.rect_contains_pointer(row_rect);
+                        let show_actions =
+                            hovered || keyboard_focus.is_some_and(|point| row_rect.contains(point));
+                        if active || hovered {
+                            let palette = editor_theme::colors(ui);
+                            ui.painter().rect_filled(
+                                row_rect,
+                                crate::ui_kit::tokens::RADIUS_CONTROL,
+                                if active {
+                                    palette.selection
+                                } else {
+                                    palette.raised
+                                },
+                            );
+                        }
                         let value = self.view_flags.get(index).copied().unwrap_or_default();
                         let inherited = self.parents[index]
                             .and_then(|parent| self.view_flags.get(parent).copied())
                             .unwrap_or_default();
-                        for (flag, set, inherited) in [
+                        let flag_states = [
                             (Flag::Hidden, value.hidden, inherited.hidden),
                             (Flag::Locked, value.locked, inherited.locked),
-                        ] {
-                            if flag.button(ui, &object.name, set, inherited) {
-                                view_change = Some((flag, !set, object.id.clone()));
-                            }
+                        ];
+                        let reserved = flag_states
+                            .iter()
+                            .filter(|(_, set, inherited)| show_actions || *set || *inherited)
+                            .count() as f32
+                            * (CONTROL_HEIGHT + SPACE_XS);
+                        let minimum_name = 2.0 * CONTROL_HEIGHT;
+                        let indent = (TREE_INDENT * depth as f32).min(
+                            (row_rect.width() - reserved - 2.0 * CONTROL_HEIGHT - minimum_name)
+                                .max(0.0),
+                        );
+                        if indent > 0.0 {
+                            ui.add_space(indent);
                         }
-                        ui.add_space(SPACE_XS * depth.min(12) as f32);
                         let collapsed = has_children && self.collapsed_objects.contains(&object.id);
                         let disclosure_focused = if has_children {
                             let disclosure = hierarchy_disclosure(ui, &object.name, collapsed);
@@ -801,6 +842,15 @@ impl ComponentWorkspace {
                             ui.add_space(crate::ui_kit::tokens::CONTROL_HEIGHT);
                             None
                         };
+                        let (icon_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(ICON, ROW_HEIGHT),
+                            egui::Sense::hover(),
+                        );
+                        Icon::for_object(object).paint(
+                            ui.painter(),
+                            icon_rect.center(),
+                            egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),
+                        );
                         if let Some(draft) = rename_draft
                             .as_mut()
                             .filter(|draft| draft.index == index && draft.id == object.id)
@@ -808,16 +858,52 @@ impl ComponentWorkspace {
                             rename_step = draft.show(ui);
                             return;
                         }
-                        let active = self.selection.contains(&object.id);
-                        let response = ui
-                            .add(
-                                egui::Button::selectable(active, &object.name)
-                                    .truncate()
-                                    .sense(egui::Sense::click_and_drag()),
+                        let name_size =
+                            egui::vec2((ui.available_width() - reserved).max(0.0), ROW_HEIGHT);
+                        let (name_rect, response) =
+                            ui.allocate_exact_size(name_size, egui::Sense::click_and_drag());
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Button,
+                                response.enabled(),
+                                active,
+                                &object.name,
                             )
-                            .on_hover_text(&object.name);
+                        });
+                        if ui.is_rect_visible(name_rect) {
+                            let mut job = egui::text::LayoutJob::simple(
+                                object.name.clone(),
+                                egui::TextStyle::Body.resolve(ui.style()),
+                                ui.visuals().text_color(),
+                                (name_rect.width() - SPACE_XS).max(0.0),
+                            );
+                            job.wrap.max_rows = 1;
+                            job.wrap.break_anywhere = true;
+                            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                            ui.painter().galley(
+                                name_rect.left_center() + egui::vec2(0.0, -galley.size().y / 2.0),
+                                galley,
+                                ui.visuals().text_color(),
+                            );
+                        }
+                        let response = response.on_hover_text(&object.name);
+                        for (flag, set, inherited) in flag_states {
+                            if (show_actions || set || inherited)
+                                && flag.button(ui, &object.name, set, inherited)
+                            {
+                                view_change = Some((flag, !set, object.id.clone()));
+                            }
+                        }
                         if focus.is_some_and(|(target, _)| index == target) {
                             response.request_focus();
+                        }
+                        if response.has_focus() {
+                            ui.painter().rect_stroke(
+                                row_rect.shrink(1.0),
+                                crate::ui_kit::tokens::RADIUS_CONTROL,
+                                ui.visuals().selection.stroke,
+                                egui::StrokeKind::Inside,
+                            );
                         }
                         let focused = if response.has_focus() {
                             Some(response.id)
@@ -911,6 +997,19 @@ impl ComponentWorkspace {
                             selected = Some(Some((row, modifiers)));
                         }
                         response.context_menu(|ui| {
+                            for (flag, set, inherited) in flag_states {
+                                if ui
+                                    .add_enabled(
+                                        !inherited,
+                                        egui::Button::new(flag.action(!set).plain()),
+                                    )
+                                    .clicked()
+                                {
+                                    view_change = Some((flag, !set, object.id.clone()));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
                             if action_menu_item(
                                 ui,
                                 &self.workspace,
@@ -1000,6 +1099,7 @@ impl ComponentWorkspace {
                 });
             }
         });
+        ui.spacing_mut().item_spacing.y = item_spacing;
         if name_click.is_some() {
             self.hierarchy_name_click = name_click;
         }
@@ -1082,23 +1182,28 @@ impl ComponentWorkspace {
             ui.disable();
         }
         if self.asset_browser.selected.is_some() {
-            let can_place = !blocked && !self.runtime.in_play_mode();
-            if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
-                if ui
-                    .add_enabled(
-                        !blocked && !self.authored_edit_pending(),
-                        egui::Button::new(Text::TextureFindUses.plain()),
-                    )
-                    .clicked()
-                {
-                    self.begin_asset_uses(id.to_owned(), kind);
-                }
-            }
-            self.update_sound_audition();
-            if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, can_place) {
-                self.place_asset(&asset, None);
-            }
-            self.sound_audition_controls(ui, blocked);
+            egui::ScrollArea::both()
+                .id_salt("asset_inspector")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let can_place = !blocked && !self.runtime.in_play_mode();
+                    if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
+                        if ui
+                            .add_enabled(
+                                !blocked && !self.authored_edit_pending(),
+                                egui::Button::new(Text::TextureFindUses.plain()),
+                            )
+                            .clicked()
+                        {
+                            self.begin_asset_uses(id.to_owned(), kind);
+                        }
+                    }
+                    self.update_sound_audition();
+                    if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, can_place) {
+                        self.place_asset(&asset, None);
+                    }
+                    self.sound_audition_controls(ui, blocked);
+                });
             return;
         }
         if self.runtime.in_play_mode() {
@@ -1215,14 +1320,48 @@ impl ComponentWorkspace {
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
                     if let Some(draft) = &mut self.draft {
-                        ui.label(Text::ComponentName.plain());
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut draft.name)
-                                .desired_width(ui.available_width()),
-                        );
+                        let response = ui
+                            .horizontal(|ui| {
+                                use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON};
+                                let (rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(ICON, ROW_HEIGHT),
+                                    egui::Sense::hover(),
+                                );
+                                Icon::for_object(draft).paint(
+                                    ui.painter(),
+                                    rect.center(),
+                                    egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),
+                                );
+                                let width = (ui.available_width()
+                                    - CONTROL_HEIGHT
+                                    - ui.spacing().item_spacing.x)
+                                    .max(0.0);
+                                let name = ui
+                                    .add_sized(
+                                        [width, CONTROL_HEIGHT],
+                                        egui::TextEdit::singleline(&mut draft.name)
+                                            .hint_text(Text::ComponentName.plain()),
+                                    )
+                                    .on_hover_text(Text::ComponentName.plain());
+                                let enabled = ui
+                                    .add_sized(
+                                        [CONTROL_HEIGHT, CONTROL_HEIGHT],
+                                        egui::Checkbox::without_text(&mut draft.enabled),
+                                    )
+                                    .on_hover_text(Text::ComponentEnabled.plain());
+                                enabled.widget_info(|| {
+                                    egui::WidgetInfo::selected(
+                                        egui::Role::CheckBox,
+                                        enabled.enabled(),
+                                        draft.enabled,
+                                        Text::ComponentEnabled.plain(),
+                                    )
+                                });
+                                name
+                            })
+                            .inner;
                         submit |= response.lost_focus()
                             && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                        ui.checkbox(&mut draft.enabled, Text::ComponentEnabled.plain());
                         ui.separator();
                         transform_before = Some(draft.transform.clone());
                         transform_edit = component_inspector::transform(ui, draft);
@@ -1383,11 +1522,13 @@ impl ComponentWorkspace {
                         {
                             self.apply();
                         }
-                        if let Some(kind) = self.draft.as_ref().and_then(|draft| {
-                            self.component_picker.show(ui, draft, self.assets.as_ref())
-                        }) {
-                            self.add_component(kind);
-                        }
+                        ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
+                            if let Some(kind) = self.draft.as_ref().and_then(|draft| {
+                                self.component_picker.show(ui, draft, self.assets.as_ref())
+                            }) {
+                                self.add_component(kind);
+                            }
+                        });
                     }
                 });
         }

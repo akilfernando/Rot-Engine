@@ -37,11 +37,13 @@ type Mailbox = Arc<Mutex<Option<Update>>>;
 #[derive(Debug)]
 pub(super) struct ImportResult {
     pub(super) errors: Vec<String>,
+    pub(super) cancelled: bool,
     pub(super) created_script: Option<(String, PathBuf)>,
     pub(super) created_material: Option<(String, PathBuf)>,
 }
 
 struct ImportBatch {
+    cancel: Arc<AtomicBool>,
     folder: PathBuf,
     files: Vec<PathBuf>,
     result: SyncSender<ImportResult>,
@@ -121,6 +123,7 @@ struct FileJob {
 }
 
 enum Job {
+    Refresh,
     ImportFiles(ImportBatch),
     FileAction(FileJob),
     AssetWrite(Box<AssetJob>),
@@ -164,13 +167,19 @@ impl ProjectAssets {
         })
     }
 
+    pub(super) fn refresh(&self) -> Result<(), String> {
+        self.submit(Job::Refresh)
+    }
+
     pub(super) fn import_files(
         &self,
         folder: PathBuf,
         files: Vec<PathBuf>,
+        cancel: Arc<AtomicBool>,
     ) -> Result<Receiver<ImportResult>, String> {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ImportFiles(ImportBatch {
+            cancel,
             folder,
             files,
             result,
@@ -303,20 +312,29 @@ fn run(
         let mut restored = None;
         let mut created_script = None;
         let mut created_material = None;
+        let mut import_cancelled = false;
         match queued.try_recv() {
+            Ok(Job::Refresh) => {
+                paths.insert(PathBuf::from("Assets"));
+            }
             Ok(Job::ImportFiles(batch)) => {
+                let keep_copying = || active() && !batch.cancel.load(Ordering::Acquire);
                 let mut failures = Vec::new();
                 for file in &batch.files {
-                    if !active() {
+                    if !keep_copying() {
                         break;
                     }
-                    match copy_source(&root, &held_root, &batch.folder, file, false, active) {
+                    match copy_source(&root, &held_root, &batch.folder, file, false, keep_copying) {
                         Ok(path) => {
                             paths.insert(path);
                         }
-                        Err(error) => failures.push(format!("{}: {error}", file.display())),
+                        Err(error) if keep_copying() => {
+                            failures.push(format!("{}: {error}", file.display()))
+                        }
+                        Err(_) => break,
                     }
                 }
+                import_cancelled = batch.cancel.load(Ordering::Acquire);
                 import = Some((batch.result, failures));
             }
             Ok(Job::FileAction(job)) => {
@@ -513,6 +531,7 @@ fn run(
             });
             let _ = result.try_send(ImportResult {
                 errors: failures,
+                cancelled: import_cancelled,
                 created_script,
                 created_material,
             });
@@ -1952,7 +1971,11 @@ mod tests {
         let ctx = Context::default();
         let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
         let result = worker
-            .import_files(folder.clone(), vec![input.clone(), unsupported, oversized])
+            .import_files(
+                folder.clone(),
+                vec![input.clone(), unsupported, oversized],
+                Arc::default(),
+            )
             .unwrap();
         let failures = result.recv_timeout(Duration::from_secs(5)).unwrap().errors;
         assert_eq!(failures.len(), 2, "{failures:?}");
@@ -1981,7 +2004,9 @@ mod tests {
         assert!(!destination.join("notes.txt").exists());
         assert!(!destination.join("Oversized.obj").exists());
         let existing = destination.join("Crate 3.obj");
-        let result = worker.import_files(folder, vec![existing]).unwrap();
+        let result = worker
+            .import_files(folder, vec![existing], Arc::default())
+            .unwrap();
         assert!(result
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
@@ -1989,10 +2014,21 @@ mod tests {
             .is_empty());
         assert!(!destination.join("Crate 3 2.obj").exists());
 
+        let cancelled = Arc::new(AtomicBool::new(true));
+        let skipped = external.path().join("Skipped.obj");
+        fs::write(&skipped, geometry).unwrap();
+        let result = worker
+            .import_files(PathBuf::from("Assets/Props"), vec![skipped], cancelled)
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(result.cancelled && result.errors.is_empty());
+        assert!(!destination.join("Skipped.obj").exists());
+
         let another = external.path().join("Another.obj");
         fs::write(&another, geometry).unwrap();
         let result = worker
-            .import_files(PathBuf::from("Assets/Link"), vec![another])
+            .import_files(PathBuf::from("Assets/Link"), vec![another], Arc::default())
             .unwrap();
         assert_eq!(
             result
