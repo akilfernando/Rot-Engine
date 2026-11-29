@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. The Canopy music loop passed listening. Next is save data and settings.
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. Canopy's music loop passed listening. Progress and settings now persist.
 
 ## What a creator can do today
 
