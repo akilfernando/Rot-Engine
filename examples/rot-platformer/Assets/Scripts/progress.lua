@@ -16,6 +16,7 @@ end
 local function finish(host, course, seconds)
     if not valid_course(course) then return end
 
+    local best
     if valid_time(seconds) then
         local saved = host.save.get("best_times", {})
         local times = {}
@@ -30,7 +31,8 @@ local function finish(host, course, seconds)
             times[file] = seconds
             host.save.set("best_times", times)
         end
-        host.log(string.format("Course time %.2f s · Best %.2f s", seconds, times[file]))
+        best = times[file]
+        host.log(string.format("Course time %.2f s · Best %.2f s", seconds, best))
     end
 
     local highest = highest_unlocked(host)
@@ -38,6 +40,7 @@ local function finish(host, course, seconds)
     if unlocked > highest then
         host.save.set("highest_unlocked", unlocked)
     end
+    return best
 end
 
 return {

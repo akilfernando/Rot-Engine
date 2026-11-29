@@ -1701,18 +1701,18 @@ mod tests {
             egui::Key::Escape,
             rot_scene::game_ui::UiInput::Menu,
         );
-        assert_eq!(runtime.app().runtime.as_ref().unwrap().time_scale(), 0.0);
+        assert!(runtime.app().game_ui_session().unwrap().paused);
         assert!(runtime.app().has_game_ui_buttons());
         let before = runtime.app().object_translation("player");
         runtime.step().unwrap();
-        assert_eq!(runtime.tick(), 1);
+        assert_eq!(runtime.tick(), 0);
         assert_eq!(runtime.app().object_translation("player"), before);
         menu_key(
             &mut runtime,
             egui::Key::Enter,
             rot_scene::game_ui::UiInput::Click("pause-resume".into()),
         );
-        assert_eq!(runtime.app().runtime.as_ref().unwrap().time_scale(), 1.0);
+        assert!(!runtime.app().game_ui_session().unwrap().paused);
         assert!(!runtime.app().has_game_ui_buttons());
         assert!(runtime
             .app()
@@ -1814,7 +1814,7 @@ mod tests {
             }
         }
         let game = runtime.app().runtime.as_ref().unwrap();
-        assert_eq!(runtime.app().runtime_tick(), Some(601));
+        assert_eq!(runtime.app().runtime_tick(), Some(600));
         let [x, y, z] = game.object_translation("player").unwrap();
         assert!(
             x.abs() < 0.05 && (y - 0.35).abs() < 0.06 && (-7.9..-4.4).contains(&z),

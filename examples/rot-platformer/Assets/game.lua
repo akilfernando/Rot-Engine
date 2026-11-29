@@ -2,7 +2,7 @@ local util = require("Scripts/util")
 local progress = require("Scripts/progress")
 
 local player, hazard, bonus_anchor
-local score_text, heart_image, completion
+local score_text, heart_image
 local coins = 0
 local stage_base = 0
 local health = 3
@@ -40,7 +40,6 @@ return {
         coin = "prefab",
         counter = "object",
         hearts = "object",
-        level_complete = "object",
         hurt = "sound",
     },
 
@@ -53,7 +52,6 @@ return {
         local template = assert(properties.coin)
         score_text = assert(assert(properties.counter):component("UiText"))
         heart_image = assert(assert(properties.hearts):component("UiImage"))
-        completion = assert(properties.level_complete)
         course_started = host.time()
         -- Restarting the course resets its pickups and retains earlier courses.
         if host.globals.stage ~= properties.stage_name then
@@ -89,16 +87,14 @@ return {
         host.on("finish", function(_, listener)
             if not reached_goal and health > 0 then
                 reached_goal = true
-                progress.finish(listener, properties.course, listener.time() - course_started)
-                completion:set_enabled(true)
+                local time = listener.time() - course_started
+                local best = progress.finish(listener, properties.course, time)
                 listener.set_active_camera(goal_camera, { blend = 1 })
                 listener.log(string.format("Goal reached with %d / %d coins", coins, total_coins))
-                if properties.next_scene ~= "" then
-                    listener.start_coroutine(function()
-                        listener.wait(1.25)
-                        listener.load_scene(properties.next_scene)
-                    end)
-                end
+                listener.emit("course_complete", {
+                    next_course = properties.next_scene, coins = coins,
+                    total = total_coins, time = time, best = best or time,
+                })
             end
         end)
     end,
@@ -106,7 +102,9 @@ return {
     on_update = function(transform, properties, dt, host)
         if host.button("music_volume").pressed then
             local gain = host.audio.bus_volume("Music")
-            host.audio.set_bus_volume("Music", gain > 0.25 and 0.25 or 1)
+            local next_gain = gain > 0.25 and 0.25 or 1
+            host.audio.set_bus_volume("Music", next_gain)
+            host.emit("music_changed", next_gain)
         end
         -- Also catch a fall outside the kill plane's finite bounds.
         if player.world_transform.translation[2] < hazard.world_transform.translation[2] - 1 then

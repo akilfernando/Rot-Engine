@@ -758,10 +758,13 @@ fn measure_scripted_load_of_5000_renderers() {
 fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
     use rot_app::{
         creation::{CreationManifest, SceneCatalog},
-        Application, ResourceRoot, Runtime,
+        egui, Application, ResourceRoot, Runtime,
     };
     use rot_player::player::PlayerApp;
-    use rot_scene::input::InputKey;
+    use rot_scene::{
+        game_ui::UiInput,
+        input::{GamepadButton, GamepadEvent, GamepadFrame, InputKey},
+    };
     let root =
         ResourceRoot::new(std::env::var_os("ROT_CANOPY_BUILD").expect("ROT_CANOPY_BUILD")).unwrap();
     let startup_manifest = CreationManifest::load(&root).unwrap();
@@ -810,6 +813,8 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         .unwrap();
     let mut jumps = [-1.8, -7.4, -13.0].into_iter().peekable();
     let mut prior = (false, false, false, false);
+    let context = egui::Context::default();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(430.0, 620.0));
     for _ in 0..600 {
         let [x, _, z] = game.app().object_translation("player").unwrap();
         let target_x = if z > -7.5 {
@@ -837,8 +842,44 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         }
         prior = current;
         game.step().unwrap();
-        if game.app().scene_id() == "fern-ravine" {
+        if game
+            .app()
+            .content()
+            .draw_frame()
+            .ui()
+            .is_some_and(|ui| ui.button("complete-continue").is_some())
+        {
             assert!(jumps.peek().is_none());
+            for _ in 0..90 {
+                game.step().unwrap();
+            }
+            assert_eq!(game.app().scene_id(), "canopy-crossing");
+            assert!(game.app().game_ui_session().unwrap().paused);
+            let tick = game.app().runtime_tick();
+            game.step().unwrap();
+            assert_eq!(game.app().runtime_tick(), tick);
+            let mut pad = GamepadFrame {
+                connected: true,
+                events: vec![GamepadEvent::Button(GamepadButton::South, true)],
+                ..Default::default()
+            };
+            let mut frame = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let input = game
+                        .app_mut()
+                        .viewport_game_ui(ui, screen, true, true, Some(&mut pad))
+                        .unwrap();
+                    assert_eq!(input.events, [UiInput::Click("complete-continue".into())]);
+                },
+            );
+            frame.textures_delta.clear();
+            assert!(pad.events.is_empty());
+            game.step().unwrap();
+            assert_eq!(game.app().scene_id(), "fern-ravine");
             assert_eq!(game.app().runtime_tick(), Some(0));
             let hud = game.app().content().draw_frame().ui().unwrap();
             assert_eq!(
@@ -849,7 +890,7 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         }
     }
     panic!(
-        "Flag did not load Fern Ravine, last position {:?}",
+        "Flag did not show the Level Complete menu, last position {:?}",
         game.app().object_translation("player")
     );
 }

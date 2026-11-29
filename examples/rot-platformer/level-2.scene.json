@@ -1011,10 +1011,6 @@
                   "type": "object_ref",
                   "value": "hud-hearts-fill"
                 },
-                "level_complete": {
-                  "type": "object_ref",
-                  "value": "hud-complete"
-                },
                 "hurt": {
                 "type": "sound_ref",
                 "value": {
@@ -6241,123 +6237,6 @@
         ]
       },
       {
-        "id": "hud-complete",
-        "name": "Level Complete Card",
-        "enabled": false,
-        "parent": "game-hud",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "hud-complete-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0.5,
-              0.5
-            ],
-            "anchor_max": [
-              0.5,
-              0.5
-            ],
-            "offset_min": [
-              -335,
-              -61
-            ],
-            "offset_max": [
-              335,
-              61
-            ]
-          },
-          {
-            "id": "hud-complete-ui_image",
-            "type": "ui_image",
-            "enabled": true,
-            "color": [
-              0.045,
-              0.07,
-              0.09,
-              0.93
-            ]
-          }
-        ]
-      },
-      {
-        "id": "hud-complete-text",
-        "name": "Level Complete",
-        "enabled": true,
-        "parent": "hud-complete",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "hud-complete-text-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              1,
-              1
-            ],
-            "offset_min": [
-              18,
-              10
-            ],
-            "offset_max": [
-              -18,
-              -10
-            ]
-          },
-          {
-            "id": "hud-complete-text-ui_text",
-            "type": "ui_text",
-            "enabled": true,
-            "text": "Ravine Complete",
-            "font_size": 61,
-            "color": [
-              1,
-              0.89,
-              0.56,
-              1
-            ],
-            "wrap": false
-          }
-        ]
-      },
-      {
         "id": "ambience",
         "name": "Level Ambience",
         "enabled": true,
@@ -7228,12 +7107,12 @@
               0.5
             ],
             "offset_min": [
-              -290,
-              -229
+              -252,
+              -234
             ],
             "offset_max": [
-              290,
-              229
+              252,
+              234
             ]
           },
           {
@@ -7285,12 +7164,12 @@
               0.5
             ],
             "offset_min": [
-              -290,
-              225
+              -252,
+              230
             ],
             "offset_max": [
-              290,
-              229
+              252,
+              234
             ]
           },
           {
@@ -7342,12 +7221,12 @@
               0.5
             ],
             "offset_min": [
-              -274,
-              108
+              -229,
+              146
             ],
             "offset_max": [
-              274,
-              185
+              229,
+              213
             ]
           },
           {
@@ -7402,12 +7281,12 @@
               0.5
             ],
             "offset_min": [
-              -269,
-              55
+              -232,
+              -70
             ],
             "offset_max": [
-              269,
-              109
+              232,
+              -23
             ]
           },
           {
@@ -7463,11 +7342,11 @@
             ],
             "offset_min": [
               -177,
-              -17
+              -127
             ],
             "offset_max": [
               177,
-              35
+              -75
             ]
           },
           {
@@ -7591,11 +7470,11 @@
             ],
             "offset_min": [
               -177,
-              -83
+              -195
             ],
             "offset_max": [
               177,
-              -31
+              -143
             ]
           },
           {
@@ -7682,6 +7561,1820 @@
               0.97,
               0.95,
               0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-music-label",
+        "name": "Music",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-music-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -184,
+              83
+            ],
+            "offset_max": [
+              -48,
+              139
+            ]
+          },
+          {
+            "id": "options-music-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Music",
+            "font_size": 26,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false,
+            "align_x": "left"
+          }
+        ]
+      },
+      {
+        "id": "options-music-minus",
+        "name": "−",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-music-minus-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -26,
+              85
+            ],
+            "offset_max": [
+              26,
+              137
+            ]
+          },
+          {
+            "id": "options-music-minus-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "options-music-minus-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-music-minus-label",
+        "name": "− Label",
+        "enabled": true,
+        "parent": "options-music-minus",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-music-minus-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-music-minus-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "−",
+            "font_size": 29,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-music-value",
+        "name": "Music Volume",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-music-value-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              30,
+              83
+            ],
+            "offset_max": [
+              122,
+              139
+            ]
+          },
+          {
+            "id": "options-music-value-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "100%",
+            "font_size": 28,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-music-plus",
+        "name": "+",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-music-plus-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              127,
+              85
+            ],
+            "offset_max": [
+              179,
+              137
+            ]
+          },
+          {
+            "id": "options-music-plus-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "options-music-plus-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-music-plus-label",
+        "name": "+ Label",
+        "enabled": true,
+        "parent": "options-music-plus",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-music-plus-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-music-plus-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "+",
+            "font_size": 29,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-effects-label",
+        "name": "Effects",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-effects-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -184,
+              13
+            ],
+            "offset_max": [
+              -48,
+              69
+            ]
+          },
+          {
+            "id": "options-effects-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Effects",
+            "font_size": 26,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false,
+            "align_x": "left"
+          }
+        ]
+      },
+      {
+        "id": "options-effects-minus",
+        "name": "−",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-effects-minus-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -26,
+              15
+            ],
+            "offset_max": [
+              26,
+              67
+            ]
+          },
+          {
+            "id": "options-effects-minus-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "options-effects-minus-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-effects-minus-label",
+        "name": "− Label",
+        "enabled": true,
+        "parent": "options-effects-minus",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-effects-minus-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-effects-minus-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "−",
+            "font_size": 29,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-effects-value",
+        "name": "Effects Volume",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-effects-value-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              30,
+              13
+            ],
+            "offset_max": [
+              122,
+              69
+            ]
+          },
+          {
+            "id": "options-effects-value-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "100%",
+            "font_size": 28,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-effects-plus",
+        "name": "+",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-effects-plus-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              127,
+              15
+            ],
+            "offset_max": [
+              179,
+              67
+            ]
+          },
+          {
+            "id": "options-effects-plus-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "options-effects-plus-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-effects-plus-label",
+        "name": "+ Label",
+        "enabled": true,
+        "parent": "options-effects-plus",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-effects-plus-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-effects-plus-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "+",
+            "font_size": 29,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "game-over-canvas",
+        "name": "Game Over Canvas",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720,
+            "sort_order": 90
+          }
+        ]
+      },
+      {
+        "id": "game-over-shade",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": "game-over-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-shade-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "game-over-shade-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.024,
+              0.064,
+              0.071,
+              0.79
+            ]
+          }
+        ]
+      },
+      {
+        "id": "game-over-card",
+        "name": "Menu Card",
+        "enabled": true,
+        "parent": "game-over-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-card-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -252,
+              -155
+            ],
+            "offset_max": [
+              252,
+              155
+            ]
+          },
+          {
+            "id": "game-over-card-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.055,
+              0.14,
+              0.16,
+              0.98
+            ]
+          }
+        ]
+      },
+      {
+        "id": "game-over-accent",
+        "name": "Title Accent",
+        "enabled": true,
+        "parent": "game-over-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-accent-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -252,
+              151
+            ],
+            "offset_max": [
+              252,
+              155
+            ]
+          },
+          {
+            "id": "game-over-accent-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "game-over-heading",
+        "name": "Heading",
+        "enabled": true,
+        "parent": "game-over-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-heading-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -234,
+              53
+            ],
+            "offset_max": [
+              234,
+              125
+            ]
+          },
+          {
+            "id": "game-over-heading-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Game Over",
+            "font_size": 42,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "game-over-retry",
+        "name": "Retry",
+        "enabled": true,
+        "parent": "game-over-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-retry-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -168,
+              -29
+            ],
+            "offset_max": [
+              168,
+              23
+            ]
+          },
+          {
+            "id": "game-over-retry-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "game-over-retry-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "game-over-retry-label",
+        "name": "Retry Label",
+        "enabled": true,
+        "parent": "game-over-retry",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-retry-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "game-over-retry-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Retry",
+            "font_size": 27,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "game-over-title",
+        "name": "Return to Title",
+        "enabled": true,
+        "parent": "game-over-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-title-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -168,
+              -98
+            ],
+            "offset_max": [
+              168,
+              -46
+            ]
+          },
+          {
+            "id": "game-over-title-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "game-over-title-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "game-over-title-label",
+        "name": "Return to Title Label",
+        "enabled": true,
+        "parent": "game-over-title",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "game-over-title-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "game-over-title-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Return to Title",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "complete-canvas",
+        "name": "Level Complete Canvas",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720,
+            "sort_order": 90
+          }
+        ]
+      },
+      {
+        "id": "complete-shade",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": "complete-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-shade-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "complete-shade-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.024,
+              0.064,
+              0.071,
+              0.47
+            ]
+          }
+        ]
+      },
+      {
+        "id": "complete-card",
+        "name": "Menu Card",
+        "enabled": true,
+        "parent": "complete-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-card-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -252,
+              -168
+            ],
+            "offset_max": [
+              252,
+              168
+            ]
+          },
+          {
+            "id": "complete-card-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.055,
+              0.14,
+              0.16,
+              0.98
+            ]
+          }
+        ]
+      },
+      {
+        "id": "complete-accent",
+        "name": "Title Accent",
+        "enabled": true,
+        "parent": "complete-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-accent-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -252,
+              164
+            ],
+            "offset_max": [
+              252,
+              168
+            ]
+          },
+          {
+            "id": "complete-accent-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "complete-heading",
+        "name": "Heading",
+        "enabled": true,
+        "parent": "complete-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-heading-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -234,
+              66
+            ],
+            "offset_max": [
+              234,
+              138
+            ]
+          },
+          {
+            "id": "complete-heading-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Level Complete",
+            "font_size": 42,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "complete-coins",
+        "name": "Course Coins",
+        "enabled": true,
+        "parent": "complete-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-coins-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -227,
+              30
+            ],
+            "offset_max": [
+              227,
+              68
+            ]
+          },
+          {
+            "id": "complete-coins-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Course coins  0 / 10",
+            "font_size": 23,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "complete-time",
+        "name": "Time and Best",
+        "enabled": true,
+        "parent": "complete-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-time-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -227,
+              -17
+            ],
+            "offset_max": [
+              227,
+              26
+            ]
+          },
+          {
+            "id": "complete-time-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Time  0.00 s   ·   Best  0.00 s",
+            "font_size": 23,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "complete-continue",
+        "name": "Continue",
+        "enabled": true,
+        "parent": "complete-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-continue-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -168,
+              -111
+            ],
+            "offset_max": [
+              168,
+              -55
+            ]
+          },
+          {
+            "id": "complete-continue-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "complete-continue-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "complete-continue-label",
+        "name": "Continue Label",
+        "enabled": true,
+        "parent": "complete-continue",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "complete-continue-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "complete-continue-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Continue",
+            "font_size": 27,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
               1
             ],
             "wrap": false

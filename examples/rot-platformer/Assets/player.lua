@@ -11,7 +11,7 @@ local respawn_pending = false
 local previous_feet, was_grounded
 local defeated = {}
 local bounce_pending = false
-local game_over = false
+local stopped = false
 
 return {
     properties = {
@@ -22,6 +22,7 @@ return {
     },
 
     on_trigger_enter = function(transform, properties, other, host)
+        if stopped then return end
         if other:has_tag("checkpoint") then
             if checkpoint ~= other.id then
                 checkpoint = other.id
@@ -32,7 +33,7 @@ return {
             return
         end
         if other:has_tag("enemy") then
-            if not game_over and not defeated[other.id] then
+            if not defeated[other.id] then
                 local pose = other.world_transform
                 local feet = host.self.world_transform.translation
                 if enemy.is_stomp(previous_feet, feet, pose) then
@@ -67,13 +68,16 @@ return {
         host.on("respawn", function()
             respawn_pending = true
         end)
-        host.on("game_over", function()
-            game_over = true
-        end)
+        local function stop()
+            stopped = true
+            animator:set_float("speed", 0)
+        end
+        host.on("game_over", stop)
+        host.on("course_complete", stop)
     end,
 
     on_update = function(transform, properties, dt, host)
-        if game_over then return end
+        if stopped then return end
         if respawn_pending then
             respawn_pending = false
             vertical_speed = 0
