@@ -144,6 +144,19 @@ fn explicit_creation_supports_empty_scene_and_start_transition() {
     let target_dir = start_dir.join(rot_app::creation::STARTUP_TARGET_DIRECTORY);
     fs::create_dir_all(&target_dir).unwrap();
     write_empty_package(&target_dir, "level1");
+    // A destination that logs during reset and tick must still produce a single JSON report.
+    let scene_path = target_dir.join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    document["scene"]["script_files"] = json!({"logger": {
+        "asset_id": "logger", "path": "logger.lua",
+        "text": "return {on_start=function(o,p,h) h.log('started') end, on_update=function(o,p,dt,h) h.log('stepped') end}"
+    }});
+    document["scene"]["objects"] = json!([{
+        "id": "logger-object", "name": "Logger", "enabled": true, "transform": Transform::default(),
+        "components": [{"id": "logger-script", "enabled": true, "type": "script",
+            "binding": {"object_id": "logger-object", "source_id": "logger", "enabled": true, "properties": {}}}]
+    }]);
+    fs::write(&scene_path, serde_json::to_vec(&document).unwrap()).unwrap();
 
     let mut title =
         ComponentScene::from_legacy(&Session::new(Scene::empty("title")).unwrap()).unwrap();
@@ -229,6 +242,9 @@ fn explicit_creation_supports_empty_scene_and_start_transition() {
         let transition_json: Value = serde_json::from_slice(&transition_run.stdout).unwrap();
         assert_eq!(transition_json["transition_phase"], "destination");
         assert_eq!(transition_json["scene_id"], "level1");
+        let logs = String::from_utf8_lossy(&transition_run.stderr);
+        assert!(logs.contains("[Script][logger-object] started"), "{logs}");
+        assert!(logs.contains("[Script][logger-object] stepped"), "{logs}");
     }
 }
 

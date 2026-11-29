@@ -73,6 +73,7 @@ pub struct PlayerApp {
     diagnostic: Option<Diagnostic>,
     action_keys: KeyEventAccumulator,
     physical_input_owned: bool,
+    script_logs_to_stderr: bool,
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -131,6 +132,7 @@ impl PlayerApp {
             diagnostic: None,
             action_keys,
             physical_input_owned: false,
+            script_logs_to_stderr: false,
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -148,6 +150,11 @@ impl PlayerApp {
             scene_switched: false,
             scene_switch_pending_presentation: false,
         })
+    }
+
+    /// Keep headless stdout available for the JSON report, including during scene transitions.
+    pub fn route_script_logs_to_stderr(&mut self) {
+        self.script_logs_to_stderr = true;
     }
 
     pub fn set_start_transition(&mut self, root: ResourceRoot, route: StartupTransition) {
@@ -296,6 +303,7 @@ impl PlayerApp {
             target.content,
             self.fixed_dt,
         )?;
+        candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.reset()?;
@@ -551,15 +559,12 @@ impl PlayerApp {
     }
 }
 
-fn emit_script_logs(runtime: &Runtime) {
+fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
     for entry in runtime.script_logs() {
-        match entry.level {
-            rot_behavior::ScriptLogLevel::Info => {
-                println!("[Script][{}] {}", entry.object_id, entry.message);
-            }
-            rot_behavior::ScriptLogLevel::Warning => {
-                eprintln!("[Script][{}] {}", entry.object_id, entry.message);
-            }
+        if to_stderr || entry.level == rot_behavior::ScriptLogLevel::Warning {
+            eprintln!("[Script][{}] {}", entry.object_id, entry.message);
+        } else {
+            println!("[Script][{}] {}", entry.object_id, entry.message);
         }
     }
 }
@@ -613,7 +618,7 @@ impl Application for PlayerApp {
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
         let result = engine.reset_component(&self.scene, 0);
         let candidate = self.report(result)?;
-        emit_script_logs(&candidate);
+        emit_script_logs(&candidate, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(candidate.draw_frame());
         self.hud_cache.clear();
         self.runtime = Some(candidate);
@@ -787,7 +792,7 @@ impl Application for PlayerApp {
         self.report(result)?;
         self.last_input = Some((local_tick, input, origin));
         let runtime = self.runtime.as_ref().expect("active runtime");
-        emit_script_logs(runtime);
+        emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
         self.diagnostic = None;
         Ok(())

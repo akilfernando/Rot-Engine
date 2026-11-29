@@ -15,7 +15,7 @@ Usage: rot-player [OPTIONS]
   --creation PATH       Read an app.json creation descriptor and its relative resources
   --creation-info       Print the cumulative runtime profile, including state-driven HUD panels, and exit
   --play-check          Run the packaged play check in isolation; JSON result, exit 2 if unsuccessful
-  --headless            Run fixed ticks and print JSON
+  --headless            Run fixed ticks and print JSON (script logs go to stderr)
   --ticks N             Headless ticks, 0–10000 (default 10)
   --input-frames PATH   Headless creation JSON array, at most 1 MiB and N frames
   --commands PATH       At most 16 typed paused commands after Reset, before ordinary ticks
@@ -393,6 +393,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         app.set_start_transition(root, route);
     }
     if options.headless {
+        app.route_script_logs_to_stderr();
         if app.is_static_component()
             && ((!app.has_start_transition()
                 && (options.input_frames.is_some() || options.hud_activations.is_some()))
