@@ -18,13 +18,14 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 The Repair lane is complete. The next editor package is [U-06](briefs/U-06.md)
-and the next Play package is [P4-12a](briefs/P4-12a.md). See the [backlog](BACKLOG.md).
+and the next Play package is [P4-12b](briefs/P4-12b.md). See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
 Create a project and scenes; build object hierarchies and prefabs; import
 OBJ, glTF, PNG and WAV; edit PBR materials, lights, shadows, sky, fog and
-post-processing; attach Lua scripts with coroutines and events; add rigid
+post-processing; attach Lua scripts with shared modules, coroutines, events,
+a fixed-step clock and repeatable random numbers; add rigid
 bodies, joints, capsule and mesh colliders, and a character controller;
 play imported animation through a
 state machine; test in Play with live editing; build a Linux game folder.
@@ -42,7 +43,8 @@ inspect the running world with the editor camera.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts.
 Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
-across four islands, collect ten coins and reach the flag.
+across four islands, collect ten coins and reach the flag. Collecting a coin
+removes it from Play and spawns a bonus coin in the meadow.
 
 How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,

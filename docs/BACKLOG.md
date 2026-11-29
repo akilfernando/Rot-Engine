@@ -91,7 +91,6 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-12a](briefs/P4-12a.md) | `require`, random, time, `on_destroy`, destroy any object | M | in progress — Codex, 2026-11-29 |
 | [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | open |
 | [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | open |
 | [P4-08b](briefs/P4-08b.md) | Gamepad and runtime rebinding | M | open |
@@ -131,6 +130,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
-  `P4-11`.
+  `P4-11`, `P4-12a`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05.
