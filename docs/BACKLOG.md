@@ -97,7 +97,7 @@ game soonest.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-S1](briefs/P4-S1.md) | Platformer sample, first playable, from existing features | M | open |
+| [P4-S1](briefs/P4-S1.md) | Platformer sample, first playable, from existing features | M | in progress — Codex Sol, 2026-11-29 |
 | [P4-11](briefs/P4-11.md) | Capsule and mesh colliders, friction, bounciness, contact points | M | open |
 | [P4-12a](briefs/P4-12a.md) | `require`, random, time, `on_destroy`, destroy any object | M | open |
 | [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | open |
