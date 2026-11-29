@@ -95,7 +95,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-09b](briefs/P4-09b.md) | Camera priority, switching and blending | S | open |
+| [P4-09b](briefs/P4-09b.md) | Camera priority, switching and blending | S | in progress — Codex, 2026-11-29 |
 | [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | open |
 | [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
 | [P4-09a](briefs/P4-09a.md) | Game UI as objects: Canvas, Text, Image, bars | M | open |
