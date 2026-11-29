@@ -9,6 +9,7 @@ pub(crate) struct SceneVisit {
 
 pub(crate) struct PlayScenes {
     pub project: ProjectDirectory,
+    pub saves: rot_support::save_data::SaveStore,
     pub entries: Vec<(String, String)>,
     pub observation: Arc<crate::scene_editor::project_startup::Observation>,
     pub initial_file: String,
@@ -75,10 +76,15 @@ pub(super) fn handle_scene_request(
 ) -> Option<Event> {
     use rot_behavior::SceneRequest;
     let key = execution.key?;
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        execution.saves_cancelled = true;
+        return None;
+    }
     execution.publish_script_logs(shared, key);
+    execution.flush_saves();
     match request {
         SceneRequest::Quit => {
-            let stop_output = execution.finish_play();
+            let stop_output = execution.finish_accepted_play();
             execution.stop(shared);
             Some(Event::State {
                 key,
@@ -168,7 +174,7 @@ fn install_scene(
                 None => engine.reset_component_with_gamepad(&scene, 0, connected),
             }
             .map_err(|error| format!("{error:?}"))?;
-            let mut keys = KeyEventAccumulator::new(scene.actions.clone())
+            let mut keys = KeyEventAccumulator::with_bindings(runtime.input_bindings())
                 .map_err(|error| error.to_string())?;
             if let Some(command) = runtime.take_binding_command() {
                 keys.binding_command(command);
@@ -183,7 +189,7 @@ fn install_scene(
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         return None;
     }
-    let (engine, mut runtime, keys, sounds, next_route) = match staged {
+    let (engine, runtime, keys, sounds, next_route) = match staged {
         Ok(value) => value,
         Err(error) => {
             let reason = if route.action_id.is_empty() {
@@ -235,9 +241,8 @@ fn install_scene(
     {
         let mut input = shared.input.lock().unwrap_or_else(|p| p.into_inner());
         let slot = input.as_mut().expect("source action was admitted");
-        slot.keys.switch_start_scene(keys);
+        slot.keys.switch_scene(keys);
         slot.map_identity = map_identity(slot.keys.map());
-        runtime.adopt_input_bindings(&slot.keys);
         shared
             .capture_active
             .store(slot.keys.capture_active(), Ordering::Relaxed);
@@ -251,6 +256,7 @@ fn install_scene(
     execution.scene_visit = Some(Arc::new(SceneVisit { number, sources }));
     execution.engine = Some(engine);
     execution.runtime = Some(runtime);
+    execution.saves_cancelled = false;
     execution.due = (execution.playing && !execution.waiting_for_menu())
         .then(|| Instant::now() + Duration::from_secs_f64(execution.limits.fixed_dt));
     if !sounds.is_empty() {

@@ -1265,6 +1265,8 @@ struct Execution {
     audio_enabled: bool,
     audio_last_batch: Option<Arc<rot_behavior::AudioBatch>>,
     teardown_logs: Vec<rot_behavior::ScriptLog>,
+    // A cancelled engine result is never published later by the Stop path.
+    saves_cancelled: bool,
 }
 impl Execution {
     fn visit_number(&self) -> Option<u64> {
@@ -1339,9 +1341,26 @@ impl Execution {
             .unwrap_or_else(|p| p.into_inner()) = Some((key, report));
     }
 
+    fn flush_saves(&self) {
+        if self.saves_cancelled {
+            return;
+        }
+        if let Some(runtime) = &self.runtime {
+            for warning in runtime.flush_saves() {
+                log::warn!(target: "Save", "{warning}");
+            }
+        }
+    }
+
     fn finish_play(&self) -> Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)> {
         let (engine, runtime) = self.engine.as_ref().zip(self.runtime.as_ref())?;
         Some(engine.stop_components(runtime))
+    }
+
+    fn finish_accepted_play(&self) -> Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)> {
+        let output = self.finish_play();
+        self.flush_saves();
+        output
     }
 
     fn publish_script_logs(&mut self, shared: &Shared, key: RunKey) {
@@ -1430,9 +1449,11 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
         return;
     };
     if !active(shared, info.key) || shared.cancel.load(Ordering::SeqCst) {
+        execution.saves_cancelled = true;
         return;
     }
     execution.publish_script_logs(shared, info.key);
+    execution.flush_saves();
     let runtime = execution
         .runtime
         .as_ref()
@@ -1653,7 +1674,7 @@ fn finish_reset(
                                 .values()
                                 .any(|value| matches!(value, rot_scene::PropertyValue::SoundRef(_)))
                     }));
-            let mut keys = KeyEventAccumulator::new(authoring.actions.clone())
+            let mut keys = KeyEventAccumulator::with_bindings(runtime.input_bindings())
                 .expect("Reset validated the immutable action map");
             keys.set_settings(
                 *shared
@@ -1667,7 +1688,7 @@ fn finish_reset(
             shared
                 .capture_active
                 .store(keys.capture_active(), Ordering::Relaxed);
-            let identity = map_identity(&authoring.actions);
+            let identity = map_identity(keys.map());
             let epoch = shared.input_epoch.load(Ordering::SeqCst);
             {
                 let mut input = shared.input.lock().unwrap_or_else(|p| p.into_inner());
@@ -1696,6 +1717,7 @@ fn finish_reset(
             execution.native_hud_action_epoch = None;
             execution.engine = Some(engine);
             execution.runtime = Some(runtime);
+            execution.saves_cancelled = false;
             execution.key = Some(key);
             execution.last_input = None;
             *shared.live_patch.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -1783,6 +1805,7 @@ fn process(
                             scenes.entries.clone(),
                             scenes.initial_file.clone(),
                         )
+                        .with_save_store(scenes.saves.clone())
                     },
                 )
                 .with_audio_settings(settings);
@@ -1830,16 +1853,17 @@ fn process(
             } else {
                 engine.reload_component_file(runtime, &source_id, source)
             };
-            if matches!(result, Ok(true))
-                && active(shared, key)
-                && !shared.cancel.load(Ordering::SeqCst)
-            {
-                let binding_command = runtime.take_binding_command();
-                if binding_command.is_some() {
-                    commit_input_bindings(shared, key, input_epoch, None, binding_command);
+            if matches!(result, Ok(true)) {
+                if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) {
+                    let binding_command = runtime.take_binding_command();
+                    if binding_command.is_some() {
+                        commit_input_bindings(shared, key, input_epoch, None, binding_command);
+                    }
+                    execution.publish_audio(shared, key);
+                    frame(shared, execution, repaint, false);
+                } else {
+                    execution.saves_cancelled = true;
                 }
-                execution.publish_audio(shared, key);
-                frame(shared, execution, repaint, false);
             }
             Some(Event::ScriptReload {
                 key,
@@ -2068,7 +2092,7 @@ fn process(
             })
         }
         Command::Stop { .. } => {
-            let stop_output = execution.finish_play();
+            let stop_output = execution.finish_accepted_play();
             execution.stop(shared);
             Some(Event::State {
                 key,
@@ -2357,6 +2381,7 @@ fn dispatch_game_ui(
         .as_mut()?
         .dispatch_game_ui(runtime, &input, &devices);
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        execution.saves_cancelled |= matches!(result, Ok(true));
         return None;
     }
     match result {
@@ -2375,7 +2400,7 @@ fn dispatch_game_ui(
     let effect = runtime.take_ui_effect();
     if effect.quit {
         execution.publish_script_logs(shared, key);
-        let stop_output = execution.finish_play();
+        let stop_output = execution.finish_accepted_play();
         execution.stop(shared);
         return Some(Event::State {
             key,
@@ -2473,7 +2498,8 @@ fn step_with_admitted(
         admitted.position,
         &admitted.devices,
     );
-    if !active(shared, key) {
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        execution.saves_cancelled |= result.is_ok();
         return None;
     }
     match result {
@@ -2659,11 +2685,12 @@ fn run(
         audio_enabled: false,
         audio_last_batch: None,
         teardown_logs: Vec::new(),
+        saves_cancelled: false,
     };
     let mut pending: Option<Event> = None;
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
-            let _ = execution.finish_play();
+            let _ = execution.finish_accepted_play();
             break;
         }
         if execution.key.is_some_and(|key| !active(&shared, key)) {
@@ -2791,7 +2818,7 @@ fn run(
         }
     }
     execution.stop(&shared);
-    // Engine and all Lua handles drop here, on this owning thread. No project I/O.
+    // Engine and all Lua handles drop here, on this owning thread.
 }
 
 #[cfg(test)]

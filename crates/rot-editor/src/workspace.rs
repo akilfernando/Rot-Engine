@@ -86,6 +86,7 @@ pub(super) enum Action {
     NewProject,
     OpenProject,
     InputActions,
+    ClearPlaySaveData,
     ProjectSettings,
     Preferences,
     ImportAsset,
@@ -142,7 +143,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 94] = [
+    pub const ALL: [Self; 95] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -192,6 +193,7 @@ impl Action {
         Self::NewProject,
         Self::OpenProject,
         Self::InputActions,
+        Self::ClearPlaySaveData,
         Self::ProjectSettings,
         Self::Preferences,
         Self::ImportAsset,
@@ -290,6 +292,7 @@ impl Action {
             Self::NewProject => Text::LabelNewProject.plain(),
             Self::OpenProject => Text::LabelOpenProject.plain(),
             Self::InputActions => Text::LabelInputActions.plain(),
+            Self::ClearPlaySaveData => Text::ClearPlaySaveData.plain(),
             Self::ProjectSettings => Text::LabelProjectSettings.plain(),
             Self::Preferences => Text::LabelPreferences.plain(),
             Self::ImportAsset => Text::LabelImportAsset.plain(),
@@ -388,6 +391,7 @@ impl Action {
             Self::NewProject => "New project",
             Self::OpenProject => "Open project",
             Self::InputActions => "Input actions",
+            Self::ClearPlaySaveData => "Clear Play save data",
             Self::ProjectSettings => "Project settings",
             Self::Preferences => "Preferences",
             Self::ImportAsset => "Import asset",
@@ -658,6 +662,7 @@ impl Default for Preferences {
                         Action::NewProject,
                         Action::OpenProject,
                         Action::InputActions,
+                        Action::ClearPlaySaveData,
                         Action::ProjectSettings,
                         Action::ImportAsset,
                         Action::CreateEmpty,

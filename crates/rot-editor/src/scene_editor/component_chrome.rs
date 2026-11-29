@@ -76,6 +76,9 @@ impl ComponentWorkspace {
                     ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);
                     self.menu_action(ui, Action::InputActions);
+                    ui.add_enabled_ui(!blocked && self.can_clear_play_save_data(), |ui| {
+                        self.menu_action(ui, Action::ClearPlaySaveData);
+                    });
                     self.menu_action(ui, Action::Preferences);
                     ui.separator();
                     if ui

@@ -488,6 +488,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(target_os = "linux")]
     build: super::component_build::BuildUi,
     close_pending: bool,
+    clear_play_save_data_pending: bool,
     close_approved: bool,
     /// The Exit prompt in front of the user returns to the project hub.
     close_to_hub: bool,
@@ -751,6 +752,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             build: Default::default(),
             close_pending: false,
+            clear_play_save_data_pending: false,
             close_approved: false,
             close_to_hub: false,
             hub_requested: false,
@@ -821,7 +823,8 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn play_check_blocked(&self) -> bool {
-        let blocked = self.close_pending
+        let blocked = self.clear_play_save_data_pending
+            || self.close_pending
             || self.close_approved
             || self.open_path.is_some()
             || self.scene_picker.is_some()
@@ -2372,6 +2375,12 @@ impl ComponentWorkspace {
         }
         let revision = self.session.revision();
         let result = match action {
+            Action::ClearPlaySaveData => {
+                if self.can_clear_play_save_data() {
+                    self.clear_play_save_data_pending = true;
+                }
+                return Handled::Done;
+            }
             Action::PlayChecks => {
                 self.play_checks
                     .open(self.session.path().map(std::path::Path::to_owned));
@@ -3598,12 +3607,14 @@ impl ComponentWorkspace {
             && !self.ai_transition_pending()
             && self.project_settings.is_none()
             && self.palette.is_none()
+            && !self.clear_play_save_data_pending
             && !egui::Popup::is_any_open(&ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.clear_animation_preview();
         }
-        let blocked = self.close_pending
+        let blocked = self.clear_play_save_data_pending
+            || self.close_pending
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
@@ -3723,6 +3734,7 @@ impl ComponentWorkspace {
                             | Action::KeyboardShortcuts
                             | Action::ProjectSettings
                             | Action::InputActions
+                            | Action::ClearPlaySaveData
                             | Action::PlayChecks
                             | Action::ScriptDebugger
                             | Action::DebugContinue
@@ -3755,6 +3767,7 @@ impl ComponentWorkspace {
                 |action| {
                     !blocked
                         && (action != Action::Rename || self.selected_index.is_some())
+                        && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(
                             action,
                             Action::GroupSelection
@@ -3962,6 +3975,9 @@ impl ComponentWorkspace {
             self.finish_capture_frame(&ctx, None);
             return opened;
         }
+        if self.clear_play_save_data_pending {
+            self.show_clear_play_save_data(&ctx);
+        }
         if self.close_pending {
             egui::Modal::new(egui::Id::unique("component_close"))
                 .frame(editor_theme::dialog_frame(&ctx))
@@ -3996,6 +4012,43 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use rot_scene::{component_scene::ComponentScene, Scene, Session};
+
+    #[test]
+    fn clear_play_save_data_command_preserves_game_saves_and_other_project_files() {
+        use rot_support::save_data::{SaveMap, SaveStore};
+
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let project = editor
+            .startup_project
+            .as_ref()
+            .unwrap()
+            .play_save_store()
+            .unwrap();
+        let game = SaveStore::for_game(&root.join("data"), "Saved game").unwrap();
+        let save = [("score".into(), serde_json::json!(7))]
+            .into_iter()
+            .collect::<SaveMap>();
+        project
+            .write("default", &Default::default(), &save)
+            .unwrap();
+        game.write("default", &Default::default(), &save).unwrap();
+        let outside_cache = root.join(".rot-cache/kept");
+        std::fs::write(&outside_cache, "another cache file").unwrap();
+
+        assert_eq!(editor.command(Action::ClearPlaySaveData), Handled::Done);
+        assert!(editor.clear_play_save_data_pending);
+        assert_eq!(project.load("default").unwrap().data, save);
+        editor.clear_play_save_data().unwrap();
+        assert!(project.slots().unwrap().is_empty());
+        assert_eq!(game.load("default").unwrap().data, save);
+        assert!(outside_cache.is_file() && path.is_file());
+    }
 
     #[cfg(unix)]
     #[test]

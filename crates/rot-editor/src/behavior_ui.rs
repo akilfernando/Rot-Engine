@@ -2404,6 +2404,13 @@ impl RuntimeUi {
         self.visible && self.worker.is_some() && (self.ready || self.playing)
             || self.after_reset.is_some()
     }
+    pub fn play_save_data_idle(&self) -> bool {
+        !self.in_play_mode()
+            && self.reset_key.is_none()
+            && !matches!(self.awaiting, Some((_, Operation::Stop)))
+            && !matches!(self.pending, Some(Request::Stop(_)))
+    }
+
     pub fn cancel_control_focus(&mut self) {
         self.control_focus = None;
     }
@@ -2759,9 +2766,11 @@ impl RuntimeUi {
                         let observation = Arc::new(project.observe()?);
                         self.set_audio_settings(observation.audio_settings()?);
                         let entries = observation.play_scene_list()?;
+                        let saves = project.play_save_store()?;
                         path.file_name().and_then(|name| name.to_str()).map(|name| {
                             crate::behavior_worker::PlayScenes {
                                 project: project.clone(),
+                                saves,
                                 entries,
                                 observation,
                                 initial_file: name.to_owned(),

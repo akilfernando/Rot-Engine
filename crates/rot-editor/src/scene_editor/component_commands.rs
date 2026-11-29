@@ -38,6 +38,60 @@ pub(super) fn view_preset(action: Action) -> Option<ViewPreset> {
 }
 
 impl ComponentWorkspace {
+    pub(super) fn can_clear_play_save_data(&self) -> bool {
+        self.runtime.play_save_data_idle() && self.startup_project.is_ok()
+    }
+
+    pub(super) fn clear_play_save_data(&mut self) -> Result<(), String> {
+        if !self.can_clear_play_save_data() {
+            return Err(Text::ClearPlaySaveDataUnavailable.plain().into());
+        }
+        let project = self.startup_project.as_ref().map_err(Clone::clone)?;
+        project
+            .play_save_store()?
+            .clear_editor()
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn show_clear_play_save_data(&mut self, ctx: &eframe::egui::Context) {
+        use eframe::egui;
+        let mut clear = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("clear_play_save_data"))
+            .frame(crate::editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                ui.heading(Text::ClearPlaySaveDataTitle.plain());
+                ui.label(Text::ClearPlaySaveDataPrompt.plain());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    clear =
+                        crate::ui_kit::button(ui, Text::ClearPlaySaveDataButton.plain()).clicked();
+                    let cancel_button = crate::ui_kit::button(ui, Text::ComponentCancel.plain());
+                    if ui.memory(|memory| memory.focused().is_none()) {
+                        cancel_button.request_focus();
+                    }
+                    cancel = cancel_button.clicked();
+                });
+            });
+        if clear || cancel || modal.should_close() {
+            self.clear_play_save_data_pending = false;
+        }
+        if clear {
+            match self.clear_play_save_data() {
+                Ok(()) => {
+                    self.error = None;
+                    self.console.push(
+                        crate::console::Level::Info,
+                        "Save",
+                        Text::PlaySaveDataCleared.plain(),
+                    );
+                }
+                Err(error) => {
+                    self.error = Some(format!("{} {error}", Text::ClearPlaySaveDataFailed.plain()))
+                }
+            }
+        }
+    }
+
     /// Copy the selected objects, with their children and components, into the
     /// editor's own buffer. The operating system clipboard is never touched.
     pub(super) fn copy_selection(&mut self) {

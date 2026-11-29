@@ -204,6 +204,11 @@ impl ProjectDirectory {
         Ok(())
     }
 
+    pub(crate) fn play_save_store(&self) -> Result<rot_support::save_data::SaveStore, String> {
+        self.verify()?;
+        rot_support::save_data::SaveStore::for_editor(&self.root).map_err(error)
+    }
+
     pub(super) fn direct_sibling(&self, path: &Path) -> bool {
         path.parent() == Some(self.root.as_path()) && self.verify().is_ok()
     }
