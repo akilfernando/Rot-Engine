@@ -86,6 +86,7 @@ impl<T: PartialEq> Field<T> {
             });
             if let Some(value) = change {
                 self.set(value);
+                component_field::note(ui, label);
             }
         });
     }

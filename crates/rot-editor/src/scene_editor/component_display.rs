@@ -156,11 +156,15 @@ impl FogDraft {
     }
 }
 
-fn edit_fog_field(ui: &mut egui::Ui, label_text: &str, buf: &mut String) {
-    ui_kit::property_row_with_label(ui, label_text, |ui, label| {
+fn edit_fog_field(ui: &mut egui::Ui, text: Text, buf: &mut String) {
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        let before = buf.clone();
         let width = ui.available_width();
         component_field::text(ui, buf, |field| field.char_limit(16).desired_width(width))
             .labelled_by(label);
+        if *buf != before {
+            component_field::note(ui, text);
+        }
     });
 }
 
@@ -213,33 +217,37 @@ fn edit_fog(ui: &mut egui::Ui, draft: &mut FogDraft) {
         ui.horizontal(|ui| {
             if ui.button(Text::SceneFogMist.plain()).clicked() {
                 draft.set_preset(Fog::mist());
+                component_field::note(ui, Text::SceneFogPreset);
             }
             if ui.button(Text::SceneFogGroundHaze.plain()).clicked() {
                 draft.set_preset(Fog::ground_haze());
+                component_field::note(ui, Text::SceneFogPreset);
             }
             if ui.button(Text::SceneFogLinear.plain()).clicked() {
                 draft.set_preset(Fog::linear_distance());
+                component_field::note(ui, Text::SceneFogPreset);
             }
         });
     });
     ui_kit::property_row_with_label(ui, Text::SceneFogColor.plain(), |ui, label| {
-        ui.color_edit_button_rgb(&mut draft.fog.color)
-            .labelled_by(label);
+        if ui
+            .color_edit_button_rgb(&mut draft.fog.color)
+            .labelled_by(label)
+            .changed()
+        {
+            component_field::note(ui, Text::SceneFogColor);
+        }
     });
     if draft.fog.mode == FogMode::Linear {
-        edit_fog_field(ui, Text::SceneFogStart.plain(), &mut draft.start);
-        edit_fog_field(ui, Text::SceneFogEnd.plain(), &mut draft.end);
+        edit_fog_field(ui, Text::SceneFogStart, &mut draft.start);
+        edit_fog_field(ui, Text::SceneFogEnd, &mut draft.end);
     } else {
-        edit_fog_field(ui, Text::SceneFogDensity.plain(), &mut draft.density);
-        edit_fog_field(ui, Text::SceneFogHeight.plain(), &mut draft.height);
-        edit_fog_field(
-            ui,
-            Text::SceneFogHeightFalloff.plain(),
-            &mut draft.height_falloff,
-        );
+        edit_fog_field(ui, Text::SceneFogDensity, &mut draft.density);
+        edit_fog_field(ui, Text::SceneFogHeight, &mut draft.height);
+        edit_fog_field(ui, Text::SceneFogHeightFalloff, &mut draft.height_falloff);
     }
-    edit_fog_field(ui, Text::SceneFogMaxOpacity.plain(), &mut draft.max_opacity);
-    edit_fog_field(ui, Text::SceneFogSkyAffect.plain(), &mut draft.sky_affect);
+    edit_fog_field(ui, Text::SceneFogMaxOpacity, &mut draft.max_opacity);
+    edit_fog_field(ui, Text::SceneFogSkyAffect, &mut draft.sky_affect);
 }
 
 struct PostProcessDraft {
@@ -376,9 +384,11 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
         ui.horizontal(|ui| {
             if ui.button(Text::ScenePostCinematic.plain()).clicked() {
                 draft.set_preset(PostProcess::cinematic());
+                component_field::note(ui, Text::ScenePostPreset);
             }
             if ui.button(Text::ScenePostPerformance.plain()).clicked() {
                 draft.set_preset(PostProcess::performance());
+                component_field::note(ui, Text::ScenePostPreset);
             }
         });
     });
@@ -402,6 +412,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
                         .selectable_value(&mut draft.anti_aliasing, aa, aa_label(aa).plain())
                         .clicked()
                     {
+                        component_field::note(ui, Text::ScenePostAntiAliasing);
                         ui.close();
                     }
                 }
@@ -429,6 +440,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
                         .selectable_value(&mut draft.tonemapper, tm, tm_label(tm).plain())
                         .clicked()
                     {
+                        component_field::note(ui, Text::ScenePostTonemapper);
                         ui.close();
                     }
                 }
@@ -436,43 +448,33 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
             .response
             .labelled_by(label);
     });
-    ui.checkbox(&mut draft.ssao_enabled, Text::ScenePostSsao.plain());
+    if ui
+        .checkbox(&mut draft.ssao_enabled, Text::ScenePostSsao.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::ScenePostSsao);
+    }
     if draft.ssao_enabled {
-        edit_fog_field(ui, Text::ScenePostRadius.plain(), &mut draft.ssao_radius);
-        edit_fog_field(
-            ui,
-            Text::ScenePostIntensity.plain(),
-            &mut draft.ssao_intensity,
-        );
-        edit_fog_field(ui, Text::ScenePostBias.plain(), &mut draft.ssao_bias);
+        edit_fog_field(ui, Text::ScenePostRadius, &mut draft.ssao_radius);
+        edit_fog_field(ui, Text::ScenePostIntensity, &mut draft.ssao_intensity);
+        edit_fog_field(ui, Text::ScenePostBias, &mut draft.ssao_bias);
     }
-    ui.checkbox(&mut draft.bloom_enabled, Text::ScenePostBloom.plain());
+    if ui
+        .checkbox(&mut draft.bloom_enabled, Text::ScenePostBloom.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::ScenePostBloom);
+    }
     if draft.bloom_enabled {
-        edit_fog_field(
-            ui,
-            Text::ScenePostThreshold.plain(),
-            &mut draft.bloom_threshold,
-        );
-        edit_fog_field(
-            ui,
-            Text::ScenePostSoftKnee.plain(),
-            &mut draft.bloom_soft_knee,
-        );
-        edit_fog_field(
-            ui,
-            Text::ScenePostIntensity.plain(),
-            &mut draft.bloom_intensity,
-        );
+        edit_fog_field(ui, Text::ScenePostThreshold, &mut draft.bloom_threshold);
+        edit_fog_field(ui, Text::ScenePostSoftKnee, &mut draft.bloom_soft_knee);
+        edit_fog_field(ui, Text::ScenePostIntensity, &mut draft.bloom_intensity);
     }
-    edit_fog_field(ui, Text::ScenePostSaturation.plain(), &mut draft.saturation);
-    edit_fog_field(ui, Text::ScenePostContrast.plain(), &mut draft.contrast);
-    edit_fog_field(
-        ui,
-        Text::ScenePostTemperature.plain(),
-        &mut draft.temperature,
-    );
-    edit_fog_field(ui, Text::ScenePostTint.plain(), &mut draft.tint);
-    edit_fog_field(ui, Text::ScenePostVignette.plain(), &mut draft.vignette);
+    edit_fog_field(ui, Text::ScenePostSaturation, &mut draft.saturation);
+    edit_fog_field(ui, Text::ScenePostContrast, &mut draft.contrast);
+    edit_fog_field(ui, Text::ScenePostTemperature, &mut draft.temperature);
+    edit_fog_field(ui, Text::ScenePostTint, &mut draft.tint);
+    edit_fog_field(ui, Text::ScenePostVignette, &mut draft.vignette);
 }
 
 fn srgb_hex(color: BackgroundColor) -> String {
@@ -533,6 +535,7 @@ fn edit_background(ui: &mut egui::Ui, draft: &mut BackgroundDraft) {
                 draft.color = color;
                 draft.hex = srgb_hex(color);
                 draft.invalid_hex = false;
+                component_field::note(ui, Text::Color);
             }
         }
     });
@@ -591,12 +594,15 @@ fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
         ui.horizontal(|ui| {
             if ui.button(Text::SceneSkyDaylight.plain()).clicked() {
                 draft.set_preset(Sky::daylight());
+                component_field::note(ui, Text::SceneSkyPreset);
             }
             if ui.button(Text::SceneSkyStudio.plain()).clicked() {
                 draft.set_preset(Sky::studio());
+                component_field::note(ui, Text::SceneSkyPreset);
             }
             if ui.button(Text::SceneSkySunset.plain()).clicked() {
                 draft.set_preset(Sky::sunset());
+                component_field::note(ui, Text::SceneSkyPreset);
             }
         });
     });
@@ -606,7 +612,9 @@ fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
         (Text::SceneSkyGround, &mut draft.sky.ground),
     ] {
         ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
-            ui.color_edit_button_rgb(rgb).labelled_by(label);
+            if ui.color_edit_button_rgb(rgb).labelled_by(label).changed() {
+                component_field::note(ui, text);
+            }
         });
     }
     ui_kit::property_row_with_label(ui, Text::SceneSkyIntensity.plain(), |ui, label| {
@@ -627,7 +635,12 @@ fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
                 .is_none();
         }
     });
-    ui.checkbox(&mut draft.sky.show_backdrop, Text::SceneSkyBackdrop.plain());
+    if ui
+        .checkbox(&mut draft.sky.show_backdrop, Text::SceneSkyBackdrop.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::SceneSkyBackdrop);
+    }
 }
 
 pub(super) struct Draft {

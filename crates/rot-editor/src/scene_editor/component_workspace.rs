@@ -1484,23 +1484,8 @@ impl ComponentWorkspace {
         let revision = self.session.revision();
         let label = label
             .or_else(|| component_field::take_label(ui))
-            .unwrap_or_else(|| {
-                if let (Some(index), Some(staged)) = (self.selected_index, &self.draft) {
-                    let current = &self.session.scene().objects[index];
-                    if current.enabled != staged.enabled {
-                        return Text::ComponentEnabled;
-                    }
-                    if current.name != staged.name {
-                        return Text::ComponentName;
-                    }
-                    if let Some(item) = staged.components.iter().find(|item| {
-                        current.components.iter().find(|old| old.id == item.id) != Some(*item)
-                    }) {
-                        return component_inspector::component_label(&item.kind);
-                    }
-                }
-                Text::ComponentProperties
-            });
+            .or_else(|| self.inspector_change_label())
+            .unwrap_or(Text::ComponentProperties);
         if self.apply() {
             self.session.label_edit(revision, label.plain());
         } else {
@@ -1509,6 +1494,22 @@ impl ComponentWorkspace {
             self.inspector_error = warning;
         }
         ui.ctx().request_repaint();
+    }
+
+    fn inspector_change_label(&self) -> Option<Text> {
+        use super::component_history_label;
+        let objects = &self.session.scene().objects;
+        if let (Some(index), Some(staged)) = (self.selected_index, &self.draft) {
+            return component_history_label::object(&objects[index], staged);
+        }
+        let staged = self.multi_draft.as_ref()?;
+        objects
+            .iter()
+            .filter(|object| self.selection.contains(&object.id))
+            .find_map(|object| {
+                let edited = staged.edit(object).ok()?;
+                component_history_label::object(object, &edited)
+            })
     }
 
     fn draft_objects(&self) -> Result<Vec<ObjectNode>, SceneError> {

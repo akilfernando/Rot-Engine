@@ -513,3 +513,42 @@ fn object_name_commits_when_hierarchy_selection_takes_focus() {
         assert_eq!(scene.objects[0].name, "Renamed Left");
     });
 }
+
+#[test]
+fn immediate_shadow_toggle_names_the_property() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::Light.instance("light".into()));
+    });
+    let before = rig.editor.session.scene().clone();
+    let position = rig
+        .frame(vec![])
+        .into_iter()
+        .find_map(|shape| match shape.shape {
+            egui::epaint::Shape::Text(text) if text.galley.text() == "Shadows" => {
+                Some(text.pos + text.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+        .unwrap();
+    rig.frame(vec![egui::Event::PointerMoved(position)]);
+    for pressed in [true, false] {
+        rig.frame(vec![egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    rig.assert_change(before, Text::Shadows.plain(), |scene| {
+        let Component::Light {
+            kind: rot_scene::LightKind::Point { shadow, .. },
+            ..
+        } = &scene.objects[0].components[0].kind
+        else {
+            panic!("Point Light")
+        };
+        assert!(shadow.enabled);
+    });
+}
