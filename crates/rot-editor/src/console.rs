@@ -41,13 +41,20 @@ impl Level {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Location {
+    pub path: String,
+    pub line: u32,
+    pub asset: Option<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub level: Level,
     pub source: &'static str,
     /// The full message. The list and status bar show its first line.
     pub text: String,
     /// Script source and line, for double-click to open.
-    pub location: Option<(String, u32)>,
+    pub location: Option<Location>,
     /// Identical consecutive messages count up instead of repeating.
     pub repeats: u32,
 }
@@ -79,23 +86,40 @@ pub fn engine_log(level: log::Level, text: String) {
     }
 }
 
-#[derive(Default)]
 pub struct Console {
     entries: VecDeque<Entry>,
     counts: [usize; 3],
     /// The last text seen from each observed slot, so a message set once
     /// and kept on screen is logged once.
-    observed: Vec<(&'static str, String)>,
+    observed: Vec<(&'static str, String, Option<Location>)>,
+    query: String,
+    pub clear_on_play: bool,
+    focus_query: bool,
     selected: Option<usize>,
     collapse: bool,
     hide: [bool; 3],
 }
 
+impl Default for Console {
+    fn default() -> Self {
+        Self {
+            entries: VecDeque::new(),
+            counts: [0; 3],
+            observed: Vec::new(),
+            selected: None,
+            query: String::new(),
+            clear_on_play: true,
+            focus_query: false,
+            collapse: false,
+            hide: [false; 3],
+        }
+    }
+}
+
 /// What the creator asked for from the Console this frame.
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum Request {
     /// Open a script in the configured code editor at this line.
-    OpenSource(String, u32),
+    OpenSource(Location),
 }
 
 impl Console {
@@ -114,7 +138,11 @@ impl Console {
             return;
         }
         if let Some(last) = self.entries.back_mut() {
-            if last.level == entry.level && last.text == entry.text && last.source == entry.source {
+            if last.level == entry.level
+                && last.text == entry.text
+                && last.source == entry.source
+                && last.location == entry.location
+            {
                 last.repeats += 1;
                 return;
             }
@@ -139,21 +167,39 @@ impl Console {
         level: Level,
         text: &str,
     ) -> bool {
-        let slot = match self.observed.iter().position(|(name, _)| *name == slot) {
+        self.observe_at(slot, source, level, text, None)
+    }
+
+    pub fn observe_at(
+        &mut self,
+        slot: &'static str,
+        source: &'static str,
+        level: Level,
+        text: &str,
+        location: Option<Location>,
+    ) -> bool {
+        let slot = match self.observed.iter().position(|(name, ..)| *name == slot) {
             Some(index) => index,
             None => {
-                self.observed.push((slot, String::new()));
+                self.observed.push((slot, String::new(), None));
                 self.observed.len() - 1
             }
         };
-        if self.observed[slot].1 == text {
+        if self.observed[slot].1 == text && self.observed[slot].2 == location {
             return false;
         }
         self.observed[slot].1 = text.to_owned();
+        self.observed[slot].2 = location.clone();
         if text.trim().is_empty() {
             return false;
         }
-        self.push(level, source, text);
+        self.push_entry(Entry {
+            level,
+            source,
+            text: text.to_owned(),
+            location,
+            repeats: 1,
+        });
         true
     }
 
@@ -188,15 +234,36 @@ impl Console {
         self.selected = None;
     }
 
+    pub fn begin_play(&mut self) {
+        if self.clear_on_play {
+            self.clear();
+        }
+        if let Some((_, text, location)) = self
+            .observed
+            .iter_mut()
+            .find(|(slot, ..)| *slot == "script_error")
+        {
+            text.clear();
+            *location = None;
+        }
+    }
+
+    pub fn search_shortcut(&mut self, ctx: &egui::Context) {
+        self.focus_query |=
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::F));
+    }
+
     /// The Console panel: toolbar, message list and the selected message.
     pub fn ui(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if crate::ui_kit::button(ui, Text::Clear.plain()).clicked() {
                 self.clear();
             }
-            ui.toggle_value(&mut self.collapse, "Collapse")
+            ui.toggle_value(&mut self.collapse, Text::ConsoleCollapse.plain())
                 .on_hover_text(Text::ConsoleShowIdenticalMessagesOnce.plain());
+            ui.checkbox(&mut self.clear_on_play, Text::ConsoleClearOnPlay.plain())
+                .on_hover_text(Text::ConsoleClearOnPlayHint.plain());
             ui.separator();
             for level in [Level::Info, Level::Warning, Level::Error] {
                 let mut shown = !self.hide[level.index()];
@@ -214,36 +281,79 @@ impl Console {
                     self.hide[level.index()] = !shown;
                 }
             }
+            let id = ui.make_persistent_id("console_search");
+            if std::mem::take(&mut self.focus_query) {
+                ui.memory_mut(|memory| memory.request_focus(id));
+            }
+            let search = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.query)
+                        .id(id)
+                        .hint_text(Text::ConsoleSearch.plain())
+                        .desired_width(120.0),
+                )
+                .on_hover_text(Text::ConsoleSearchHint.plain());
+            if search.lost_focus()
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                && !self.query.is_empty()
+            {
+                self.query.clear();
+                search.request_focus();
+            }
         });
         ui.separator();
+        let query = self.query.to_lowercase();
         let visible: Vec<usize> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| !self.hide[entry.level.index()])
+            .filter(|(_, entry)| {
+                query.is_empty()
+                    || entry.text.to_lowercase().contains(&query)
+                    || entry.source.to_lowercase().contains(&query)
+                    || entry.location.as_ref().is_some_and(|location| {
+                        format!("{}:{}", location.path, location.line)
+                            .to_lowercase()
+                            .contains(&query)
+                    })
+            })
             .filter(|(index, entry)| {
                 // Collapse keeps the latest of each identical message.
                 !self.collapse
-                    || !self
-                        .entries
-                        .iter()
-                        .skip(index + 1)
-                        .any(|later| later.text == entry.text && later.level == entry.level)
+                    || !self.entries.iter().skip(index + 1).any(|later| {
+                        later.text == entry.text
+                            && later.level == entry.level
+                            && later.location == entry.location
+                    })
             })
             .map(|(index, _)| index)
             .collect();
         if visible.is_empty() {
             crate::ui_kit::empty_state(
                 ui,
-                crate::strings::tr(ui.ctx(), crate::strings::Text::EmptyConsole),
+                crate::strings::tr(
+                    ui.ctx(),
+                    if query.is_empty() {
+                        Text::EmptyConsole
+                    } else {
+                        Text::NoResults
+                    },
+                ),
                 None,
             );
             return None;
         }
-        let detail_height = if self.selected.is_some() { 72.0 } else { 0.0 };
+        let detail_height = (ui.available_height() * 0.55).max(ROW_HEIGHT * 3.0);
+        let list_height = if self.selected.is_some() {
+            (ui.available_height() - detail_height - SPACE_XS).max(ROW_HEIGHT)
+        } else {
+            ui.available_height()
+        };
         egui::ScrollArea::vertical()
             .id_salt("console_list")
-            .max_height((ui.available_height() - detail_height).max(ROW_HEIGHT))
+            .max_height(list_height)
+            .min_scrolled_height(0.0)
             .stick_to_bottom(true)
             .auto_shrink([false, false])
             .show_rows(ui, ROW_HEIGHT, visible.len(), |ui, rows| {
@@ -256,7 +366,9 @@ impl Console {
                             self.entries
                                 .iter()
                                 .filter(|other| {
-                                    other.text == entry.text && other.level == entry.level
+                                    other.text == entry.text
+                                        && other.level == entry.level
+                                        && other.location == entry.location
                                 })
                                 .map(|other| other.repeats)
                                 .sum()
@@ -286,15 +398,18 @@ impl Console {
                         );
                         if response.clicked() {
                             self.selected = Some(index);
+                            ui.ctx().request_repaint();
                         }
                         if response.double_clicked() {
-                            if let Some((source, line)) = &entry.location {
-                                request = Some(Request::OpenSource(source.clone(), *line));
+                            if let Some(location) = &entry.location {
+                                request = Some(Request::OpenSource(location.clone()));
                             }
                         }
-                        if let Some((source, line)) = &entry.location {
-                            response.on_hover_text(format!(
-                                "{source}:{line} · double-click to open in the code editor"
+                        crate::editor_theme::paint_focus_ring(ui, &response);
+                        if let Some(location) = &entry.location {
+                            response.on_hover_text(Text::ConsoleOpenSourceRow.plain().replace(
+                                "{location}",
+                                &format!("{}:{}", location.path, location.line),
                             ));
                         }
                     }
@@ -305,13 +420,23 @@ impl Console {
             egui::ScrollArea::vertical()
                 .id_salt("console_detail")
                 .max_height(detail_height)
+                .min_scrolled_height(0.0)
                 .show(ui, |ui| {
-                    let mut text = entry.text.clone();
-                    if let Some((source, line)) = &entry.location {
-                        text.push_str(&format!("\n{source}:{line}"));
+                    let mut text = entry.text.as_str();
+                    if let Some(location) = &entry.location {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!("{}:{}", location.path, location.line));
+                            if crate::ui_kit::button(ui, Text::ConsoleOpenSource.plain())
+                                .on_hover_text(Text::ConsoleOpenSourceHint.plain())
+                                .clicked()
+                            {
+                                request = Some(Request::OpenSource(location.clone()));
+                            }
+                        });
                     }
                     ui.add(
                         egui::TextEdit::multiline(&mut text)
+                            .desired_rows(1)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
                             .interactive(true),
@@ -334,7 +459,11 @@ mod tests {
             level: Level::Error,
             source: "Script",
             text: "attempt to call a nil value".into(),
-            location: Some(("mover".into(), 12)),
+            location: Some(Location {
+                path: "mover".into(),
+                line: 12,
+                asset: None,
+            }),
             repeats: 1,
         });
         let ctx = egui::Context::default();
@@ -384,8 +513,8 @@ mod tests {
                 .unwrap_or(row);
         }
         match request {
-            Some(Request::OpenSource(source, line)) => {
-                assert_eq!((source.as_str(), line), ("mover", 12));
+            Some(Request::OpenSource(location)) => {
+                assert_eq!((location.path.as_str(), location.line), ("mover", 12));
             }
             None => panic!("double-click must request the script location"),
         }

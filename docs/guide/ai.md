@@ -29,6 +29,19 @@ edits can be used together in the same scene.
    requests.
 3. Use **File → Save** when you want to keep the current scene.
 
+## Debug a script with an AI app
+
+Ask the connected app to set a breakpoint in a project Lua asset, start
+Play and inspect the stopped script. The app uses the same breakpoints
+and stopped run as the **Script Debugger** panel. You can step or
+continue from either interface.
+
+The app can discover `script_debugger_inspect`,
+`script_debugger_breakpoint` and `script_debugger_resume` through
+`rot_tools`. Setting a breakpoint uses the asset ID and accepted hash
+from `asset_inspect`. Inspecting a stopped stack and resuming both use
+the run and stop IDs from `script_debugger_inspect`.
+
 ## Pause AI edits
 
 1. Open **AI Connection** and click **Pause AI Edits** when you want

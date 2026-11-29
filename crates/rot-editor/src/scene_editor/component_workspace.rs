@@ -1,5 +1,7 @@
 //! The editor owns v23 scenes through ComponentSession. The viewport receives
 //! a disposable projection and cannot change the authored document.
+#[path = "component_debugger.rs"]
+mod component_debugger;
 #[cfg(target_os = "linux")]
 use super::project_picker;
 use super::project_scenes::{
@@ -371,6 +373,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(all(target_os = "linux", feature = "inspection"))]
     inspection_asset_drop: bool,
     runtime: RuntimeUi,
+    debugger: component_debugger::Debugger,
     game_hud: Option<component_hud::Draft>,
     hud_cache: rot_scene::hud::HudCache,
     hud_controls: hud_interaction::HudControls,
@@ -638,6 +641,7 @@ impl ComponentWorkspace {
             #[cfg(all(target_os = "linux", feature = "inspection"))]
             inspection_asset_drop: false,
             runtime: RuntimeUi::default(),
+            debugger: component_debugger::Debugger::default(),
             game_hud: None,
             hud_cache: Default::default(),
             hud_controls: Default::default(),
@@ -793,6 +797,7 @@ impl ComponentWorkspace {
         self.update_sound_audition();
         self.observe_runtime();
         self.runtime.poll(ctx);
+        self.poll_debugger();
         self.runtime.reload_scripts(ctx, self.assets.as_ref());
     }
 
@@ -2612,8 +2617,14 @@ impl ComponentWorkspace {
             Action::ImportAsset | Action::Export | Action::BuildAndRun | Action::RefreshAssets => {
                 return Handled::Package("not available on this platform")
             }
-            // The script debugger window is built in U-06.
-            Action::ScriptDebugger => return Handled::Package("U-06"),
+            Action::ScriptDebugger => {
+                self.show_pane(Pane::ScriptDebugger, true);
+                return Handled::Done;
+            }
+            Action::DebugContinue | Action::DebugStep | Action::DebugStop => {
+                self.debugger_command(action);
+                return Handled::Done;
+            }
         };
         match result {
             Ok(_) => {
@@ -3492,6 +3503,9 @@ impl ComponentWorkspace {
             &ctx,
             blocked || asset_dialog || self.project_settings.is_some(),
         );
+        if !blocked && !asset_dialog && self.active_console() {
+            self.console.search_shortcut(&ctx);
+        }
         if let Some(action) = self.workspace.component_shortcuts(
             &ctx,
             blocked
@@ -3555,6 +3569,10 @@ impl ComponentWorkspace {
                             | Action::ProjectSettings
                             | Action::InputActions
                             | Action::PlayChecks
+                            | Action::ScriptDebugger
+                            | Action::DebugContinue
+                            | Action::DebugStep
+                            | Action::DebugStop
                             | Action::Play
                             | Action::Pause
                             | Action::Step
@@ -6015,6 +6033,213 @@ mod tests {
         editor.command(Action::ToggleConsole);
         assert!(!editor.pane_visible(Pane::Console));
         run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn script_debugger_steps_a_live_project_and_console_opens_error_source() {
+        use serde_json::json;
+        use std::{
+            fs,
+            os::unix::fs::PermissionsExt,
+            thread,
+            time::{Duration, Instant},
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let script = "Assets/Turn & Test.lua";
+        fs::create_dir(root.join("Assets")).unwrap();
+        fs::write(
+            root.join(script),
+            concat!(
+                "return {\n",
+                "on_start = function(t, p, host) host.log('ready') end,\n",
+                "on_update = function(t, p, dt, host)\n",
+                "  local amount = 7\n",
+                "  local offset = amount * dt\n",
+                "  local moved = offset + amount\n",
+                "  error('movement failed')\n",
+                "end}\n",
+            ),
+        )
+        .unwrap();
+        let mut assets = rot_assets::AssetStore::open(root).unwrap();
+        assets.import("turn", script).unwrap();
+        let hash = assets.asset_info("turn").unwrap().hash.clone().unwrap();
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let owner_id = scene.objects[0].id.clone();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "turn-component".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: rot_scene::BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object(owner_id),
+                    source_id: "turn".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: Some(rot_scene::component_scene::ScriptSourceKind::Asset),
+                movement: Default::default(),
+            },
+        });
+        let scene_path = root.join("test.scene.json");
+        fs::write(
+            root.join(".rot-editor-debugger.json"),
+            br#"[{"source":"turn","line":5,"enabled":true}]"#,
+        )
+        .unwrap();
+        let mut editor = ComponentWorkspace::new(scene_path, ComponentSession::new(scene).unwrap());
+        let launcher = root.join("test-editor");
+        let capture = root.join("opened.txt");
+        fs::write(
+            &launcher,
+            "#!/bin/sh\nprintf '%s' \"$2\" > \"$1/opened.txt\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o700)).unwrap();
+        editor.workspace.prefs.external_editor = crate::behavior_files::LaunchSpec {
+            executable: launcher,
+            args: vec!["{workspace}".into(), "{file}:{line}".into()],
+        };
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut time = 0.0;
+        let mut drive = |editor: &mut ComponentWorkspace,
+                         predicate: &dyn Fn(&ComponentWorkspace) -> bool| {
+            let until = Instant::now() + Duration::from_secs(8);
+            loop {
+                run_workspace_frame(&ctx, editor, &mut time, vec![]);
+                if predicate(editor) {
+                    break;
+                }
+                assert!(Instant::now() < until, "{}", editor.runtime.status);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        drive(&mut editor, &|editor| {
+            editor
+                .assets
+                .as_ref()
+                .is_some_and(|assets| assets.ready_script("turn").is_some())
+        });
+        let mut point = json!({"expected_session_token":"scene","expected_revision":editor.session.revision().to_string(),
+            "operation":"set","asset_id":"turn","line":"99","enabled":true,"expected_source_hash":"0".repeat(64)});
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_breakpoint", &point)["error"]["code"],
+            "stale_source_hash"
+        );
+        point["expected_source_hash"] = hash.into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_breakpoint", &point)["result"]["changed"],
+            true
+        );
+        let mut debugger_args = json!({"expected_session_token":"scene","expected_revision":editor.session.revision().to_string()});
+        let report = editor.ai_command("scene", "script_debugger_inspect", &debugger_args);
+        assert_eq!(report["result"]["breakpoints"].as_array().unwrap().len(), 2);
+        point["operation"] = "remove".into();
+        let args = point.as_object_mut().unwrap();
+        args.remove("enabled");
+        args.remove("expected_source_hash");
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_breakpoint", &point)["result"]["changed"],
+            true
+        );
+        let report = editor.ai_command("scene", "script_debugger_inspect", &debugger_args);
+        assert_eq!(report["result"]["breakpoints"].as_array().unwrap().len(), 1);
+
+        editor.command(Action::ScriptDebugger);
+        editor.command(Action::Play);
+        drive(&mut editor, &|editor| {
+            editor.runtime.debug_snapshot().is_some()
+        });
+        let stop = editor.runtime.debug_snapshot().unwrap();
+        assert_eq!(stop.line, Some(5));
+        let amount = stop.frames[0]
+            .locals
+            .iter()
+            .find(|local| local.name == "amount")
+            .unwrap();
+        assert!(matches!(
+            stop.nodes[amount.node as usize],
+            rot_behavior::debug::ValueNode::Integer(7)
+        ));
+        assert!(editor.pane_visible(Pane::ScriptDebugger));
+
+        let report = editor.ai_command("scene", "script_debugger_inspect", &debugger_args);
+        assert_eq!(report["result"]["stop"]["path"], script);
+        debugger_args["expected_run_id"] = report["result"]["run_id"].clone();
+        debugger_args["expected_stop_id"] = report["result"]["stop"]["stop_id"].clone();
+        let mut local_args = debugger_args.clone();
+        local_args["offset"] = amount.node.to_string().into();
+        let page = editor.ai_command("scene", "script_debugger_inspect", &local_args);
+        assert_eq!(
+            page["result"]["nodes"][0]["value"],
+            json!({"kind":"integer","value":"7"})
+        );
+
+        debugger_args["mode"] = "step".into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_resume", &debugger_args)["result"]
+                ["accepted"],
+            true
+        );
+        drive(&mut editor, &|editor| {
+            editor
+                .runtime
+                .debug_snapshot()
+                .is_some_and(|next| next.stop != stop.stop)
+        });
+        assert_eq!(editor.runtime.debug_snapshot().unwrap().line, Some(6));
+        debugger_args["mode"] = "continue".into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_resume", &debugger_args)["error"]["code"],
+            "stale_stop"
+        );
+        debugger_args["expected_stop_id"] = editor
+            .runtime
+            .debug_snapshot()
+            .unwrap()
+            .stop
+            .get()
+            .to_string()
+            .into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_resume", &debugger_args)["result"]
+                ["accepted"],
+            true
+        );
+        drive(&mut editor, &|editor| editor.runtime.diagnostic.is_some());
+        let log = editor
+            .console
+            .entries()
+            .find(|entry| entry.text.ends_with("ready"))
+            .unwrap();
+        assert_eq!(
+            log.location
+                .as_ref()
+                .map(|location| (location.path.as_str(), location.line)),
+            Some((script, 2))
+        );
+        let error = editor
+            .console
+            .entries()
+            .find(|entry| {
+                entry.level == crate::console::Level::Error
+                    && entry.text.contains("movement failed")
+            })
+            .unwrap();
+        assert!(error.text.contains(&format!("{script}:7:")));
+        let location = error.location.clone().unwrap();
+        assert_eq!((location.path.as_str(), location.line), (script, 7));
+        editor.open_console_source(location);
+        drive(&mut editor, &|_| capture.exists());
+        assert_eq!(
+            fs::read_to_string(capture).unwrap(),
+            format!("{}:7", root.join(script).display())
+        );
     }
 
     #[test]

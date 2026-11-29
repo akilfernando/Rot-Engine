@@ -1,0 +1,596 @@
+//! The docked script debugger and project-local breakpoint settings.
+use super::*;
+use rot_behavior::debug::{Breakpoint, Resume, StopId, StopSnapshot, ValueNode};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::Path;
+
+const STATE_FILE: &str = ".rot-editor-debugger.json";
+const MAX_BREAKPOINTS: usize = 256;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct SavedPoint {
+    source: String,
+    line: u32,
+    enabled: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Debugger {
+    loaded: bool,
+    points: Vec<SavedPoint>,
+    script: String,
+    line: String,
+    error: Option<String>,
+    stop: Option<StopId>,
+    frame: usize,
+    compiled_for: Option<(u64, Option<u64>)>,
+}
+
+impl Debugger {
+    fn load(root: &Path) -> Result<Vec<SavedPoint>, String> {
+        let file = root.join(STATE_FILE);
+        match file.symlink_metadata() {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.to_string()),
+        }
+        let bytes =
+            rot_assets::read_regular_file(&file, 256 * 1024).map_err(|error| error.to_string())?;
+        let points: Vec<SavedPoint> =
+            serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        if points.len() > MAX_BREAKPOINTS
+            || points
+                .iter()
+                .any(|point| point.source.is_empty() || point.line == 0)
+        {
+            return Err(Text::DebuggerInvalidSettings.plain().into());
+        }
+        Ok(points)
+    }
+
+    fn save(root: &Path, points: &[SavedPoint]) -> Result<(), String> {
+        let mut temp = tempfile::NamedTempFile::new_in(root).map_err(|error| error.to_string())?;
+        serde_json::to_writer_pretty(&mut temp, points).map_err(|error| error.to_string())?;
+        temp.write_all(b"\n").map_err(|error| error.to_string())?;
+        temp.persist(root.join(STATE_FILE))
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+}
+
+impl ComponentWorkspace {
+    pub(super) fn poll_debugger(&mut self) {
+        if !self.debugger.loaded {
+            self.debugger.loaded = true;
+            match Debugger::load(project_directory(&self.path)) {
+                Ok(points) => self.debugger.points = points,
+                Err(error) => self.console.push(
+                    crate::console::Level::Warning,
+                    Text::ScriptDebugger.plain(),
+                    Text::DebuggerLoadError.plain().replace("{error}", &error),
+                ),
+            }
+        }
+        self.sync_debugger_points();
+        if self.runtime.take_debugger_open() {
+            self.show_pane(Pane::ScriptDebugger, false);
+        }
+    }
+
+    fn edit_breakpoint(
+        &mut self,
+        source: &str,
+        line: u32,
+        enabled: Option<bool>,
+    ) -> Result<bool, String> {
+        let mut points = self.debugger.points.clone();
+        let index = points
+            .iter()
+            .position(|point| point.source == source && point.line == line);
+        match (index, enabled) {
+            (Some(index), Some(enabled)) if points[index].enabled != enabled => {
+                points[index].enabled = enabled;
+            }
+            (None, Some(enabled)) => {
+                if points.len() >= MAX_BREAKPOINTS {
+                    return Err(Text::DebuggerPointLimit.plain().into());
+                }
+                points.push(SavedPoint {
+                    source: source.into(),
+                    line,
+                    enabled,
+                });
+            }
+            (Some(index), None) => {
+                points.remove(index);
+            }
+            _ => return Ok(false),
+        }
+        Debugger::save(project_directory(&self.path), &points)?;
+        self.debugger.points = points;
+        self.debugger.compiled_for = None;
+        self.sync_debugger_points();
+        Ok(true)
+    }
+
+    pub(super) fn ai_debugger(
+        &mut self,
+        token: &str,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, (String, String)> {
+        use super::mcp::decimal;
+        use crate::scene_editor::runtime_commands::{runtime_failure, validate_runtime_args};
+
+        validate_runtime_args(op, args)?;
+        let fail = |code: &str, message: &str| (code.to_owned(), message.to_owned());
+        if args["expected_session_token"].as_str() != Some(token) {
+            return Err(fail("stale_session", "Inspect the open scene again."));
+        }
+        if decimal(&args["expected_revision"]) != Some(self.session.revision()) {
+            return Err(fail(
+                "stale_revision",
+                "Inspect the current revision again.",
+            ));
+        }
+        if op != "script_debugger_inspect"
+            && (self.ai_transition_pending() || self.authored_edit_pending())
+        {
+            return Err(fail(
+                "drafts_pending",
+                "Finish the pending editor change first.",
+            ));
+        }
+        self.observe_runtime();
+        self.poll_debugger();
+        let offset = decimal(&args["offset"])
+            .and_then(|offset| usize::try_from(offset).ok())
+            .unwrap_or(0);
+        let value = match op {
+            "script_debugger_inspect" if !args["expected_stop_id"].is_null() => self
+                .runtime
+                .script_stop_page(args, offset)
+                .map_err(runtime_failure)?,
+            "script_debugger_inspect" => {
+                let mut report = self
+                    .runtime
+                    .script_debugger_summary()
+                    .map_err(runtime_failure)?;
+                report["breakpoints"] = json!(self.debugger.points.iter().skip(offset).take(16).map(|point| {
+                    let info = self.assets.as_ref().and_then(|assets| assets.asset_info(&point.source))
+                        .filter(|info| info.kind == rot_assets::AssetKind::Script);
+                    json!({
+                        "asset_id":point.source, "line":point.line.to_string(), "enabled":point.enabled,
+                        "path":info.map(|info| &info.source), "source_hash":info.and_then(|info| info.hash.as_ref())
+                    })
+                }).collect::<Vec<_>>());
+                report["next_offset"] = json!((offset.saturating_add(16)
+                    < self.debugger.points.len())
+                .then(|| (offset + 16).to_string()));
+                report
+            }
+            "script_debugger_breakpoint" => {
+                let asset = args["asset_id"].as_str().expect("validated asset ID");
+                let line = decimal(&args["line"]).expect("validated positive u32 line") as u32;
+                let enabled = args["enabled"].as_bool();
+                if enabled.is_some() {
+                    let info = self
+                        .assets
+                        .as_ref()
+                        .and_then(|assets| assets.verify_script(asset).ok())
+                        .map(|(info, _)| info)
+                        .ok_or_else(|| {
+                            fail("asset_unavailable", "Use a ready project Lua asset.")
+                        })?;
+                    if info.hash.as_deref() != args["expected_source_hash"].as_str() {
+                        return Err(fail(
+                            "stale_source_hash",
+                            "Inspect the current Lua asset again.",
+                        ));
+                    }
+                }
+                let changed = self
+                    .edit_breakpoint(asset, line, enabled)
+                    .map_err(|error| fail("breakpoint_settings", &error))?;
+                json!({"changed":changed,"asset_id":asset,"line":line.to_string(),"enabled":enabled})
+            }
+            "script_debugger_resume" => {
+                let resume = if args["mode"] == "step" {
+                    Resume::Next
+                } else {
+                    Resume::Continue
+                };
+                self.runtime
+                    .resume_script_stop(args, resume)
+                    .map_err(runtime_failure)?
+            }
+            _ => return Err(fail("unsupported_operation", "Unknown debugger operation.")),
+        };
+        if serde_json::to_vec(&value).map_or(true, |bytes| bytes.len() > 60000) {
+            return Err(fail("output_limit", "The debugger response is too large."));
+        }
+        Ok(value)
+    }
+
+    fn sync_debugger_points(&mut self) {
+        let version = (
+            self.session.revision(),
+            self.assets.as_ref().map(rot_assets::AssetStore::revision),
+        );
+        if self.debugger.compiled_for == Some(version) {
+            return;
+        }
+        self.debugger.compiled_for = Some(version);
+        let scene = self.session.scene();
+        let points = self
+            .debugger
+            .points
+            .iter()
+            .filter(|point| point.enabled)
+            .filter_map(|point| {
+                let hash = self
+                    .assets
+                    .as_ref()
+                    .and_then(|assets| assets.asset_info(&point.source))
+                    .filter(|info| {
+                        info.kind == rot_assets::AssetKind::Script
+                            && info.status == rot_assets::AssetStatus::Ready
+                    })
+                    .and_then(|info| info.hash.clone())
+                    .or_else(|| {
+                        scene
+                            .script_files
+                            .get(&point.source)
+                            .map(|script| rot_behavior::source_hash(&script.text))
+                    })
+                    .or_else(|| {
+                        scene
+                            .sources
+                            .get(&point.source)
+                            .map(|script| rot_behavior::source_hash(&script.text))
+                    })?;
+                let point = Breakpoint {
+                    source_id: point.source.clone(),
+                    source_hash: hash,
+                    line: point.line,
+                    binding_id: None,
+                };
+                rot_behavior::debug::validate_breakpoints(std::slice::from_ref(&point)).ok()?;
+                Some(point)
+            })
+            .collect();
+        self.runtime.replace_debugger_points(points);
+    }
+
+    pub(super) fn debugger_command(&mut self, action: Action) {
+        match action {
+            Action::DebugContinue => self.runtime.request_debug_resume(Resume::Continue),
+            Action::DebugStep => self.runtime.request_debug_resume(Resume::Next),
+            Action::DebugStop if self.runtime.debug_snapshot().is_some() => {
+                self.runtime
+                    .stop(RUNTIME_GENERATION, self.session.revision());
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn debugger_location(&self, stop: &StopSnapshot) -> String {
+        let source = self.debugger_script_label(&stop.source_id);
+        match stop.line {
+            Some(line) => Text::DebuggerStoppedAt
+                .plain()
+                .replace("{source}", source)
+                .replace("{line}", &line.to_string()),
+            None => Text::DebuggerStoppedIn.plain().replace("{source}", source),
+        }
+    }
+
+    fn debugger_script_label<'a>(&'a self, id: &'a str) -> &'a str {
+        self.runtime
+            .project_script_source(id)
+            .map(|source| source.source.as_str())
+            .or_else(|| {
+                self.assets
+                    .as_ref()?
+                    .asset_info(id)
+                    .map(|info| info.source.as_str())
+            })
+            .or_else(|| {
+                self.session
+                    .scene()
+                    .script_files
+                    .get(id)
+                    .map(|file| file.path.as_str())
+            })
+            .unwrap_or(id)
+    }
+
+    pub(super) fn console_location(
+        &self,
+        source: &str,
+        line: u32,
+        captured: Option<&crate::scene_editor::script_assets::ProjectSource>,
+    ) -> crate::console::Location {
+        crate::console::Location {
+            path: captured
+                .map(|source| source.source.as_str())
+                .unwrap_or_else(|| self.debugger_script_label(source))
+                .to_owned(),
+            line,
+            asset: captured.map(|source| (source.asset_id.clone(), source.accepted_hash.clone())),
+        }
+    }
+
+    pub(super) fn open_console_source(&mut self, location: crate::console::Location) {
+        #[cfg(target_os = "linux")]
+        if let Some((asset, hash)) = location.asset {
+            self.open_project_error_source(asset, hash, Some(location.line));
+            return;
+        }
+        let _ = location;
+        self.console.push(
+            crate::console::Level::Warning,
+            Text::ComponentScript.plain(),
+            Text::LuaErrorSourceUnavailable.plain(),
+        );
+    }
+
+    pub(super) fn debugger_ui(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let stop = self.runtime.debug_snapshot();
+        if stop.as_ref().map(|stop| stop.stop) != self.debugger.stop {
+            self.debugger.stop = stop.as_ref().map(|stop| stop.stop);
+            self.debugger.frame = 0;
+        }
+
+        ui.horizontal_wrapped(|ui| {
+            for (label, action) in [
+                (Text::Continue.plain(), Action::DebugContinue),
+                (Text::LabelStep.plain(), Action::DebugStep),
+                (Text::StopPlay.plain(), Action::DebugStop),
+            ] {
+                let shortcut = self.workspace.shortcut_hint(action);
+                let response = ui
+                    .add_enabled(
+                        stop.is_some() && !blocked,
+                        egui::Button::new(label).shortcut_text(&shortcut),
+                    )
+                    .on_hover_text(format!("{label} ({shortcut})"));
+                editor_theme::paint_focus_ring(ui, &response);
+                if response.clicked() {
+                    self.command(action);
+                }
+            }
+            if let Some(stop) = &stop {
+                ui.label(self.debugger_location(stop));
+            }
+        });
+        ui.separator();
+
+        egui::ScrollArea::vertical()
+            .id_salt("debugger")
+            .show(ui, |ui| match &stop {
+                Some(stop) if ui.available_width() >= 760.0 => {
+                    ui.columns(3, |columns| {
+                        self.breakpoint_list(&mut columns[0], blocked);
+                        self.call_stack(&mut columns[1], stop);
+                        self.locals(&mut columns[2], stop);
+                    });
+                }
+                Some(stop) => {
+                    self.breakpoint_list(ui, blocked);
+                    ui.separator();
+                    self.call_stack(ui, stop);
+                    ui.separator();
+                    self.locals(ui, stop);
+                }
+                None => self.breakpoint_list(ui, blocked),
+            });
+    }
+
+    fn call_stack(&mut self, ui: &mut egui::Ui, stop: &StopSnapshot) {
+        ui.strong(Text::DebuggerCallStack.plain());
+        for (index, frame) in stop.frames.iter().enumerate() {
+            let source = frame.source.as_deref().map(|source| {
+                self.debugger_script_label(
+                    source
+                        .strip_prefix("@rot/")
+                        .or_else(|| source.strip_prefix('@'))
+                        .unwrap_or(source),
+                )
+            });
+            let name = frame.name.as_deref().unwrap_or(Text::DebuggerChunk.plain());
+            let label = match (source, frame.line) {
+                (Some(source), Some(line)) => format!("{name}   {source}:{line}"),
+                _ => name.to_owned(),
+            };
+            let response = ui
+                .add(egui::Button::selectable(self.debugger.frame == index, &label).truncate())
+                .on_hover_text(&label);
+            editor_theme::paint_focus_ring(ui, &response);
+            if response.clicked() {
+                self.debugger.frame = index;
+            }
+        }
+    }
+
+    fn locals(&self, ui: &mut egui::Ui, stop: &StopSnapshot) {
+        ui.strong(Text::DebuggerLocals.plain());
+        if let Some(frame) = stop.frames.get(self.debugger.frame) {
+            ui.push_id(self.debugger.frame, |ui| {
+                for local in frame
+                    .locals
+                    .iter()
+                    .rev()
+                    .filter(|local| !local.name.starts_with('('))
+                {
+                    ui.push_id(local.ordinal, |ui| {
+                        value_row(ui, &stop.nodes, &local.name, local.node);
+                    });
+                }
+            });
+        }
+        if stop.truncated {
+            ui.weak(Text::RuntimeDebugSomeValuesAreToo.plain());
+        }
+    }
+
+    fn breakpoint_list(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        ui.strong(Text::DebuggerBreakpoints.plain());
+        let mut edit_point = None;
+        let mut add = false;
+        ui.add_enabled_ui(!blocked, |ui| {
+            let label = if self.debugger.script.is_empty() {
+                Text::DebuggerChooseScript.plain().to_owned()
+            } else {
+                self.debugger_script_label(&self.debugger.script).to_owned()
+            };
+            ui.horizontal_wrapped(|ui| {
+                let picker = egui::ComboBox::from_id_salt("debugger_script")
+                    .selected_text(label)
+                    .width(180.0)
+                    .show_ui(ui, |ui| {
+                        let scene = self.session.scene();
+                        let mut scripts = BTreeMap::new();
+                        for id in scene.sources.keys().chain(scene.script_files.keys()) {
+                            scripts.insert(id.as_str(), self.debugger_script_label(id));
+                        }
+                        if let Some(assets) = &self.assets {
+                            for info in assets.infos().filter(|info| {
+                                info.kind == rot_assets::AssetKind::Script
+                                    && info.status == rot_assets::AssetStatus::Ready
+                            }) {
+                                scripts.insert(&info.id, &info.source);
+                            }
+                        }
+                        let mut chosen = None;
+                        for (id, label) in scripts {
+                            if ui
+                                .selectable_label(id == self.debugger.script, label)
+                                .clicked()
+                            {
+                                chosen = Some(id.to_owned());
+                            }
+                        }
+                        if let Some(id) = chosen {
+                            self.debugger.script = id;
+                        }
+                    })
+                    .response
+                    .on_hover_text(Text::DebuggerChooseScript.plain());
+                editor_theme::paint_focus_ring(ui, &picker);
+                let edit = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.debugger.line)
+                            .hint_text(Text::Line.plain())
+                            .desired_width(56.0),
+                    )
+                    .on_hover_text(Text::DebuggerBreakpointLine.plain());
+                if edit.lost_focus()
+                    && ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                    })
+                {
+                    self.debugger.line.clear();
+                    self.debugger.error = None;
+                }
+                add = crate::ui_kit::button(ui, Text::AddBreakpoint.plain())
+                    .on_hover_text(Text::AddBreakpoint.plain())
+                    .clicked()
+                    || edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            });
+            for index in 0..self.debugger.points.len() {
+                let point = &self.debugger.points[index];
+                let label = format!(
+                    "{}:{}",
+                    self.debugger_script_label(&point.source),
+                    point.line
+                );
+                ui.push_id(index, |ui| {
+                    ui.horizontal(|ui| {
+                        let mut enabled = point.enabled;
+                        let response = ui
+                            .checkbox(&mut enabled, &label)
+                            .on_hover_text(Text::DebuggerEnableBreakpoint.plain());
+                        editor_theme::paint_focus_ring(ui, &response);
+                        if response.changed() {
+                            edit_point = Some((point.source.clone(), point.line, Some(enabled)));
+                        }
+                        if crate::ui_kit::button(ui, Text::Remove.plain())
+                            .on_hover_text(
+                                Text::DebuggerRemoveBreakpoint
+                                    .plain()
+                                    .replace("{location}", &label),
+                            )
+                            .clicked()
+                        {
+                            edit_point = Some((point.source.clone(), point.line, None));
+                        }
+                    });
+                });
+            }
+        });
+        if add {
+            self.debugger.error = None;
+            match self.debugger.line.trim().parse::<u32>() {
+                Ok(line) if line > 0 && !self.debugger.script.is_empty() => {
+                    let source = self.debugger.script.clone();
+                    if self
+                        .debugger
+                        .points
+                        .iter()
+                        .any(|point| point.source == source && point.line == line)
+                    {
+                        self.debugger.error = Some(Text::DebuggerDuplicatePoint.plain().into());
+                    } else {
+                        edit_point = Some((source, line, Some(true)));
+                        self.debugger.line.clear();
+                    }
+                }
+                _ => self.debugger.error = Some(Text::DebuggerPointRequired.plain().into()),
+            }
+        }
+        if let Some((source, line, enabled)) = edit_point {
+            self.debugger.error = self.edit_breakpoint(&source, line, enabled).err();
+            self.runtime.flush_editor_debugger(ui.ctx());
+        }
+        if let Some(error) = &self.debugger.error {
+            crate::ui_kit::status_error(ui, error);
+        }
+    }
+}
+
+fn value_text(node: Option<&ValueNode>) -> String {
+    match node {
+        Some(ValueNode::Nil) => "nil".into(),
+        Some(ValueNode::Boolean(value)) => value.to_string(),
+        Some(ValueNode::Integer(value)) => value.to_string(),
+        Some(ValueNode::Number(value)) => value.to_string(),
+        Some(ValueNode::Text(value)) => format!("{value:?}"),
+        Some(ValueNode::Table(entries)) => Text::DebuggerTableEntries
+            .plain()
+            .replace("{count}", &entries.len().to_string()),
+        Some(ValueNode::Cycle) => Text::DebuggerCycle.plain().into(),
+        Some(ValueNode::Opaque(kind)) => format!("<{kind}>"),
+        Some(ValueNode::Truncated) | None => Text::DebuggerOmitted.plain().into(),
+    }
+}
+
+fn value_row(ui: &mut egui::Ui, nodes: &[ValueNode], name: &str, index: u32) {
+    let node = nodes.get(index as usize);
+    let label = egui::RichText::new(format!("{name} = {}", value_text(node))).monospace();
+    if let Some(ValueNode::Table(entries)) = node {
+        let response = egui::CollapsingHeader::new(label)
+            .show(ui, |ui| {
+                for entry in entries {
+                    let key = value_text(nodes.get(entry.key as usize));
+                    ui.push_id(entry.key, |ui| value_row(ui, nodes, &key, entry.value));
+                }
+            })
+            .header_response;
+        editor_theme::paint_focus_ring(ui, &response);
+    } else {
+        ui.label(label);
+    }
+}

@@ -1,5 +1,6 @@
 //! Menus, the toolbar, and the status bar around the docked editor.
 use super::*;
+use crate::behavior_worker::Operation;
 use crate::console::Level;
 use crate::strings::tr;
 use crate::ui_kit::tokens::*;
@@ -64,6 +65,14 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::Play);
                     self.menu_action(ui, Action::Pause);
                     self.menu_action(ui, Action::Step);
+                    ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
+                        let stopped = self.runtime.debug_snapshot().is_some();
+                        ui.add_enabled_ui(!blocked && stopped, |ui| {
+                            self.menu_action(ui, Action::DebugContinue);
+                            self.menu_action(ui, Action::DebugStep);
+                            self.menu_action(ui, Action::DebugStop);
+                        });
+                    });
                     ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);
                     self.menu_action(ui, Action::InputActions);
@@ -173,7 +182,6 @@ impl ComponentWorkspace {
                     #[cfg(unix)]
                     self.menu_action(ui, Action::AiConnection);
                     self.menu_action(ui, Action::PlayChecks);
-                    ui.add_enabled_ui(false, |ui| self.menu_action(ui, Action::ScriptDebugger));
                     self.menu_action(ui, Action::RecoveryCheckpoints);
                     self.runtime.play_options_menu(
                         ui,
@@ -323,7 +331,12 @@ impl ComponentWorkspace {
                             || self.inspector_scrub.is_some(),
                         self.assets.as_ref(),
                         Some(&self.workspace),
-                        || self.sound_audition.stop(),
+                        |operation, entering_play| {
+                            self.sound_audition.stop();
+                            if operation == Operation::Play && entering_play {
+                                self.console.begin_play();
+                            }
+                        },
                     );
                 });
                 let layout_width = 140.0;
@@ -379,11 +392,19 @@ impl ComponentWorkspace {
                         rot_behavior::ScriptLogLevel::Info => Level::Info,
                         rot_behavior::ScriptLogLevel::Warning => Level::Warning,
                     };
-                    self.console.push(
+                    self.console.push_entry(crate::console::Entry {
                         level,
-                        "Script",
-                        format!("[{}] {}", log.object_id, log.message),
-                    );
+                        source: Text::ComponentScript.plain(),
+                        text: format!("[{}] {}", log.object_id, log.message),
+                        location: log.location.as_ref().map(|(source, line)| {
+                            self.console_location(
+                                source,
+                                *line,
+                                self.runtime.project_script_source(source),
+                            )
+                        }),
+                        repeats: 1,
+                    });
                 }
             }
         }
@@ -402,11 +423,39 @@ impl ComponentWorkspace {
             .hierarchy_rename
             .as_ref()
             .and_then(|draft| draft.error.as_deref());
-        let script_error = self
-            .runtime
-            .diagnostic
-            .as_ref()
-            .map(|error| error.message.as_str());
+        let diagnostic = self.runtime.diagnostic.as_ref();
+        let location = diagnostic.and_then(|error| {
+            Some(self.console_location(
+                error.source_id.as_deref()?,
+                error.line?,
+                self.runtime.project_error_source(),
+            ))
+        });
+        let mut message =
+            std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
+        if let Some((source, location)) =
+            diagnostic.and_then(|error| error.source_id.as_deref()).zip(
+                location
+                    .as_ref()
+                    .filter(|location| location.asset.is_some()),
+            )
+        {
+            let generated = format!("rot/{source}:{}:", location.line);
+            if message.contains(&generated) {
+                message = std::borrow::Cow::Owned(message.replacen(
+                    &generated,
+                    &format!("{}:{}:", location.path, location.line),
+                    1,
+                ));
+            }
+        }
+        self.console.observe_at(
+            "script_error",
+            Text::ComponentScript.plain(),
+            Level::Error,
+            &message,
+            location,
+        );
         let prefab_error = self
             .prefab_feedback
             .as_ref()
@@ -422,7 +471,6 @@ impl ComponentWorkspace {
             ("rename", "Hierarchy", Level::Error, rename_error),
             ("asset", "Assets", Level::Error, self.asset_error.as_deref()),
             ("prefab", "Assets", Level::Error, prefab_error),
-            ("script_error", "Script", Level::Error, script_error),
             (
                 "import_issue",
                 "Assets",
@@ -491,7 +539,9 @@ impl ComponentWorkspace {
         };
         ui.scope_builder(slot("status_message", inset.left(), split), |ui| {
             ui.set_clip_rect(inset.with_max_x(split));
-            if self
+            if let Some(stop) = self.runtime.debug_snapshot() {
+                ui.label(self.debugger_location(&stop));
+            } else if self
                 .prefab_feedback
                 .as_ref()
                 .is_some_and(|feedback| feedback.show(ui, &mut self.prefab_details_open))

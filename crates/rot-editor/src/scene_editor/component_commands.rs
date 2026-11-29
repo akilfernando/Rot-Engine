@@ -18,7 +18,8 @@ pub(super) enum Handled {
     Done,
     /// Needs the egui context; `command_from_ui` runs it.
     NeedsContext,
-    /// Not built yet. The string names the backlog package that owns it.
+    /// This platform does not provide the corresponding native service.
+    #[cfg(not(target_os = "linux"))]
     Package(&'static str),
 }
 
@@ -393,8 +394,9 @@ mod tests {
                     ),
                     "{action:?} is not routed through command_from_ui"
                 ),
+                #[cfg(not(target_os = "linux"))]
                 Handled::Package(package) => assert!(
-                    matches!((action, package), (Action::ScriptDebugger, "U-06")),
+                    package == "not available on this platform",
                     "{action:?} has no handler (waiting for {package})"
                 ),
             }

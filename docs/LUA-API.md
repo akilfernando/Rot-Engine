@@ -124,6 +124,9 @@ Sweep, overlap, move and slide, and sensor crossing share 32 calls per reset or 
 | `host.log(value)` | Writes an Info entry to the Console. |
 | `host.warn(value)` | Writes a Warning entry to the Console. |
 
+The Console associates script output with its Lua source line. Select a
+message for the full text and use **Open Source** to inspect the project file.
+
 The scheduler counts waits after the tick's callbacks. A coroutine started by a callback can resume that tick if the wait is due. A coroutine that yields during its scheduled resume waits until a later scheduler pass.
 
 Event names are 1 to 128 UTF-8 bytes. Payloads can be `nil`, booleans, finite numbers, UTF-8 strings up to 4,096 bytes, live Object handles, or plain tables with a maximum nesting depth of four and 64 keys in total. Each table key and value is subject to the same type and size checks. Logs accept `nil`, booleans, finite numbers and UTF-8 strings. They are truncated to 512 bytes, with entries after 64 per tick dropped.

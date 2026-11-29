@@ -26,6 +26,12 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
     let (fields, optional): (&[&str], &[&str]) = match op {
         "hud_activate" => (&["expected_run_id", "button_id"], &[]),
         "behavior_runtime_inspect" => (&[], &["offset", "operation_id"]),
+        "script_debugger_inspect" => (&[], &["expected_run_id", "expected_stop_id", "offset"]),
+        "script_debugger_breakpoint" => (
+            &["operation", "asset_id", "line"],
+            &["expected_source_hash", "enabled"],
+        ),
+        "script_debugger_resume" => (&["mode", "expected_run_id", "expected_stop_id"], &[]),
         "behavior_runtime_state" => (
             &[
                 "expected_run_id",
@@ -78,6 +84,17 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             return Err(fail("invalid_arguments"));
         }
     }
+    if op == "script_debugger_inspect"
+        && map.contains_key("expected_run_id") != map.contains_key("expected_stop_id")
+    {
+        return Err(fail("invalid_arguments"));
+    }
+    if op == "script_debugger_breakpoint" {
+        let set = map["operation"] == "set";
+        if set != map.contains_key("expected_source_hash") || set != map.contains_key("enabled") {
+            return Err(fail("invalid_arguments"));
+        }
+    }
     for (field, value) in map {
         let valid = match field.as_str() {
             "source_hash" if op == "behavior_runtime_state" && value.is_null() => true,
@@ -86,8 +103,22 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             | "operation_id"
             | "expected_revision"
             | "expected_tick"
-            | "expected_input_epoch" => number(value).is_some(),
-            "expected_map_identity" | "source_hash" | "schema_hash" => {
+            | "expected_input_epoch"
+            | "expected_stop_id" => number(value).is_some(),
+            "line" => number(value)
+                .and_then(|line| u32::try_from(line).ok())
+                .is_some_and(|line| line > 0),
+            "enabled" => value.is_boolean(),
+            "operation" => matches!(value.as_str(), Some("set" | "remove")),
+            "mode" => matches!(value.as_str(), Some("step" | "continue")),
+            "asset_id" if op == "script_debugger_breakpoint" => value.as_str().is_some_and(|id| {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            }),
+            "expected_map_identity" | "source_hash" | "schema_hash" | "expected_source_hash" => {
                 value.as_str().is_some_and(|hash| {
                     hash.len() == 64
                         && hash
@@ -127,6 +158,7 @@ pub(super) fn runtime_failure(message: String) -> (String, String) {
                 | "state_unavailable"
                 | "stale_state_schema"
                 | "stale_stop"
+                | "stale_source_hash"
                 | "invalid_arguments"
                 | "invalid_input"
                 | "stale_tick"
