@@ -1,4 +1,5 @@
 use super::ComponentWorkspace;
+use crate::scene_editor::component_field;
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode, ScriptSourceKind};
@@ -58,6 +59,7 @@ pub(super) struct Draft {
     error: Option<String>,
 }
 
+#[derive(Clone, PartialEq)]
 enum DraftValue {
     Number(String),
     Bool(bool),
@@ -179,83 +181,135 @@ impl ComponentWorkspace {
         let Some(mut draft) = self.script_property.take() else {
             return;
         };
-        let mut cancel = false;
-        let mut apply = false;
-        let mut remove = false;
+        let creating = draft.original.is_none();
+        let prior_name = draft.name.clone();
+        let prior_value = draft.value.clone();
+        let prior_focus = ctx.memory(|memory| memory.focused());
+        let enter = !draft.focus && ctx.input(|input| input.key_pressed(egui::Key::Enter));
         let modal = egui::Modal::new(egui::Id::unique("script-property"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 48.0).clamp(220.0, 410.0));
-                ui.heading(draft.value.kind().action(draft.original.is_some()).plain());
-                let enter = !draft.focus && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                ui.heading(draft.value.kind().action(!creating).plain());
                 let label = ui.label(Text::ComponentName.plain());
-                let name = ui
-                    .add(egui::TextEdit::singleline(&mut draft.name).char_limit(128))
+                let name = component_field::text(ui, &mut draft.name, |edit| edit.char_limit(128))
                     .labelled_by(label.id);
                 if std::mem::take(&mut draft.focus) {
                     name.request_focus();
                 }
-                let submit_from_field = match &mut draft.value {
+                let mut submit = prior_focus == Some(name.id) && name.lost_focus();
+                match &mut draft.value {
                     DraftValue::Number(value) => {
                         let label = ui.label(Text::Value.plain());
                         let response =
-                            ui_kit::number_field(ui, value, false, ui.available_width(), true)
+                            component_field::text(ui, value, |edit| edit.char_limit(1024))
                                 .labelled_by(label.id);
-                        response.has_focus() || response.lost_focus()
+                        #[cfg(test)]
+                        component_field::remember_test_field(ui, Text::Value, response.id);
+                        submit |= prior_focus == Some(response.id) && response.lost_focus();
                     }
                     DraftValue::Vec3(values) => {
-                        let mut focused = false;
                         ui_kit::vector_row(ui, Text::Value.plain(), |ui, axis, width| {
                             let label = ui.label(["X", "Y", "Z"][axis]);
-                            let response =
-                                ui_kit::number_field(ui, &mut values[axis], false, width, true)
-                                    .labelled_by(label.id);
-                            focused |= response.has_focus() || response.lost_focus();
+                            let response = component_field::text(ui, &mut values[axis], |edit| {
+                                edit.char_limit(1024).desired_width(width)
+                            })
+                            .labelled_by(label.id);
+                            submit |= prior_focus == Some(response.id) && response.lost_focus();
                         });
-                        focused
                     }
                     DraftValue::Bool(value) => {
-                        let checkbox = ui.next_auto_id();
-                        let focused = ui.memory(|memory| memory.has_focus(checkbox));
-                        if enter && focused {
-                            ui.input_mut(|input| {
-                                input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
-                            });
-                        }
                         ui.checkbox(value, Text::Value.plain());
-                        focused
                     }
-                };
-                if enter && (name.has_focus() || name.lost_focus() || submit_from_field) {
-                    apply = true;
-                }
-                if !draft.name.trim().is_empty() {
-                    ui.monospace(format!("properties[{:?}]", draft.name.trim()));
                 }
                 if let Some(error) = &draft.error {
-                    ui.colored_label(editor_theme::colors(ui).error, error);
+                    ui_kit::status_warning(ui, error);
                 }
                 ui.horizontal(|ui| {
-                    if draft.original.is_some() {
-                        remove = ui.button(Text::Remove.plain()).clicked();
-                    }
-                    cancel = ui.button(Text::ComponentCancel.plain()).clicked();
-                    apply |=
-                        editor_theme::primary_button(ui, Text::ComponentApply.plain()).clicked();
-                });
+                    let remove = !creating && ui.button(Text::Remove.plain()).clicked();
+                    let done = ui
+                        .button(
+                            if creating {
+                                Text::ComponentCancel
+                            } else {
+                                Text::ComponentCloseEditor
+                            }
+                            .plain(),
+                        )
+                        .clicked();
+                    let create = creating
+                        && (submit && enter
+                            || editor_theme::primary_button(
+                                ui,
+                                draft.value.kind().action(false).plain(),
+                            )
+                            .clicked());
+                    (remove, done, create)
+                })
+                .inner
             });
+        let (remove, done, create) = modal.inner;
         let escape = modal.is_top_modal
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if cancel || escape {
+        if escape || (creating && done) {
             return;
         }
-        if apply || remove {
+        if create
+            || remove
+            || (!creating && (draft.name != prior_name || draft.value != prior_value))
+        {
             match self.commit_script_property(&draft, remove) {
-                Ok(()) => return,
-                Err(error) => draft.error = Some(error),
+                Ok(()) => {
+                    self.session.label_edit(draft.revision, draft.name.trim());
+                    if creating || remove {
+                        return;
+                    }
+                    // Read back the stored value so expressions such as +=1 cannot be reapplied
+                    // when renaming this property or changing a different axis.
+                    draft.name = draft.name.trim().to_owned();
+                    draft.original = Some(draft.name.clone());
+                    draft.revision = self.session.revision();
+                    if let Some(value) = self
+                        .session
+                        .scene()
+                        .objects
+                        .iter()
+                        .find(|object| object.id == draft.object)
+                        .and_then(|object| {
+                            object
+                                .components
+                                .iter()
+                                .find(|item| item.id == draft.component)
+                        })
+                        .and_then(super::component_sound::sound_script)
+                        .and_then(|properties| properties.get(&draft.name))
+                    {
+                        match value {
+                            PropertyValue::Number(value) => {
+                                draft.value = DraftValue::Number(value.to_string())
+                            }
+                            PropertyValue::Bool(value) => draft.value = DraftValue::Bool(*value),
+                            PropertyValue::Vec3(value) => {
+                                draft.value = DraftValue::Vec3(value.map(|axis| axis.to_string()))
+                            }
+                            _ => {}
+                        }
+                    }
+                    draft.error = None;
+                }
+                Err(error) => {
+                    if !creating {
+                        draft.name = prior_name;
+                        draft.value = prior_value;
+                    }
+                    draft.error = Some(error);
+                }
             }
+            ctx.request_repaint();
         }
-        self.script_property = Some(draft);
+        if !done {
+            self.script_property = Some(draft);
+        }
     }
 
     fn commit_script_property(&mut self, draft: &Draft, remove: bool) -> Result<(), String> {

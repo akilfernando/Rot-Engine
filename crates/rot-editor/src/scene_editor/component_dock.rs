@@ -513,12 +513,6 @@ impl ComponentWorkspace {
 
     /// Whether the Inspector is drawn this frame: shown, and the front tab
     /// of its dock.
-    pub(super) fn inspector_shown(&self) -> bool {
-        self.dock.as_ref().is_none_or(|tree| {
-            tile_of(tree, Pane::Inspector).is_some_and(|tile| tree.active_tiles().contains(&tile))
-        })
-    }
-
     /// Show `pane`'s tab, bring it to the front, and optionally focus its
     /// first control.
     pub(super) fn show_pane(&mut self, pane: Pane, focus: bool) {
@@ -1147,7 +1141,7 @@ impl ComponentWorkspace {
         } else if let Some(id) = duplicated {
             self.duplicate_from_ui(Some(&id));
         } else if let Some(index) = select_and_frame {
-            self.select_and_frame_hierarchy_name(index);
+            self.select_from_panel(ui.ctx(), DeferredSelection::Frame(index));
         } else if let Some(id) = framed {
             self.error = self.frame_objects(Some(&id), None).err().map(str::to_owned);
         } else if let Some(id) = prefab.filter(|_| self.apply()) {
@@ -1155,17 +1149,16 @@ impl ComponentWorkspace {
             self.report_prefab_result(Text::PrefabSave, result);
         } else if let Some(id) = deleted {
             self.delete(Some(&id));
-        } else if let Some(selected) = selected.filter(|_| self.apply()) {
-            match selected {
-                Some((row, modifiers)) => {
-                    self.select_row(row, modifiers);
-                    if let Some(target) = selection_focus {
-                        self.hierarchy_focus = Some(target);
-                        ui.ctx().request_repaint();
-                    }
-                }
-                None => self.select(None),
-            }
+        } else if let Some(selected) = selected.filter(|_| !self.authored_edit_pending()) {
+            let selection = match selected {
+                Some((row, modifiers)) => DeferredSelection::Row {
+                    row,
+                    modifiers,
+                    focus: selection_focus,
+                },
+                None => DeferredSelection::Object(None),
+            };
+            self.select_from_panel(ui.ctx(), selection);
         }
     }
 
@@ -1277,25 +1270,11 @@ impl ComponentWorkspace {
                     pressed,
                     released,
                 );
-            let body_height = ui.available_height()
-                - crate::ui_kit::tokens::CONTROL_HEIGHT
-                - ui.spacing().item_spacing.y;
             egui::ScrollArea::both()
-                .max_height(body_height.max(0.0))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     self.multi_inspector(ui, blocked, scrub_suppressed, focused, escape_pressed)
                 });
-            if ui
-                .add_enabled(
-                    self.inspector_apply_enabled(ui.ctx()),
-                    egui::Button::new(Text::ComponentApply.plain()),
-                )
-                .clicked()
-            {
-                self.inspector_scrub = None;
-                self.apply();
-            }
         } else {
             let (focused, down, pressed, released) = ui.input(|input| {
                 (
@@ -1321,48 +1300,52 @@ impl ComponentWorkspace {
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
                     if let Some(draft) = &mut self.draft {
-                        let response = ui
-                            .horizontal(|ui| {
-                                use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON};
-                                let (rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(ICON, ROW_HEIGHT),
-                                    egui::Sense::hover(),
-                                );
-                                Icon::for_object(draft).paint(
-                                    ui.painter(),
-                                    rect.center(),
-                                    egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),
-                                );
-                                let width = (ui.available_width()
-                                    - CONTROL_HEIGHT
-                                    - ui.spacing().item_spacing.x)
-                                    .max(0.0);
-                                let name = ui
-                                    .add_sized(
-                                        [width, CONTROL_HEIGHT],
-                                        egui::TextEdit::singleline(&mut draft.name)
-                                            .hint_text(Text::ComponentName.plain()),
-                                    )
-                                    .on_hover_text(Text::ComponentName.plain());
-                                let enabled = ui
-                                    .add_sized(
-                                        [CONTROL_HEIGHT, CONTROL_HEIGHT],
-                                        egui::Checkbox::without_text(&mut draft.enabled),
-                                    )
-                                    .on_hover_text(Text::ComponentEnabled.plain());
-                                enabled.widget_info(|| {
-                                    egui::WidgetInfo::selected(
-                                        egui::Role::CheckBox,
-                                        enabled.enabled(),
-                                        draft.enabled,
-                                        Text::ComponentEnabled.plain(),
-                                    )
-                                });
-                                name
+                        ui.horizontal(|ui| {
+                            use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON};
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(ICON, ROW_HEIGHT),
+                                egui::Sense::hover(),
+                            );
+                            Icon::for_object(draft).paint(
+                                ui.painter(),
+                                rect.center(),
+                                egui::Stroke::new(1.2, editor_theme::colors(ui).secondary),
+                            );
+                            let width = (ui.available_width()
+                                - CONTROL_HEIGHT
+                                - ui.spacing().item_spacing.x)
+                                .max(0.0);
+                            let before = draft.name.clone();
+                            #[cfg(test)]
+                            component_field::remember_test_field(
+                                ui,
+                                Text::ComponentName,
+                                ui.next_auto_id(),
+                            );
+                            component_field::text(ui, &mut draft.name, |edit| {
+                                edit.hint_text(Text::ComponentName.plain())
+                                    .desired_width(width)
+                                    .min_size(egui::vec2(width, CONTROL_HEIGHT))
                             })
-                            .inner;
-                        submit |= response.lost_focus()
-                            && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                            .on_hover_text(Text::ComponentName.plain());
+                            if draft.name != before {
+                                component_field::note(ui, Text::ComponentName);
+                            }
+                            let enabled = ui
+                                .add_sized(
+                                    [CONTROL_HEIGHT, CONTROL_HEIGHT],
+                                    egui::Checkbox::without_text(&mut draft.enabled),
+                                )
+                                .on_hover_text(Text::ComponentEnabled.plain());
+                            enabled.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::CheckBox,
+                                    enabled.enabled(),
+                                    draft.enabled,
+                                    Text::ComponentEnabled.plain(),
+                                )
+                            });
+                        });
                         ui.separator();
                         transform_before = Some(draft.transform.clone());
                         transform_edit = component_inspector::transform(ui, draft);
@@ -1421,9 +1404,7 @@ impl ComponentWorkspace {
                         }
                     } else if transform_edit.released {
                         self.inspector_scrub = None;
-                        if self.draft_dirty() {
-                            submit = true;
-                        }
+                        submit = true;
                         ui.ctx().request_repaint();
                     } else if self.inspector_scrub.is_some() {
                         self.inspector_scrub = None;
@@ -1460,6 +1441,7 @@ impl ComponentWorkspace {
                                     allow_script_properties: allow_mesh_reveal && !blocked,
                                     diagnostic: self.runtime.diagnostic.as_ref(),
                                     collider_edit: &collider_edit,
+                                    clipboard: self.workspace.component_clipboard.as_ref(),
                                     allow_collider_fit: allow_inspector_actions && !blocked,
                                     allow_mesh_reveal: allow_mesh_reveal && !blocked,
                                     collider_fit_feedback: self
@@ -1479,19 +1461,44 @@ impl ComponentWorkspace {
                                 },
                             );
                             submit |= edits.submit;
+                            if let Some((index, action)) = edits.menu {
+                                let asset_revision = self.material_asset_revision();
+                                if let Some(draft) = self.draft.as_mut() {
+                                    if !matches!(action, component_menu::Action::Copy) {
+                                        if let Some(item) = draft.components.get(index) {
+                                            self.animator_draft_revisions
+                                                .insert(item.id.clone(), asset_revision);
+                                        }
+                                    }
+                                    component_menu::apply(
+                                        action,
+                                        draft,
+                                        index,
+                                        &mut self.workspace.component_clipboard,
+                                    );
+                                    component_field::note(ui, action.label());
+                                }
+                            }
+                            if let Some((id, revision)) = edits.animator_revision {
+                                self.animator_draft_revisions.insert(id, revision);
+                            }
+                            if !blocked
+                                && !scrub_suppressed
+                                && !transform_edit.dragging
+                                && (submit || self.inspector_changed())
+                            {
+                                self.commit_inspector(ui, None);
+                            }
                             if let Some(id) = edits.mesh_reveal {
                                 self.reveal_mesh_in_assets(&id);
                                 ui.ctx().request_repaint();
                             }
-                            if let Some(id) = edits.collider.filter(|_| !self.draft_dirty()) {
+                            if let Some(id) = edits.collider {
                                 self.toggle_collider_mode(id);
                             }
                             if let Some(edit) = edits.animation_preview {
                                 let owner = self.draft.as_ref().expect("selected draft").id.clone();
                                 self.apply_animation_preview_ui(&owner, edit);
-                            }
-                            if let Some((id, revision)) = edits.animator_revision {
-                                self.animator_draft_revisions.insert(id, revision);
                             }
                             if let Some(id) = edits.collider_fit {
                                 self.begin_collider_fit(id);
@@ -1513,15 +1520,8 @@ impl ComponentWorkspace {
                                 self.begin_material(request);
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                self.inspector_apply_enabled(ui.ctx()),
-                                egui::Button::new(Text::ComponentApply.plain()),
-                            )
-                            .clicked()
-                            || submit
-                        {
-                            self.apply();
+                        if let Some(error) = &self.inspector_error {
+                            crate::ui_kit::status_warning(ui, error);
                         }
                         ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
                             if let Some(kind) = self.draft.as_ref().and_then(|draft| {
@@ -1542,8 +1542,7 @@ impl ComponentWorkspace {
             && self.new_scene.is_none()
             && !self.surface_edit_pending()
             && self.project_settings.is_none()
-            && (self.collider_tool.mode().is_none()
-                || escape_pressed && !self.collider_tool.active() && self.draft_dirty())
+            && self.collider_tool.mode().is_none()
             && !popup_was_open
             && !egui::Popup::is_any_open(&ctx)
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))

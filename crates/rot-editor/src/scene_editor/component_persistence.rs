@@ -478,12 +478,14 @@ mod tests {
         let (mut editor, path, grant) = setup(&root);
         let original = fs::read(&path).unwrap();
         let args = arguments(&editor, &grant);
-        editor.draft.as_mut().unwrap().name = "Pending".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(
             dispatch(&mut editor, &args, Some(&grant))["error"]["code"],
             "drafts_pending"
         );
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending");
+        assert!(editor.inspector_scrub.is_some());
         editor.rebuild_draft();
 
         fs::write(&path, b"externally changed").unwrap();
@@ -609,10 +611,12 @@ mod tests {
         let (draft, mut response) = preparing_test_lease(Instant::now() + Duration::from_secs(2));
         start(&mut editor, &args, Some(&grant), draft);
         wait_for_preparation(&mut editor);
-        editor.draft.as_mut().unwrap().name = "Pending during Save".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         finish(&mut editor, Some(&grant), false);
         assert_eq!(response().unwrap()["error"]["code"], "drafts_pending");
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending during Save");
+        assert!(editor.inspector_scrub.is_some());
         editor.rebuild_draft();
 
         assert_eq!(fs::read(&path).unwrap(), original);

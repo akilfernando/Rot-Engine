@@ -451,9 +451,7 @@ impl ComponentWorkspace {
             )
         });
         let owned = self.collider_tool.active();
-        // With unapplied Inspector edits, Escape discards them first (the
-        // Inspector handles it later this frame); a second Escape exits.
-        let escape = escape && (owned || !self.draft_dirty() || !self.inspector_shown());
+        let escape = escape && (owned || !ui.ctx().egui_wants_keyboard_input());
         let suppressed = self
             .collider_tool
             .release

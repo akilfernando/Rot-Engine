@@ -202,14 +202,38 @@ impl ComponentWorkspace {
 
     pub(super) fn prefab_history(&mut self, revision: u64, undo: bool) -> Result<u64, SceneError> {
         let mut published = None;
+        let mut material_published = None;
         let root = project_directory(&self.path);
         let files = &self.prefab_files;
-        let revision = self.session.move_history(revision, undo, |edit| {
-            let edit = publish(root, files, edit)?;
-            let path = edit.path_hint.clone();
-            published = Some(edit);
-            Ok(path)
-        })?;
+        let project = self.startup_project.as_ref();
+        let revision = self.session.move_history_with_project(
+            revision,
+            undo,
+            |edit| {
+                let edit = publish(root, files, edit)?;
+                let path = edit.path_hint.clone();
+                published = Some(edit);
+                Ok(path)
+            },
+            |edit| {
+                use rot_scene::component_scene::ProjectFileEdit;
+                match edit {
+                    ProjectFileEdit::Player(edit) => {
+                        super::component_player::publish_history(project, edit)
+                    }
+                    ProjectFileEdit::Material(edit) => {
+                        super::component_material::publish_material_history(root, edit)?;
+                        material_published = Some(edit.clone());
+                        Ok(())
+                    }
+                }
+            },
+        )?;
+        self.player_settings = None;
+        self.startup_settings = None;
+        if let Some(edit) = material_published {
+            self.accept_material_history(edit);
+        }
         if let Some(edit) = published {
             self.accept_prefab_edit(edit);
         }
@@ -516,7 +540,7 @@ impl ComponentWorkspace {
                     .get(id)
                     .map(|id| ("Tint", PrefabProperty::Tint(id.clone())))
             }));
-        let can_edit = !self.draft_dirty() && !self.runtime.in_play_mode();
+        let can_edit = self.inspector_scrub.is_none() && !self.runtime.in_play_mode();
         let mut action = None;
         for (label, property) in fields {
             ui.horizontal_wrapped(|ui| {
@@ -720,14 +744,6 @@ mod tests {
         frame(&mut editor, vec![egui::Event::Text("Linked Child".into())]);
         assert!(editor.hierarchy_search.is_active());
 
-        editor.draft.as_mut().unwrap().transform.translation[0] = 3.;
-        let pos = button(frame(&mut editor, vec![]));
-        click(&mut editor, pos);
-        assert_eq!(editor.selection_anchor.as_deref(), Some(child.as_str()));
-        assert_eq!(editor.draft.as_ref().unwrap().transform.translation[0], 3.);
-        assert!(editor.hierarchy_search.is_active());
-
-        editor.rebuild_draft();
         let pos = button(frame(&mut editor, vec![]));
         click(&mut editor, pos);
         assert_eq!(editor.selection_anchor.as_deref(), Some("second-root"));

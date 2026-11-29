@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 
 use super::ComponentWorkspace;
-use crate::{editor_theme, strings::Text};
+use crate::{editor_theme, scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ObjectNode, ScriptMovement, ScriptSourceKind},
@@ -26,7 +26,7 @@ pub(super) struct Draft {
     error: Option<String>,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Target {
     Existing(String),
     Create,
@@ -156,6 +156,9 @@ impl ComponentWorkspace {
             return;
         };
         let popup_before = egui::Popup::is_any_open(ctx);
+        let creating = draft.original.is_none();
+        let prior_name = draft.name.clone();
+        let prior_target = draft.target.clone();
         let mut cancel = false;
         let mut apply = false;
         let mut remove = false;
@@ -169,13 +172,12 @@ impl ComponentWorkspace {
                     Text::SensorAdd.plain()
                 });
                 let label = ui.label(Text::ComponentName.plain());
-                let input = ui
-                    .add(egui::TextEdit::singleline(&mut draft.name).char_limit(128))
+                let input = component_field::text(ui, &mut draft.name, |edit| edit.char_limit(128))
                     .labelled_by(label.id);
                 if std::mem::take(&mut draft.focus) {
                     input.request_focus();
                 }
-                if (input.has_focus() || input.lost_focus()) && !popup_before {
+                if creating && (input.has_focus() || input.lost_focus()) && !popup_before {
                     apply |= ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                     });
@@ -227,19 +229,21 @@ impl ComponentWorkspace {
                     ui.weak(Text::SensorNoTargets.plain());
                 }
                 if let Some(error) = &draft.error {
-                    ui.colored_label(editor_theme::colors(ui).error, error);
+                    ui_kit::status_warning(ui, error);
                 }
                 ui.horizontal_wrapped(|ui| {
-                    apply |= ui
-                        .add_enabled_ui(draft.target.is_some(), |ui| {
-                            editor_theme::primary_button(ui, Text::ComponentApply.plain())
-                        })
-                        .inner
-                        .clicked();
-                    if draft.original.is_some() {
+                    if creating {
+                        apply |= ui.add_enabled_ui(draft.target.is_some(), |ui| {
+                            editor_theme::primary_button(ui, Text::SensorAdd.plain())
+                        }).inner.clicked();
+                    } else {
                         remove = ui.button(Text::SensorRemove.plain()).clicked();
                     }
-                    cancel = ui.button(Text::ComponentCancel.plain()).clicked();
+                    cancel = ui.button(if creating {
+                        Text::ComponentCancel
+                    } else {
+                        Text::ComponentCloseEditor
+                    }.plain()).clicked();
                 });
                 cancel |= !popup_before
                     && !egui::Popup::is_any_open(ctx)
@@ -250,11 +254,30 @@ impl ComponentWorkspace {
         if cancel {
             return;
         }
-        if apply || remove {
+        if apply
+            || remove
+            || (!creating && (draft.name != prior_name || draft.target != prior_target))
+        {
             match self.commit_sensor_binding(&draft, remove) {
-                Ok(()) => return,
-                Err(error) => draft.error = Some(error),
+                Ok(()) => {
+                    self.session.label_edit(draft.revision, draft.name.trim());
+                    if creating || remove {
+                        return;
+                    }
+                    draft.name = draft.name.trim().to_owned();
+                    draft.original = Some(draft.name.clone());
+                    draft.revision = self.session.revision();
+                    draft.error = None;
+                }
+                Err(error) => {
+                    if !creating {
+                        draft.name = prior_name;
+                        draft.target = prior_target;
+                    }
+                    draft.error = Some(error);
+                }
             }
+            ctx.request_repaint();
         }
         self.sensor_binding = Some(draft);
     }

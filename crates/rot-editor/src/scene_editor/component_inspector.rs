@@ -1,4 +1,5 @@
-//! Native v23 Inspector widgets work on a draft; ComponentSession owns commits.
+//! Component property controls. The scene session owns committed values.
+use super::{component_field, component_menu};
 use crate::strings::Text;
 use crate::ui_kit;
 use crate::workspace::Action;
@@ -144,7 +145,7 @@ impl TransformEdit {
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
     ui.heading(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
-    let mut edit = vector(
+    let mut edit = transform_vector(
         ui,
         Text::ComponentPosition,
         &mut transform.translation,
@@ -154,7 +155,7 @@ pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformE
     let mut degrees = transform.rotation.map(f32::to_degrees);
     let before = degrees;
     let max_rotation = 10_000.0_f32.to_degrees();
-    edit.merge(vector(
+    edit.merge(transform_vector(
         ui,
         Text::ComponentRotation,
         &mut degrees,
@@ -166,7 +167,7 @@ pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformE
             transform.rotation[index] = value.to_radians().clamp(-10_000.0, 10_000.0);
         }
     }
-    edit.merge(vector(
+    edit.merge(transform_vector(
         ui,
         Text::ComponentScale,
         &mut transform.scale,
@@ -180,21 +181,7 @@ pub(super) fn enter_commits(ui: &egui::Ui, response: &egui::Response) -> bool {
     response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
 }
 
-pub(super) fn exact_drag_value<'a>(ui: &egui::Ui, value: &'a mut f32) -> egui::DragValue<'a> {
-    let id = ui.next_auto_id();
-    let ctx = ui.ctx().clone();
-    let formatter = ui.style().number_formatter.clone();
-    egui::DragValue::new(value).custom_formatter(move |value, decimals| {
-        if ctx.memory(|memory| memory.has_focus(id)) {
-            // DragValue reparses this text even if the creator just tabs away.
-            (value as f32).to_string()
-        } else {
-            formatter.format(value, decimals)
-        }
-    })
-}
-
-fn vector(
+fn transform_vector(
     ui: &mut egui::Ui,
     label: Text,
     values: &mut [f32; 3],
@@ -226,33 +213,79 @@ fn vector(
                 1.0
             }
         });
-        let current = f64::from(values[axis]);
+        let original = values[axis];
+        let typed_invalid = std::cell::Cell::new(None);
         let layout = egui::Layout::centered_and_justified(ui.layout().main_dir());
         let response = ui
             .allocate_ui_with_layout(
                 egui::vec2(width, ui_kit::tokens::CONTROL_HEIGHT),
                 layout,
                 |ui| {
-                    let field = exact_drag_value(ui, &mut values[axis])
-                        .speed(step * speed_mult)
-                        .range(range.clone())
-                        .clamp_existing_to_range(false)
-                        .custom_parser(move |input| {
-                            input
-                                .trim()
-                                .parse::<f64>()
-                                .ok()
-                                .or_else(|| ui_kit::eval_number(input, Some(current)))
-                        });
-                    ui.add(field)
+                    ui.add(
+                        component_field::drag_value(
+                            ui,
+                            &mut values[axis],
+                            &typed_invalid,
+                            range.clone(),
+                        )
+                        .speed(step * speed_mult),
+                    )
                 },
             )
             .inner;
-        edit.submit |= enter_commits(ui, &response);
+        component_field::remember_input(&response);
+        let drag_end = scrub.released || response.drag_stopped();
+        if drag_end || (values[axis] != original && !response.dragged()) {
+            component_field::note(ui, label);
+        }
+        let escape =
+            response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape));
+        if escape {
+            component_field::cancel(ui, response.id);
+        }
+        component_field::number_feedback(
+            ui,
+            &response,
+            if escape {
+                Some(false)
+            } else {
+                typed_invalid.get()
+            },
+        );
+        edit.submit |= response.changed() && !response.dragged();
         edit.dragging |= scrub.dragging || response.dragged();
         edit.released |= scrub.released || response.drag_stopped();
     });
     edit
+}
+
+fn vector(
+    ui: &mut egui::Ui,
+    label: Text,
+    values: &mut [f32; 3],
+    speed: f64,
+    range: RangeInclusive<f32>,
+) -> TransformEdit {
+    let before = *values;
+    ui_kit::vector_row(ui, label.plain(), |ui, axis, width| {
+        let preview =
+            component_field::scrub_axis(ui, label, axis, &mut values[axis], speed, &range);
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, ui_kit::tokens::CONTROL_HEIGHT),
+            egui::Layout::centered_and_justified(ui.layout().main_dir()),
+            |ui| {
+                if let Some(preview) = preview {
+                    ui.label(preview.to_string());
+                } else {
+                    component_field::number(ui, &mut values[axis], label, speed, range.clone());
+                }
+            },
+        );
+    });
+    TransformEdit {
+        submit: before != *values,
+        ..Default::default()
+    }
 }
 
 pub(super) fn component_label(component: &Component) -> Text {
@@ -283,12 +316,12 @@ pub(super) fn mesh_renderer_heading(ordinal: Option<usize>) -> std::borrow::Cow<
     ordinal.map_or_else(|| label.into(), |index| format!("{label} {index}").into())
 }
 
+use super::component_workspace::component_animation_preview::{self, PreviewControls, PreviewEdit};
+
 #[path = "component_collider_inspector.rs"]
 mod collider_inspector;
 use collider_inspector::{attached_body_type, collider_fields, collider_warning};
 pub(super) use collider_inspector::{collider_material_fields, ColliderKind};
-
-use super::component_workspace::component_animation_preview::{self, PreviewControls, PreviewEdit};
 
 pub(super) struct ComponentControls<'a> {
     pub actions: &'a rot_scene::input::ActionMap,
@@ -304,11 +337,13 @@ pub(super) struct ComponentControls<'a> {
     pub(super) allow_collider_fit: bool,
     pub(super) allow_mesh_reveal: bool,
     pub(super) collider_fit_feedback: Option<(&'a str, Text)>,
+    pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
 }
 
 pub(super) struct ComponentEdits {
     pub(super) submit: bool,
+    pub(super) menu: Option<(usize, component_menu::Action)>,
     pub(super) material: Option<super::component_workspace::component_material::Request>,
     pub(super) animation_preview: Option<PreviewEdit>,
     pub(super) animator_revision: Option<(String, u64)>,
@@ -345,6 +380,7 @@ pub(super) fn components(
         animation_preview,
         allow_animation_preview,
         reveal,
+        clipboard,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -359,7 +395,8 @@ pub(super) fn components(
     let mut animator_revision = None;
     let mut preview_edit = None;
     let mut submit = false;
-    let mut remove = None;
+    let mut menu = None;
+    let count = draft.components.len();
     let multiple_renderers = draft
         .components
         .iter()
@@ -396,567 +433,563 @@ pub(super) fn components(
                     ..
                 }
         );
-        let widget = egui::CollapsingHeader::new(heading.as_ref())
-            .id_salt((&draft.id, &component.id))
-            .default_open(editable)
-            .open((reveal == Some(component.id.as_str())).then_some(true))
-            .show(ui, |ui| {
-                ui.checkbox(
-                    &mut component.enabled,
-                    format!("{} {heading}", Text::ComponentEnable.plain()),
-                );
-                match &mut component.kind {
-                    Component::MeshRenderer {
-                        geometry,
-                        tint,
-                        material,
-                    } => {
-                        if let Some(id) = mesh_fields(
-                            ui,
-                            geometry,
-                            material,
-                            meshes,
-                            assets,
-                            materials,
-                            material_files,
-                            allow_mesh_reveal,
-                        ) {
-                            mesh_reveal = Some(id);
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            if ui
-                                .add_enabled(
-                                    allow_new_material,
-                                    egui::Button::new(Text::MaterialNew.plain()),
-                                )
-                                .on_disabled_hover_text(Text::ComponentPrefabMaterialSource.plain())
-                                .clicked()
-                            {
-                                material_request = Some(Request {
-                                    component: component.id.clone(),
-                                    intent: Intent::Create,
-                                });
-                            }
-                            if ui
-                                .add_enabled(
-                                    material.is_some(),
-                                    egui::Button::new(Text::MaterialEdit.plain()),
-                                )
-                                .clicked()
-                            {
-                                material_request = material.clone().map(|id| Request {
-                                    component: component.id.clone(),
-                                    intent: Intent::Edit(id),
-                                });
-                            }
-                            if ui
-                                .add_enabled(
-                                    material.is_some(),
-                                    egui::Button::new(Text::MaterialMakeUnique.plain()),
-                                )
-                                .on_disabled_hover_text(Text::MaterialAssignBeforeCopy.plain())
-                                .clicked()
-                            {
-                                material_request = material.clone().map(|id| Request {
-                                    component: component.id.clone(),
-                                    intent: Intent::MakeUnique(id),
-                                });
-                            }
+        let id = ui.make_persistent_id((&draft.id, &component.id));
+        let can_paste =
+            clipboard.is_some_and(|entry| component_menu::matches(&entry.kind, &component.kind));
+        let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            id,
+            editable,
+        )
+        .show_header(ui, |ui| {
+            let title = ui.add(egui::Label::new(heading.as_ref()).sense(egui::Sense::click()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(action) =
+                    component_menu::show(ui, can_paste, index > 0, index + 1 < count)
+                {
+                    menu = Some((index, action));
+                }
+                let enabled = ui
+                    .checkbox(&mut component.enabled, "")
+                    .on_hover_text(Text::ComponentEnabled.plain());
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::ComponentEnabled, enabled.id);
+                if enabled.changed() {
+                    component_field::note(ui, Text::ComponentEnabled);
+                }
+                enabled.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::CheckBox,
+                        enabled.enabled(),
+                        component.enabled,
+                        format!("{} {heading}", Text::ComponentEnable.plain()),
+                    )
+                });
+            });
+            title.context_menu(|ui| {
+                if let Some(chosen) =
+                    component_menu::items(ui, can_paste, index > 0, index + 1 < count)
+                {
+                    menu = Some((index, chosen));
+                }
+            });
+            title
+        });
+        if reveal == Some(component.id.as_str()) {
+            header.set_open(true);
+        }
+        let (_, title, _) = header.body(|ui| match &mut component.kind {
+            Component::MeshRenderer {
+                geometry,
+                tint,
+                material,
+            } => {
+                if let Some(id) = mesh_fields(
+                    ui,
+                    geometry,
+                    material,
+                    meshes,
+                    assets,
+                    materials,
+                    material_files,
+                    allow_mesh_reveal,
+                ) {
+                    mesh_reveal = Some(id);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(
+                            allow_new_material,
+                            egui::Button::new(Text::MaterialNew.plain()),
+                        )
+                        .on_disabled_hover_text(Text::ComponentPrefabMaterialSource.plain())
+                        .clicked()
+                    {
+                        material_request = Some(Request {
+                            component: component.id.clone(),
+                            intent: Intent::Create,
                         });
-                        ui_kit::property_row_with_label(
-                            ui,
-                            Text::ComponentTint.plain(),
-                            |ui, label| {
-                                let mut color = *tint;
-                                if ui
-                                    .color_edit_button_rgba_unmultiplied(&mut color)
-                                    .labelled_by(label)
-                                    .changed()
-                                {
-                                    *tint = color;
-                                }
-                            },
+                    }
+                    if ui
+                        .add_enabled(
+                            material.is_some(),
+                            egui::Button::new(Text::MaterialEdit.plain()),
+                        )
+                        .clicked()
+                    {
+                        material_request = material.clone().map(|id| Request {
+                            component: component.id.clone(),
+                            intent: Intent::Edit(id),
+                        });
+                    }
+                    if ui
+                        .add_enabled(
+                            material.is_some(),
+                            egui::Button::new(Text::MaterialMakeUnique.plain()),
+                        )
+                        .on_disabled_hover_text(Text::MaterialAssignBeforeCopy.plain())
+                        .clicked()
+                    {
+                        material_request = material.clone().map(|id| Request {
+                            component: component.id.clone(),
+                            intent: Intent::MakeUnique(id),
+                        });
+                    }
+                });
+                ui_kit::property_row_with_label(ui, Text::ComponentTint.plain(), |ui, label| {
+                    let mut color = *tint;
+                    if ui
+                        .color_edit_button_rgba_unmultiplied(&mut color)
+                        .labelled_by(label)
+                        .changed()
+                    {
+                        *tint = color;
+                    }
+                });
+            }
+            Component::Collider {
+                role,
+                offset,
+                shape,
+                friction,
+                bounciness,
+            } => {
+                if matches!(
+                    shape,
+                    ColliderShape::Box { .. } | ColliderShape::Sphere { .. }
+                ) {
+                    if let Some((_, reason)) = collider_edit
+                        .entries
+                        .iter()
+                        .find(|(id, _)| id == &component.id)
+                    {
+                        let active = collider_edit.active.as_ref() == Some(&component.id);
+                        let response = ui.add_enabled(
+                            reason.is_none(),
+                            egui::Button::selectable(active, Text::EditCollider.plain()),
                         );
-                    }
-                    Component::Collider {
-                        role,
-                        offset,
-                        shape,
-                        friction,
-                        bounciness,
-                    } => {
-                        if matches!(shape, ColliderShape::Box { .. } | ColliderShape::Sphere { .. }) {
-                            if let Some((_, reason)) = collider_edit
-                                .entries
-                                .iter()
-                                .find(|(id, _)| id == &component.id)
-                            {
-                                let active = collider_edit.active.as_ref() == Some(&component.id);
-                                let response = ui.add_enabled(
-                                    reason.is_none(),
-                                    egui::Button::selectable(active, Text::EditCollider.plain()),
-                                );
-                                let response = if let Some(reason) = reason {
-                                    response.on_disabled_hover_text(reason.plain())
-                                } else {
-                                    let hint = if matches!(shape, ColliderShape::Sphere { .. }) {
-                                        Text::ColliderRadiusEditHint
-                                    } else {
-                                        Text::ColliderEditHint
-                                    };
-                                    response.on_hover_text(hint.plain())
-                                };
-                                if response.clicked() {
-                                    collider_request = Some(component.id.clone());
-                                }
-                            }
-                        }
-                        let fit_hint = match shape {
-                            ColliderShape::Box { .. } => Some(Text::BoxFitHint),
-                            ColliderShape::Sphere { .. } => Some(Text::SphereFitHint),
-                            ColliderShape::Capsule { .. } => Some(Text::CapsuleFitHint),
-                            ColliderShape::Mesh { .. } => None,
-                        };
-                        if let Some(hint) = fit_hint {
-                            if ui
-                                .add_enabled(
-                                    allow_collider_fit,
-                                    egui::Button::new(Text::BoxFitToMesh.plain()),
-                                )
-                                .on_hover_text(hint.plain())
-                                .on_disabled_hover_text(Text::ColliderFinishEdit.plain())
-                                .clicked()
-                            {
-                                fit_request = Some(component.id.clone());
-                            }
-                        }
-                        if let Some((id, hint)) = collider_fit_feedback {
-                            if id == component.id.as_str() {
-                                ui.weak(hint.plain());
-                            }
-                        }
-                        submit |= collider_fields(ui, role, offset, shape, friction, bounciness);
-                        if let ColliderShape::Mesh { convex } = shape {
-                            if !has_mesh_renderer {
-                                collider_warning(ui, Text::MeshColliderNeedsRenderer);
-                            }
-                            if !*convex && collider_body_type == Some(RigidBodyType::Dynamic) {
-                                collider_warning(ui, Text::MeshColliderDynamic);
-                            }
-                        }
-                    }
-                    Component::RigidBody {
-                        body_type,
-                        mass,
-                        linear_damping,
-                        angular_damping,
-                        gravity_scale,
-                        lock_translation,
-                        lock_rotation,
-                        ccd,
-                    } => {
-                        submit |= rigid_body_fields(
-                            ui,
-                            body_type,
-                            mass,
-                            linear_damping,
-                            angular_damping,
-                            gravity_scale,
-                            lock_translation,
-                            lock_rotation,
-                            ccd,
-                        );
-                    }
-                    Component::Joint {
-                        kind,
-                        connected_body,
-                        anchor,
-                        connected_anchor,
-                        axis,
-                        limits,
-                        rest_length,
-                        stiffness,
-                        damping,
-                        collide_connected,
-                    } => {
-                        submit |= joint_fields(
-                            ui,
-                            &draft_id,
-                            &component.id,
-                            scene_objects,
-                            kind,
-                            connected_body,
-                            anchor,
-                            connected_anchor,
-                            axis,
-                            limits,
-                            rest_length,
-                            stiffness,
-                            damping,
-                            collide_connected,
-                        );
-                    }
-                    Component::CharacterController {
-                        radius,
-                        height,
-                        offset,
-                        slope_limit_degrees,
-                        step_height,
-                        skin_width,
-                        snap_to_ground,
-                    } => {
-                        submit |= character_controller_fields(
-                            ui,
-                            radius,
-                            height,
-                            offset,
-                            slope_limit_degrees,
-                            step_height,
-                            skin_width,
-                            snap_to_ground,
-                        );
-                    }
-                    Component::Light {
-                        color,
-                        intensity,
-                        kind,
-                    } => {
-                        submit |= light_fields(ui, color, intensity, kind);
-                        if matches!(kind, LightKind::Spot { .. } | LightKind::Directional { .. })
-                            && ui
-                                .add_enabled(
-                                    allow_light_aim,
-                                    egui::Button::new(Text::SpotAim.plain()),
-                                )
-                                .on_hover_text(Text::SpotAimOwnerEffect.plain())
-                                .clicked()
-                        {
-                            light_aim = Some(component.id.clone());
-                        }
-                    }
-                    Component::Camera { view } => {
-                        if matches!(view, CameraView::Transform(_)) {
-                            submit |= transform_camera_fields(ui, view);
-                            return;
-                        }
-                        let CameraView::Orbit(view) = view else {
-                            unreachable!()
-                        };
-                        let mode = if view.followed_target().is_some() {
-                            Text::CameraFollow.plain()
+                        let response = if let Some(reason) = reason {
+                            response.on_disabled_hover_text(reason.plain())
                         } else {
-                            Text::CameraFixed.plain()
+                            let hint = if matches!(shape, ColliderShape::Sphere { .. }) {
+                                Text::ColliderRadiusEditHint
+                            } else {
+                                Text::ColliderEditHint
+                            };
+                            response.on_hover_text(hint.plain())
                         };
-                        ui_kit::property_row(ui, Text::ComponentCamera.plain(), |ui| {
-                            ui.label(mode);
-                        });
-                        if let rot_scene::PlayerAnchor::Fixed {
-                            position: [x, y, z],
-                        } = view.anchor
-                        {
-                            ui_kit::property_row(ui, Text::CameraWorldTarget.plain(), |ui| {
-                                ui.label(format!("{x:.3}, {y:.3}, {z:.3}"));
-                            });
-                        }
-                        for (label, value) in [
-                            (Text::CameraYaw, format!("{:.2}°", view.yaw.to_degrees())),
-                            (
-                                Text::CameraPitch,
-                                format!("{:.2}°", view.pitch.to_degrees()),
-                            ),
-                            (Text::CameraDistance, format!("{:.3}", view.distance)),
-                            (
-                                Text::CameraVerticalFov,
-                                format!("{:.2}°", view.vertical_fov_degrees),
-                            ),
-                        ] {
-                            ui_kit::property_row(ui, label.plain(), |ui| {
-                                ui.label(value);
-                            });
+                        if response.clicked() {
+                            collider_request = Some(component.id.clone());
                         }
                     }
-                    Component::Animator {
-                        binding,
-                        start_playback,
-                        playback_speed,
-                        state_machine,
-                    } => {
-                        animator_start_fields(ui, start_playback, actions);
-                        if let Some(revision) = animator_fields(ui, binding, assets) {
-                            animator_revision = Some((component.id.clone(), revision));
-                        }
-                        ui_kit::property_row_with_label(
-                            ui,
-                            Text::AnimatorPlaybackSpeed.plain(),
-                            |ui, label| {
-                                let current = f64::from(*playback_speed);
-                                ui.add(
-                                    egui::DragValue::new(playback_speed)
-                                        .range(f32::from_bits(1)..=f32::MAX)
-                                        .speed(0.01)
-                                        .suffix("×")
-                                        .custom_parser(move |input| {
-                                            input.trim().parse::<f64>().ok()
-                                                .or_else(|| ui_kit::eval_number(input, Some(current)))
-                                                .filter(|&speed| {
-                                                    rot_scene::component_scene::valid_animator_playback_speed(speed as f32)
-                                                })
-                                        }),
-                                )
-                                .labelled_by(label)
-                                .on_hover_text(Text::AnimatorPlaybackSpeedHint.plain());
-                            },
-                        );
-                        if let Some(revision) = animator_state_machine_fields(
-                            ui,
-                            &component.id,
-                            binding,
-                            state_machine,
-                            assets,
-                        ) {
-                            animator_revision = Some((component.id.clone(), revision));
-                        }
-                        if let Some(edit) = component_animation_preview::controls(
-                            ui,
-                            &component.id,
-                            allow_animation_preview
-                                && component.enabled
-                                && assets.is_some_and(|store| store.clip(&binding.clip).is_some()),
-                            animation_preview
-                                .filter(|preview| preview.component_id == component.id),
-                        ) {
-                            preview_edit = Some(edit);
-                        }
-                        if ui.button(Text::ComponentRemove.plain()).clicked() {
-                            remove = Some(index);
-                        }
+                }
+                let fit_hint = match shape {
+                    ColliderShape::Box { .. } => Some(Text::BoxFitHint),
+                    ColliderShape::Sphere { .. } => Some(Text::SphereFitHint),
+                    ColliderShape::Capsule { .. } => Some(Text::CapsuleFitHint),
+                    ColliderShape::Mesh { .. } => None,
+                };
+                if let Some(hint) = fit_hint {
+                    if ui
+                        .add_enabled(
+                            allow_collider_fit,
+                            egui::Button::new(Text::BoxFitToMesh.plain()),
+                        )
+                        .on_hover_text(hint.plain())
+                        .on_disabled_hover_text(Text::ColliderFinishEdit.plain())
+                        .clicked()
+                    {
+                        fit_request = Some(component.id.clone());
                     }
-                    Component::Script {
-                        binding,
-                        source_kind,
-                        movement,
-                    } => {
-                        binding.enabled = component.enabled;
-                        if source_kind.is_some() {
-                            let id = &binding.source_id;
-                            let info = assets.and_then(|store| store.asset_info(id));
-                            let filename =
-                                info.map_or(id.as_str(), |info| script_filename(&info.source));
-                            ui_kit::property_row(ui, Text::ComponentScriptSource.plain(), |ui| {
-                                let response = ui.label(filename);
-                                if let Some(info) = info {
-                                    response.on_hover_text(&info.source);
-                                }
-                            });
-                            if assets.and_then(|store| store.ready_script(id)).is_none() {
-                                ui.label(Text::ComponentScriptUnavailable.plain());
-                            }
-                            ui.separator();
-                            ui_kit::property_row_with_label(
-                                ui,
-                                Text::ScriptMovement.plain(),
-                                |ui, label| {
-                                    let focus =
-                                        super::combo_focus::ComboFocus::capture(ui, "movement");
-                                    let mut selected = false;
-                                    let response = egui::ComboBox::from_id_salt("movement")
-                                        .selected_text(match movement {
-                                            ScriptMovement::Ordinary => {
-                                                Text::ScriptOrdinary.plain()
-                                            }
-                                            ScriptMovement::KinematicSphere => {
-                                                Text::ScriptKinematicSphere.plain()
-                                            }
-                                        })
-                                        .show_ui(ui, |ui| {
-                                            for (mode, text) in [
-                                                (ScriptMovement::Ordinary, Text::ScriptOrdinary),
-                                                (
-                                                    ScriptMovement::KinematicSphere,
-                                                    Text::ScriptKinematicSphere,
-                                                ),
-                                            ] {
-                                                if ui
-                                                    .selectable_value(movement, mode, text.plain())
-                                                    .clicked()
-                                                {
-                                                    selected = true;
-                                                    ui.close();
-                                                }
-                                            }
-                                        })
-                                        .response;
-                                    focus.restore(ui, &response, selected);
-                                    response.labelled_by(label);
-                                },
-                            );
-                            if *movement == ScriptMovement::KinematicSphere {
-                                ui.weak(Text::ScriptKinematicRequirements.plain());
-                                use super::component_workspace::component_sensor::Request;
-                                ui.strong(Text::SensorCrossings.plain());
-                                for (name, property) in &binding.properties {
-                                    if let rot_scene::PropertyValue::SensorRef(id) = property {
-                                        ui.horizontal_wrapped(|ui| {
-                                            ui.monospace(format!("host.sensor_crossing({name:?})"));
-                                            if ui
-                                                .add_enabled(
-                                                    allow_sound_cues,
-                                                    egui::Button::new(Text::SensorEdit.plain()),
-                                                )
-                                                .on_hover_text(id)
-                                                .clicked()
-                                            {
-                                                sensor_binding = Some(Request {
-                                                    component: component.id.clone(),
-                                                    name: Some(name.clone()),
-                                                });
-                                            }
-                                        });
+                }
+                if let Some((id, hint)) = collider_fit_feedback {
+                    if id == component.id.as_str() {
+                        ui.weak(hint.plain());
+                    }
+                }
+                submit |= collider_fields(ui, role, offset, shape, friction, bounciness);
+                if let ColliderShape::Mesh { convex } = shape {
+                    if !has_mesh_renderer {
+                        collider_warning(ui, Text::MeshColliderNeedsRenderer);
+                    }
+                    if !*convex && collider_body_type == Some(RigidBodyType::Dynamic) {
+                        collider_warning(ui, Text::MeshColliderDynamic);
+                    }
+                }
+            }
+            Component::RigidBody {
+                body_type,
+                mass,
+                linear_damping,
+                angular_damping,
+                gravity_scale,
+                lock_translation,
+                lock_rotation,
+                ccd,
+            } => {
+                submit |= rigid_body_fields(
+                    ui,
+                    body_type,
+                    mass,
+                    linear_damping,
+                    angular_damping,
+                    gravity_scale,
+                    lock_translation,
+                    lock_rotation,
+                    ccd,
+                );
+            }
+            Component::Joint {
+                kind,
+                connected_body,
+                anchor,
+                connected_anchor,
+                axis,
+                limits,
+                rest_length,
+                stiffness,
+                damping,
+                collide_connected,
+            } => {
+                submit |= joint_fields(
+                    ui,
+                    &draft_id,
+                    &component.id,
+                    scene_objects,
+                    kind,
+                    connected_body,
+                    anchor,
+                    connected_anchor,
+                    axis,
+                    limits,
+                    rest_length,
+                    stiffness,
+                    damping,
+                    collide_connected,
+                );
+            }
+            Component::CharacterController {
+                radius,
+                height,
+                offset,
+                slope_limit_degrees,
+                step_height,
+                skin_width,
+                snap_to_ground,
+            } => {
+                submit |= character_controller_fields(
+                    ui,
+                    radius,
+                    height,
+                    offset,
+                    slope_limit_degrees,
+                    step_height,
+                    skin_width,
+                    snap_to_ground,
+                );
+            }
+            Component::Light {
+                color,
+                intensity,
+                kind,
+            } => {
+                submit |= light_fields(ui, color, intensity, kind);
+                if matches!(kind, LightKind::Spot { .. } | LightKind::Directional { .. })
+                    && ui
+                        .add_enabled(allow_light_aim, egui::Button::new(Text::SpotAim.plain()))
+                        .on_hover_text(Text::SpotAimOwnerEffect.plain())
+                        .clicked()
+                {
+                    light_aim = Some(component.id.clone());
+                }
+            }
+            Component::Camera { view } => {
+                if matches!(view, CameraView::Transform(_)) {
+                    submit |= transform_camera_fields(ui, view);
+                    return;
+                }
+                let CameraView::Orbit(view) = view else {
+                    unreachable!()
+                };
+                let mode = if view.followed_target().is_some() {
+                    Text::CameraFollow.plain()
+                } else {
+                    Text::CameraFixed.plain()
+                };
+                ui_kit::property_row(ui, Text::ComponentCamera.plain(), |ui| {
+                    ui.label(mode);
+                });
+                if let rot_scene::PlayerAnchor::Fixed {
+                    position: [x, y, z],
+                } = view.anchor
+                {
+                    ui_kit::property_row(ui, Text::CameraWorldTarget.plain(), |ui| {
+                        ui.label(format!("{x:.3}, {y:.3}, {z:.3}"));
+                    });
+                }
+                for (label, value) in [
+                    (Text::CameraYaw, format!("{:.2}°", view.yaw.to_degrees())),
+                    (
+                        Text::CameraPitch,
+                        format!("{:.2}°", view.pitch.to_degrees()),
+                    ),
+                    (Text::CameraDistance, format!("{:.3}", view.distance)),
+                    (
+                        Text::CameraVerticalFov,
+                        format!("{:.2}°", view.vertical_fov_degrees),
+                    ),
+                ] {
+                    ui_kit::property_row(ui, label.plain(), |ui| {
+                        ui.label(value);
+                    });
+                }
+            }
+            Component::Animator {
+                binding,
+                start_playback,
+                playback_speed,
+                state_machine,
+            } => {
+                animator_start_fields(ui, start_playback, actions);
+                if let Some(revision) = animator_fields(ui, binding, assets) {
+                    animator_revision = Some((component.id.clone(), revision));
+                }
+                ui_kit::property_row_with_label(
+                    ui,
+                    Text::AnimatorPlaybackSpeed.plain(),
+                    |ui, label| {
+                        component_field::number_with_suffix(
+                            ui,
+                            playback_speed,
+                            Text::AnimatorPlaybackSpeed,
+                            0.01,
+                            f32::from_bits(1)..=f32::MAX,
+                            "×",
+                        )
+                        .labelled_by(label)
+                        .on_hover_text(Text::AnimatorPlaybackSpeedHint.plain());
+                    },
+                );
+                if let Some(revision) =
+                    animator_state_machine_fields(ui, &component.id, binding, state_machine, assets)
+                {
+                    animator_revision = Some((component.id.clone(), revision));
+                }
+                if let Some(edit) = component_animation_preview::controls(
+                    ui,
+                    &component.id,
+                    allow_animation_preview
+                        && component.enabled
+                        && assets.is_some_and(|store| store.clip(&binding.clip).is_some()),
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                ) {
+                    preview_edit = Some(edit);
+                }
+            }
+            Component::Script {
+                binding,
+                source_kind,
+                movement,
+            } => {
+                binding.enabled = component.enabled;
+                if source_kind.is_some() {
+                    let id = &binding.source_id;
+                    let info = assets.and_then(|store| store.asset_info(id));
+                    let filename = info.map_or(id.as_str(), |info| script_filename(&info.source));
+                    ui_kit::property_row(ui, Text::ComponentScriptSource.plain(), |ui| {
+                        let response = ui.label(filename);
+                        if let Some(info) = info {
+                            response.on_hover_text(&info.source);
+                        }
+                    });
+                    if assets.and_then(|store| store.ready_script(id)).is_none() {
+                        ui.label(Text::ComponentScriptUnavailable.plain());
+                    }
+                    ui.separator();
+                    ui_kit::property_row_with_label(
+                        ui,
+                        Text::ScriptMovement.plain(),
+                        |ui, label| {
+                            let focus = super::combo_focus::ComboFocus::capture(ui, "movement");
+                            let mut selected = false;
+                            let response = egui::ComboBox::from_id_salt("movement")
+                                .selected_text(match movement {
+                                    ScriptMovement::Ordinary => Text::ScriptOrdinary.plain(),
+                                    ScriptMovement::KinematicSphere => {
+                                        Text::ScriptKinematicSphere.plain()
                                     }
-                                }
-                                if ui
-                                    .add_enabled(
-                                        allow_sound_cues
-                                            && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                                        egui::Button::new(Text::SensorAdd.plain()),
-                                    )
-                                    .clicked()
-                                {
-                                    sensor_binding = Some(Request {
-                                        component: component.id.clone(),
-                                        name: None,
-                                    });
-                                }
-                            }
-                            use super::component_workspace::component_property::{Kind, Request};
-                            for kind in [Kind::Number, Kind::Bool, Kind::Vec3] {
-                                ui.strong(kind.label().plain());
-                                for (name, value) in &binding.properties {
-                                    if !kind.matches(value) {
-                                        continue;
-                                    }
-                                    let value = match value {
-                                        rot_scene::PropertyValue::Number(value) => {
-                                            value.to_string()
-                                        }
-                                        rot_scene::PropertyValue::Bool(value) => value.to_string(),
-                                        rot_scene::PropertyValue::Vec3([x, y, z]) => {
-                                            format!("[{x}, {y}, {z}]")
-                                        }
-                                        _ => unreachable!(),
-                                    };
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.monospace(format!("properties[{name:?}] = {value}"));
+                                })
+                                .show_ui(ui, |ui| {
+                                    for (mode, text) in [
+                                        (ScriptMovement::Ordinary, Text::ScriptOrdinary),
+                                        (
+                                            ScriptMovement::KinematicSphere,
+                                            Text::ScriptKinematicSphere,
+                                        ),
+                                    ] {
                                         if ui
-                                            .add_enabled(
-                                                allow_script_properties,
-                                                egui::Button::new(kind.action(true).plain()),
-                                            )
+                                            .selectable_value(movement, mode, text.plain())
                                             .clicked()
                                         {
-                                            script_property = Some(Request {
-                                                component: component.id.clone(),
-                                                name: Some(name.clone()),
-                                                kind,
-                                            });
+                                            selected = true;
+                                            ui.close();
                                         }
-                                    });
-                                }
-                                if ui
-                                    .add_enabled(
-                                        allow_script_properties
-                                            && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                                        egui::Button::new(kind.action(false).plain()),
-                                    )
-                                    .clicked()
-                                {
-                                    script_property = Some(Request {
-                                        component: component.id.clone(),
-                                        name: None,
-                                        kind,
-                                    });
-                                }
-                            }
-                            ui.strong("Sound Cues");
-                            for (name, property) in &binding.properties {
-                                let rot_scene::PropertyValue::SoundRef(cue) = property else {
-                                    continue;
-                                };
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.monospace(format!("host.play_sound({name:?})"));
-                                    if let Some(wav) = cue.asset_id.as_ref() {
-                                        let file = assets
-                                            .and_then(|store| store.asset_info(wav))
-                                            .map_or(wav.as_str(), |info| {
-                                                script_filename(&info.source)
-                                            });
-                                        ui.label(file);
                                     }
+                                })
+                                .response;
+                            focus.restore(ui, &response, selected);
+                            response.labelled_by(label);
+                        },
+                    );
+                    if *movement == ScriptMovement::KinematicSphere {
+                        ui.weak(Text::ScriptKinematicRequirements.plain());
+                        use super::component_workspace::component_sensor::Request;
+                        ui.strong(Text::SensorCrossings.plain());
+                        for (name, property) in &binding.properties {
+                            if let rot_scene::PropertyValue::SensorRef(id) = property {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.monospace(format!("host.sensor_crossing({name:?})"));
                                     if ui
                                         .add_enabled(
                                             allow_sound_cues,
-                                            egui::Button::new("Edit Cue"),
+                                            egui::Button::new(Text::SensorEdit.plain()),
                                         )
-                                        .on_hover_text(name)
+                                        .on_hover_text(id)
                                         .clicked()
                                     {
-                                        sound_cue = Some(SoundCueRequest {
+                                        sensor_binding = Some(Request {
                                             component: component.id.clone(),
                                             name: Some(name.clone()),
                                         });
                                     }
                                 });
                             }
+                        }
+                        if ui
+                            .add_enabled(
+                                allow_sound_cues
+                                    && binding.properties.len() < rot_scene::MAX_PROPERTIES,
+                                egui::Button::new(Text::SensorAdd.plain()),
+                            )
+                            .clicked()
+                        {
+                            sensor_binding = Some(Request {
+                                component: component.id.clone(),
+                                name: None,
+                            });
+                        }
+                    }
+                    use super::component_workspace::component_property::{Kind, Request};
+                    for kind in [Kind::Number, Kind::Bool, Kind::Vec3] {
+                        ui.strong(kind.label().plain());
+                        for (name, value) in &binding.properties {
+                            if !kind.matches(value) {
+                                continue;
+                            }
+                            let value = match value {
+                                rot_scene::PropertyValue::Number(value) => value.to_string(),
+                                rot_scene::PropertyValue::Bool(value) => value.to_string(),
+                                rot_scene::PropertyValue::Vec3([x, y, z]) => {
+                                    format!("[{x}, {y}, {z}]")
+                                }
+                                _ => unreachable!(),
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.monospace(format!("properties[{name:?}] = {value}"));
+                                if ui
+                                    .add_enabled(
+                                        allow_script_properties,
+                                        egui::Button::new(kind.action(true).plain()),
+                                    )
+                                    .clicked()
+                                {
+                                    script_property = Some(Request {
+                                        component: component.id.clone(),
+                                        name: Some(name.clone()),
+                                        kind,
+                                    });
+                                }
+                            });
+                        }
+                        if ui
+                            .add_enabled(
+                                allow_script_properties
+                                    && binding.properties.len() < rot_scene::MAX_PROPERTIES,
+                                egui::Button::new(kind.action(false).plain()),
+                            )
+                            .clicked()
+                        {
+                            script_property = Some(Request {
+                                component: component.id.clone(),
+                                name: None,
+                                kind,
+                            });
+                        }
+                    }
+                    ui.strong("Sound Cues");
+                    for (name, property) in &binding.properties {
+                        let rot_scene::PropertyValue::SoundRef(cue) = property else {
+                            continue;
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            ui.monospace(format!("host.play_sound({name:?})"));
+                            if let Some(wav) = cue.asset_id.as_ref() {
+                                let file = assets
+                                    .and_then(|store| store.asset_info(wav))
+                                    .map_or(wav.as_str(), |info| script_filename(&info.source));
+                                ui.label(file);
+                            }
                             if ui
-                                .add_enabled(
-                                    allow_sound_cues
-                                        && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                                    egui::Button::new("Add Sound Cue"),
-                                )
+                                .add_enabled(allow_sound_cues, egui::Button::new("Edit Cue"))
+                                .on_hover_text(name)
                                 .clicked()
                             {
                                 sound_cue = Some(SoundCueRequest {
                                     component: component.id.clone(),
-                                    name: None,
+                                    name: Some(name.clone()),
                                 });
                             }
-                            if let Some(error) = diagnostic.filter(|error| {
-                                error.binding_id.as_deref() == Some(component.id.as_str())
-                            }) {
-                                let message = &error.message;
-                                ui.add(egui::Label::new(message).truncate())
-                                    .on_hover_text(message);
-                            }
-                        }
+                        });
                     }
-                    Component::Skin { joints, .. } => {
-                        skin_fields(ui, joints, scene_objects);
-                        if ui.button(Text::ComponentRemove.plain()).clicked() {
-                            remove = Some(index);
-                        }
+                    if ui
+                        .add_enabled(
+                            allow_sound_cues
+                                && binding.properties.len() < rot_scene::MAX_PROPERTIES,
+                            egui::Button::new("Add Sound Cue"),
+                        )
+                        .clicked()
+                    {
+                        sound_cue = Some(SoundCueRequest {
+                            component: component.id.clone(),
+                            name: None,
+                        });
+                    }
+                    if let Some(error) = diagnostic
+                        .filter(|error| error.binding_id.as_deref() == Some(component.id.as_str()))
+                    {
+                        let message = &error.message;
+                        ui.add(egui::Label::new(message).truncate())
+                            .on_hover_text(message);
                     }
                 }
-            });
-        if editable {
-            if reveal == Some(component.id.as_str()) {
-                widget
-                    .header_response
-                    .scroll_to_me(Some(egui::Align::Center));
             }
-            widget.header_response.context_menu(|ui| {
-                if ui.button(Text::ComponentRemove.plain()).clicked() {
-                    remove = Some(index);
-                    ui.close();
-                }
-            });
+            Component::Skin { joints, .. } => {
+                skin_fields(ui, joints, scene_objects);
+            }
+        });
+        if title.inner.clicked() {
+            if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
+                state.toggle(ui);
+                state.store(ui.ctx());
+            }
         }
-    }
-    if let Some(index) = remove {
-        draft.components.remove(index);
-        submit = true;
+        if reveal == Some(component.id.as_str()) {
+            title.inner.scroll_to_me(Some(egui::Align::Center));
+        }
     }
     ComponentEdits {
         submit,
+        menu,
         material: material_request,
         animator_revision,
         animation_preview: preview_edit,
@@ -1307,11 +1340,23 @@ fn animator_state_machine_fields(
                             }
                             AnimatorParam::Float { default } => {
                                 ui.weak("Float");
-                                ui.add(egui::DragValue::new(default).speed(0.05));
+                                component_field::number(
+                                    ui,
+                                    default,
+                                    Text::AnimatorParameters,
+                                    0.05,
+                                    f32::MIN..=f32::MAX,
+                                );
                             }
                             AnimatorParam::Int { default } => {
                                 ui.weak("Int");
-                                ui.add(egui::DragValue::new(default).speed(0.2));
+                                component_field::number(
+                                    ui,
+                                    default,
+                                    Text::AnimatorParameters,
+                                    0.2,
+                                    i32::MIN..=i32::MAX,
+                                );
                             }
                             AnimatorParam::Trigger {} => {
                                 ui.weak("Trigger");
@@ -1397,27 +1442,16 @@ fn animator_state_machine_fields(
                 let mut pending_rename: Option<(usize, String)> = None;
                 let state_count = sm.states.len();
                 for (state_idx, state) in sm.states.iter_mut().enumerate() {
-                    let rename_id =
-                        ui.make_persistent_id((component_id, "state_rename", state_idx));
-                    let mut name_buf = ui
-                        .data_mut(|d| d.get_temp::<String>(rename_id))
-                        .unwrap_or_else(|| state.name.clone());
                     ui.push_id(("sm_state_row", state_idx), |ui| {
                         ui.group(|ui| {
                             ui.horizontal(|ui| {
-                                let name_resp = ui.add(
-                                    egui::TextEdit::singleline(&mut name_buf).desired_width(88.0),
-                                );
-                                if enter_commits(ui, &name_resp) || name_resp.lost_focus() {
-                                    let candidate = sanitize_animator_name(&name_buf, &state.name);
-                                    if candidate != state.name {
-                                        pending_rename = Some((state_idx, candidate));
-                                    }
-                                    ui.data_mut(|d| d.remove::<String>(rename_id));
-                                } else if name_resp.has_focus() {
-                                    ui.data_mut(|d| d.insert_temp(rename_id, name_buf));
-                                } else {
-                                    ui.data_mut(|d| d.remove::<String>(rename_id));
+                                let mut name = state.name.clone();
+                                component_field::text(ui, &mut name, |edit| {
+                                    edit.desired_width(88.0)
+                                });
+                                let candidate = sanitize_animator_name(&name, &state.name);
+                                if candidate != state.name {
+                                    pending_rename = Some((state_idx, candidate));
                                 }
                                 let clip_label = compatible_clips
                                     .iter()
@@ -1459,11 +1493,13 @@ fn animator_state_machine_fields(
                             ui.horizontal(|ui| {
                                 ui.checkbox(&mut state.looping, Text::Loop.plain());
                                 ui.label(Text::AnimatorPlaybackSpeed.plain());
-                                ui.add(
-                                    egui::DragValue::new(&mut state.speed)
-                                        .range(0.01..=100.0)
-                                        .speed(0.05)
-                                        .suffix("×"),
+                                component_field::number_with_suffix(
+                                    ui,
+                                    &mut state.speed,
+                                    Text::AnimatorPlaybackSpeed,
+                                    0.05,
+                                    0.01..=100.0,
+                                    "×",
                                 );
                             });
                         });
@@ -1610,11 +1646,13 @@ fn animator_state_machine_fields(
                         });
                         ui.horizontal(|ui| {
                             ui.label(Text::AnimatorTransitionDuration.plain());
-                            ui.add(
-                                egui::DragValue::new(&mut transition.duration)
-                                    .range(0.0..=MAX_TRANSITION_DURATION_SECS)
-                                    .speed(0.02)
-                                    .suffix(" s"),
+                            component_field::number_with_suffix(
+                                ui,
+                                &mut transition.duration,
+                                Text::AnimatorTransitionDuration,
+                                0.02,
+                                0.0..=MAX_TRANSITION_DURATION_SECS,
+                                " s",
                             );
                             let can_disable_exit = !transition.conditions.is_empty();
                             ui.add_enabled(
@@ -1625,10 +1663,12 @@ fn animator_state_machine_fields(
                                 ),
                             );
                             if transition.has_exit_time {
-                                ui.add(
-                                    egui::DragValue::new(&mut transition.exit_time)
-                                        .range(0.0..=1.0)
-                                        .speed(0.02),
+                                component_field::number(
+                                    ui,
+                                    &mut transition.exit_time,
+                                    Text::AnimatorHasExitTime,
+                                    0.02,
+                                    0.0..=1.0,
                                 );
                             }
                         });
@@ -1780,13 +1820,25 @@ fn animator_state_machine_fields(
                                 match cond {
                                     AnimatorCondition::FloatGreater { value, .. }
                                     | AnimatorCondition::FloatLess { value, .. } => {
-                                        ui.add(egui::DragValue::new(value).speed(0.05));
+                                        component_field::number(
+                                            ui,
+                                            value,
+                                            Text::AnimatorConditions,
+                                            0.05,
+                                            f32::MIN..=f32::MAX,
+                                        );
                                     }
                                     AnimatorCondition::IntEquals { value, .. }
                                     | AnimatorCondition::IntNotEquals { value, .. }
                                     | AnimatorCondition::IntGreater { value, .. }
                                     | AnimatorCondition::IntLess { value, .. } => {
-                                        ui.add(egui::DragValue::new(value).speed(0.2));
+                                        component_field::number(
+                                            ui,
+                                            value,
+                                            Text::AnimatorConditions,
+                                            0.2,
+                                            i32::MIN..=i32::MAX,
+                                        );
                                     }
                                     AnimatorCondition::IsTrue { .. }
                                     | AnimatorCondition::IsFalse { .. }
@@ -1924,6 +1976,7 @@ fn mesh_fields(
     allow_reveal: bool,
 ) -> Option<String> {
     ui_kit::property_row(ui, Text::ComponentGeometry.plain(), |ui| {
+        let prior = geometry.clone();
         let field = egui::ComboBox::from_id_salt("geometry")
             .width(ui.available_width())
             .truncate()
@@ -1943,6 +1996,9 @@ fn mesh_fields(
         {
             *geometry = choice;
         }
+        if *geometry != prior {
+            component_field::note(ui, Text::ComponentGeometry);
+        }
     });
     let reveal = if let Geometry::Imported { asset } = geometry {
         ui.add_enabled(
@@ -1956,6 +2012,7 @@ fn mesh_fields(
         None
     };
     ui_kit::property_row(ui, Text::ComponentMaterial.plain(), |ui| {
+        let prior = material.clone();
         let selected: std::borrow::Cow<'_, str> = material.as_deref().map_or_else(
             || Text::ComponentNoMaterial.plain().into(),
             |id| {
@@ -2008,6 +2065,9 @@ fn mesh_fields(
         {
             *material = Some(choice);
         }
+        if *material != prior {
+            component_field::note(ui, Text::ComponentMaterial);
+        }
     });
     reveal
 }
@@ -2027,6 +2087,7 @@ pub(super) fn light_fields(
             .changed()
         {
             *color = picked;
+            component_field::note(ui, Text::Color);
         }
     });
     let submit = number_field(
@@ -2318,13 +2379,13 @@ fn number_field(
     range: RangeInclusive<f32>,
     tooltip: Text,
 ) -> bool {
-    let response = ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
-        let field = exact_drag_value(ui, value).speed(speed).range(range);
-        ui.add(field)
-            .labelled_by(label)
-            .on_hover_text(tooltip.plain())
+    let before = *value;
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, field_label| {
+        component_field::number(ui, value, label, speed, range)
+            .labelled_by(field_label)
+            .on_hover_text(tooltip.plain());
     });
-    enter_commits(ui, &response)
+    before != *value
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2953,7 +3014,7 @@ mod tests {
         frame(vec![egui::Event::Text("2.5".into())]);
         frame(key(egui::Key::Enter).into());
         frame(vec![]);
-        assert_eq!(submissions, 1);
+        assert_eq!(submissions, 2);
         assert_eq!(
             shadow,
             SunShadow {
@@ -3003,11 +3064,11 @@ mod tests {
         frame(key(egui::Key::Tab).into()); // Color
         frame(key(egui::Key::Tab).into()); // Intensity
         frame(vec![egui::Event::Text("2.5".into())]);
-        frame(key(egui::Key::Tab).into()); // Range, leaving Intensity in the draft
+        frame(key(egui::Key::Tab).into()); // Range, committing Intensity on focus loss
         frame(vec![egui::Event::Text("7.5".into())]);
         frame(key(egui::Key::Enter).into());
         frame(vec![]);
-        assert_eq!(submissions, 1);
+        assert_eq!(submissions, 2);
         assert_eq!(intensity, 2.5);
         assert_eq!(
             kind,

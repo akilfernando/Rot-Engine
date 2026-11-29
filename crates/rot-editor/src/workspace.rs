@@ -1002,6 +1002,7 @@ struct Storage {
     baseline: Option<Vec<u8>>,
 }
 pub(super) struct Workspace {
+    pub component_clipboard: Option<rot_scene::component_scene::ComponentInstance>,
     pub prefs: Preferences,
     pub error: String,
     pub settings_open: bool,
@@ -1079,6 +1080,7 @@ impl Workspace {
     }
     fn at(path: Option<PathBuf>) -> Self {
         let mut workspace = Self {
+            component_clipboard: None,
             prefs: Preferences::default(),
             error: String::new(),
             settings_open: false,

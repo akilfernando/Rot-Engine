@@ -1127,15 +1127,36 @@ impl Observation {
         self.player.as_ref().map_err(Clone::clone)
     }
 
+    pub(super) fn raw_player_window(&self) -> Result<PlayerWindow, String> {
+        Ok(self.settings_value()?.player)
+    }
+
+    fn settings_value(&self) -> Result<Settings, String> {
+        self.settings
+            .as_ref()
+            .map_or(Ok(Settings::default()), |file| {
+                serde_json::from_slice::<Settings>(&file.bytes).map_err(error)
+            })
+    }
+
     pub(super) fn set_player_window(&self, player: PlayerWindow) -> Result<(), String> {
         player.validate()?;
+        self.replace_player_window(&self.raw_player_window()?, player)
+    }
+
+    /// Replay a previously observed profile with the current unrelated
+    /// project settings, checking the full file again before publishing.
+    pub(super) fn replace_player_window(
+        &self,
+        expected: &PlayerWindow,
+        player: PlayerWindow,
+    ) -> Result<(), String> {
         self.with_lock(|| {
-            let mut settings = self
-                .settings
-                .as_ref()
-                .map_or(Ok(Settings::default()), |file| {
-                    serde_json::from_slice::<Settings>(&file.bytes).map_err(error)
-                })?;
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.player != *expected {
+                return Err(CHANGED.into());
+            }
             if settings.player == player {
                 return Ok(());
             }

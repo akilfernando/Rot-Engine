@@ -1,6 +1,7 @@
 //! Collider authoring fields shared by Inspector selection modes.
 
 use super::{number_field, vector};
+use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode, RigidBodyType};
@@ -89,6 +90,7 @@ pub(super) fn collider_fields(
     bounciness: &mut f32,
 ) -> bool {
     ui_kit::property_row_with_label(ui, Text::ComponentColliderRole.plain(), |ui, label| {
+        let original = *role;
         let focus = super::super::combo_focus::ComboFocus::capture(ui, "role");
         let response = egui::ComboBox::from_id_salt("role")
             .width(ui.available_width())
@@ -109,6 +111,9 @@ pub(super) fn collider_fields(
                     .clicked();
                 blocker || sensor
             });
+        if *role != original {
+            component_field::note(ui, Text::ComponentColliderRole);
+        }
         focus.restore(ui, &response.response, response.inner.unwrap_or(false));
         response.response.labelled_by(label);
     });
@@ -136,6 +141,7 @@ pub(super) fn collider_fields(
         response.response.labelled_by(label);
         if let Some(choice) = choice.filter(|choice| *choice != selected) {
             *shape = choice.initial_shape();
+            component_field::note(ui, Text::ComponentColliderShape);
         }
     });
     let mut submit = vector(ui, Text::ComponentCenter, offset, 0.1, -10_000.0..=10_000.0).submit;
@@ -176,9 +182,14 @@ pub(super) fn collider_fields(
         }
         ColliderShape::Mesh { convex } => {
             ui_kit::property_row_with_label(ui, Text::ColliderConvex.plain(), |ui, label| {
-                ui.checkbox(convex, "")
+                if ui
+                    .checkbox(convex, "")
                     .labelled_by(label)
-                    .on_hover_text(Text::ColliderConvexHint.plain());
+                    .on_hover_text(Text::ColliderConvexHint.plain())
+                    .changed()
+                {
+                    component_field::note(ui, Text::ColliderConvex);
+                }
             });
         }
     }

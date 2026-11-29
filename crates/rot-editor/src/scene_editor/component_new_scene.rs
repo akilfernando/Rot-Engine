@@ -83,7 +83,7 @@ impl ComponentWorkspace {
 
     pub(super) fn show_new_scene(&mut self, ctx: &egui::Context) -> Option<OpenedScene> {
         let mut draft = self.new_scene.take()?;
-        let dirty = !draft.save_as && (self.session.is_dirty() || self.draft_dirty());
+        let dirty = !draft.save_as && (self.session.is_dirty());
         let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
         let response = egui::Modal::new(egui::Id::unique("component_new_scene"))
             .frame(editor_theme::dialog_frame(ctx))
@@ -194,12 +194,7 @@ impl ComponentWorkspace {
 
     fn save_variant(&mut self, filename: &str) -> Result<OpenedScene, String> {
         let project = self.startup_project.as_ref().map_err(Clone::clone)?;
-        let mut candidate = self.session.detached_copy();
-        if self.draft_dirty() {
-            let edits = self.draft_objects().map_err(|error| error.to_string())?;
-            Self::put_draft(&mut candidate, edits).map_err(|error| error.to_string())?;
-        }
-        let mut scene = candidate.into_scene();
+        let mut scene = self.session.scene().clone();
         scene.id = new_scene_id();
         let (path, session) = project.prepare_scene(filename, &scene)?.publish()?;
         Ok(self.open_published_sibling(path, session))
@@ -241,22 +236,10 @@ impl ComponentWorkspace {
     fn save_before_new_scene(&mut self) -> Result<(), String> {
         #[cfg(unix)]
         let sequence = self.next_save_sequence().map_err(|(_, message)| message)?;
-        let saved = if self.draft_dirty() {
-            // Apply Inspector values privately so a failed save preserves the
-            // complete authored workspace and its uncommitted draft.
-            let mut pending = self.session.clone();
-            let edits = self.draft_objects().map_err(|error| error.to_string())?;
-            Self::put_draft(&mut pending, edits).map_err(|error| error.to_string())?;
-            let saved = pending
-                .save_recorded(&self.path)
-                .map_err(|error| error.to_string())?;
-            self.session = pending;
-            saved
-        } else {
-            self.session
-                .save_recorded(&self.path)
-                .map_err(|error| error.to_string())?
-        };
+        let saved = self
+            .session
+            .save_recorded(&self.path)
+            .map_err(|error| error.to_string())?;
         #[cfg(unix)]
         self.record_save(sequence, saved);
         #[cfg(not(unix))]
@@ -362,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn new_scene_save_conflict_preserves_draft_and_discard_waits_for_publication() {
+    fn new_scene_save_conflict_preserves_scene_and_discard_waits_for_publication() {
         let folder = tempfile::tempdir().unwrap();
         let mut editor = workspace(folder.path());
         let old_path = editor.path.clone();
@@ -370,7 +353,8 @@ mod tests {
         editor.command(Action::CreateCube);
         let id = editor.session.scene().objects[0].id.clone();
         editor.select(Some(id.clone()));
-        editor.draft.as_mut().unwrap().name = "Pending name".into();
+        editor.draft.as_mut().unwrap().name = "Changed name".into();
+        assert!(editor.apply());
         let before = editor.session.scene().clone();
         let revision = editor.session.revision();
         let side = folder.path().join("Title.scene.json");
@@ -380,14 +364,14 @@ mod tests {
         assert_eq!(editor.session.revision(), revision);
         assert_eq!(editor.session.scene(), &before);
         assert!(editor.selection.contains(&id));
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending name");
-        assert!(editor.draft_dirty());
+        assert_eq!(editor.draft.as_ref().unwrap().name, "Changed name");
+        assert!(editor.session.is_dirty());
 
         fs::write(&side, b"other creator's scene").unwrap();
         assert!(editor.create_sibling("Title.scene.json", false).is_err());
         assert_eq!(fs::read(&side).unwrap(), b"other creator's scene");
         assert_eq!(editor.session.scene(), &before);
-        assert!(editor.draft_dirty());
+        assert!(editor.session.is_dirty());
         assert!(matches!(
             editor.create_sibling("Discard Target.scene.json", false),
             Ok(OpenedScene::Components(_, _))
@@ -400,7 +384,7 @@ mod tests {
             Ok(OpenedScene::Components(_, _))
         ));
         let saved = ComponentSession::open(old_path).unwrap();
-        assert_eq!(saved.scene().objects[0].name, "Pending name");
+        assert_eq!(saved.scene().objects[0].name, "Changed name");
     }
 
     #[test]
@@ -411,7 +395,8 @@ mod tests {
         editor.command(Action::CreateCube);
         let id = editor.session.scene().objects[0].id.clone();
         editor.select(Some(id.clone()));
-        editor.draft.as_mut().unwrap().name = "Draft name".into();
+        editor.draft.as_mut().unwrap().name = "Changed name".into();
+        assert!(editor.apply());
 
         let mut expected = editor.session.scene().clone();
         let revision = editor.session.revision();
@@ -422,7 +407,7 @@ mod tests {
         assert_eq!(path, folder.path().join("Copy.scene.json"));
         assert_ne!(saved.scene().id, expected.id);
         expected.id.clone_from(&saved.scene().id);
-        expected.objects[0].name = "Draft name".into();
+        expected.objects[0].name = "Changed name".into();
         assert_eq!(saved.scene(), &expected);
         assert_eq!(ComponentSession::open(&path).unwrap().scene(), &expected);
         assert_eq!(saved.revision(), 0);
@@ -431,37 +416,37 @@ mod tests {
         assert_eq!(fs::read(&editor.path).unwrap(), original_bytes);
         assert_eq!(editor.session.revision(), revision);
         assert!(editor.selection.contains(&id));
-        assert!(editor.draft_dirty());
+        assert!(editor.session.is_dirty());
     }
 
     #[test]
-    fn save_as_refusal_keeps_the_draft_and_original_history() {
+    fn save_as_refusal_keeps_the_scene_and_original_history() {
         let folder = tempfile::tempdir().unwrap();
         let mut editor = workspace(folder.path());
         let original_bytes = fs::read(&editor.path).unwrap();
         editor.command(Action::CreateCube);
         let id = editor.session.scene().objects[0].id.clone();
         editor.select(Some(id.clone()));
+        editor.draft.as_mut().unwrap().name = "Changed name".into();
+        assert!(editor.apply());
         let revision = editor.session.revision();
         let before = editor.session.scene().clone();
         let occupied = folder.path().join("Occupied.scene.json");
         fs::write(&occupied, b"competing scene").unwrap();
-        editor.draft.as_mut().unwrap().name = "Draft name".into();
         assert!(editor.save_variant("Occupied.scene.json").is_err());
         assert_eq!(fs::read(occupied).unwrap(), b"competing scene");
 
-        editor.draft.as_mut().unwrap().name.clear();
-        assert!(editor.save_variant("Invalid.scene.json").is_err());
+        assert!(editor.save_variant("nested/Invalid.scene.json").is_err());
         assert!(!folder.path().join("Invalid.scene.json").exists());
         assert_eq!(editor.session.scene(), &before);
         assert_eq!(editor.session.revision(), revision);
         assert!(editor.selection.contains(&id));
-        assert!(editor.draft.as_ref().unwrap().name.is_empty());
+        assert_eq!(editor.session.scene().objects[0].name, "Changed name");
         assert_eq!(fs::read(&editor.path).unwrap(), original_bytes);
         #[cfg(unix)]
         assert!(!editor.revoke_ai_connection);
         editor.session.undo(revision).unwrap();
-        assert!(editor.session.scene().objects.is_empty());
+        assert_eq!(editor.session.scene().objects[0].name, "Cube");
     }
 
     #[cfg(unix)]

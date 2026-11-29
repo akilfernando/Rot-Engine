@@ -6,7 +6,7 @@ use super::project_scenes::{
     Outcome as SceneChoice, Picker as ScenesPicker, Purpose as ScenePickerPurpose,
 };
 use super::{
-    component_inspector, component_live,
+    component_field, component_inspector, component_live, component_menu,
     component_multi::MultiInspector,
     component_view::Flag,
     hud_interaction, palette,
@@ -125,7 +125,22 @@ mod model_placement;
 #[path = "component_prefabs.rs"]
 mod prefabs;
 
+#[cfg(test)]
+#[path = "component_inspector_commit_tests.rs"]
+mod component_inspector_commit_tests;
+
 const RUNTIME_GENERATION: u64 = 1;
+
+enum DeferredSelection {
+    Row {
+        row: usize,
+        modifiers: egui::Modifiers,
+        focus: Option<(usize, bool)>,
+    },
+    Objects(Vec<String>),
+    Object(Option<String>),
+    Frame(usize),
+}
 
 struct HierarchyDrag {
     revision: u64,
@@ -361,7 +376,7 @@ pub(super) struct ComponentWorkspace {
     palette: Option<palette::Palette>,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
-    player_settings: Option<Result<component_player::PlayerDraft, String>>,
+    player_settings: Option<Result<component_player::PlayerSettings, String>>,
     start_action_choice: String,
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
@@ -399,6 +414,9 @@ pub(super) struct ComponentWorkspace {
     selection: HashSet<String>,
     selection_anchor: Option<String>,
     selected_index: Option<usize>,
+    selection_after_property: Option<DeferredSelection>,
+    // The selected object's working copy also drives an active Transform scrub.
+    // Text still being edited lives with the individual control.
     draft: Option<ObjectNode>,
     animator_draft_revisions: BTreeMap<String, u64>,
     multi_draft: Option<MultiInspector>,
@@ -634,6 +652,7 @@ impl ComponentWorkspace {
             selected_index: None,
             selection: HashSet::new(),
             selection_anchor: None,
+            selection_after_property: None,
             draft: None,
             animator_draft_revisions: BTreeMap::new(),
             multi_draft: None,
@@ -1009,6 +1028,36 @@ impl ComponentWorkspace {
         }
     }
 
+    fn select_from_panel(&mut self, ctx: &egui::Context, selection: DeferredSelection) {
+        if component_field::owns_input(ctx) {
+            self.selection_after_property = Some(selection);
+        } else {
+            self.apply_panel_selection(ctx, selection);
+        }
+    }
+
+    fn apply_panel_selection(&mut self, ctx: &egui::Context, selection: DeferredSelection) {
+        match selection {
+            DeferredSelection::Row {
+                row,
+                modifiers,
+                focus,
+            } => {
+                self.select_row(row, modifiers);
+                self.hierarchy_focus = focus;
+            }
+            DeferredSelection::Objects(ids) => {
+                self.asset_browser.selected = None;
+                self.selection = ids.into_iter().collect();
+                self.selection_anchor = None;
+                self.rebuild_draft();
+            }
+            DeferredSelection::Object(id) => self.select(id),
+            DeferredSelection::Frame(index) => self.select_and_frame_hierarchy_name(index),
+        }
+        ctx.request_repaint();
+    }
+
     fn select(&mut self, id: Option<String>) {
         self.asset_browser.selected = None;
         self.selection.clear();
@@ -1243,18 +1292,10 @@ impl ComponentWorkspace {
             .collect()
     }
 
-    fn draft_dirty(&self) -> bool {
+    fn inspector_changed(&self) -> bool {
         self.selected_index
             .is_some_and(|index| self.draft.as_ref() != self.session.scene().objects.get(index))
             || self.multi_draft.as_ref().is_some_and(MultiInspector::dirty)
-    }
-
-    fn inspector_apply_enabled(&mut self, ctx: &egui::Context) -> bool {
-        let dirty = self.draft_dirty();
-        if !dirty && self.inspector_error.take().is_some() {
-            ctx.request_repaint();
-        }
-        dirty
     }
 
     pub(super) fn surface_edit_pending(&self) -> bool {
@@ -1265,7 +1306,6 @@ impl ComponentWorkspace {
             || self.sensor_binding.is_some()
             || self.display_draft.is_some()
             || self.input_actions.pending()
-            || self.player_pending()
             || self.camera_authoring.pending()
             || self.light_aim.is_some()
             || self.collider_fit.is_some()
@@ -1277,10 +1317,7 @@ impl ComponentWorkspace {
     }
 
     fn authored_edit_pending(&self) -> bool {
-        self.viewport_edit_active()
-            || self.inspector_scrub.is_some()
-            || self.surface_edit_pending()
-            || self.draft_dirty()
+        self.viewport_edit_active() || self.inspector_scrub.is_some() || self.surface_edit_pending()
     }
 
     fn refresh(&mut self) {
@@ -1404,27 +1441,13 @@ impl ComponentWorkspace {
         if self.viewport_edit_active() || self.surface_edit_pending() {
             return false;
         }
-        if !self.draft_dirty() {
+        if !self.inspector_changed() {
             self.inspector_error = None;
             return true;
         }
-        let result = self.draft_objects().and_then(|objects| {
-            let imported = self.imported_material_assets_for(&objects)?;
-            let next = if imported.is_empty() {
-                Self::put_draft(&mut self.session, objects)?
-            } else {
-                let revision = self.session.revision();
-                self.session
-                    .put_objects_with_materials(revision, objects, imported.clone())?
-            };
-            for id in imported.keys() {
-                if let Some(file) = self.material_files.get(id) {
-                    self.applied_material_hashes
-                        .insert(id.clone(), file.hash.clone());
-                }
-            }
-            Ok(next)
-        });
+        let result = self
+            .draft_objects()
+            .and_then(|objects| self.commit_inspector_objects(objects));
         match result {
             Ok(_) => {
                 self.refresh();
@@ -1435,6 +1458,58 @@ impl ComponentWorkspace {
                 false
             }
         }
+    }
+
+    fn commit_inspector_objects(&mut self, objects: Vec<ObjectNode>) -> Result<u64, SceneError> {
+        let imported = self.imported_material_assets_for(&objects)?;
+        if imported.is_empty() {
+            return Self::put_draft(&mut self.session, objects);
+        }
+        let revision = self.session.revision();
+        let next = self
+            .session
+            .put_objects_with_materials(revision, objects, imported.clone())?;
+        for id in imported.keys() {
+            if let Some(file) = self.material_files.get(id) {
+                self.applied_material_hashes
+                    .insert(id.clone(), file.hash.clone());
+            }
+        }
+        Ok(next)
+    }
+
+    fn commit_inspector(&mut self, ui: &egui::Ui, label: Option<Text>) {
+        if !self.inspector_changed() {
+            return;
+        }
+        let revision = self.session.revision();
+        let label = label
+            .or_else(|| component_field::take_label(ui))
+            .unwrap_or_else(|| {
+                if let (Some(index), Some(staged)) = (self.selected_index, &self.draft) {
+                    let current = &self.session.scene().objects[index];
+                    if current.enabled != staged.enabled {
+                        return Text::ComponentEnabled;
+                    }
+                    if current.name != staged.name {
+                        return Text::ComponentName;
+                    }
+                    if let Some(item) = staged.components.iter().find(|item| {
+                        current.components.iter().find(|old| old.id == item.id) != Some(*item)
+                    }) {
+                        return component_inspector::component_label(&item.kind);
+                    }
+                }
+                Text::ComponentProperties
+            });
+        if self.apply() {
+            self.session.label_edit(revision, label.plain());
+        } else {
+            let warning = self.inspector_error.take();
+            self.rebuild_draft();
+            self.inspector_error = warning;
+        }
+        ui.ctx().request_repaint();
     }
 
     fn draft_objects(&self) -> Result<Vec<ObjectNode>, SceneError> {
@@ -1531,7 +1606,7 @@ impl ComponentWorkspace {
     }
 
     fn save(&mut self) -> bool {
-        if !self.apply() {
+        if self.authored_edit_pending() {
             return false;
         }
         #[cfg(unix)]
@@ -1557,9 +1632,6 @@ impl ComponentWorkspace {
     }
 
     fn create(&mut self, action: Action, parent: Option<String>) {
-        if !self.apply() {
-            return;
-        }
         use component_inspector::AddComponent;
         let light = match action {
             Action::CreateLight => Some((AddComponent::Light, rot_scene::Light::point(None))),
@@ -1754,9 +1826,6 @@ impl ComponentWorkspace {
         name: &str,
         ids: &[&str],
     ) -> Result<String, (&'static str, String)> {
-        if self.draft_dirty() {
-            return Err(("drafts_pending", Text::GroupCreateFinishEdit.plain().into()));
-        }
         if !self.scene_view.locked.is_empty() {
             let selected: HashSet<_> = ids.iter().copied().collect();
             let objects = &self.session.scene().objects;
@@ -1815,10 +1884,6 @@ impl ComponentWorkspace {
 
     fn delete(&mut self, hit: Option<&str>) {
         let ids = self.target_ids(hit);
-        if self.draft_dirty() && ids.iter().all(|id| !self.selection.contains(id)) && !self.apply()
-        {
-            return;
-        }
         let ids: Vec<_> = ids.iter().map(String::as_str).collect();
         match self.delete_subtrees(self.session.revision(), &ids) {
             Ok(_) => {
@@ -1830,17 +1895,15 @@ impl ComponentWorkspace {
     }
 
     fn move_in_hierarchy(&mut self, hit: Option<&str>, destination: HierarchyDestination) {
-        if self.apply() {
-            let ids = self.target_ids(hit);
-            let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-            let revision = self.session.revision();
-            match destination.place(&mut self.session, revision, &ids) {
-                Ok(_) => {
-                    self.error = None;
-                    self.refresh();
-                }
-                Err(error) => self.error = Some(error.to_string()),
+        let ids = self.target_ids(hit);
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        let revision = self.session.revision();
+        match destination.place(&mut self.session, revision, &ids) {
+            Ok(_) => {
+                self.error = None;
+                self.refresh();
             }
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 
@@ -1948,20 +2011,15 @@ impl ComponentWorkspace {
             .map(|draft| draft.header(ui))
             .unwrap_or_default();
         let mut submit = edit.submit;
-        let selected_indices: Vec<_> = self
-            .rows
-            .iter()
-            .map(|&(index, _)| index)
-            .filter(|&index| {
-                self.selection
-                    .contains(&self.session.scene().objects[index].id)
-            })
-            .collect();
         if scrub_suppressed {
             if edit.dragging || edit.released {
                 if let Some(draft) = &mut self.multi_draft {
                     let objects = &self.session.scene().objects;
-                    draft.reset_transforms(selected_indices.iter().map(|&index| &objects[index]));
+                    draft.reset_transforms(
+                        objects
+                            .iter()
+                            .filter(|object| self.selection.contains(&object.id)),
+                    );
                 }
             }
         } else if self.inspector_scrub.is_some()
@@ -1980,7 +2038,11 @@ impl ComponentWorkspace {
             self.inspector_scrub_release = viewport_transform::PointerRelease::Pending;
             if let Some(draft) = &mut self.multi_draft {
                 let objects = &self.session.scene().objects;
-                draft.reset_transforms(selected_indices.iter().map(|&index| &objects[index]));
+                draft.reset_transforms(
+                    objects
+                        .iter()
+                        .filter(|object| self.selection.contains(&object.id)),
+                );
             }
             if let Some(originals) = originals {
                 self.submit_live_transforms(originals);
@@ -1991,7 +2053,16 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         } else if edit.dragging {
             if self.inspector_scrub.is_none() {
-                self.inspector_scrub = self.begin_inspector_scrub(selected_indices);
+                self.inspector_scrub = self.begin_inspector_scrub(
+                    self.rows
+                        .iter()
+                        .map(|&(index, _)| index)
+                        .filter(|&index| {
+                            self.selection
+                                .contains(&self.session.scene().objects[index].id)
+                        })
+                        .collect(),
+                );
             }
             let staged = if let (Some(scrub), Some(draft)) =
                 (&mut self.inspector_scrub, &self.multi_draft)
@@ -2027,9 +2098,7 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         } else if edit.released {
             self.inspector_scrub = None;
-            if self.draft_dirty() {
-                submit = true;
-            }
+            submit = true;
             ui.ctx().request_repaint();
         } else if self.inspector_scrub.is_some() {
             self.inspector_scrub = None;
@@ -2038,18 +2107,83 @@ impl ComponentWorkspace {
         self.local_transform_menu(ui);
         self.parent_ui(ui);
         ui.separator();
-        if let Some(draft) = &mut self.multi_draft {
-            submit |= draft.components(
-                ui,
-                &self.meshes,
-                self.assets.as_ref(),
-                &self.session.scene().materials,
-                &self.material_files,
-            );
-        }
-        if submit {
+        let (fields, menu) = self
+            .multi_draft
+            .as_mut()
+            .map_or_else(Default::default, |draft| {
+                draft.components(
+                    ui,
+                    &self.meshes,
+                    self.assets.as_ref(),
+                    &self.session.scene().materials,
+                    &self.material_files,
+                    self.workspace.component_clipboard.as_ref(),
+                )
+            });
+        submit |= fields.submit || fields.released;
+        if !blocked
+            && !edit.dragging
+            && !fields.dragging
+            && !scrub_suppressed
+            && (submit || self.inspector_changed())
+        {
             self.inspector_scrub = None;
-            self.apply();
+            self.commit_inspector(ui, None);
+        }
+        if !blocked {
+            if let Some(menu) = menu {
+                self.multi_component_menu(menu);
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(error) = &self.inspector_error {
+            crate::ui_kit::status_warning(ui, error);
+        }
+    }
+
+    fn multi_component_menu(&mut self, menu: super::component_multi::ComponentMenu) {
+        let objects = self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .filter(|object| self.selection.contains(&object.id))
+            .filter_map(|object| menu.index(object).map(|index| (object, index)));
+        if menu.action == component_menu::Action::Copy {
+            self.workspace.component_clipboard = objects
+                .into_iter()
+                .next()
+                .map(|(object, index)| object.components[index].clone());
+            return;
+        }
+        let mut clipboard = self.workspace.component_clipboard.clone();
+        let edit = objects
+            .map(|(object, index)| {
+                let mut updated = object.clone();
+                component_menu::apply(menu.action, &mut updated, index, &mut clipboard);
+                self.validate_material_bindings(object, &updated)?;
+                for changed in super::component_animation::changed_bindings(object, &updated) {
+                    super::component_animation::validate_binding(
+                        self.assets.as_ref(),
+                        changed.prior,
+                        changed.binding,
+                        changed.state_machine,
+                    )
+                    .map_err(|(_, message)| SceneError::Invalid(message))?;
+                }
+                Ok(updated)
+            })
+            .collect::<Result<Vec<_>, SceneError>>();
+        let revision = self.session.revision();
+        let result = edit.and_then(|objects| self.commit_inspector_objects(objects));
+        match result {
+            Ok(next) if next != revision => {
+                self.session
+                    .label_edit(revision, menu.action.label().plain());
+                self.refresh();
+            }
+            Ok(_) => {}
+            Err(error) => self.inspector_error = Some(error.to_string()),
         }
     }
 
@@ -2127,7 +2261,7 @@ impl ComponentWorkspace {
     }
 
     fn command_from_ui(&mut self, ctx: &egui::Context, action: Action) {
-        if self.viewport_edit_active() || self.surface_edit_pending() {
+        if self.authored_edit_pending() {
             return;
         }
         if matches!(action, Action::NextPanel | Action::PreviousPanel) {
@@ -2151,7 +2285,7 @@ impl ComponentWorkspace {
     }
 
     fn command(&mut self, action: Action) -> Handled {
-        if self.viewport_edit_active() || self.surface_edit_pending() {
+        if self.authored_edit_pending() {
             return Handled::Done;
         }
         let revision = self.session.revision();
@@ -2162,10 +2296,6 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::ProjectSettings | Action::InputActions => {
-                if self.draft_dirty() {
-                    self.error = Some("Apply or cancel the Inspector changes first.".into());
-                    return Handled::Done;
-                }
                 self.project_settings = Some(if action == Action::InputActions {
                     ProjectPage::InputActions
                 } else {
@@ -2391,11 +2521,6 @@ impl ComponentWorkspace {
                 self.delete(None);
                 return Handled::Done;
             }
-            Action::Undo if self.draft_dirty() => {
-                self.rebuild_draft();
-                return Handled::Done;
-            }
-            Action::Redo if self.draft_dirty() => return Handled::Done,
             Action::Undo | Action::Redo => {
                 match self.history_step(revision, action == Action::Undo) {
                     Ok(next) => Ok(next),
@@ -2495,7 +2620,23 @@ impl ComponentWorkspace {
     }
 
     fn menu_action(&mut self, ui: &mut egui::Ui, action: Action) {
-        if action_menu_item(ui, &self.workspace, action, true) {
+        let clicked = if matches!(action, Action::Undo | Action::Redo) {
+            if let Some(label) = self.session.history_label(action == Action::Undo) {
+                let title = format!("{} {label}", action.label());
+                let response = ui.add(
+                    egui::Button::new(title).shortcut_text(self.workspace.shortcut_hint(action)),
+                );
+                if response.clicked() {
+                    ui.close();
+                }
+                response.clicked()
+            } else {
+                action_menu_item(ui, &self.workspace, action, true)
+            }
+        } else {
+            action_menu_item(ui, &self.workspace, action, true)
+        };
+        if clicked {
             self.command_from_ui(ui.ctx(), action);
         }
     }
@@ -2840,7 +2981,6 @@ impl ComponentWorkspace {
         let edit_blocked = blocked
             || save_pending
             || self.palette.is_some()
-            || self.draft_dirty()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
         if scene_view {
@@ -2913,13 +3053,10 @@ impl ComponentWorkspace {
         } else if !blocked && !moving {
             if let Some(asset) = AssetDrag::released(ui, &interaction.response) {
                 self.place_asset(&asset, None);
-            } else if let Some(ids) = interaction.box_selection.filter(|_| self.apply()) {
-                self.asset_browser.selected = None;
-                self.selection = ids.into_iter().collect();
-                self.selection_anchor = None;
-                self.rebuild_draft();
-            } else if interaction.response.clicked() && self.apply() {
-                self.select(interaction.picked);
+            } else if let Some(ids) = interaction.box_selection {
+                self.select_from_panel(&ctx, DeferredSelection::Objects(ids));
+            } else if interaction.response.clicked() {
+                self.select_from_panel(&ctx, DeferredSelection::Object(interaction.picked));
             }
         }
         self.runtime.paint_play_border(ui, rect);
@@ -3039,7 +3176,6 @@ impl ComponentWorkspace {
             && self.display_draft.is_none()
             && !self.camera_authoring.pending()
             && !self.viewport_edit_active()
-            && !self.draft_dirty()
     }
 
     fn observe_startup(&self) -> Result<super::project_startup::Observation, String> {
@@ -3226,16 +3362,9 @@ impl ComponentWorkspace {
             return;
         };
         self.runtime.release_input(ctx);
-        let player_pending = self.player_pending();
-        let pending = self.input_actions.pending() || player_pending;
-        if player_pending
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            self.player_settings = None;
-            self.error = None;
-            return;
-        }
-        if !pending
+        let pending = self.input_actions.pending();
+        if page != ProjectPage::Player
+            && !pending
             && self.scene_picker.is_none()
             && !self.input_actions.capturing()
             && !egui::Popup::is_any_open(ctx)
@@ -3296,11 +3425,13 @@ impl ComponentWorkspace {
             self.input_actions.cancel_capture();
             self.error = Some(Text::InputActionsCloseDraft.plain().into());
         }
-        if !open && self.player_pending() {
-            self.error = Some(Text::PlayerDraftPending.plain().into());
+        if page == ProjectPage::Player
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            open = false;
         }
-        self.project_settings =
-            (open || self.input_actions.pending() || self.player_pending()).then_some(page);
+        self.project_settings = (open || self.input_actions.pending()).then_some(page);
         if self.project_settings != Some(ProjectPage::Player) {
             self.player_settings = None;
         }
@@ -3357,19 +3488,11 @@ impl ComponentWorkspace {
             || self.defer_game_hud_close(&ctx)
             || self.defer_camera_close(&ctx)
             || self.defer_script_property_close(&ctx)
-            || ((self.input_actions.pending() || self.player_pending())
+            || (self.input_actions.pending()
                 && ctx.input(|input| input.viewport().close_requested()));
-        if surface_close_pending && (self.input_actions.pending() || self.player_pending()) {
+        if surface_close_pending && self.input_actions.pending() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.error = Some(
-                if self.player_pending() {
-                    Text::PlayerDraftPending
-                } else {
-                    Text::InputActionsCloseDraft
-                }
-                .plain()
-                .into(),
-            );
+            self.error = Some(Text::InputActionsCloseDraft.plain().into());
         }
         if (build_open || publishing) && ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -3417,7 +3540,11 @@ impl ComponentWorkspace {
             self.transform_tool.cancel();
         }
         if interrupted || (self.runtime.in_play_mode() && !self.edit_scene_during_play) {
-            self.inspector_scrub = None;
+            if let Some(scrub) = self.inspector_scrub.take() {
+                self.rebuild_draft();
+                self.inspector_scrub_release = viewport_transform::PointerRelease::Pending;
+                self.submit_live_transforms(scrub.originals().iter().cloned());
+            }
         }
         if self.runtime.in_play_mode() {
             self.collider_tool.exit();
@@ -3561,10 +3688,13 @@ impl ComponentWorkspace {
         #[cfg(target_os = "linux")]
         self.asset_context_frame(&ctx, blocked || transform_active);
         let viewport = self.dock_ui(ui, env, draw_viewport);
+        if let Some(selection) = self.selection_after_property.take() {
+            self.apply_panel_selection(&ctx, selection);
+        }
         self.status_bar(ui, status_rect);
         #[cfg(target_os = "linux")]
         {
-            let draft_dirty = self.draft_dirty();
+            let draft_dirty = self.inspector_scrub.is_some();
             self.build
                 .show(&ctx, &self.session, self.assets.as_ref(), draft_dirty);
         }
@@ -3596,7 +3726,7 @@ impl ComponentWorkspace {
             return Some(document);
         }
         if let Some(mut picker) = self.scene_picker.take() {
-            let dirty = self.session.is_dirty() || self.draft_dirty();
+            let dirty = self.session.is_dirty();
             match picker.show(&ctx, dirty) {
                 Some(SceneChoice::Browse) => {
                     #[cfg(unix)]
@@ -3669,7 +3799,7 @@ impl ComponentWorkspace {
                         && ui.input_mut(|input| {
                             input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                         });
-                    let dirty = self.session.is_dirty() || self.draft_dirty();
+                    let dirty = self.session.is_dirty();
                     let target = std::path::Path::new(path.trim());
                     let mut action = None;
                     ui.horizontal_wrapped(|ui| {
@@ -3765,7 +3895,9 @@ mod tests {
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
         editor.select(Some(root.clone()));
-        editor.draft.as_mut().unwrap().name = "Pending name".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         editor.command(Action::Duplicate);
         assert_eq!(editor.session.scene(), &scene);
         let command = |editor: &mut ComponentWorkspace, revision: &str| {
@@ -3774,7 +3906,7 @@ mod tests {
             }))
         };
         assert_eq!(command(&mut editor, "0")["error"]["code"], "drafts_pending");
-        editor.command(Action::Undo); // Discard the pending Inspector change.
+        editor.rebuild_draft(); // End the owned Inspector interaction.
         editor.command(Action::Duplicate);
         let copied_root = editor.selection.iter().next().unwrap().clone();
         assert_ne!(copied_root, root);
@@ -3819,43 +3951,6 @@ mod tests {
             "object_id":"assembly","name":"Assembly","member_ids":[member],
         });
 
-        editor.draft.as_mut().unwrap().name = "Pending name".into();
-        editor.command(Action::GroupSelection);
-        assert_eq!(
-            editor.error.as_deref(),
-            Some(Text::GroupCreateFinishEdit.plain())
-        );
-        assert_eq!(
-            editor.ai_command("scene", "scene_group_create", &args)["error"]["code"],
-            "drafts_pending"
-        );
-        assert_eq!(editor.session.scene(), &scene);
-        editor.command(Action::KeyboardShortcuts);
-        let ctx = egui::Context::default();
-        let run_key = |editor: &mut ComponentWorkspace, key, modifiers| {
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    focused: true,
-                    events: vec![egui::Event::Key {
-                        key,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers,
-                    }],
-                    ..Default::default()
-                },
-                |ui| {
-                    editor.show_workspace(ui, false);
-                },
-            );
-            output.textures_delta.clear();
-        };
-        run_key(&mut editor, egui::Key::Escape, egui::Modifiers::NONE);
-        assert!(!editor.workspace.settings_open);
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending name");
-        editor.rebuild_draft();
-
         editor.set_view_flag(Flag::Locked, true, vec![child.clone()]);
         editor.command(Action::GroupSelection);
         assert_eq!(
@@ -3888,7 +3983,20 @@ mod tests {
         assert_eq!(ComponentSession::open(path).unwrap().scene(), &expected);
         editor.command(Action::Undo);
         editor.select(Some(member));
-        run_key(&mut editor, egui::Key::G, egui::Modifiers::CTRL);
+        let modifiers = egui::Modifiers::CTRL;
+        run_workspace_frame_with_modifiers(
+            &egui::Context::default(),
+            &mut editor,
+            &mut 0.0,
+            modifiers,
+            vec![egui::Event::Key {
+                key: egui::Key::G,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+        );
         assert_eq!(editor.session.scene().objects[0].name, "Group");
         args = serde_json::json!({"expected_session_token":"scene","expected_revision":"5"});
         assert_eq!(
@@ -3987,6 +4095,71 @@ mod tests {
                 samples.len()
             );
         }
+
+        let mut time = 0.0;
+        let run = |editor: &mut ComponentWorkspace, time: &mut f64, events| {
+            *time += 1.0 / 60.0;
+            context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    time: Some(*time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_workspace(ui, false);
+                },
+            )
+        };
+        let pointer = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let ready = run(&mut editor, &mut time, vec![]);
+        let origin = find_inspector_axis(&ready.shapes, "Position", 0);
+        let original = editor.session.scene().objects[4_999].transform.translation[0];
+        let revision = editor.session.revision();
+        run(
+            &mut editor,
+            &mut time,
+            vec![egui::Event::PointerMoved(origin), pointer(origin, true)],
+        );
+        samples.clear();
+        for frame in 1..=130 {
+            let start = Instant::now();
+            let pos = origin + egui::vec2(frame as f32, 0.0);
+            let output = run(&mut editor, &mut time, vec![egui::Event::PointerMoved(pos)]);
+            std::hint::black_box(context.tessellate(output.shapes, output.pixels_per_point));
+            if frame > 10 {
+                samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+            }
+        }
+        assert!(editor.inspector_scrub.is_some());
+        assert_eq!(editor.session.revision(), revision);
+        run(
+            &mut editor,
+            &mut time,
+            vec![pointer(origin + egui::vec2(130.0, 0.0), false)],
+        );
+        run(&mut editor, &mut time, vec![]);
+        assert_eq!(editor.session.revision(), revision + 1);
+        let changed = editor.session.scene().objects[4_999].transform.translation[0];
+        assert!(
+            (changed - original - 1.3).abs() < 0.1,
+            "{changed} vs {original}"
+        );
+        samples.sort_by(f64::total_cmp);
+        println!(
+            "5000 objects · active Position X scrub · editor panels through tessellation · p50 {:.3} ms · p95 {:.3} ms · n={}",
+            samples[60],
+            samples[113],
+            samples.len()
+        );
     }
 
     #[test]
@@ -4004,14 +4177,14 @@ mod tests {
         let mut editor =
             ComponentWorkspace::new(source.clone(), ComponentSession::open(&source).unwrap());
 
-        editor.draft.as_mut().unwrap().name.clear();
+        editor.inspector_scrub = editor.begin_inspector_scrub(vec![0]);
         assert!(editor.open_document(&destination, true).is_none());
-        assert!(editor.draft_dirty());
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(std::fs::read(&source).unwrap(), original);
 
         let missing = directory.path().join("missing.json");
         assert!(editor.open_document(&missing, false).is_none());
-        assert!(editor.draft_dirty());
+        assert!(editor.inspector_scrub.is_some());
         assert!(matches!(
             editor.open_document(&destination, false),
             Some(OpenedScene::Components(_, ref opened)) if opened.scene() == &ComponentScene::from_legacy(&legacy).unwrap()
@@ -4019,7 +4192,9 @@ mod tests {
         assert!(ComponentSession::open(&destination).is_ok());
         assert_eq!(std::fs::read(&source).unwrap(), original);
 
+        editor.rebuild_draft();
         editor.draft.as_mut().unwrap().name = "Changed".into();
+        assert!(editor.apply());
         let Some(OpenedScene::Components(_, reopened)) = editor.open_document(&source, true) else {
             panic!("v23 document");
         };
@@ -4353,10 +4528,12 @@ mod tests {
         assert!(editor.visible_row_of(1).is_none());
 
         editor.select(Some(child.clone()));
-        editor.draft.as_mut().unwrap().name = "Pending name".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         editor.select_and_frame_hierarchy_name(0);
         assert_eq!(editor.target_ids(None), [child]);
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending name");
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(editor.navigation.camera, None);
 
         editor.rebuild_draft();
@@ -4900,6 +5077,7 @@ mod tests {
             .find(|component| matches!(component.kind, Component::MeshRenderer { .. }))
             .unwrap()
             .enabled = false;
+        assert!(editor.apply());
         assert!(editor.save());
         let authored = std::fs::read(&path).unwrap();
         let revision = editor.session.revision();
@@ -5044,16 +5222,9 @@ mod tests {
         reject_blank(&mut editor);
         frame(&mut editor, vec![]);
         assert!(editor.inspector_error.is_some());
-        editor
-            .draft
-            .as_mut()
-            .unwrap()
-            .name
-            .clone_from(&scene.objects[0].name);
-        frame(&mut editor, vec![]);
-        assert!(editor.inspector_error.is_none());
         assert_eq!(editor.session.scene(), &scene);
         assert_eq!(editor.session.revision(), 0);
+        assert_eq!(editor.draft.as_ref().unwrap().name, scene.objects[0].name);
 
         reject_blank(&mut editor);
         frame(
@@ -5066,7 +5237,7 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             }],
         );
-        assert!(!editor.draft_dirty());
+        assert!(!editor.inspector_changed());
         assert!(editor.inspector_error.is_none());
         assert_eq!(editor.session.revision(), 0);
         assert!(matches!(editor.session.undo(0), Err(SceneError::NoUndo)));
@@ -5109,30 +5280,6 @@ mod tests {
         editor.select(Some(cube.clone()));
         editor.add_component(AddComponent::Light);
         let original = editor.session.scene().objects[0].components.clone();
-        let revision = editor.session.revision();
-        editor.draft.as_mut().unwrap().components[1].enabled = false;
-        assert!(editor.draft_dirty());
-        let ctx = egui::Context::default();
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                focused: true,
-                events: vec![egui::Event::Key {
-                    key: egui::Key::Escape,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: egui::Modifiers::NONE,
-                }],
-                ..Default::default()
-            },
-            |ui| {
-                editor.show_workspace(ui, false);
-            },
-        );
-        output.textures_delta.clear();
-        assert!(!editor.draft_dirty());
-        assert_eq!(editor.session.revision(), revision);
-
         let mut replacement = original[1].clone();
         replacement.kind = Component::Light {
             color: [0.15, 0.4, 0.9],

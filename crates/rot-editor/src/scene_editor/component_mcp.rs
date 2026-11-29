@@ -2736,7 +2736,9 @@ mod tests {
             editor.ai_command("session", "scene_reparent", args)
         };
         editor.select(Some("roof".into()));
-        editor.draft.as_mut().unwrap().name = "Pending roof".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(
             reparent(&mut editor, &args)["error"]["code"],
             "drafts_pending"
@@ -3136,12 +3138,14 @@ mod tests {
             "transform":changed,
         });
 
-        editor.draft.as_mut().unwrap().name = "Pending".into();
+        editor.inspector_scrub =
+            editor.begin_inspector_scrub(vec![editor.selected_index.unwrap_or(0)]);
+        assert!(editor.inspector_scrub.is_some());
         assert_eq!(
             editor.ai_command(token, "scene_transform", &args)["error"]["code"],
             "drafts_pending"
         );
-        assert_eq!(editor.draft.as_ref().unwrap().name, "Pending");
+        assert!(editor.inspector_scrub.is_some());
         editor.rebuild_draft();
 
         let mut out_of_bounds = args.clone();
