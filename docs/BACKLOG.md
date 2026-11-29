@@ -81,7 +81,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | open |
+| [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | in progress — Codex, 2026-11-29 |
 
 ### Play lane (Phase 4)
 
@@ -90,7 +90,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | open |
+| [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | in progress — Codex, 2026-11-29 |
 | [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | open |
 | [P4-08b](briefs/P4-08b.md) | Gamepad and runtime rebinding | M | open |
 | [P4-09b](briefs/P4-09b.md) | Camera priority, switching and blending | S | open |
