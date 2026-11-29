@@ -92,7 +92,7 @@ The packages below extend it in order.
 | --- | --- | --- | --- |
 | [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | review — `57087116`, human listening pending |
 | [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
-| [P4-10a](briefs/P4-10a.md) | Load scenes, pause, time scale, quit | M | open |
+| [P4-10a](briefs/P4-10a.md) | Load scenes, pause, time scale, quit | M | in progress — Codex, 2026-11-29 |
 | [P4-10b](briefs/P4-10b.md) | Particle System | M | open |
 | [P4-10c](briefs/P4-10c.md) | Save data and settings | S | open |
 | [P4-13](briefs/P4-13.md) | Locomotion blend tree and animation events | M | open |
