@@ -358,11 +358,12 @@ impl Clip {
     }
 }
 
-/// Reusable scratch buffers for zero-allocation cross-fade pose blending.
+/// Reusable scratch buffers for animation pose blending.
 #[derive(Clone, Debug, Default)]
 pub struct BlendedPoseScratch {
     from: Vec<PoseTrs>,
     to: Vec<PoseTrs>,
+    child: Vec<PoseTrs>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -384,6 +385,20 @@ impl PoseTrs {
             )
             .normalize(),
             scale: transform.scale.map(f64::from),
+        }
+    }
+
+    fn blend(self, other: Self, alpha: f64) -> Self {
+        let qa = self.rotation.normalize();
+        let mut qb = other.rotation.normalize();
+        if qa.dot(qb) < 0.0 {
+            qb = -qb;
+        }
+        let lerp = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * alpha);
+        Self {
+            translation: lerp(self.translation, other.translation),
+            rotation: qa.slerp(qb, alpha).normalize(),
+            scale: lerp(self.scale, other.scale),
         }
     }
 
@@ -413,6 +428,22 @@ pub struct PoseSample<'a> {
     pub looping: bool,
 }
 
+/// One motion pose, sampled from a clip or blended between two neighboring clips.
+#[derive(Clone, Copy, Debug)]
+pub struct MotionPoseSample<'a> {
+    pub first: PoseSample<'a>,
+    pub second: Option<(PoseSample<'a>, f64)>,
+}
+
+impl<'a> From<PoseSample<'a>> for MotionPoseSample<'a> {
+    fn from(first: PoseSample<'a>) -> Self {
+        Self {
+            first,
+            second: None,
+        }
+    }
+}
+
 /// Blend two animation clip poses for a set of touched objects, starting from
 /// authored rest poses so unanimated channels blend cleanly without drift.
 #[allow(clippy::too_many_arguments)]
@@ -426,56 +457,69 @@ pub fn apply_blended_poses(
     scratch: &mut BlendedPoseScratch,
     out: &mut [crate::Transform],
 ) -> Result<(), SceneError> {
-    let alpha = alpha.clamp(0.0, 1.0);
-    scratch.to.clear();
-    scratch.to.extend(
-        touched_objects
-            .iter()
-            .map(|&index| PoseTrs::from_transform(&authored[index])),
-    );
-    to.clip.sample_into_poses(
-        to.tracks,
+    apply_blended_motion_poses(
+        authored,
+        touched_objects,
         object_to_local,
-        to.looping,
-        to.seconds,
-        &mut scratch.to,
-    );
+        from.map(Into::into),
+        to.into(),
+        alpha,
+        scratch,
+        out,
+    )
+}
 
-    if let Some(from_sample) = from.filter(|_| alpha < 1.0) {
-        scratch.from.clear();
-        scratch.from.extend(
+/// Sample state motions against authored rest poses and write each final pose once.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_blended_motion_poses(
+    authored: &[crate::Transform],
+    touched_objects: &[usize],
+    object_to_local: &HashMap<usize, usize>,
+    from: Option<MotionPoseSample<'_>>,
+    to: MotionPoseSample<'_>,
+    alpha: f64,
+    scratch: &mut BlendedPoseScratch,
+    out: &mut [crate::Transform],
+) -> Result<(), SceneError> {
+    let sample_clip = |sample: PoseSample<'_>, poses: &mut Vec<PoseTrs>| {
+        poses.clear();
+        poses.extend(
             touched_objects
                 .iter()
                 .map(|&index| PoseTrs::from_transform(&authored[index])),
         );
-        from_sample.clip.sample_into_poses(
-            from_sample.tracks,
+        sample.clip.sample_into_poses(
+            sample.tracks,
             object_to_local,
-            from_sample.looping,
-            from_sample.seconds,
-            &mut scratch.from,
+            sample.looping,
+            sample.seconds,
+            poses,
         );
-        for (local_idx, &obj_idx) in touched_objects.iter().enumerate() {
-            let a = scratch.from[local_idx];
-            let b = scratch.to[local_idx];
-            let qa = a.rotation.normalize();
-            let mut qb = b.rotation.normalize();
-            if qa.dot(qb) < 0.0 {
-                qb = -qb;
+    };
+    let sample_motion =
+        |motion: MotionPoseSample<'_>, poses: &mut Vec<PoseTrs>, child: &mut Vec<PoseTrs>| {
+            sample_clip(motion.first, poses);
+            if let Some((second, alpha)) = motion.second {
+                sample_clip(second, child);
+                for (first, &second) in poses.iter_mut().zip(child.iter()) {
+                    *first = first.blend(second, alpha);
+                }
             }
-            let blended = PoseTrs {
-                translation: std::array::from_fn(|i| {
-                    a.translation[i] + (b.translation[i] - a.translation[i]) * alpha
-                }),
-                rotation: qa.slerp(qb, alpha).normalize(),
-                scale: std::array::from_fn(|i| a.scale[i] + (b.scale[i] - a.scale[i]) * alpha),
-            };
-            blended.write_to_transform(&mut out[obj_idx])?;
-        }
+        };
+    let alpha = alpha.clamp(0.0, 1.0);
+    if let Some(from) = from.filter(|_| alpha <= 0.0) {
+        sample_motion(from, &mut scratch.to, &mut scratch.child);
     } else {
-        for (local_idx, &obj_idx) in touched_objects.iter().enumerate() {
-            scratch.to[local_idx].write_to_transform(&mut out[obj_idx])?;
+        sample_motion(to, &mut scratch.to, &mut scratch.child);
+        if let Some(from) = from.filter(|_| alpha < 1.0) {
+            sample_motion(from, &mut scratch.from, &mut scratch.child);
+            for (to, &from) in scratch.to.iter_mut().zip(&scratch.from) {
+                *to = from.blend(*to, alpha);
+            }
         }
+    }
+    for (&obj_idx, pose) in touched_objects.iter().zip(&scratch.to) {
+        pose.write_to_transform(&mut out[obj_idx])?;
     }
     Ok(())
 }

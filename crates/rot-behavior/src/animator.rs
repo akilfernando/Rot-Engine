@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use rot_scene::{
-    apply_blended_poses, AnimatorCondition, AnimatorParam, AnimatorStateMachine,
-    BlendedPoseScratch, Clip, PoseSample, SceneError, Transform, MAX_TRANSITION_DURATION_SECS,
+    apply_blended_motion_poses, AnimatorCondition, AnimatorParam, AnimatorStateMachine,
+    BlendedPoseScratch, Clip, MotionPoseSample, PoseSample, SceneError, Transform,
+    MAX_TRANSITION_DURATION_SECS,
 };
 
 /// Runtime value stored for a single [`AnimatorParam`] during Play.
@@ -86,11 +87,102 @@ impl LiveAnimatorParamPatch {
 #[derive(Clone, Debug)]
 pub(super) struct ResolvedAnimatorState {
     pub(super) name: String,
-    pub(super) clip: Arc<Clip>,
-    pub(super) resolved_tracks: Vec<(usize, usize)>,
-    pub(super) looping: bool,
-    pub(super) speed: f64,
-    pub(super) duration: f64,
+    motion: ResolvedMotion,
+    looping: bool,
+    speed: f64,
+}
+
+#[derive(Clone, Debug)]
+struct ResolvedClip {
+    clip: Arc<Clip>,
+    tracks: Vec<(usize, usize)>,
+    duration: f64,
+}
+
+#[derive(Clone, Debug)]
+struct ResolvedBlendChild {
+    clip: ResolvedClip,
+    threshold: f64,
+}
+
+#[derive(Clone, Debug)]
+enum ResolvedMotion {
+    Clip(ResolvedClip),
+    Blend {
+        parameter: usize,
+        children: Vec<ResolvedBlendChild>,
+    },
+}
+
+struct MotionWeights<'a> {
+    first: &'a ResolvedClip,
+    second: Option<(&'a ResolvedClip, f64)>,
+}
+
+impl<'a> MotionWeights<'a> {
+    fn single(first: &'a ResolvedClip) -> Self {
+        Self {
+            first,
+            second: None,
+        }
+    }
+
+    fn duration(&self) -> f64 {
+        let first = self.first.duration;
+        self.second.map_or(first, |(second, weight)| {
+            first + (second.duration - first) * weight
+        })
+    }
+
+    fn sample(&self, phase: f64, looping: bool) -> MotionPoseSample<'a> {
+        let phase = if looping {
+            phase.fract()
+        } else {
+            phase.min(1.0)
+        };
+        let sample = |clip: &'a ResolvedClip| PoseSample {
+            clip: clip.clip.as_ref(),
+            tracks: &clip.tracks,
+            seconds: phase * clip.duration,
+            looping: false,
+        };
+        MotionPoseSample {
+            first: sample(self.first),
+            second: self.second.map(|(second, weight)| (sample(second), weight)),
+        }
+    }
+}
+
+impl ResolvedMotion {
+    fn weights(&self, params: &[RuntimeParamValue]) -> MotionWeights<'_> {
+        let (parameter, children) = match self {
+            Self::Clip(clip) => return MotionWeights::single(clip),
+            Self::Blend {
+                parameter,
+                children,
+            } => (*parameter, children),
+        };
+        let RuntimeParamValue::Float(value) = params[parameter] else {
+            unreachable!("validated Float blend parameter");
+        };
+        let value = f64::from(value);
+        let upper = children.partition_point(|child| child.threshold <= value);
+        if upper == 0 {
+            return MotionWeights::single(&children[0].clip);
+        }
+        let low = &children[upper - 1];
+        if upper == children.len() || low.threshold == value {
+            return MotionWeights::single(&low.clip);
+        }
+        let high = &children[upper];
+        MotionWeights {
+            first: &low.clip,
+            second: Some((
+                &high.clip,
+                (value - low.threshold) / (high.threshold - low.threshold),
+            )),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -212,7 +304,14 @@ impl ResolvedComponentAnimation {
             } => remap_tracks(resolved_tracks),
             ResolvedAnimatorMode::StateMachine(machine) => {
                 for state in &mut machine.states {
-                    remap_tracks(&mut state.resolved_tracks);
+                    match &mut state.motion {
+                        ResolvedMotion::Clip(clip) => remap_tracks(&mut clip.tracks),
+                        ResolvedMotion::Blend { children, .. } => {
+                            for child in children {
+                                remap_tracks(&mut child.clip.tracks);
+                            }
+                        }
+                    }
                 }
                 machine.touched_objects = machine
                     .touched_objects
@@ -237,9 +336,15 @@ impl ResolvedComponentAnimation {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ActiveBlend {
     pub(super) from_state: usize,
-    pub(super) from_time: f64,
+    pub(super) from_phase: f64,
     pub(super) elapsed: f64,
     pub(super) duration: f64,
+}
+
+impl ActiveBlend {
+    fn alpha(&self) -> f64 {
+        (self.elapsed / self.duration).clamp(0.0, 1.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,6 +352,7 @@ pub(super) struct RuntimeAnimatorState {
     pub(super) started: bool,
     pub(super) playback_speed: f64,
     pub(super) current_state: usize,
+    /// Elapsed seconds for a plain clip, or unwrapped normalized phase for a state machine.
     pub(super) state_time: f64,
     pub(super) blend: Option<ActiveBlend>,
     pub(super) params: Vec<RuntimeParamValue>,
@@ -280,15 +386,29 @@ impl RuntimeAnimatorState {
     pub(super) fn normalized_time(&self, resolved: &ResolvedComponentAnimation) -> f32 {
         match &resolved.mode {
             ResolvedAnimatorMode::SingleClip { .. } => 0.0,
-            ResolvedAnimatorMode::StateMachine(sm) => {
-                let state = &sm.states[self.current_state];
-                if state.duration <= 0.0 {
-                    0.0
-                } else {
-                    (self.state_time / state.duration) as f32
-                }
-            }
+            ResolvedAnimatorMode::StateMachine(_) => self.state_time as f32,
         }
+    }
+
+    pub(super) fn weight(&self, state_index: usize) -> f64 {
+        if !self.started {
+            return 0.0;
+        }
+        let alpha = self.blend.map_or(1.0, |blend| blend.alpha());
+        let target = if state_index == self.current_state {
+            alpha
+        } else {
+            0.0
+        };
+        let source = if self
+            .blend
+            .is_some_and(|blend| state_index == blend.from_state)
+        {
+            1.0 - alpha
+        } else {
+            0.0
+        };
+        target + source
     }
 }
 
@@ -333,30 +453,60 @@ pub(super) fn resolve_state_machine(
     object_indices: &HashMap<String, usize>,
 ) -> Result<ResolvedStateMachine, String> {
     sm.validate(owner_id).map_err(|error| error.to_string())?;
+    let mut param_names = Vec::with_capacity(sm.parameters.len());
+    let mut param_indices = HashMap::with_capacity(sm.parameters.len());
+    let mut param_defaults = Vec::with_capacity(sm.parameters.len());
+    for (idx, (name, param)) in sm.parameters.iter().enumerate() {
+        param_names.push(name.clone());
+        param_indices.insert(name.clone(), idx);
+        param_defaults.push(RuntimeParamValue::from(param));
+    }
+
     let mut states = Vec::with_capacity(sm.states.len());
     let mut state_indices = HashMap::with_capacity(sm.states.len());
     let mut touched_set = HashSet::new();
     for (idx, state) in sm.states.iter().enumerate() {
-        let clip = clips.get(&state.clip).ok_or_else(|| {
-            format!(
-                "animation state {:?} on {owner_id} uses clip {}, which has no accepted content; Refresh its model or choose an existing clip",
-                state.name, state.clip
-            )
-        })?;
-        let resolved_tracks = clip
-            .resolve_indexed_tracks(binding, object_indices)
-            .map_err(|error| error.to_string())?;
-        for &(_, target_index) in &resolved_tracks {
-            touched_set.insert(target_index);
-        }
+        let mut resolve_clip = |id: &str| {
+            let clip = clips.get(id).ok_or_else(|| {
+                format!(
+                    "animation state {:?} on {owner_id} uses clip {id}, which has no accepted content; Refresh its model or choose an existing clip",
+                    state.name
+                )
+            })?;
+            let tracks = clip
+                .resolve_indexed_tracks(binding, object_indices)
+                .map_err(|error| error.to_string())?;
+            touched_set.extend(tracks.iter().map(|&(_, target_index)| target_index));
+            Ok::<_, String>(ResolvedClip {
+                clip: Arc::clone(clip),
+                tracks,
+                duration: f64::from(clip.duration()),
+            })
+        };
+        let motion = if let Some(blend) = &state.blend {
+            let children = blend
+                .children
+                .iter()
+                .map(|child| {
+                    Ok::<_, String>(ResolvedBlendChild {
+                        clip: resolve_clip(&child.clip)?,
+                        threshold: f64::from(child.threshold),
+                    })
+                })
+                .collect::<Result<_, _>>()?;
+            ResolvedMotion::Blend {
+                parameter: param_indices[&blend.parameter],
+                children,
+            }
+        } else {
+            ResolvedMotion::Clip(resolve_clip(&state.clip)?)
+        };
         state_indices.insert(state.name.clone(), idx);
         states.push(ResolvedAnimatorState {
             name: state.name.clone(),
-            clip: Arc::clone(clip),
-            resolved_tracks,
+            motion,
             looping: state.looping,
             speed: f64::from(state.speed),
-            duration: f64::from(clip.duration()),
         });
     }
     let mut touched_objects: Vec<usize> = touched_set.into_iter().collect();
@@ -366,15 +516,6 @@ pub(super) fn resolve_state_machine(
         .enumerate()
         .map(|(local, &obj)| (obj, local))
         .collect();
-
-    let mut param_names = Vec::with_capacity(sm.parameters.len());
-    let mut param_indices = HashMap::with_capacity(sm.parameters.len());
-    let mut param_defaults = Vec::with_capacity(sm.parameters.len());
-    for (idx, (name, param)) in sm.parameters.iter().enumerate() {
-        param_names.push(name.clone());
-        param_indices.insert(name.clone(), idx);
-        param_defaults.push(RuntimeParamValue::from(param));
-    }
 
     let mut transitions = Vec::with_capacity(sm.transitions.len());
     for transition in &sm.transitions {
@@ -431,21 +572,9 @@ pub(super) fn resolve_state_machine(
     })
 }
 
-fn transition_ready(
-    sm: &ResolvedStateMachine,
-    state: &RuntimeAnimatorState,
-    transition: &ResolvedTransition,
-) -> bool {
-    if transition.has_exit_time {
-        let active = &sm.states[state.current_state];
-        let norm = if active.duration > 0.0 {
-            state.state_time / active.duration
-        } else {
-            1.0
-        };
-        if norm + 1e-6 < transition.exit_time {
-            return false;
-        }
+fn transition_ready(state: &RuntimeAnimatorState, transition: &ResolvedTransition) -> bool {
+    if transition.has_exit_time && state.state_time + 1e-6 < transition.exit_time {
+        return false;
     }
     transition
         .conditions
@@ -462,7 +591,7 @@ fn fire_transition(state: &mut RuntimeAnimatorState, transition: &ResolvedTransi
     if transition.duration > 0.0 {
         state.blend = Some(ActiveBlend {
             from_state: state.current_state,
-            from_time: state.state_time,
+            from_phase: state.state_time,
             elapsed: 0.0,
             duration: transition.duration,
         });
@@ -483,7 +612,7 @@ pub(super) fn evaluate_transitions(
     }
     // Check explicit transitions from the current state first.
     for transition in &sm.transitions {
-        if transition.from == Some(state.current_state) && transition_ready(sm, state, transition) {
+        if transition.from == Some(state.current_state) && transition_ready(state, transition) {
             fire_transition(state, transition);
             return true;
         }
@@ -492,7 +621,7 @@ pub(super) fn evaluate_transitions(
     for transition in &sm.transitions {
         if transition.from.is_none()
             && transition.to != state.current_state
-            && transition_ready(sm, state, transition)
+            && transition_ready(state, transition)
         {
             fire_transition(state, transition);
             return true;
@@ -510,11 +639,13 @@ pub(super) fn step_state_machine(
     if !state.started {
         return;
     }
-    let active_speed = sm.states[state.current_state].speed;
-    state.state_time += dt * active_speed * state.playback_speed;
+    let advance = |index: usize| {
+        let active = &sm.states[index];
+        dt * active.speed * state.playback_speed / active.motion.weights(&state.params).duration()
+    };
+    state.state_time += advance(state.current_state);
     if let Some(blend) = &mut state.blend {
-        let from_speed = sm.states[blend.from_state].speed;
-        blend.from_time += dt * from_speed * state.playback_speed;
+        blend.from_phase += advance(blend.from_state);
         blend.elapsed += dt;
         if blend.elapsed >= blend.duration {
             state.blend = None;
@@ -531,37 +662,23 @@ pub(super) fn sample_state_machine(
     scratch: &mut BlendedPoseScratch,
     out: &mut [Transform],
 ) -> Result<(), SceneError> {
-    let to_state = &sm.states[state.current_state];
-    let (from, alpha) = if let Some(blend) = &state.blend {
-        let from_state = &sm.states[blend.from_state];
-        let alpha = if blend.duration > 0.0 {
-            (blend.elapsed / blend.duration).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        (
-            Some(PoseSample {
-                clip: from_state.clip.as_ref(),
-                tracks: from_state.resolved_tracks.as_slice(),
-                seconds: blend.from_time,
-                looping: from_state.looping,
-            }),
-            alpha,
-        )
-    } else {
-        (None, 1.0)
+    let sample = |index: usize, phase: f64| {
+        let motion = &sm.states[index];
+        motion
+            .motion
+            .weights(&state.params)
+            .sample(phase, motion.looping)
     };
-    apply_blended_poses(
+    let from = state
+        .blend
+        .map(|blend| sample(blend.from_state, blend.from_phase));
+    let alpha = state.blend.map_or(1.0, |blend| blend.alpha());
+    apply_blended_motion_poses(
         authored,
         &sm.touched_objects,
         &sm.object_to_local,
         from,
-        PoseSample {
-            clip: to_state.clip.as_ref(),
-            tracks: &to_state.resolved_tracks,
-            seconds: state.state_time,
-            looping: to_state.looping,
-        },
+        sample(state.current_state, state.state_time),
         alpha,
         scratch,
         out,
@@ -577,7 +694,7 @@ pub(super) fn apply_play_state(
     if crossfade > 0.0 && state_index != state.current_state {
         state.blend = Some(ActiveBlend {
             from_state: state.current_state,
-            from_time: state.state_time,
+            from_phase: state.state_time,
             elapsed: 0.0,
             duration: crossfade.min(f64::from(MAX_TRANSITION_DURATION_SECS)),
         });

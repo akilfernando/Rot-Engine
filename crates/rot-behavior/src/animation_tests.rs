@@ -894,6 +894,126 @@ fn build_sm_scene(
     (scene, engine)
 }
 
+fn set_test_blend_motion(scene: &mut rot_scene::component_scene::ComponentScene, speed: f32) {
+    use rot_scene::{
+        component_scene::Component, AnimatorBlendChild, AnimatorBlendTree, AnimatorParam,
+    };
+
+    let Component::Animator {
+        state_machine: Some(machine),
+        ..
+    } = &mut scene.objects[0].components[0].kind
+    else {
+        unreachable!();
+    };
+    machine
+        .parameters
+        .insert("speed".into(), AnimatorParam::Float { default: speed });
+    machine.transitions.clear();
+    for (state, upper) in machine.states.iter_mut().take(2).zip([1.0, 2.0]) {
+        state.clip.clear();
+        state.blend = Some(AnimatorBlendTree {
+            parameter: "speed".into(),
+            children: vec![
+                AnimatorBlendChild {
+                    clip: "clip_idle".into(),
+                    threshold: 0.0,
+                },
+                AnimatorBlendChild {
+                    clip: "clip_run".into(),
+                    threshold: upper,
+                },
+            ],
+        });
+    }
+}
+
+#[test]
+fn blend_motion_clamps_to_a_child_and_updates_skinned_joint_matrices() {
+    let (mut scene, mut engine) = build_sm_scene(None, true);
+    set_test_blend_motion(&mut scene, -1.0);
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let arm = |rt: &Runtime| {
+        let transform = &rt.component_transforms().unwrap()[1];
+        (transform.translation[0], transform.rotation[2])
+    };
+    assert_eq!(arm(&runtime), (0.0, 0.0));
+
+    let mut patch = LiveComponentPatch::default();
+    patch
+        .animator_params
+        .push(LiveAnimatorParamPatch::SetFloat {
+            component_id: "rig-anim".into(),
+            parameter: "speed".into(),
+            value: 0.5,
+        });
+    engine.apply_live_patch(&mut runtime, &patch).unwrap();
+    assert!((arm(&runtime).0 - 2.0).abs() < 1e-5);
+    assert!((arm(&runtime).1 - std::f32::consts::FRAC_PI_4).abs() < 1e-5);
+    let joint = runtime.draw_frame.hierarchy().unwrap().skin_matrices()[0];
+    let expected = glam::Mat4::from_rotation_translation(
+        glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_4),
+        glam::Vec3::new(2.0, 0.0, 0.0),
+    );
+    assert!(joint.abs_diff_eq(expected, 1e-5), "{joint:?}");
+}
+
+#[test]
+fn unequal_blend_clips_share_phase_for_300_ticks_and_during_crossfade() {
+    let (mut scene, mut engine) = build_sm_scene(None, false);
+    set_test_blend_motion(&mut scene, 0.5);
+    let clip = |duration: f32, start: f32| {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "format": "rot-clip", "version": 1, "duration": duration,
+            "tracks": [{
+                "node": "Rig/Arm", "property": "translation", "interpolation": "linear",
+                "times": [0.0, duration], "values": [[start, 0.0, 0.0], [start + 4.0, 0.0, 0.0]]
+            }]
+        }))
+        .unwrap();
+        Arc::new(Clip::decode(&bytes).unwrap())
+    };
+    let short = clip(1.0, 2.0);
+    let long = clip(3.0, 10.0);
+    engine.set_clips(BTreeMap::from([
+        ("clip_idle".into(), Arc::clone(&short)),
+        ("clip_run".into(), long),
+        ("clip_attack".into(), Arc::clone(&short)),
+        ("clip_dash".into(), short),
+    ]));
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let arm_x = |rt: &Runtime| rt.component_transforms().unwrap()[1].translation[0];
+    for tick in 1..=300 {
+        engine.step(&mut runtime).unwrap();
+        let phase = tick as f32 / 16.0; // 0.125 seconds per tick, 2 seconds per cycle.
+        assert_eq!(runtime.animator_snapshots()[0].normalized_time, phase);
+        assert!(
+            (arm_x(&runtime) - (6.0 + 4.0 * phase.fract())).abs() < 1e-5,
+            "tick {tick}"
+        );
+    }
+
+    let mut patch = LiveComponentPatch::default();
+    patch
+        .animator_params
+        .push(LiveAnimatorParamPatch::PlayState {
+            component_id: "rig-anim".into(),
+            state: "Run".into(),
+            crossfade: 0.25,
+        });
+    engine.apply_live_patch(&mut runtime, &patch).unwrap();
+    assert_eq!(arm_x(&runtime), 9.0);
+    engine.step(&mut runtime).unwrap();
+    let target_phase = 0.125 / 1.5_f32;
+    let source_x = 6.0 + 4.0 * 0.8125;
+    let target_x = 4.0 + 4.0 * target_phase;
+    assert!((runtime.animator_snapshots()[0].normalized_time - target_phase).abs() < 1e-6);
+    assert!((arm_x(&runtime) - (source_x + target_x) * 0.5).abs() < 1e-5);
+    engine.step(&mut runtime).unwrap();
+    assert!(!runtime.animator_snapshots()[0].is_transitioning);
+    assert!((arm_x(&runtime) - (4.0 + 8.0 * target_phase)).abs() < 1e-5);
+}
+
 #[test]
 fn state_machine_transitions_crossfade_exit_time_anystate_and_skinning() {
     let (scene, mut engine) = build_sm_scene(None, true);
@@ -984,12 +1104,16 @@ fn lua_animator_handle_parameters_triggers_play_and_atomic_rollback() {
                 assert(anim ~= nil)
                 if step == 1 then
                     assert(anim.state == "Idle")
+                    assert(anim:state_weight("Idle") == 1.0)
+                    assert(anim:state_weight("Attack") == 0.0)
                     assert(anim:get_float("speed") == 0.0)
                     anim:set_int("combo", 2)
                     assert(anim:get_int("combo") == 2)
                     anim:set_trigger("attack")
                     -- Read-your-own-writes observes transition inside the same tick.
                     assert(anim.current_state == "Attack")
+                    assert(anim:state_weight("Idle") == 0.0)
+                    assert(anim:state_weight("Attack") == 1.0)
                 elseif step == 2 then
                     -- Trigger must have been consumed automatically on transition.
                     assert(anim.state == "Attack")
@@ -998,10 +1122,14 @@ fn lua_animator_handle_parameters_triggers_play_and_atomic_rollback() {
                     anim:play("Run", 0.25)
                     assert(anim.is_transitioning == true)
                     assert(anim.state == "Run")
+                    assert(anim:state_weight("Run") == 0.0)
+                    assert(anim:state_weight("Attack") == 1.0)
                     anim.speed = 2.0
                     assert(anim.speed == 2.0)
                 elseif step == 3 then
                     -- Verify error after mutation rolls back all animator state atomically.
+                    assert(anim:state_weight("Run") == 0.5)
+                    assert(anim:state_weight("Attack") == 0.5)
                     anim:play("Dash", 0.0)
                     error("abort tick")
                 end
@@ -1031,7 +1159,8 @@ fn lua_animator_handle_parameters_triggers_play_and_atomic_rollback() {
     let x_before_fail = runtime.component_transforms().unwrap()[1].translation[0];
 
     // Tick 3: script errors after anim:play("Dash", 0.0); state and transforms must roll back atomically!
-    assert!(engine.step(&mut runtime).is_err());
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(error.message.contains("abort tick"), "{error:?}");
     assert_eq!(runtime.animator_snapshots()[0], snap2);
     assert_eq!(
         runtime.component_transforms().unwrap()[1].translation[0],

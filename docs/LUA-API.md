@@ -471,8 +471,9 @@ State and parameter methods require an active Animator with an authored state ma
 | --- | --- |
 | `Animator.state` | Current state name, or `nil` without an active state machine. |
 | `Animator.current_state` | Alias for the current state name. |
-| `Animator.normalized_time` | State time as a fraction of its clip duration. Returns `0` for an active single clip. |
+| `Animator.normalized_time` | Unwrapped playback phase in state cycles. A blend tree shares this phase across its clips. Returns `0` for an active single clip without a state machine. |
 | `Animator.is_transitioning` | Whether a crossfade is active. |
+| `Animator:state_weight(name)` | Current contribution of a named state. A crossfade gives the outgoing and incoming states complementary weights between `0` and `1`. An inactive state or Animator returns `0`. An unknown name on an active state machine raises an error. |
 | `Animator.speed` | Active playback speed. Assign a finite positive `f32` value to change it. |
 | `Animator.enabled` | Authored component enabled flag. |
 | `Animator:get_bool(name)` | Reads a Bool parameter. |

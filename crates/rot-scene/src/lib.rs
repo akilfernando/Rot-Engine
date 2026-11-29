@@ -46,12 +46,12 @@ mod lighting_authoring;
 mod material_asset;
 pub mod particles;
 pub use animation::{
-    apply_blended_poses, AnimationBinding, AnimatorBlendChild, AnimatorBlendTree,
-    AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorState, AnimatorStateMachine,
-    AnimatorTransition, BlendedPoseScratch, Clip, ClipInterpolation, ClipProperty, ClipTrack,
-    PoseSample, MAX_ANIMATIONS, MAX_ANIMATION_TARGETS, MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS,
-    MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS,
-    MAX_TRANSITION_DURATION_SECS,
+    apply_blended_motion_poses, apply_blended_poses, AnimationBinding, AnimatorBlendChild,
+    AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorState,
+    AnimatorStateMachine, AnimatorTransition, BlendedPoseScratch, Clip, ClipInterpolation,
+    ClipProperty, ClipTrack, MotionPoseSample, PoseSample, MAX_ANIMATIONS, MAX_ANIMATION_TARGETS,
+    MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
+    MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS, MAX_TRANSITION_DURATION_SECS,
 };
 pub use material_asset::MaterialSource;
 mod player_view;

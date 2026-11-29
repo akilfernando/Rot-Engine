@@ -4026,6 +4026,32 @@ impl UserData for AnimatorHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("state_weight", |lua, handle, name: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let Some(anim_idx) = handle.slot_index_in(&snapshot).and_then(|_| {
+                snapshot
+                    .animations
+                    .iter()
+                    .position(|a| a.component_id == handle.id)
+            }) else {
+                return Ok(0.0);
+            };
+            let resolved = &snapshot.animations[anim_idx];
+            let ResolvedAnimatorMode::StateMachine(sm) = &resolved.mode else {
+                return Ok(0.0);
+            };
+            let name = name.to_str()?;
+            let &state_index = sm.state_indices.get(name.as_ref()).ok_or_else(|| {
+                mlua::Error::runtime(format!(
+                    "Animator {:?} has no state {:?}",
+                    resolved.component_id,
+                    name.as_ref()
+                ))
+            })?;
+            Ok(handle
+                .effective_state(&snapshot, anim_idx)
+                .weight(state_index))
+        });
         methods.add_method("get_bool", |lua, handle, name: LuaString| {
             let snapshot = current_callback(lua)?;
             let anim_idx = handle.active_index_in(&snapshot)?;
