@@ -260,10 +260,10 @@ impl Console {
             if crate::ui_kit::button(ui, Text::Clear.plain()).clicked() {
                 self.clear();
             }
-            ui.toggle_value(&mut self.collapse, "Collapse")
+            ui.toggle_value(&mut self.collapse, Text::ConsoleCollapse.plain())
                 .on_hover_text(Text::ConsoleShowIdenticalMessagesOnce.plain());
-            ui.checkbox(&mut self.clear_on_play, "Clear on Play")
-                .on_hover_text("Clear messages when entering Play mode");
+            ui.checkbox(&mut self.clear_on_play, Text::ConsoleClearOnPlay.plain())
+                .on_hover_text(Text::ConsoleClearOnPlayHint.plain());
             ui.separator();
             for level in [Level::Info, Level::Warning, Level::Error] {
                 let mut shown = !self.hide[level.index()];
@@ -297,10 +297,10 @@ impl Console {
             ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .id(id)
-                    .hint_text("Search Console")
+                    .hint_text(Text::ConsoleSearch.plain())
                     .desired_width(120.0),
             )
-            .on_hover_text("Search Console (Ctrl+F)");
+            .on_hover_text(Text::ConsoleSearchHint.plain());
         });
         ui.separator();
         let query = self.query.to_lowercase();
@@ -354,6 +354,7 @@ impl Console {
         egui::ScrollArea::vertical()
             .id_salt("console_list")
             .max_height(list_height)
+            .min_scrolled_height(0.0)
             .stick_to_bottom(true)
             .auto_shrink([false, false])
             .show_rows(ui, ROW_HEIGHT, visible.len(), |ui, rows| {
@@ -407,9 +408,9 @@ impl Console {
                         }
                         crate::editor_theme::paint_focus_ring(ui, &response);
                         if let Some(location) = &entry.location {
-                            response.on_hover_text(format!(
-                                "{}:{} · Double-click to Open Source",
-                                location.path, location.line,
+                            response.on_hover_text(Text::ConsoleOpenSourceRow.plain().replace(
+                                "{location}",
+                                &format!("{}:{}", location.path, location.line),
                             ));
                         }
                     }
@@ -420,13 +421,14 @@ impl Console {
             egui::ScrollArea::vertical()
                 .id_salt("console_detail")
                 .max_height(detail_height)
+                .min_scrolled_height(0.0)
                 .show(ui, |ui| {
                     let mut text = entry.text.as_str();
                     if let Some(location) = &entry.location {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(format!("{}:{}", location.path, location.line));
-                            if crate::ui_kit::button(ui, "Open Source")
-                                .on_hover_text("Open Source in the External Editor")
+                            if crate::ui_kit::button(ui, Text::ConsoleOpenSource.plain())
+                                .on_hover_text(Text::ConsoleOpenSourceHint.plain())
                                 .clicked()
                             {
                                 request = Some(Request::OpenSource(location.clone()));
@@ -435,6 +437,7 @@ impl Console {
                     }
                     ui.add(
                         egui::TextEdit::multiline(&mut text)
+                            .desired_rows(1)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
                             .interactive(true),

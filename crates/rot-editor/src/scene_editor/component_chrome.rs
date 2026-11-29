@@ -386,7 +386,7 @@ impl ComponentWorkspace {
                     };
                     self.console.push_entry(crate::console::Entry {
                         level,
-                        source: "Script",
+                        source: Text::ComponentScript.plain(),
                         text: format!("[{}] {}", log.object_id, log.message),
                         location: log.location.as_ref().map(|(source, line)| {
                             self.console_location(
@@ -412,11 +412,29 @@ impl ComponentWorkspace {
                 self.runtime.project_error_source(),
             ))
         });
+        let mut message =
+            std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
+        if let Some((source, location)) =
+            diagnostic.and_then(|error| error.source_id.as_deref()).zip(
+                location
+                    .as_ref()
+                    .filter(|location| location.asset.is_some()),
+            )
+        {
+            let generated = format!("rot/{source}:{}:", location.line);
+            if message.contains(&generated) {
+                message = std::borrow::Cow::Owned(message.replacen(
+                    &generated,
+                    &format!("{}:{}:", location.path, location.line),
+                    1,
+                ));
+            }
+        }
         self.console.observe_at(
             "script_error",
-            "Script",
+            Text::ComponentScript.plain(),
             Level::Error,
-            diagnostic.map_or("", |error| error.message.as_str()),
+            &message,
             location,
         );
         let prefab_error = self

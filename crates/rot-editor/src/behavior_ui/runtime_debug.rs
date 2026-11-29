@@ -217,7 +217,7 @@ impl RuntimeUi {
                     if state == crate::behavior_worker::BreakpointState::ResetRequired
                         && self.in_play_mode()
                     {
-                        self.status = "Restart Play to arm new breakpoints.".into();
+                        self.status = Text::DebuggerRestartRequired.plain().into();
                     }
                 }
                 Err(_) => self.debug.settings_pending = false,

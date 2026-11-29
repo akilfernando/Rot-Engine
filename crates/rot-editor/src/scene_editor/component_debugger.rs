@@ -44,7 +44,7 @@ impl Debugger {
                 .iter()
                 .any(|point| point.source.is_empty() || point.line == 0)
         {
-            return Err("Invalid breakpoint settings.".into());
+            return Err(Text::DebuggerInvalidSettings.plain().into());
         }
         Ok(points)
     }
@@ -67,8 +67,8 @@ impl ComponentWorkspace {
                 Ok(points) => self.debugger.points = points,
                 Err(error) => self.console.push(
                     crate::console::Level::Warning,
-                    "Script Debugger",
-                    format!("Couldn't load breakpoints. {error}"),
+                    Text::ScriptDebugger.plain(),
+                    Text::DebuggerLoadError.plain().replace("{error}", &error),
                 ),
             }
         }
@@ -143,8 +143,11 @@ impl ComponentWorkspace {
     pub(super) fn debugger_location(&self, stop: &StopSnapshot) -> String {
         let source = self.debugger_script_label(&stop.source_id);
         match stop.line {
-            Some(line) => format!("Stopped at {source}:{line}"),
-            None => format!("Stopped in {source}"),
+            Some(line) => Text::DebuggerStoppedAt
+                .plain()
+                .replace("{source}", source)
+                .replace("{line}", &line.to_string()),
+            None => Text::DebuggerStoppedIn.plain().replace("{source}", source),
         }
     }
 
@@ -193,7 +196,7 @@ impl ComponentWorkspace {
         let _ = location;
         self.console.push(
             crate::console::Level::Warning,
-            "Script",
+            Text::ComponentScript.plain(),
             Text::LuaErrorSourceUnavailable.plain(),
         );
     }
@@ -207,9 +210,9 @@ impl ComponentWorkspace {
 
         ui.horizontal_wrapped(|ui| {
             for (label, action) in [
-                ("Continue", Action::DebugContinue),
-                ("Step", Action::DebugStep),
-                ("Stop", Action::DebugStop),
+                (Text::Continue.plain(), Action::DebugContinue),
+                (Text::LabelStep.plain(), Action::DebugStep),
+                (Text::StopPlay.plain(), Action::DebugStop),
             ] {
                 let shortcut = self.workspace.shortcut_hint(action);
                 let response = ui
@@ -251,7 +254,7 @@ impl ComponentWorkspace {
     }
 
     fn call_stack(&mut self, ui: &mut egui::Ui, stop: &StopSnapshot) {
-        ui.strong("Call Stack");
+        ui.strong(Text::DebuggerCallStack.plain());
         for (index, frame) in stop.frames.iter().enumerate() {
             let source = frame.source.as_deref().map(|source| {
                 self.debugger_script_label(
@@ -261,7 +264,7 @@ impl ComponentWorkspace {
                         .unwrap_or(source),
                 )
             });
-            let name = frame.name.as_deref().unwrap_or("<chunk>");
+            let name = frame.name.as_deref().unwrap_or(Text::DebuggerChunk.plain());
             let label = match (source, frame.line) {
                 (Some(source), Some(line)) => format!("{name}   {source}:{line}"),
                 _ => name.to_owned(),
@@ -277,7 +280,7 @@ impl ComponentWorkspace {
     }
 
     fn locals(&self, ui: &mut egui::Ui, stop: &StopSnapshot) {
-        ui.strong("Locals");
+        ui.strong(Text::DebuggerLocals.plain());
         if let Some(frame) = stop.frames.get(self.debugger.frame) {
             ui.push_id(self.debugger.frame, |ui| {
                 for local in frame
@@ -293,18 +296,18 @@ impl ComponentWorkspace {
             });
         }
         if stop.truncated {
-            ui.weak("Some Values Were Omitted");
+            ui.weak(Text::RuntimeDebugSomeValuesAreToo.plain());
         }
     }
 
     fn breakpoint_list(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        ui.strong("Breakpoints");
+        ui.strong(Text::DebuggerBreakpoints.plain());
         let mut changed = false;
         let mut remove = None;
         let mut add = false;
         ui.add_enabled_ui(!blocked, |ui| {
             let label = if self.debugger.script.is_empty() {
-                "Choose Script".to_owned()
+                Text::DebuggerChooseScript.plain().to_owned()
             } else {
                 self.debugger_script_label(&self.debugger.script).to_owned()
             };
@@ -340,7 +343,7 @@ impl ComponentWorkspace {
                         }
                     })
                     .response
-                    .on_hover_text("Choose Script");
+                    .on_hover_text(Text::DebuggerChooseScript.plain());
                 editor_theme::paint_focus_ring(ui, &picker);
                 let line_id = ui.make_persistent_id("debugger_line");
                 if ui.memory(|memory| memory.has_focus(line_id))
@@ -356,12 +359,12 @@ impl ComponentWorkspace {
                     .add(
                         egui::TextEdit::singleline(&mut self.debugger.line)
                             .id(line_id)
-                            .hint_text("Line")
+                            .hint_text(Text::Line.plain())
                             .desired_width(56.0),
                     )
-                    .on_hover_text("Breakpoint Line");
-                add = crate::ui_kit::button(ui, "Add Breakpoint")
-                    .on_hover_text("Add Breakpoint")
+                    .on_hover_text(Text::DebuggerBreakpointLine.plain());
+                add = crate::ui_kit::button(ui, Text::AddBreakpoint.plain())
+                    .on_hover_text(Text::AddBreakpoint.plain())
                     .clicked()
                     || edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             });
@@ -376,11 +379,15 @@ impl ComponentWorkspace {
                     ui.horizontal(|ui| {
                         let response = ui
                             .checkbox(&mut self.debugger.points[index].enabled, &label)
-                            .on_hover_text("Enable Breakpoint");
+                            .on_hover_text(Text::DebuggerEnableBreakpoint.plain());
                         editor_theme::paint_focus_ring(ui, &response);
                         changed |= response.changed();
-                        if crate::ui_kit::button(ui, "Remove")
-                            .on_hover_text(format!("Remove {label}"))
+                        if crate::ui_kit::button(ui, Text::Remove.plain())
+                            .on_hover_text(
+                                Text::DebuggerRemoveBreakpoint
+                                    .plain()
+                                    .replace("{location}", &label),
+                            )
                             .clicked()
                         {
                             remove = Some(index);
@@ -400,10 +407,9 @@ impl ComponentWorkspace {
                         .iter()
                         .any(|point| point.source == source && point.line == line)
                     {
-                        self.debugger.error = Some("This breakpoint already exists.".into());
+                        self.debugger.error = Some(Text::DebuggerDuplicatePoint.plain().into());
                     } else if self.debugger.points.len() == MAX_BREAKPOINTS {
-                        self.debugger.error =
-                            Some("The project has reached its breakpoint limit.".into());
+                        self.debugger.error = Some(Text::DebuggerPointLimit.plain().into());
                     } else {
                         self.debugger.points.push(SavedPoint {
                             source,
@@ -414,10 +420,7 @@ impl ComponentWorkspace {
                         changed = true;
                     }
                 }
-                _ => {
-                    self.debugger.error =
-                        Some("Choose a script and enter a positive line number.".into())
-                }
+                _ => self.debugger.error = Some(Text::DebuggerPointRequired.plain().into()),
             }
         }
         if let Some(index) = remove {
@@ -443,10 +446,12 @@ fn value_text(node: Option<&ValueNode>) -> String {
         Some(ValueNode::Integer(value)) => value.to_string(),
         Some(ValueNode::Number(value)) => value.to_string(),
         Some(ValueNode::Text(value)) => format!("{value:?}"),
-        Some(ValueNode::Table(entries)) => format!("{{{} entries}}", entries.len()),
-        Some(ValueNode::Cycle) => "<cycle>".into(),
+        Some(ValueNode::Table(entries)) => Text::DebuggerTableEntries
+            .plain()
+            .replace("{count}", &entries.len().to_string()),
+        Some(ValueNode::Cycle) => Text::DebuggerCycle.plain().into(),
         Some(ValueNode::Opaque(kind)) => format!("<{kind}>"),
-        Some(ValueNode::Truncated) | None => "<omitted>".into(),
+        Some(ValueNode::Truncated) | None => Text::DebuggerOmitted.plain().into(),
     }
 }
 

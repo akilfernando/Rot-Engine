@@ -6165,6 +6165,7 @@ mod tests {
                     && entry.text.contains("movement failed")
             })
             .unwrap();
+        assert!(error.text.contains(&format!("{script}:7:")));
         let location = error.location.clone().unwrap();
         assert_eq!((location.path.as_str(), location.line), (script, 7));
         editor.open_console_source(location);
