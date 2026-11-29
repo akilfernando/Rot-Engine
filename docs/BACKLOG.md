@@ -85,7 +85,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-03](briefs/U-03.md) | Standard menus, icon toolbar, readable Hierarchy, status bar | M | open |
+| [U-03](briefs/U-03.md) | Standard menus, icon toolbar, readable Hierarchy, status bar | M | in progress — Codex Sol, 2026-11-29 |
 | [U-04](briefs/U-04.md) | Inspector edits apply immediately; no Apply button | M | open |
 | [U-05](briefs/U-05.md) | Game view with aspect and Maximize on Play | M | open |
 | [U-06](briefs/U-06.md) | Console opens source; Script Debugger panel | M | open |
