@@ -31,6 +31,9 @@ use rot_scene::{Primitive, SceneError, Transform};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
+#[path = "component_audio.rs"]
+pub(super) mod component_audio;
+
 #[path = "component_camera.rs"]
 pub(super) mod component_camera;
 #[path = "component_game.rs"]
@@ -84,7 +87,7 @@ mod component_asset_uses;
 pub(super) mod component_sensor;
 
 #[path = "component_sound_audition.rs"]
-mod component_sound_audition;
+pub(super) mod component_sound_audition;
 
 #[path = "component_property.rs"]
 pub(super) mod component_property;
@@ -407,6 +410,7 @@ pub(super) struct ComponentWorkspace {
     viewport_aspect: Option<f32>,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
+    audio_guides: Vec<component_audio::Guide>,
     local_transform_copy: Option<Transform>,
     animation_preview: Option<component_animation_preview::AnimationPreview>,
     transform_tool: TransformTool,
@@ -589,9 +593,11 @@ impl ComponentWorkspace {
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
+        let audio_guides = component_audio::guides(session.scene(), &rows, &parents);
         let mut editor = Self {
             preview,
             preview_world,
+            audio_guides,
             local_transform_copy: None,
             animation_preview: None,
             transform_tool: TransformTool::default(),
@@ -1398,6 +1404,7 @@ impl ComponentWorkspace {
         }
         let scene = self.session.scene();
         self.view_flags.clear();
+        self.audio_guides = component_audio::guides(scene, &self.rows, &self.parents);
         let mut hidden = BTreeSet::new();
         let mut locked = BTreeSet::new();
         if !self.scene_view.hidden.is_empty() || !self.scene_view.locked.is_empty() {
@@ -2882,6 +2889,9 @@ impl ComponentWorkspace {
     fn viewport(&mut self, ui: &mut egui::Ui, blocked: bool) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
+        if let Some(frame) = &frame {
+            self.runtime.present_audio(frame);
+        }
         let scene = if let Some(frame) = &frame {
             frame.scene.as_ref()
         } else {
@@ -3002,6 +3012,9 @@ impl ComponentWorkspace {
             || self.palette.is_some()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
+        let audio_pick = editing
+            .then(|| self.draw_audio_guides(ui, &interaction))
+            .flatten();
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
         let moving = (frame.is_none() && self.draw_collider_tool(ui, &interaction, edit_blocked))
             || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
@@ -3031,7 +3044,10 @@ impl ComponentWorkspace {
             } else if let Some(ids) = interaction.box_selection {
                 self.select_from_panel(&ctx, DeferredSelection::Objects(ids));
             } else if interaction.response.clicked() {
-                self.select_from_panel(&ctx, DeferredSelection::Object(interaction.picked));
+                self.select_from_panel(
+                    &ctx,
+                    DeferredSelection::Object(audio_pick.or(interaction.picked)),
+                );
             }
         }
         self.runtime.paint_play_border(ui, rect);

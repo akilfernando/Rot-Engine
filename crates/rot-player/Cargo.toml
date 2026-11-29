@@ -18,7 +18,7 @@ default = []
 inspection = ["rot-app/inspection"]
 
 [dependencies]
-rot-app = { path = "../rot-app", features = ["audio-output"] }
+rot-app = { path = "../rot-app" }
 rot-scene = { path = "../rot-scene" }
 rot-behavior = { path = "../rot-behavior" }
 rot-assets = { path = "../rot-assets" }

@@ -9,7 +9,7 @@ pub(super) fn supported(name: &str) -> bool {
 pub(super) fn list() -> [Value; 2] {
     let id = json!({"type":"string","minLength":1,"maxLength":128});
     let offset = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$"});
-    let component = json!({
+    let mut component = json!({
         "type":"object",
         "required":["id","enabled","type"],
         "properties":{
@@ -33,6 +33,19 @@ pub(super) fn list() -> [Value; 2] {
             "kind":{"type":["object","string"]}
         }
     });
+    let audio = json!({
+    "clip":{"type":["string","null"]},"volume":{"type":"number"},"pitch":{"type":"number"},
+            "looping":{"type":"boolean"},"play_on_start":{"type":"boolean"},
+            "spatial_blend":{"type":"number"},"min_distance":{"type":"number"},"max_distance":{"type":"number"},
+            "rolloff":{"enum":["logarithmic","linear"]}
+    });
+    component["properties"]
+        .as_object_mut()
+        .unwrap()
+        .extend(match audio {
+            Value::Object(fields) => fields,
+            _ => unreachable!(),
+        });
     let edit = json!({"oneOf":[
         object_schema(json!({"operation":{"enum":["add","replace"]},"object_id":id,"component":component}),vec!["operation","object_id","component"]),
         object_schema(json!({"operation":{"const":"remove"},"object_id":id,"component_id":id}),vec!["operation","object_id","component_id"]),

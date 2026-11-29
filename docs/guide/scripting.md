@@ -50,6 +50,23 @@ from the script, expand **Unused** to review or remove its saved value.
 Add tags in the Inspector header under **Tags**. Find tagged objects from
 Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
+## Play audio from an object
+
+Import a PCM16 WAV into **Assets**. Choose **Add Component → Audio Source**
+on the emitting object and select the WAV in **Audio Clip**. Use **Preview**
+to hear the clip with its current volume and pitch. **Play On Start** starts
+the sound when the source becomes active. Enable **Loop** for ambience.
+
+Set **Spatial Blend** to 1 for 3D sound. The **Min Distance** sphere marks
+where falloff begins and **Max Distance** marks where fully 3D sound becomes
+silent. Intermediate blend values mix 2D and 3D sound. Add **Audio Listener**
+to a moving character or leave it off to listen from the active Game camera.
+
+In a script on the source object, use
+`host.self:component("AudioSource"):play()` to start the assigned sound.
+Use `play_one_shot()` for clips that may overlap, such as footsteps.
+See the [Lua Audio Source API](../LUA-API.md#audio-source).
+
 ## Build a game HUD
 
 Choose **Object → UI → Canvas**, then add **Text** or **Image** under it.

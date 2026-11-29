@@ -1584,6 +1584,9 @@ name = "glam"
 version = "0.30.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19fc433e8437a212d1b6f1e68c7824af3aed907da60afa994e7f542d18d12aa9"
+dependencies = [
+ "mint",
+]
 
 [[package]]
 name = "glam"
@@ -3374,6 +3377,7 @@ dependencies = [
  "eframe",
  "egui-winit",
  "gilrs",
+ "glam 0.30.10",
  "kira",
  "log",
  "png",
@@ -3381,6 +3385,7 @@ dependencies = [
  "rot-assets",
  "rot-render",
  "rot-scene",
+ "rot-support",
  "serde",
  "serde_json",
  "tempfile",
@@ -3523,6 +3528,7 @@ dependencies = [
 name = "rot-support"
 version = "0.1.0"
 dependencies = [
+ "cpal",
  "rustix 0.38.44",
  "serde",
  "serde_json",

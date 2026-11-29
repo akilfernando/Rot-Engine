@@ -282,12 +282,19 @@ impl SpawnedScripts {
                 .into_iter()
                 .filter(|slot| indices.contains_key(&slot.owner_id))
                 .collect();
+            let explicit_listener = scene.objects.iter().enumerate().any(|(index, object)| {
+                hierarchy.effectively_enabled[index]
+                    && object.components.iter().any(|component| {
+                        component.enabled && matches!(component.kind, Component::AudioListener)
+                    })
+            });
+            let transform_camera = scene.effective_camera(hierarchy).is_some_and(|(_, view)| {
+                matches!(view, rot_scene::component_scene::CameraView::Transform(_))
+            });
             let emitters = audio::emitters_component(
                 &filtered,
                 &authoring,
-                scene.effective_camera(hierarchy).is_some_and(|(_, view)| {
-                    matches!(view, rot_scene::component_scene::CameraView::Transform(_))
-                }),
+                explicit_listener || transform_camera,
             )?;
             (!emitters.is_empty()).then(|| Arc::new(emitters))
         } else {

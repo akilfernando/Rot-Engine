@@ -2,6 +2,8 @@ local gravity = 18
 local fall_speed_limit = 25
 
 local controller, rig, animator, spawn_pose, camera
+local footsteps, jump_audio
+local stride_distance, right_step = 0, false
 local vertical_speed = 0
 local respawn_pending = false
 
@@ -21,6 +23,8 @@ return {
         rig = assert(host.find("Runner Rig"))
         camera = assert(host.find("follow-camera"))
         animator = assert(rig:component("Animator"))
+        footsteps = assert(host.self:component("AudioSource", "player-footsteps"))
+        jump_audio = assert(host.self:component("AudioSource", "player-jump"))
         spawn_pose = host.self.transform
         host.on("binding_changed", function(change, h)
             if change.action == "jump" then
@@ -36,6 +40,7 @@ return {
         if respawn_pending then
             respawn_pending = false
             vertical_speed = 0
+            stride_distance = 0
             host.self:set_transform(spawn_pose)
             local pose = rig.transform
             pose.rotation[2] = math.pi
@@ -65,6 +70,7 @@ return {
 
         if controller.grounded and host.button("jump").pressed then
             vertical_speed = math.sqrt(2 * gravity * properties.jump_height)
+            jump_audio:play_one_shot(1)
         else
             vertical_speed = math.max(vertical_speed - gravity * dt, -fall_speed_limit)
         end
@@ -81,7 +87,17 @@ return {
         end
 
         local dx, dz = move.translation[1], move.translation[3]
-        animator:set_float("speed", math.sqrt(dx * dx + dz * dz) / dt)
+        local distance = math.sqrt(dx * dx + dz * dz)
+        if move.grounded and distance > 0.01 then
+            stride_distance = stride_distance + distance
+            if stride_distance >= 1.5 then
+                stride_distance = stride_distance - 1.5
+                right_step = not right_step
+                footsteps:set_pitch(right_step and 1.05 or 0.92)
+                footsteps:play_one_shot(1)
+            end
+        end
+        animator:set_float("speed", distance / dt)
         animator:set_bool("grounded", move.grounded)
     end,
 }

@@ -100,6 +100,9 @@ impl ComponentWorkspace {
         let pane = ui.available_rect_before_wrap();
         let playing = self.runtime.is_playing();
         let frame = self.runtime.displayed_frame().cloned();
+        if let Some(frame) = &frame {
+            self.runtime.present_audio(frame);
+        }
         // A tab change cannot publish a Scene camera capture. Returning to
         // Scene publishes the editor camera again after its next draw.
         self.camera_authoring.begin_frame(false);

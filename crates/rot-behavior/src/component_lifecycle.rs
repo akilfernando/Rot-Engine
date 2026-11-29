@@ -193,6 +193,7 @@ impl Engine {
                 fixed_frame: runtime.tick,
                 queries: &queries,
                 audio: None,
+                audio_sources: Arc::clone(&runtime.source_audio.states),
                 events: Some(Rc::clone(&modules.events)),
                 coroutines: Some(Rc::clone(&modules.coroutines)),
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),

@@ -2026,3 +2026,106 @@ fn lua_camera_switch_blends_moving_endpoints_and_commits_only_on_success() {
     assert_eq!(second_blend.from, first_blend.sample(second_blend.started));
     assert!(second_blend.source_id.is_none());
 }
+
+#[test]
+fn audio_source_transport_and_positioned_cues_publish_only_on_commit() {
+    use rot_scene::component_audio::{AudioSource, SourceAction};
+    use rot_scene::SoundRef;
+    let mut scene = empty_component_scene("audio-play");
+    scene.objects.extend([
+        simple_object("sound", None),
+        simple_object("listener", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "loop".into(),
+        enabled: true,
+        kind: Component::AudioSource(AudioSource {
+            clip: Some("loop-clip".into()),
+            play_on_start: false,
+            spatial_blend: 1.0,
+            ..AudioSource::default()
+        }),
+    });
+    scene.objects[1].components.push(ComponentInstance {
+        id: "ears".into(),
+        enabled: true,
+        kind: Component::AudioListener,
+    });
+    let code = r#"
+        local source
+        return {
+            on_start = function(_, _, h)
+                source = assert(h.self:component("AudioSource", "loop"))
+            end,
+            on_update = function(_, _, _, h)
+                if h.frame() == 1 then
+                    assert(not source.is_playing)
+                    source:set_volume(0.25)
+                    source:set_pitch(2)
+                    source:set_looping(true)
+                    source:play()
+                    assert(source.volume == 1 and not source.is_playing)
+                elseif h.frame() == 2 then
+                    assert(source.is_playing and source.looping and source.volume == 0.25 and source.pitch == 2)
+                    source:stop()
+                    h.play_sound_at("bell", {2, 0, -4}, 0.5)
+                else
+                    assert(not source.is_playing and source.volume == 0.25)
+                    source:play()
+                    h.play_sound_at("bell", {-2, 0, -4}, 1)
+                    error("discard audio")
+                end
+            end,
+        }
+    "#;
+    attach_file_script(
+        &mut scene,
+        "sound",
+        "script",
+        "audio",
+        "Assets/audio.lua",
+        code,
+        [(
+            "bell".into(),
+            PropertyValue::SoundRef(SoundRef {
+                asset_id: Some("bell".into()),
+                gain: 0.8,
+                playback: Default::default(),
+            }),
+        )]
+        .into(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_sound_durations([("loop-clip".into(), 0.25)].into());
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert!(runtime.audio_batch().is_none());
+    let mut recorded = Vec::new();
+    for _ in 0..2 {
+        engine.step(&mut runtime).unwrap();
+        recorded.push(runtime.audio_batch().unwrap().clone());
+    }
+    assert_eq!(
+        recorded[0]
+            .commands
+            .iter()
+            .map(|command| command.action)
+            .collect::<Vec<_>>(),
+        [
+            SourceAction::SetVolume(0.25),
+            SourceAction::SetPitch(2.0),
+            SourceAction::SetLooping(true),
+            SourceAction::Play
+        ]
+    );
+    assert_eq!(recorded[1].commands[0].action, SourceAction::Stop);
+    assert_eq!(recorded[1].cues[0].position, Some([2.0, 0.0, -4.0]));
+    assert_eq!(recorded[1].cues[0].gain, 0.4);
+    assert!(engine
+        .step(&mut runtime)
+        .unwrap_err()
+        .message
+        .contains("discard audio"));
+    assert_eq!(runtime.audio_batch(), recorded.last());
+    assert_eq!(runtime.tick(), 2);
+    assert!(!runtime.audio_source_snapshots()["loop"].playing);
+}

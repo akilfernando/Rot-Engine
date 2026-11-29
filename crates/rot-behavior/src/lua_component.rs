@@ -889,6 +889,31 @@ fn build_host_table(
                 audio.play_sound(snapshot.active_binding_id(), name)
             })?,
         )?;
+        host.raw_set(
+            "play_sound_at",
+            lua.create_function(
+                |lua, (name, position, volume): (Value, Table, Option<f64>)| {
+                    let snapshot = current_callback(lua)?;
+                    let audio = snapshot.audio.as_ref().ok_or_else(|| {
+                        mlua::Error::runtime(
+                            "sound cue queue is unavailable in the current Play session",
+                        )
+                    })?;
+                    let position = read_vec3_fast(&position)?;
+                    if position.iter().any(|axis| !axis.is_finite()) {
+                        return Err(mlua::Error::runtime(
+                            "play_sound_at requires a finite position",
+                        ));
+                    }
+                    audio.play_sound_at(
+                        snapshot.active_binding_id(),
+                        name,
+                        position,
+                        volume.unwrap_or(1.0),
+                    )
+                },
+            )?,
+        )?;
     }
 
     let get_self = lua.create_function(|lua, ()| {
@@ -2203,6 +2228,7 @@ pub(super) struct CallbackWrites {
     pub(super) character_moves: Vec<CharacterMoveWrite>,
     pub(super) cc_staged_transforms: HashMap<usize, Transform>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
+    pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2239,6 +2265,7 @@ pub(super) struct CallbackSnapshot {
     physics_queries: Cell<u32>,
     queries: Rc<QueryInvocation>,
     audio: Option<CueContext>,
+    audio_sources: Arc<crate::source_audio::SourceStates>,
     events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -2415,6 +2442,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) fixed_frame: u64,
     pub(super) queries: &'a Rc<QueryInvocation>,
     pub(super) audio: Option<CueContext>,
+    pub(super) audio_sources: Arc<crate::source_audio::SourceStates>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -2441,6 +2469,7 @@ impl CurrentCallback {
             physics_queries: Cell::new(0),
             queries: Rc::clone(ctx.queries),
             audio: ctx.audio,
+            audio_sources: ctx.audio_sources,
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
@@ -2566,7 +2595,8 @@ impl CurrentCallback {
             || !writes.cameras.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
-            || !writes.animator_writes.is_empty();
+            || !writes.animator_writes.is_empty()
+            || !writes.audio.is_empty();
         has_other.then_some(writes)
     }
 
@@ -2912,6 +2942,27 @@ impl UserData for ObjectHandle {
                         })
                     })
                     .transpose(),
+                    b"AudioSource" => {
+                        let object = &snapshot.lookup.scene.objects[owner];
+                        let requested = id.as_ref().map(LuaString::to_str).transpose()?;
+                        object
+                            .components
+                            .iter()
+                            .find(|component| {
+                                requested
+                                    .as_ref()
+                                    .is_none_or(|id| id.as_ref() == component.id)
+                                    && matches!(component.kind, Component::AudioSource(_))
+                            })
+                            .map(|component| {
+                                lua.create_userdata(source_audio::AudioSourceHandle {
+                                    session: Rc::downgrade(&snapshot.lookup.session),
+                                    id: component.id.clone(),
+                                    owner: object.id.clone(),
+                                })
+                            })
+                            .transpose()
+                    }
                     b"UiText" | b"UiImage" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
@@ -2921,6 +2972,9 @@ impl UserData for ObjectHandle {
         );
     }
 }
+
+#[path = "lua_source_audio.rs"]
+mod source_audio;
 
 #[path = "lua_game_ui.rs"]
 mod game_ui;

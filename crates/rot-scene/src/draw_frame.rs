@@ -56,6 +56,7 @@ pub struct SceneDrawFrame {
     active_camera: ActiveSelection,
     camera_blend: Option<Arc<CameraBlend>>,
     ui: Option<crate::game_ui::UiFrame>,
+    audio: Option<Arc<crate::component_audio::AudioFrame>>,
 }
 
 impl SceneDrawFrame {
@@ -72,6 +73,7 @@ impl SceneDrawFrame {
             active_camera: None,
             camera_blend: None,
             ui: None,
+            audio: None,
         }
     }
 
@@ -89,7 +91,31 @@ impl SceneDrawFrame {
             active_camera: None,
             camera_blend: None,
             ui: None,
+            audio: None,
         }
+    }
+
+    pub fn audio(&self) -> Option<&Arc<crate::component_audio::AudioFrame>> {
+        self.audio.as_ref()
+    }
+
+    fn with_audio(mut self, audio: Option<Arc<crate::component_audio::AudioFrame>>) -> Self {
+        self.audio = audio;
+        self
+    }
+
+    pub fn audio_listener(
+        &self,
+        now: std::time::Instant,
+    ) -> Option<crate::component_audio::AudioPose> {
+        self.audio
+            .as_ref()
+            .and_then(|audio| audio.listener)
+            .or_else(|| {
+                self.blended_camera(now)
+                    .or_else(|| self.camera_pose())
+                    .map(Into::into)
+            })
     }
 
     pub fn ui(&self) -> Option<&crate::game_ui::UiFrame> {
@@ -502,6 +528,7 @@ pub struct ComponentDrawPlan {
     active_camera: ActiveSelection,
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
+    audio: Option<crate::component_audio::AudioPlan>,
 }
 
 impl ComponentDrawPlan {
@@ -652,6 +679,8 @@ impl ComponentDrawPlan {
                     | Component::CharacterController { .. }
                     | Component::Animator { .. }
                     | Component::Skin { .. }
+                    | Component::AudioSource(_)
+                    | Component::AudioListener
                     | Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)
@@ -687,6 +716,7 @@ impl ComponentDrawPlan {
             active_camera,
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
+            audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
         })
     }
 
@@ -957,6 +987,11 @@ impl ComponentDrawPlan {
             transform_camera,
         )
         .with_active_camera(self.active_camera.clone())
+        .with_audio(
+            self.audio
+                .as_ref()
+                .map(|plan| plan.frame(world, rotations, Some(effective))),
+        )
         .with_ui(self.ui.as_ref())
         .with_ui_overrides(&overrides.ui))
     }
@@ -1029,6 +1064,11 @@ impl ComponentDrawPlan {
             transform_camera,
         )
         .with_active_camera(self.active_camera.clone())
+        .with_audio(
+            self.audio
+                .as_ref()
+                .map(|plan| plan.frame(world, rotations, None)),
+        )
         .with_ui(self.ui.as_ref()))
     }
 }

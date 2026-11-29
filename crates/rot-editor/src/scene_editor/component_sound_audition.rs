@@ -6,9 +6,10 @@ use rot_assets::{AssetStore, AudioClip};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Preview {
+pub(in crate::scene_editor) enum Preview {
     Asset,
     Cue(f64),
+    Source { gain: f64, pitch: f32 },
 }
 
 struct Target {
@@ -16,10 +17,11 @@ struct Target {
     id: String,
     clip: Arc<AudioClip>,
     cue_source: Option<String>,
+    source_component: Option<String>,
 }
 
 #[derive(Default)]
-pub(super) struct SoundAudition {
+pub(in crate::scene_editor) struct SoundAudition {
     output: rot_app::audio::Audition,
     target: Option<Target>,
     error: Option<String>,
@@ -57,44 +59,38 @@ impl SoundAudition {
         }
     }
 
-    pub(super) fn controls(
+    pub(in crate::scene_editor) fn controls(
         &mut self,
         ui: &mut egui::Ui,
         preview: Preview,
         selected: Option<&str>,
         store: Option<&AssetStore>,
         blocked: bool,
+        source_component: Option<&str>,
     ) {
         let (label, gain) = match preview {
             Preview::Asset => (Text::SoundPreview, 1.0),
             Preview::Cue(gain) => (Text::SoundPreviewAtGain, gain),
+            Preview::Source { gain, .. } => (Text::AudioPreview, gain),
         };
         let ready = store.zip(selected).and_then(|(store, id)| {
             let info = super::component_sound::ready_sound(store, id)?;
             Some((store, id, info))
         });
-        if self
-            .target
-            .as_ref()
-            .is_some_and(|target| target.preview == preview)
-            && self.output.active()
+        if self.target.as_ref().is_some_and(|target| {
+            target.preview == preview && target.source_component.as_deref() == source_component
+        }) && self.output.active()
         {
             if ui.button(Text::SoundStopPreview.plain()).clicked() {
                 self.stop();
             }
         } else {
-            let platform = cfg!(target_os = "linux");
-            let button = ui.add_enabled(
-                platform && !blocked && ready.is_some() && (0.0..=1.0).contains(&gain),
-                egui::Button::new(label.plain()),
-            );
-            let button = if !platform {
-                button.on_disabled_hover_text(Text::SoundPreviewLinux.plain())
-            } else if preview == Preview::Asset {
-                button.on_disabled_hover_text(Text::SoundPreviewStopPlay.plain())
-            } else {
-                button
-            };
+            let button = ui
+                .add_enabled(
+                    !blocked && ready.is_some() && (0.0..=1.0).contains(&gain),
+                    egui::Button::new(label.plain()),
+                )
+                .on_disabled_hover_text(Text::SoundPreviewStopPlay.plain());
             if let Some((store, id, info)) = ready.filter(|_| button.clicked()) {
                 let clip = store.sound_snapshot(id).expect("ready sound");
                 let context = ui.ctx().clone();
@@ -102,21 +98,23 @@ impl SoundAudition {
                 let result = match preview {
                     Preview::Asset => self.output.play(clip.clone(), wake),
                     Preview::Cue(gain) => self.output.play_at_gain(clip.clone(), gain, wake),
+                    Preview::Source { gain, pitch } => {
+                        self.output.play_source(clip.clone(), gain, pitch, wake)
+                    }
                 };
                 self.target = Some(Target {
                     preview,
                     id: id.into(),
                     clip,
                     cue_source: matches!(preview, Preview::Cue(_)).then(|| info.source.clone()),
+                    source_component: source_component.map(str::to_owned),
                 });
                 self.error = result.err();
             }
         }
-        if self
-            .target
-            .as_ref()
-            .is_some_and(|target| target.preview == preview)
-        {
+        if self.target.as_ref().is_some_and(|target| {
+            target.preview == preview && target.source_component.as_deref() == source_component
+        }) {
             if let Some(error) = &self.error {
                 ui.colored_label(
                     editor_theme::colors(ui).error,
@@ -141,6 +139,34 @@ impl ComponentWorkspace {
     pub(super) fn update_sound_audition(&mut self) {
         if self.runtime.in_play_mode() || self.close_pending || self.close_approved {
             self.sound_audition.stop();
+        }
+        if let Some(component) = self
+            .sound_audition
+            .target
+            .as_ref()
+            .and_then(|target| target.source_component.as_deref())
+        {
+            let authored = self
+                .draft
+                .as_ref()
+                .and_then(|object| object.components.iter().find(|entry| entry.id == component))
+                .and_then(|entry| match &entry.kind {
+                    rot_scene::component_scene::Component::AudioSource(source) => Some(source),
+                    _ => None,
+                });
+            if let Some(source) = authored {
+                self.sound_audition.poll(
+                    Preview::Source {
+                        gain: f64::from(source.volume),
+                        pitch: source.pitch,
+                    },
+                    source.clip.as_deref(),
+                    self.assets.as_ref(),
+                );
+            } else {
+                self.sound_audition.stop();
+            }
+            return;
         }
         let (preview, selected) = self.sound_cue.as_ref().map_or(
             (Preview::Asset, self.asset_browser.selected.as_deref()),
@@ -180,6 +206,7 @@ impl ComponentWorkspace {
             Some(id),
             self.assets.as_ref(),
             blocked || self.runtime.in_play_mode(),
+            None,
         );
     }
 }
@@ -211,6 +238,7 @@ mod tests {
                 clip,
                 preview,
                 cue_source,
+                source_component: None,
             })
         };
         audition.target = target(accepted.clone(), Preview::Asset, None);

@@ -3,3 +3,6 @@
 pub mod dirs;
 #[cfg(feature = "ipc")]
 pub mod ipc;
+
+#[cfg(feature = "audio-device")]
+pub mod audio;

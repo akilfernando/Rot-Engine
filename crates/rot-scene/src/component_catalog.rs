@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 
 pub const COMPONENT_TYPES: &[&str] = &[
     "animator",
+    "audio_listener",
+    "audio_source",
     "camera",
     "character_controller",
     "collider",
@@ -33,6 +35,18 @@ pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
     let mut catalog = json!({
+        "audio_listener": {},
+        "audio_source": {
+            "clip": optional("ID or null", Value::Null, "Ready WAV asset ID. Use expected_asset_revision to assign."),
+            "volume": optional("number", 1, "0..1"),
+            "pitch": optional("number", 1, "0.1..3"),
+            "looping": optional("boolean", false, "Repeat the clip."),
+            "play_on_start": optional("boolean", true, "Play when the source becomes active."),
+            "spatial_blend": optional("number", 0, "0 for 2D, 1 for fully spatial."),
+            "min_distance": optional("number", 1, "0.001..1000000 scene units, full gain within this distance."),
+            "max_distance": optional("number", 50, "At least min_distance. Fully spatial sound is silent beyond this distance."),
+            "rolloff": optional("enum", "logarithmic", "logarithmic or linear")
+        },
         "ui_canvas": {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
             "reference_height": optional("number", 1080, "1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts.")
@@ -154,6 +168,8 @@ mod tests {
     // field requires a fixture value even when serde would omit its default.
     fn instance(kind: Component) -> ComponentInstance {
         let id = match &kind {
+            Component::AudioListener => "audio_listener",
+            Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
             Component::Camera { .. } => "camera",
             Component::CharacterController { .. } => "character_controller",
@@ -179,6 +195,18 @@ mod tests {
     #[test]
     fn component_catalog_matches_serialized_fields_and_defaults() {
         let kinds = [
+            Component::AudioListener,
+            Component::AudioSource(crate::component_audio::AudioSource {
+                clip: Some("sound".into()),
+                volume: 0.5,
+                pitch: 2.0,
+                looping: true,
+                play_on_start: false,
+                spatial_blend: 1.0,
+                min_distance: 2.0,
+                max_distance: 25.0,
+                rolloff: crate::component_audio::Rolloff::Linear,
+            }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

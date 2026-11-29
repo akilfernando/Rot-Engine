@@ -33,6 +33,7 @@ pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformReques
 mod animation;
 mod authoring;
 mod collider;
+pub mod component_audio;
 pub mod component_catalog;
 pub mod component_scene;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};

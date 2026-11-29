@@ -333,6 +333,8 @@ mod tests {
                 last_step_commit_revision: None,
                 commit_revision_required: false,
                 draw_frame: None,
+                audio_enabled: false,
+                audio_sources: None,
                 component_scene: None,
                 component_transforms: None,
                 component_world_matrices: None,

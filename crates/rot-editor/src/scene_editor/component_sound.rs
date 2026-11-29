@@ -296,6 +296,7 @@ impl ComponentWorkspace {
                         asset,
                         self.assets.as_ref(),
                         preview_blocked,
+                        None,
                     );
                     ui.weak(Text::SoundPreviewCentered.plain());
                 });

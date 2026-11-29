@@ -13,6 +13,8 @@ use rot_scene::component_scene::{
 use rot_scene::{ColliderRole, ColliderShape, OpaqueMaterial, SceneError, Transform};
 use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 
+#[path = "component_multi_audio.rs"]
+mod audio;
 #[path = "component_multi_ui.rs"]
 mod game_ui;
 
@@ -341,6 +343,7 @@ enum Properties {
     Collider(Box<ColliderFields>),
     RigidBody(Box<RigidBodyFields>),
     GameUi(Box<game_ui::Fields>),
+    Audio(Box<audio::Fields>),
     EnabledOnly,
 }
 
@@ -402,6 +405,9 @@ impl SharedComponent {
                 gravity_scale: Number::new(*gravity_scale),
                 ccd: Field::new(*ccd),
             })),
+            Component::AudioSource(source) => {
+                Properties::Audio(Box::new(audio::Fields::new(source)))
+            }
             kind => game_ui::Fields::new(kind)
                 .map(|fields| Properties::GameUi(Box::new(fields)))
                 .unwrap_or(Properties::EnabledOnly),
@@ -477,6 +483,7 @@ impl SharedComponent {
                 fields.ccd.observe(ccd);
             }
             (Properties::GameUi(fields), kind) => fields.observe(kind),
+            (Properties::Audio(fields), Component::AudioSource(source)) => fields.observe(source),
             _ => {}
         }
     }
@@ -514,6 +521,7 @@ impl SharedComponent {
                         || fields.ccd.edit.is_some()
                 }
                 Properties::GameUi(fields) => fields.dirty(),
+                Properties::Audio(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
     }
@@ -699,6 +707,7 @@ impl SharedComponent {
                             .checkbox(ui, Text::ComponentContinuousCollision.plain());
                     }
                     Properties::GameUi(fields) => edit.submit |= fields.show(ui),
+                    Properties::Audio(fields) => edit.submit |= fields.show(ui),
                     Properties::EnabledOnly => {}
                 }
             });
@@ -806,6 +815,7 @@ impl SharedComponent {
                 fields.ccd.write(ccd);
             }
             (Properties::GameUi(fields), kind) => fields.write(kind)?,
+            (Properties::Audio(fields), Component::AudioSource(source)) => fields.write(source)?,
             (_, Component::Script { binding, .. }) if self.enabled.edit.is_some() => {
                 binding.enabled = component.enabled
             }

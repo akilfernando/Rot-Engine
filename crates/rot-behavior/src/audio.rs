@@ -21,6 +21,8 @@ pub struct AudioCue {
     pub gain: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pan: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f32; 3]>,
     #[serde(skip)]
     pub(super) range: Option<f64>,
 }
@@ -34,6 +36,8 @@ pub struct AudioBatch {
     #[serde(serialize_with = "crate::spatial_host::counter_string")]
     pub commit_revision: u64,
     pub cues: Vec<AudioCue>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<rot_scene::component_audio::AudioCommand>,
 }
 
 /// Shared by borrowed legacy hosts and stable component host functions.
@@ -89,7 +93,30 @@ impl CueContext {
         let binding = self.authoring.bindings.get(binding_id).ok_or_else(|| {
             mlua::Error::runtime("sound cue binding is unavailable in the current Play session")
         })?;
-        request_sound(binding_id, &binding.properties, &self.requests, name)
+        request_sound(binding_id, &binding.properties, &self.requests, name, None)
+    }
+    pub(super) fn play_sound_at(
+        &self,
+        binding_id: &str,
+        name: Value,
+        position: [f32; 3],
+        gain: f64,
+    ) -> mlua::Result<()> {
+        let binding = self.authoring.bindings.get(binding_id).ok_or_else(|| {
+            mlua::Error::runtime("sound cue binding is unavailable in the current Play session")
+        })?;
+        if !(0.0..=1.0).contains(&gain) {
+            return Err(mlua::Error::runtime(
+                "play_sound_at volume must be between 0 and 1",
+            ));
+        }
+        request_sound(
+            binding_id,
+            &binding.properties,
+            &self.requests,
+            name,
+            Some((position, gain)),
+        )
     }
 }
 
@@ -189,7 +216,7 @@ pub(super) fn emitters_component(
                 DiagnosticCode::InvalidAuthoring,
                 Phase::Setup,
                 &format!(
-                    "Cue {name}: positional sound requires an Object Lua owner and an enabled active Transform Game Camera."
+                    "Cue {name}: positional sound requires an Object Lua owner and an enabled Audio Listener or active Transform Game Camera."
                 ),
             )
             .context(
@@ -205,17 +232,17 @@ pub(super) fn emitters_component(
 
 pub(super) fn resolve_cues_component(
     cues: &mut [AudioCue],
-    listener: Option<TransformCameraPose>,
+    listener: Option<rot_scene::component_audio::AudioPose>,
     position_for: impl Fn(&str) -> Option<glam::DVec3>,
 ) {
     if !cues.iter().any(|cue| cue.range.is_some()) {
         return;
     }
     let listener_basis = listener.map(|listener| {
-        let eye = glam::DVec3::from_array(listener.eye.map(f64::from));
+        let eye = glam::DVec3::from_array(listener.position.map(f64::from));
         let forward = glam::DVec3::from_array(listener.forward.map(f64::from));
         let up = glam::DVec3::from_array(listener.up.map(f64::from));
-        (eye, forward.cross(up).normalize())
+        (eye, forward.cross(up).normalize_or_zero())
     });
     for cue in cues {
         let Some(range) = cue.range.take() else {
@@ -259,7 +286,7 @@ pub(super) fn install_sound_host<'scope, 'env: 'scope>(
     host.raw_set(
         "play_sound",
         scope.create_function(move |_, name: Value| {
-            request_sound(binding_id, properties, requests, name)
+            request_sound(binding_id, properties, requests, name, None)
         })?,
     )
 }
@@ -275,6 +302,7 @@ fn request_sound(
     properties: &BTreeMap<String, PropertyValue>,
     requests: &RefCell<Vec<AudioCue>>,
     name: Value,
+    positioned: Option<([f32; 3], f64)>,
 ) -> mlua::Result<()> {
     let Value::String(name) = name else {
         return Err(mlua::Error::runtime("sound cue requires a property name"));
@@ -303,9 +331,14 @@ fn request_sound(
         binding_id: binding_id.to_owned(),
         property_name: name.as_ref().to_owned(),
         asset_id: asset_id.clone(),
-        gain: sound.gain,
+        gain: sound.gain * positioned.map_or(1.0, |(_, gain)| gain),
         pan: None,
-        range: sound.playback.range(),
+        position: positioned.map(|(position, _)| position),
+        range: if positioned.is_none() {
+            sound.playback.range()
+        } else {
+            None
+        },
     });
     Ok(())
 }
