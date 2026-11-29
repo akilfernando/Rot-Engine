@@ -52,7 +52,7 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 786 Rust tests and 28 Python runner tests. The
+- The last full gate passed 786 Rust tests and 28 Python runner tests. The
   default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - The MCP smoke covers edit, screenshot and Undo. The screenshot waits for
@@ -83,7 +83,9 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
   960×1080. Integrated checks covered all eight declared property types and
   all four reference pickers. Enter opened the focused prefab picker, and
   Escape restored focus. AI Connection now keeps the Assets filter and Inspector
-  options accessible at 960 px. Five findings remain in the [Inbox](BACKLOG.md#inbox).
+  options reachable at 960 px. Geometry shows model and node names. Focused asset
+  tiles show the type and full filename. The editor gate passed 339 tests.
+  Three walkthrough findings remain in the [Inbox](BACKLOG.md#inbox).
 
 ## Known problems
 
@@ -100,7 +102,7 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`6308a380` on 2026-11-29. The installed editor, player and MCP adapter match
+`aaf71dce` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
