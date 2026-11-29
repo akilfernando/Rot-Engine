@@ -82,8 +82,10 @@ Controller). Run `git show --stat <hash>` to see the full file list.
 5. **Play Values and multi-edit.** `component_live.rs` and `component_multi.rs`.
 6. **AI apps.** `component_mcp.rs` handles `scene_components_edit` by parsing
    a `ComponentInstance`, so a new variant is accepted once step 1 is done.
-   Add the type and its fields to the schema in
-   `rot-mcp/src/component_tools.rs` and check the tool list size.
+   Add the wire type, field kinds, defaults and ranges to
+   `rot-scene/src/component_catalog.rs` and extend its serialization test.
+   Clients can read these through `rot_tools` by describing `topic:components`.
+   Check the component edit schema and the size of the tool list.
 7. **Player.** `rot-player/src/player.rs`: add a test that a scene using the
    component runs in the player.
 8. **Tests.** One round-trip and validation test in `rot-scene`, one runtime
