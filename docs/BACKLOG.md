@@ -36,10 +36,9 @@ One line each. Anyone may add. The user or a planning pass orders them.
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Idle repaints: an open scene repaints about 3 frames per 10 s.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
-- AI authoring: repeat the village workflow with a real client after `R-03`.
-- `rot-mcp` adapters stay alive under a long-running AI app (17 idle under
-  one Codex process on 2026-11-27). Confirm an idle adapter holds no editor
-  connection.
+- AI app handoff: a catalog-only MCP adapter holds no socket. After reading
+  a scene, an idle adapter kept its socket for 35 s. A second client could
+  read only after explicit disconnect. Improve the occupied-editor message.
 - `Component::Skin` stores inverse bind matrices in the scene file for every
   instance. Reference the model's skin so reimport updates them.
 - A new scene uses the Legacy SDR display. HDR, sky and post-processing are
