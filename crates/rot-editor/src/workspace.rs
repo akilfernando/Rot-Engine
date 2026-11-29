@@ -43,6 +43,7 @@ pub(super) enum Action {
     Undo,
     Redo,
     Copy,
+    Cut,
     Paste,
     Duplicate,
     Delete,
@@ -83,8 +84,6 @@ pub(super) enum Action {
     ProjectSettings,
     Preferences,
     ImportAsset,
-    CreateShaderSource,
-    RefreshShader,
     CreateEmpty,
     GroupSelection,
     PlaceSelectionOnGround,
@@ -93,7 +92,6 @@ pub(super) enum Action {
     GameCamera,
     SetGameCameraFromView,
     GameUi,
-    AssignCube,
     ToggleHierarchy,
     ToggleInspector,
     ToggleAssets,
@@ -107,7 +105,6 @@ pub(super) enum Action {
     ResetLayout,
     Documentation,
     KeyboardShortcuts,
-    GameControls,
     About,
     CommandPalette,
     ShadingLit,
@@ -123,8 +120,17 @@ pub(super) enum Action {
     ShadingCascades,
     ShadingCycle,
 }
+/// Stored names of commands that no longer exist. A saved preferences file
+/// that still lists one loads, and the entry is dropped (U-02).
+const RETIRED_ACTIONS: [&str; 4] = [
+    "Create shader source",
+    "Refresh scene shader",
+    "Assign procedural cube",
+    "Game controls",
+];
+
 impl Action {
-    pub const ALL: [Self; 87] = [
+    pub const ALL: [Self; 84] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -133,6 +139,7 @@ impl Action {
         Self::Undo,
         Self::Redo,
         Self::Copy,
+        Self::Cut,
         Self::Paste,
         Self::Duplicate,
         Self::Delete,
@@ -173,8 +180,6 @@ impl Action {
         Self::ProjectSettings,
         Self::Preferences,
         Self::ImportAsset,
-        Self::CreateShaderSource,
-        Self::RefreshShader,
         Self::CreateEmpty,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
@@ -183,7 +188,6 @@ impl Action {
         Self::GameCamera,
         Self::SetGameCameraFromView,
         Self::GameUi,
-        Self::AssignCube,
         Self::ToggleHierarchy,
         Self::ToggleInspector,
         Self::ToggleAssets,
@@ -197,7 +201,6 @@ impl Action {
         Self::ResetLayout,
         Self::Documentation,
         Self::KeyboardShortcuts,
-        Self::GameControls,
         Self::About,
         Self::CommandPalette,
         Self::ShadingLit,
@@ -224,6 +227,7 @@ impl Action {
             Self::Undo => Text::LabelUndo.plain(),
             Self::Redo => Text::LabelRedo.plain(),
             Self::Copy => Text::LabelCopy.plain(),
+            Self::Cut => Text::LabelCut.plain(),
             Self::Paste => Text::LabelPaste.plain(),
             Self::Duplicate => Text::LabelDuplicate.plain(),
             Self::Delete => Text::MaterialDelete.plain(),
@@ -264,8 +268,6 @@ impl Action {
             Self::ProjectSettings => Text::LabelProjectSettings.plain(),
             Self::Preferences => Text::LabelPreferences.plain(),
             Self::ImportAsset => Text::LabelImportAsset.plain(),
-            Self::CreateShaderSource => Text::LabelCreateShaderSource.plain(),
-            Self::RefreshShader => Text::LabelRefreshShader.plain(),
             Self::CreateEmpty => Text::LabelCreateEmpty.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
@@ -274,7 +276,6 @@ impl Action {
             Self::GameCamera => Text::LabelGameCamera.plain(),
             Self::SetGameCameraFromView => Text::SetGameCameraFromView.plain(),
             Self::GameUi => Text::LabelGameUi.plain(),
-            Self::AssignCube => Text::LabelAssignCube.plain(),
             Self::ToggleHierarchy => Text::ComponentHierarchy.plain(),
             Self::ToggleInspector => Text::ComponentInspector.plain(),
             Self::ToggleAssets => Text::ComponentAssets.plain(),
@@ -288,7 +289,6 @@ impl Action {
             Self::ResetLayout => Text::LabelResetLayout.plain(),
             Self::Documentation => Text::LabelDocumentation.plain(),
             Self::KeyboardShortcuts => Text::LabelKeyboardShortcuts.plain(),
-            Self::GameControls => Text::LabelGameControls.plain(),
             Self::About => Text::LabelAbout.plain(),
             Self::CommandPalette => Text::LabelCommandPalette.plain(),
             Self::ShadingLit => Text::LabelShadingLit.plain(),
@@ -315,6 +315,7 @@ impl Action {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Copy => "Copy",
+            Self::Cut => "Cut",
             Self::Paste => "Paste",
             Self::Duplicate => "Duplicate",
             Self::Delete => "Delete",
@@ -355,8 +356,6 @@ impl Action {
             Self::ProjectSettings => "Project settings",
             Self::Preferences => "Preferences",
             Self::ImportAsset => "Import asset",
-            Self::CreateShaderSource => "Create shader source",
-            Self::RefreshShader => "Refresh scene shader",
             Self::CreateEmpty => "Create empty",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
@@ -365,7 +364,6 @@ impl Action {
             Self::GameCamera => "Game camera",
             Self::SetGameCameraFromView => "Set Game Camera from View",
             Self::GameUi => "Game UI",
-            Self::AssignCube => "Assign procedural cube",
             Self::ToggleHierarchy => "Toggle Hierarchy",
             Self::ToggleInspector => "Toggle Inspector",
             Self::ToggleAssets => "Toggle Assets",
@@ -379,7 +377,6 @@ impl Action {
             Self::ResetLayout => "Reset layout",
             Self::Documentation => "Documentation",
             Self::KeyboardShortcuts => "Keyboard shortcuts",
-            Self::GameControls => "Game controls",
             Self::About => "About",
             Self::CommandPalette => "Command palette",
             Self::ShadingLit => "Shading: Lit",
@@ -503,6 +500,7 @@ impl Default for Preferences {
             (Action::Undo, Key::Z, true, false),
             (Action::Redo, Key::Z, true, true),
             (Action::Copy, Key::C, true, false),
+            (Action::Cut, Key::X, true, false),
             (Action::Paste, Key::V, true, false),
             (Action::Duplicate, Key::D, true, false),
             (Action::Delete, Key::Delete, false, false),
@@ -594,15 +592,12 @@ impl Default for Preferences {
                         Action::InputActions,
                         Action::ProjectSettings,
                         Action::ImportAsset,
-                        Action::CreateShaderSource,
-                        Action::RefreshShader,
                         Action::CreateEmpty,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::GameCamera,
                         Action::SetGameCameraFromView,
                         Action::GameUi,
-                        Action::AssignCube,
                         Action::ToggleHierarchy,
                         Action::ToggleInspector,
                         Action::ToggleAssets,
@@ -616,7 +611,6 @@ impl Default for Preferences {
                         Action::ResetLayout,
                         Action::Documentation,
                         Action::KeyboardShortcuts,
-                        Action::GameControls,
                         Action::About,
                         Action::ShadingNormals,
                         Action::ShadingRoughness,
@@ -825,7 +819,7 @@ impl Preferences {
         }
         let raw = v["bindings"]
             .as_array()
-            .filter(|v| v.len() <= Action::ALL.len())
+            .filter(|v| v.len() <= Action::ALL.len() + RETIRED_ACTIONS.len())
             .ok_or("Shortcut table exceeds the supported action count.")?;
         let mut bindings = Vec::with_capacity(raw.len());
         for b in raw {
@@ -836,6 +830,13 @@ impl Preferences {
                     .any(|k| !["action", "key", "ctrl", "shift", "alt"].contains(&k.as_str()))
             {
                 return Err("Invalid shortcut fields.".into());
+            }
+            // A command that was removed keeps loading: its shortcut is dropped.
+            if b["action"]
+                .as_str()
+                .is_some_and(|name| RETIRED_ACTIONS.contains(&name))
+            {
+                continue;
             }
             let action = Action::ALL
                 .into_iter()
@@ -2822,5 +2823,31 @@ mod tests {
         );
         w.reset_page(SettingsPage::Ai);
         assert!(w.prefs.allow_ai_connections);
+    }
+
+    #[test]
+    fn preferences_that_name_a_removed_command_still_load() {
+        let mut saved = Preferences::default().json();
+        let bindings = saved["bindings"].as_array_mut().unwrap();
+        bindings.retain(|binding| binding["action"] != Action::Cut.name());
+        for name in RETIRED_ACTIONS {
+            bindings.push(json!({"action":name,"key":null,"ctrl":false,"shift":false,"alt":false}));
+        }
+        let loaded = Preferences::parse(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(loaded.bindings.len(), Action::ALL.len());
+        let cut = loaded
+            .bindings
+            .iter()
+            .find(|binding| binding.action == Action::Cut)
+            .unwrap();
+        assert_eq!(cut.text(), "Ctrl+X", "a new command receives its default");
+        // The removed names are not valid commands for anyone else.
+        saved["bindings"].as_array_mut().unwrap().push(
+            json!({"action":"Not a command","key":null,"ctrl":false,"shift":false,"alt":false}),
+        );
+        assert!(Preferences::parse(&serde_json::to_vec(&saved).unwrap()).is_err());
+        assert!(Action::ALL
+            .iter()
+            .all(|action| !RETIRED_ACTIONS.contains(&action.name())));
     }
 }

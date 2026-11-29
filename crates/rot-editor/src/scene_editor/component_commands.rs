@@ -1,0 +1,434 @@
+//! Editor commands that need more than a line in `command()`: Copy, Cut,
+//! Paste, Select All, Exit, return to the project hub and the viewport views.
+use super::ComponentWorkspace;
+use crate::strings::Text;
+use crate::workspace::Action;
+use rot_render::ViewPreset;
+
+/// Where the documentation lives. Opened with the platform's URL opener.
+pub(super) const DOCUMENTATION_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/tree/main/docs");
+
+/// What `ComponentWorkspace::command` did with a command. Every registered
+/// command is `Done` or names the package that will build it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Handled {
+    Done,
+    /// Needs the egui context; `command_from_ui` runs it.
+    NeedsContext,
+    /// Not built yet. The string names the backlog package that owns it.
+    Package(&'static str),
+}
+
+pub(super) fn view_preset(action: Action) -> Option<ViewPreset> {
+    Some(match action {
+        Action::Front => ViewPreset::Front,
+        Action::Back => ViewPreset::Back,
+        Action::Left => ViewPreset::Left,
+        Action::Right => ViewPreset::Right,
+        Action::Top => ViewPreset::Top,
+        Action::Bottom => ViewPreset::Bottom,
+        Action::Isometric => ViewPreset::Isometric,
+        Action::FreeView => ViewPreset::Free,
+        _ => return None,
+    })
+}
+
+impl ComponentWorkspace {
+    /// Copy the selected objects, with their children and components, into the
+    /// editor's own buffer. The operating system clipboard is never touched.
+    pub(super) fn copy_selection(&mut self) {
+        let targets = self.target_ids(None);
+        if targets.is_empty() {
+            return;
+        }
+        let ids: Vec<_> = targets.iter().map(String::as_str).collect();
+        match self.session.copy_objects(&ids) {
+            Ok(clip) => {
+                self.object_clip = Some(clip);
+                self.error = None;
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    /// Copy, then delete the selection. One Undo step restores it.
+    pub(super) fn cut_selection(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        if self.runtime.in_play_mode() {
+            self.error = Some(Text::ObjectsStopPlay.plain().into());
+            return;
+        }
+        if !self.apply() {
+            return;
+        }
+        let before = self.object_clip.clone();
+        self.copy_selection();
+        if self.error.is_some() {
+            self.object_clip = before;
+            return;
+        }
+        self.delete(None);
+    }
+
+    /// Insert the buffer beside the selection with new ids, as one Undo step.
+    pub(super) fn paste_clip(&mut self) {
+        let Some(clip) = self.object_clip.clone() else {
+            return;
+        };
+        if self.runtime.in_play_mode() {
+            self.error = Some(Text::ObjectsStopPlay.plain().into());
+            return;
+        }
+        if !self.apply() {
+            return;
+        }
+        let objects = &self.session.scene().objects;
+        let anchor = self
+            .target_ids(None)
+            .iter()
+            .filter_map(|id| objects.iter().position(|object| &object.id == id))
+            .max();
+        let after = anchor.map(|index| objects[index].id.clone());
+        let parent = anchor.and_then(|index| objects[index].parent.clone());
+        match self.session.paste_objects(
+            self.session.revision(),
+            &clip,
+            parent.as_deref(),
+            after.as_deref(),
+        ) {
+            Ok(pasted) => {
+                self.asset_browser.selected = None;
+                self.selection = pasted.root_ids.iter().cloned().collect();
+                self.selection_anchor = pasted.root_ids.first().cloned();
+                self.error = None;
+                self.refresh();
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    /// Select every object the Hierarchy lists. Children of a collapsed
+    /// object are not listed and stay unselected.
+    pub(super) fn select_all(&mut self) {
+        let objects = &self.session.scene().objects;
+        let ids: Vec<String> = (0..self.visible_row_count())
+            .map(|row| objects[self.row_at(row).0].id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.asset_browser.selected = None;
+        self.selection_anchor = ids.first().cloned();
+        self.selection = ids.into_iter().collect();
+        self.rebuild_draft();
+    }
+
+    /// Exit the editor, or return to the project hub, after asking about
+    /// unsaved changes. The window's own close button takes the same path.
+    pub(super) fn request_exit(&mut self, to_hub: bool) {
+        self.open_path = None;
+        self.scene_picker = None;
+        self.close_to_hub = to_hub;
+        if self.session.is_dirty() || self.draft_dirty() {
+            self.close_pending = true;
+        } else {
+            self.approve_exit();
+        }
+    }
+
+    pub(super) fn approve_exit(&mut self) {
+        if std::mem::take(&mut self.close_to_hub) {
+            self.hub_requested = true;
+        } else {
+            self.close_approved = true;
+        }
+    }
+
+    /// Give the running game the keyboard, as clicking Game does.
+    pub(super) fn focus_game_controls(&mut self) {
+        self.error = if self.runtime.input_owned() {
+            Some(Text::GameControlsRelease.plain().into())
+        } else if !self.runtime.in_play_mode() {
+            Some(Text::GameControlsNoPlay.plain().into())
+        } else {
+            self.focus_game_requested = true;
+            None
+        };
+    }
+
+    /// Create a Camera object, as Unity's GameObject > Camera does.
+    pub(super) fn create_camera_object(&mut self) {
+        if !self.apply() {
+            return;
+        }
+        let result = self
+            .fresh_object_ids(None, "camera")
+            .and_then(|(id, component_id)| {
+                self.insert_object(rot_scene::component_scene::ObjectNode {
+                    id,
+                    name: Text::ComponentCamera.plain().into(),
+                    enabled: true,
+                    parent: None,
+                    transform: Default::default(),
+                    components: vec![
+                        super::component_inspector::AddComponent::Camera.instance(component_id)
+                    ],
+                })
+            });
+        self.error = result.err().map(|error| error.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::Workspace;
+    use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
+    use rot_scene::{Scene, Session};
+    use std::collections::HashSet;
+
+    /// Three objects; the second is a child of the first.
+    fn editor(folder: &tempfile::TempDir) -> ComponentWorkspace {
+        let path = folder.path().join("scene.scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let root = scene.objects[0].id.clone();
+        scene.objects[1].parent = Some(root);
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+        editor
+    }
+
+    fn ids(editor: &ComponentWorkspace) -> Vec<String> {
+        let objects = &editor.session.scene().objects;
+        objects.iter().map(|object| object.id.clone()).collect()
+    }
+
+    #[test]
+    fn copy_then_paste_adds_new_objects_with_children_as_one_undo_step() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        let original = editor.session.scene().clone();
+        let before = ids(&editor);
+        editor.select(Some(before[0].clone()));
+
+        editor.command(Action::Copy);
+        assert_eq!(editor.session.scene(), &original, "Copy changes nothing");
+        assert!(!editor.session.is_dirty());
+        let revision = editor.session.revision();
+
+        editor.command(Action::Paste);
+        assert_eq!(editor.session.revision(), revision + 1, "one history entry");
+        let objects = &editor.session.scene().objects;
+        assert_eq!(objects.len(), before.len() + 2, "the object and its child");
+        let pasted_root = &objects[1];
+        let pasted_child = objects
+            .iter()
+            .find(|object| object.parent.as_deref() == Some(pasted_root.id.as_str()))
+            .expect("the pasted child belongs to the pasted object");
+        assert!(!before.contains(&pasted_root.id) && !before.contains(&pasted_child.id));
+        assert_eq!(
+            pasted_root.parent, None,
+            "beside the selection, not inside it"
+        );
+        assert_eq!(pasted_root.name, objects[0].name);
+        assert_eq!(
+            pasted_child.components.len(),
+            original.objects[1].components.len()
+        );
+        let components: HashSet<_> = objects
+            .iter()
+            .flat_map(|object| object.components.iter().map(|c| c.id.clone()))
+            .collect();
+        assert_eq!(
+            components.len(),
+            objects.iter().map(|o| o.components.len()).sum::<usize>(),
+            "component ids stay unique"
+        );
+        assert_eq!(editor.selection, HashSet::from([pasted_root.id.clone()]));
+
+        editor.command(Action::Undo);
+        assert_eq!(
+            editor.session.scene(),
+            &original,
+            "one Undo removes the paste"
+        );
+    }
+
+    #[test]
+    fn cut_removes_the_selection_and_paste_brings_it_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        let original = editor.session.scene().clone();
+        let root = ids(&editor)[0].clone();
+        editor.select(Some(root));
+
+        editor.command(Action::Cut);
+        assert_eq!(
+            editor.session.scene().objects.len(),
+            1,
+            "object and child cut"
+        );
+        assert!(editor.object_clip.is_some());
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &original, "Cut is one Undo step");
+        editor.command(Action::Redo);
+
+        editor.select(None);
+        editor.command(Action::Paste);
+        let objects = &editor.session.scene().objects;
+        assert_eq!(objects.len(), 3, "pasted at the end with no selection");
+        assert_eq!(objects[2].parent.as_deref(), Some(objects[1].id.as_str()));
+        assert_eq!(objects[1].parent, None);
+    }
+
+    #[test]
+    fn select_all_selects_what_the_hierarchy_lists() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        let all = ids(&editor);
+        editor.command(Action::SelectAll);
+        assert_eq!(editor.selection, all.iter().cloned().collect());
+        editor.select(None);
+        editor.collapsed_objects.insert(all[0].clone());
+        editor.refresh_disclosure();
+        editor.command(Action::SelectAll);
+        assert!(
+            !editor.selection.contains(&all[1]),
+            "a collapsed child is not listed"
+        );
+        assert_eq!(editor.selection.len(), 2);
+    }
+
+    #[test]
+    fn exit_asks_about_unsaved_changes_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut clean = editor(&folder);
+        clean.command(Action::Quit);
+        assert!(
+            clean.close_approved && !clean.close_pending,
+            "a clean scene exits"
+        );
+
+        let other = tempfile::tempdir().unwrap();
+        let mut dirty = editor(&other);
+        dirty.command(Action::CreateCube);
+        assert!(dirty.session.is_dirty());
+        dirty.command(Action::Quit);
+        assert!(dirty.close_pending, "unsaved changes ask first");
+        assert!(!dirty.close_approved);
+        dirty.close_pending = false;
+        dirty.approve_exit();
+        assert!(dirty.close_approved && !dirty.take_hub_request());
+    }
+
+    #[test]
+    fn project_commands_return_to_the_hub_after_the_same_prompt() {
+        for action in [Action::NewProject, Action::OpenProject] {
+            let folder = tempfile::tempdir().unwrap();
+            let mut editor = editor(&folder);
+            editor.command(action);
+            assert!(editor.take_hub_request(), "{action:?} on a clean scene");
+            assert!(!editor.close_approved, "the window stays open");
+
+            editor.command(Action::CreateCube);
+            editor.command(action);
+            assert!(
+                editor.close_pending && editor.close_to_hub,
+                "{action:?} asks first"
+            );
+            assert!(!editor.take_hub_request());
+            editor.close_pending = false;
+            editor.approve_exit();
+            assert!(editor.take_hub_request() && !editor.close_approved);
+        }
+    }
+
+    #[test]
+    fn view_commands_ask_the_viewport_for_the_preset() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        editor.command(Action::Top);
+        assert_eq!(editor.navigation.view_preset, Some(ViewPreset::Top));
+        editor.command(Action::Isometric);
+        assert_eq!(editor.navigation.view_preset, Some(ViewPreset::Isometric));
+        editor.command(Action::Projection);
+        assert!(editor.navigation.toggle_projection);
+    }
+
+    #[test]
+    fn camera_command_creates_an_object_with_a_camera_component() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        editor.command(Action::GameCamera);
+        let created = editor.session.scene().objects.last().unwrap();
+        assert!(created
+            .components
+            .iter()
+            .any(|component| matches!(component.kind, Component::Camera { .. })));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene().objects.len(), 3);
+    }
+
+    /// Every registered command does something. A command that is registered
+    /// and ignored shows in the Shortcuts editor and palette and does nothing.
+    #[test]
+    fn every_registered_command_has_a_handler() {
+        for action in Action::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut editor = editor(&folder);
+            match editor.command(action) {
+                Handled::Done => {}
+                Handled::NeedsContext => assert!(
+                    matches!(
+                        action,
+                        Action::NextPanel | Action::PreviousPanel | Action::ImportAsset
+                    ),
+                    "{action:?} is not routed through command_from_ui"
+                ),
+                Handled::Package(package) => assert!(
+                    matches!((action, package), (Action::ScriptDebugger, "U-06")),
+                    "{action:?} has no handler (waiting for {package})"
+                ),
+            }
+        }
+    }
+
+    /// Every registered command can be reached from a menu, which shows its
+    /// shortcut. Reads the menu code, because the menus only exist while drawn.
+    #[test]
+    fn every_registered_command_has_a_menu_item() {
+        let workspace = include_str!("component_workspace.rs");
+        let dock = include_str!("component_dock.rs");
+        let slice = |text: &'static str, from: &str, to: &str| {
+            let start = text.find(from).unwrap_or_else(|| panic!("missing {from}"));
+            let end = start
+                + text[start..]
+                    .find(to)
+                    .unwrap_or_else(|| panic!("missing {to}"));
+            &text[start..end]
+        };
+        let menus = [
+            slice(
+                workspace,
+                "Text::ComponentFileMenu.plain()",
+                "let marker = if self.session.is_dirty()",
+            ),
+            slice(workspace, "fn create_menu(", "fn add_component("),
+            slice(dock, "fn window_panel_items(", "fn assets_panel("),
+        ]
+        .join("\n");
+        for action in Action::ALL {
+            if action == Action::ScriptDebugger {
+                continue; // U-06 builds the window, then adds its Window menu item.
+            }
+            assert!(
+                menus.contains(&format!("Action::{action:?}")),
+                "{action:?} has no menu item"
+            );
+        }
+    }
+}

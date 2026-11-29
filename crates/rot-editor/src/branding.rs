@@ -1,17 +1,18 @@
 //! Shared application mark and About dialog.
-#[cfg(test)]
 use crate::strings::Text;
 use std::sync::{Arc, OnceLock};
 
 use eframe::egui::{self, ColorImage, IconData, TextureHandle, TextureOptions};
 
-#[cfg(test)]
 use crate::editor_theme;
 
 const ICON: &[u8] = include_bytes!("../assets/org.rot.editor.png");
 const MUSHROOM: &[u8] = include_bytes!("../assets/rot-mushroom.png");
-#[cfg(test)]
 const ABOUT: &str = "rot_engine_about";
+const THIRD_PARTY_NOTICES: &str = concat!(
+    env!("CARGO_PKG_REPOSITORY"),
+    "/blob/main/THIRD_PARTY_NOTICES.txt"
+);
 
 /// The dark app tile, also installed as the Linux launcher icon.
 pub fn window_icon() -> Arc<IconData> {
@@ -85,13 +86,11 @@ pub fn idle_tint(ui: &egui::Ui) -> egui::Color32 {
     }
 }
 
-#[cfg(test)]
 pub fn is_about_open(ctx: &egui::Context) -> bool {
     ctx.data(|data| data.get_temp::<bool>(egui::Id::unique(ABOUT)))
         .unwrap_or(false)
 }
 
-#[cfg(test)]
 pub fn open_about(ctx: &egui::Context) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique(ABOUT), true));
     ctx.memory_mut(|memory| {
@@ -101,7 +100,6 @@ pub fn open_about(ctx: &egui::Context) {
     });
 }
 
-#[cfg(test)]
 pub fn show_about(ctx: &egui::Context) {
     if !is_about_open(ctx) {
         return;
@@ -119,14 +117,23 @@ pub fn show_about(ctx: &egui::Context) {
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.heading(Text::RotEngine.plain());
-                ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
+                ui.weak(
+                    Text::AboutVersion
+                        .plain()
+                        .replace("{version}", env!("CARGO_PKG_VERSION")),
+                );
                 let tagline = crate::strings::tr(ctx, crate::strings::Text::AboutTagline);
                 if !tagline.is_empty() {
                     ui.label(tagline);
                 }
-                ui.hyperlink_to("Source and documentation", env!("CARGO_PKG_REPOSITORY"));
+                ui.label(Text::AboutLicense.plain());
+                ui.hyperlink_to(Text::AboutNotices.plain(), THIRD_PARTY_NOTICES);
+                ui.hyperlink_to(
+                    Text::AboutDocumentation.plain(),
+                    env!("CARGO_PKG_REPOSITORY"),
+                );
                 ui.separator();
-                let close = editor_theme::primary_button(ui, "Close");
+                let close = editor_theme::primary_button(ui, Text::AboutClose.plain());
                 if ctx.memory(|memory| memory.focused().is_none()) {
                     close.request_focus();
                 }

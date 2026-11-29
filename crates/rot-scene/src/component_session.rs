@@ -88,6 +88,19 @@ pub struct DuplicatedObjects {
     pub component_ids: BTreeMap<String, String>,
 }
 
+/// Subtrees copied out of a scene, waiting to be pasted. Ids are the originals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectClip {
+    objects: Vec<ObjectNode>,
+    roots: Vec<String>,
+}
+
+impl ObjectClip {
+    pub fn objects(&self) -> &[ObjectNode] {
+        &self.objects
+    }
+}
+
 /// Identity of the bytes written by a successful scene publication.
 pub struct SavedComponentScene {
     pub sha256: String,
@@ -882,6 +895,90 @@ impl ComponentSession {
         if ids.is_empty() {
             return Err(SceneError::Invalid("Select an object to duplicate.".into()));
         }
+        let plan = self.copy_plan(ids, "duplicated")?;
+        let objects = &self.scene.objects;
+        let sources: Vec<_> = plan
+            .iter()
+            .map(|&(index, root)| (&objects[index], root))
+            .collect();
+        let (copies, result) = self.instantiate(&sources, "duplicate");
+        let copies = plan
+            .iter()
+            .map(|&(index, _)| index)
+            .zip(copies)
+            .collect::<Vec<_>>();
+        self.commit([SceneChange::InsertCopies(copies)])?;
+        Ok(result)
+    }
+
+    /// Copy the selected subtrees out of the scene for a later paste. The scene
+    /// does not change and nothing is written to the operating system.
+    pub fn copy_objects(&self, ids: &[&str]) -> Result<ObjectClip, SceneError> {
+        if ids.is_empty() {
+            return Err(SceneError::Invalid("Select an object to copy.".into()));
+        }
+        let plan = self.copy_plan(ids, "copied")?;
+        let objects = &self.scene.objects;
+        Ok(ObjectClip {
+            roots: plan
+                .iter()
+                .filter(|&&(_, root)| root)
+                .map(|&(index, _)| objects[index].id.clone())
+                .collect(),
+            objects: plan
+                .iter()
+                .map(|&(index, _)| objects[index].clone())
+                .collect(),
+        })
+    }
+
+    /// Insert a copied clip with new identities as one history entry. The
+    /// copies' top objects become children of `parent` (the scene root when
+    /// `None`) and follow `after` in file order, or go last.
+    pub fn paste_objects(
+        &mut self,
+        expected: u64,
+        clip: &ObjectClip,
+        parent: Option<&str>,
+        after: Option<&str>,
+    ) -> Result<DuplicatedObjects, SceneError> {
+        self.check_revision(expected)?;
+        if clip.objects.is_empty() {
+            return Err(SceneError::Invalid("There is nothing to paste.".into()));
+        }
+        if let Some(parent) = parent {
+            self.object_index(parent)?;
+        }
+        let start = match after {
+            Some(id) => self.object_index(id)? + 1,
+            None => self.scene.objects.len(),
+        };
+        let sources: Vec<_> = clip
+            .objects
+            .iter()
+            .map(|object| (object, clip.roots.contains(&object.id)))
+            .collect();
+        let (mut copies, result) = self.instantiate(&sources, "paste");
+        for (copy, (_, root)) in copies.iter_mut().zip(&sources) {
+            if *root {
+                copy.parent = parent.map(str::to_owned);
+            }
+        }
+        self.commit(
+            copies
+                .into_iter()
+                .enumerate()
+                .map(|(n, object)| SceneChange::Insert {
+                    index: start + n,
+                    object,
+                }),
+        )?;
+        Ok(result)
+    }
+
+    /// The objects a copy takes, in file order, each flagged when it is the
+    /// top of a copied subtree. Refuses what cannot be copied.
+    fn copy_plan(&self, ids: &[&str], done: &str) -> Result<Vec<(usize, bool)>, SceneError> {
         let objects = &self.scene.objects;
         let hierarchy = ObjectHierarchy::build(objects)?;
         let requested: HashSet<_> = ids.iter().copied().collect();
@@ -909,6 +1006,7 @@ impl ComponentSession {
             .values()
             .flat_map(|instance| instance.parts.values().map(|part| part.object.as_str()))
             .collect();
+        let mut plan = Vec::new();
         for (index, object) in objects
             .iter()
             .enumerate()
@@ -921,23 +1019,33 @@ impl ComponentSession {
                         .as_deref()
                         .is_some_and(|id| members.contains(id)))
             {
-                return Err(SceneError::Invalid(
-                    "Linked prefab parts cannot be duplicated. Place another instance from Assets."
-                        .into(),
-                ));
+                return Err(SceneError::Invalid(format!(
+                    "Linked prefab parts cannot be {done}. Place another instance from Assets."
+                )));
             }
             if object.components.iter().any(|component| {
                 matches!(&component.kind,
                 Component::Script { binding, .. } if binding.target == BindingTarget::Application)
             }) {
-                return Err(SceneError::Invalid(
-                    "An Application script cannot be duplicated with an object.".into(),
-                ));
+                return Err(SceneError::Invalid(format!(
+                    "An Application script cannot be {done} with an object."
+                )));
             }
+            plan.push((index, roots[index]));
         }
+        Ok(plan)
+    }
 
+    /// Copies of `sources` with unused object and component ids, references
+    /// between the copied objects pointing at the copies. `prefix` starts each
+    /// new id. A copy's `parent` still names the original parent.
+    fn instantiate(
+        &self,
+        sources: &[(&ObjectNode, bool)],
+        prefix: &str,
+    ) -> (Vec<ObjectNode>, DuplicatedObjects) {
         let mut used = HashSet::new();
-        for object in objects {
+        for object in &self.scene.objects {
             used.insert(object.id.as_str());
             for component in &object.components {
                 used.insert(component.id.as_str());
@@ -953,20 +1061,16 @@ impl ComponentSession {
             }
         }
         let mut fresh = (1_u64..)
-            .map(|n| format!("duplicate-{n}"))
+            .map(|n| format!("{prefix}-{n}"))
             .filter(|id| !used.contains(id.as_str()));
         let mut result = DuplicatedObjects {
             root_ids: Vec::new(),
             object_ids: BTreeMap::new(),
             component_ids: BTreeMap::new(),
         };
-        for (index, object) in objects
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| copied[*index])
-        {
+        for &(object, root) in sources {
             let id = fresh.next().expect("finite scene IDs");
-            if roots[index] {
+            if root {
                 result.root_ids.push(id.clone());
             }
             result.object_ids.insert(object.id.clone(), id);
@@ -982,11 +1086,9 @@ impl ComponentSession {
                 id.clone_from(copy_id);
             }
         };
-        let copies = objects
+        let copies = sources
             .iter()
-            .enumerate()
-            .filter(|(index, _)| copied[*index])
-            .map(|(index, object)| {
+            .map(|&(object, _)| {
                 let mut copy = object.clone();
                 copy.id.clone_from(&result.object_ids[&object.id]);
                 if let Some(parent) = &mut copy.parent {
@@ -1025,11 +1127,10 @@ impl ComponentSession {
                         _ => {}
                     }
                 }
-                (index, copy)
+                copy
             })
             .collect();
-        self.commit([SceneChange::InsertCopies(copies)])?;
-        Ok(result)
+        (copies, result)
     }
 
     /// Move an object while keeping its world matrix. Reject a move whose

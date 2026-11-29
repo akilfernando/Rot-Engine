@@ -55,8 +55,11 @@ mod component_hierarchy_search;
 mod component_dock;
 use component_dock::{LayoutKind, Pane};
 
+#[path = "component_commands.rs"]
+mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+use component_commands::Handled;
 
 #[path = "component_material.rs"]
 pub(super) mod component_material;
@@ -431,6 +434,14 @@ pub(super) struct ComponentWorkspace {
     build: super::component_build::BuildUi,
     close_pending: bool,
     close_approved: bool,
+    /// The Exit prompt in front of the user returns to the project hub.
+    close_to_hub: bool,
+    pub(super) hub_requested: bool,
+    /// Objects copied by Copy or Cut. The operating system clipboard is not used.
+    object_clip: Option<rot_scene::component_scene::ObjectClip>,
+    focus_game_requested: bool,
+    about_requested: bool,
+    url_request: Option<&'static str>,
     pub(super) recovery_requested: bool,
     #[cfg(unix)]
     capture: capture::ComponentCapture,
@@ -655,6 +666,12 @@ impl ComponentWorkspace {
             build: Default::default(),
             close_pending: false,
             close_approved: false,
+            close_to_hub: false,
+            hub_requested: false,
+            object_clip: None,
+            focus_game_requested: false,
+            about_requested: false,
+            url_request: None,
             recovery_requested: false,
             #[cfg(unix)]
             capture: Default::default(),
@@ -1474,6 +1491,10 @@ impl ComponentWorkspace {
             && !self.runtime.in_play_mode()
     }
 
+    pub(super) fn take_hub_request(&mut self) -> bool {
+        std::mem::take(&mut self.hub_requested)
+    }
+
     pub(super) fn take_recovery_close(&mut self) -> bool {
         std::mem::take(&mut self.close_approved)
     }
@@ -2047,6 +2068,7 @@ impl ComponentWorkspace {
             self.menu_action(ui, Action::CreateLight);
             self.menu_action(ui, Action::CreateSpotLight);
         });
+        self.menu_action(ui, Action::GameCamera);
     }
 
     fn add_component(&mut self, kind: component_inspector::AddComponent) {
@@ -2097,28 +2119,28 @@ impl ComponentWorkspace {
         self.command(action);
     }
 
-    fn command(&mut self, action: Action) {
+    fn command(&mut self, action: Action) -> Handled {
         if self.viewport_edit_active() || self.surface_edit_pending() {
-            return;
+            return Handled::Done;
         }
         let revision = self.session.revision();
         let result = match action {
             Action::PlayChecks => {
                 self.play_checks
                     .open(self.session.path().map(std::path::Path::to_owned));
-                return;
+                return Handled::Done;
             }
             Action::ProjectSettings | Action::InputActions => {
                 if self.draft_dirty() {
                     self.error = Some("Apply or cancel the Inspector changes first.".into());
-                    return;
+                    return Handled::Done;
                 }
                 self.project_settings = Some(if action == Action::InputActions {
                     ProjectPage::InputActions
                 } else {
                     ProjectPage::Project
                 });
-                return;
+                return Handled::Done;
             }
 
             Action::Move | Action::Rotate | Action::Scale => {
@@ -2129,15 +2151,15 @@ impl ComponentWorkspace {
                     Action::Scale => Tool::Scale,
                     _ => Tool::Translate,
                 };
-                return;
+                return Handled::Done;
             }
             Action::New => {
                 self.begin_new_scene();
-                return;
+                return Handled::Done;
             }
             Action::SaveAs => {
                 self.begin_save_scene_as();
-                return;
+                return Handled::Done;
             }
             Action::Open => {
                 self.scene_picker = Some(ScenesPicker::new(
@@ -2147,7 +2169,7 @@ impl ComponentWorkspace {
                 ));
                 self.open_focused = false;
                 self.error = None;
-                return;
+                return Handled::Done;
             }
             Action::Play | Action::Pause | Action::Step => {
                 self.clear_animation_preview();
@@ -2156,7 +2178,7 @@ impl ComponentWorkspace {
                     Action::Pause => PlayShortcut::Pause,
                     _ => PlayShortcut::Step,
                 });
-                return;
+                return Handled::Done;
             }
             #[cfg(target_os = "linux")]
             Action::Export => {
@@ -2167,76 +2189,76 @@ impl ComponentWorkspace {
                     .and_then(super::project_startup::ProjectDirectory::observe);
                 self.build
                     .open(&self.path, &self.session.scene().id, startup);
-                return;
+                return Handled::Done;
             }
             Action::ToggleHierarchy => {
                 self.toggle_pane(Pane::Hierarchy);
-                return;
+                return Handled::Done;
             }
             Action::ToggleInspector => {
                 self.toggle_pane(Pane::Inspector);
-                return;
+                return Handled::Done;
             }
             Action::ToggleAssets => {
                 self.toggle_pane(Pane::Assets);
-                return;
+                return Handled::Done;
             }
             Action::ToggleConsole => {
                 self.toggle_pane(Pane::Console);
-                return;
+                return Handled::Done;
             }
             Action::LayoutDefault => {
                 self.switch_layout(LayoutKind::Default);
-                return;
+                return Handled::Done;
             }
             Action::LayoutSideBySide => {
                 self.switch_layout(LayoutKind::SideBySide);
-                return;
+                return Handled::Done;
             }
             Action::ResetLayout => {
                 self.reset_layout();
-                return;
+                return Handled::Done;
             }
             Action::FindContent => {
                 self.show_pane(Pane::Assets, false);
                 self.asset_browser.focus_search = true;
-                return;
+                return Handled::Done;
             }
             Action::RecoveryCheckpoints => {
                 self.recovery_requested = true;
-                return;
+                return Handled::Done;
             }
             Action::Save => {
                 self.save();
-                return;
+                return Handled::Done;
             }
             Action::Preferences => {
                 self.workspace.open_settings(SettingsPage::General);
-                return;
+                return Handled::Done;
             }
             Action::KeyboardShortcuts => {
                 self.workspace.open_settings(SettingsPage::Shortcuts);
-                return;
+                return Handled::Done;
             }
             Action::CommandPalette => {
                 self.palette = Some(Default::default());
-                return;
+                return Handled::Done;
             }
             Action::FindObjects => {
                 self.hierarchy_search.focus_requested = true;
-                return;
+                return Handled::Done;
             }
             Action::PlaceSelectionOnGround => {
                 self.ground_from_ui(None);
-                return;
+                return Handled::Done;
             }
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
-                return;
+                return Handled::Done;
             }
             Action::SetGameCameraFromView => {
                 self.begin_camera_capture();
-                return;
+                return Handled::Done;
             }
             Action::Rename => {
                 if let Some(index) = self
@@ -2245,59 +2267,59 @@ impl ComponentWorkspace {
                 {
                     self.begin_hierarchy_rename(index, true);
                 }
-                return;
+                return Handled::Done;
             }
             Action::Frame => {
                 self.error = self.frame_objects(None, None).err().map(str::to_owned);
-                return;
+                return Handled::Done;
             }
             Action::ShadingLit => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Lit;
-                return;
+                return Handled::Done;
             }
             Action::ShadingUnlit => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Unlit;
-                return;
+                return Handled::Done;
             }
             Action::ShadingWireframe => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Wireframe;
-                return;
+                return Handled::Done;
             }
             Action::ShadingNormals => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Normals;
-                return;
+                return Handled::Done;
             }
             Action::ShadingRoughness => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Roughness;
-                return;
+                return Handled::Done;
             }
             Action::ShadingMetallic => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Metallic;
-                return;
+                return Handled::Done;
             }
             Action::ShadingAlbedo => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Albedo;
-                return;
+                return Handled::Done;
             }
             Action::ShadingAo => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Ao;
-                return;
+                return Handled::Done;
             }
             Action::ShadingDepth => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Depth;
-                return;
+                return Handled::Done;
             }
             Action::ShadingClusters => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Clusters;
-                return;
+                return Handled::Done;
             }
             Action::ShadingCascades => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Cascades;
-                return;
+                return Handled::Done;
             }
             Action::ShadingCycle => {
                 self.navigation.shading_mode = self.navigation.shading_mode.next();
-                return;
+                return Handled::Done;
             }
             Action::CreateEmpty
             | Action::CreateCube
@@ -2310,32 +2332,107 @@ impl ComponentWorkspace {
             | Action::CreateDirectionalLight
             | Action::CreateSpotLight => {
                 self.create(action, None);
-                return;
+                return Handled::Done;
             }
             Action::Duplicate => {
                 self.duplicate_from_ui(None);
-                return;
+                return Handled::Done;
             }
             Action::Delete => {
                 self.delete(None);
-                return;
+                return Handled::Done;
             }
             Action::Undo if self.draft_dirty() => {
                 self.rebuild_draft();
-                return;
+                return Handled::Done;
             }
-            Action::Redo if self.draft_dirty() => return,
+            Action::Redo if self.draft_dirty() => return Handled::Done,
             Action::Undo | Action::Redo => {
                 match self.history_step(revision, action == Action::Undo) {
                     Ok(next) => Ok(next),
                     Err(HistoryStepError::PlayActive) => {
                         self.error = Some(Text::InputActionsStopPlay.plain().into());
-                        return;
+                        return Handled::Done;
                     }
                     Err(HistoryStepError::Scene(error)) => Err(error),
                 }
             }
-            _ => return,
+            Action::Copy => {
+                self.copy_selection();
+                return Handled::Done;
+            }
+            Action::Cut => {
+                self.cut_selection();
+                return Handled::Done;
+            }
+            Action::Paste => {
+                self.paste_clip();
+                return Handled::Done;
+            }
+            Action::SelectAll => {
+                self.select_all();
+                return Handled::Done;
+            }
+            Action::Projection => {
+                self.navigation.toggle_projection = true;
+                return Handled::Done;
+            }
+            Action::Front
+            | Action::Back
+            | Action::Left
+            | Action::Right
+            | Action::Top
+            | Action::Bottom
+            | Action::Isometric
+            | Action::FreeView => {
+                self.navigation.view_preset = component_commands::view_preset(action);
+                return Handled::Done;
+            }
+            Action::Quit => {
+                self.request_exit(false);
+                return Handled::Done;
+            }
+            Action::NewProject | Action::OpenProject => {
+                self.request_exit(true);
+                return Handled::Done;
+            }
+            Action::FocusRuntime => {
+                self.focus_game_controls();
+                return Handled::Done;
+            }
+            Action::GameCamera => {
+                self.create_camera_object();
+                return Handled::Done;
+            }
+            Action::GameUi => {
+                self.open_game_hud();
+                return Handled::Done;
+            }
+            Action::Documentation => {
+                self.url_request = Some(component_commands::DOCUMENTATION_URL);
+                return Handled::Done;
+            }
+            Action::About => {
+                self.about_requested = true;
+                return Handled::Done;
+            }
+            Action::AiConnection => {
+                #[cfg(unix)]
+                {
+                    self.request_connection = true;
+                }
+                return Handled::Done;
+            }
+            // Panel cycling and Import need the egui context: `command_from_ui`.
+            Action::NextPanel | Action::PreviousPanel => return Handled::NeedsContext,
+            #[cfg(target_os = "linux")]
+            Action::ImportAsset => return Handled::NeedsContext,
+            #[cfg(not(target_os = "linux"))]
+            Action::ImportAsset | Action::Export => {
+                return Handled::Package("not available on this platform")
+            }
+            // The script debugger window is built in U-06.
+            Action::ScriptDebugger => return Handled::Package("U-06"),
         };
         match result {
             Ok(_) => {
@@ -2345,6 +2442,7 @@ impl ComponentWorkspace {
             Err(rot_scene::SceneError::NoUndo | rot_scene::SceneError::NoRedo) => {}
             Err(error) => self.error = Some(error.to_string()),
         }
+        Handled::Done
     }
 
     fn menu_action(&mut self, ui: &mut egui::Ui, action: Action) {
@@ -2710,7 +2808,7 @@ impl ComponentWorkspace {
             frame
                 .as_ref()
                 .is_some_and(|frame| !frame.authoring.actions.is_empty()),
-            claim_click && !hud_owns,
+            (claim_click && !hud_owns) || std::mem::take(&mut self.focus_game_requested),
         );
         self.runtime.input_finish(
             &ctx,
@@ -3231,13 +3329,7 @@ impl ComponentWorkspace {
             && ctx.input(|input| input.viewport().close_requested())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.open_path = None;
-            self.scene_picker = None;
-            if self.session.is_dirty() || self.draft_dirty() {
-                self.close_pending = true;
-            } else {
-                self.close_approved = true;
-            }
+            self.request_exit(false);
         }
         self.poll_runtime(&ctx);
         self.validate_animation_preview();
@@ -3261,7 +3353,8 @@ impl ComponentWorkspace {
             || publishing
             || self.surface_edit_pending()
             || self.asset_uses_dialog.is_some()
-            || self.play_checks.open;
+            || self.play_checks.open
+            || crate::branding::is_about_open(&ctx);
         #[cfg(target_os = "linux")]
         self.asset_import_frame(&ctx, blocked);
         let asset_dialog = self.asset_browser.file_dialog_open();
@@ -3323,12 +3416,39 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::RecoveryCheckpoints);
                     #[cfg(target_os = "linux")]
                     self.menu_action(ui, Action::Export);
+                    ui.separator();
+                    self.menu_action(ui, Action::NewProject);
+                    self.menu_action(ui, Action::OpenProject);
+                    ui.separator();
+                    self.menu_action(ui, Action::Quit);
                 });
                 editor_theme::text_menu(ui, Text::ComponentEditMenu.plain(), |ui| {
                     self.menu_action(ui, Action::Undo);
                     self.menu_action(ui, Action::Redo);
+                    ui.separator();
+                    ui.add_enabled_ui(!blocked && !self.selection.is_empty(), |ui| {
+                        self.menu_action(ui, Action::Cut);
+                        self.menu_action(ui, Action::Copy);
+                    });
+                    ui.add_enabled_ui(!blocked && self.object_clip.is_some(), |ui| {
+                        self.menu_action(ui, Action::Paste);
+                    });
+                    ui.separator();
+                    ui.add_enabled_ui(self.selected_index.is_some(), |ui| {
+                        self.menu_action(ui, Action::Rename);
+                    });
+                    self.menu_action(ui, Action::SelectAll);
+                    ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
+                        self.menu_action(ui, Action::Frame);
+                    });
                     self.menu_action(ui, Action::FindObjects);
+                    ui.separator();
+                    self.menu_action(ui, Action::Play);
+                    self.menu_action(ui, Action::Pause);
+                    self.menu_action(ui, Action::Step);
+                    ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);
+                    self.menu_action(ui, Action::InputActions);
                     self.menu_action(ui, Action::Preferences);
                     ui.separator();
                     if ui
@@ -3341,8 +3461,6 @@ impl ComponentWorkspace {
                         self.begin_display();
                         ui.close();
                     }
-                    ui.separator();
-                    self.menu_action(ui, Action::KeyboardShortcuts);
                     self.menu_action(ui, Action::CommandPalette);
                 });
                 editor_theme::text_menu(ui, Text::ComponentObjectMenu.plain(), |ui| {
@@ -3353,8 +3471,10 @@ impl ComponentWorkspace {
                         self.menu_action(ui, Action::Duplicate);
                     });
                     ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
-                        self.menu_action(ui, Action::Delete)
+                        self.menu_action(ui, Action::Delete);
+                        self.menu_action(ui, Action::PlaceSelectionOnGround);
                     });
+                    self.menu_action(ui, Action::SetGameCameraFromView);
                     let objects = &self.session.scene().objects;
                     if let Some(index) = objects
                         .iter()
@@ -3369,7 +3489,46 @@ impl ComponentWorkspace {
                     }
                     self.view_menu(ui);
                 });
-                editor_theme::text_menu(ui, "Assets", |ui| {
+                editor_theme::text_menu(ui, Text::ComponentViewMenu.plain(), |ui| {
+                    for action in [Action::Move, Action::Rotate, Action::Scale] {
+                        self.menu_action(ui, action);
+                    }
+                    ui.separator();
+                    self.menu_action(ui, Action::Projection);
+                    for action in [
+                        Action::Front,
+                        Action::Back,
+                        Action::Left,
+                        Action::Right,
+                        Action::Top,
+                        Action::Bottom,
+                        Action::Isometric,
+                        Action::FreeView,
+                    ] {
+                        self.menu_action(ui, action);
+                    }
+                    ui.separator();
+                    ui.menu_button(Text::LabelShading.plain(), |ui| {
+                        for action in [
+                            Action::ShadingLit,
+                            Action::ShadingUnlit,
+                            Action::ShadingWireframe,
+                            Action::ShadingNormals,
+                            Action::ShadingRoughness,
+                            Action::ShadingMetallic,
+                            Action::ShadingAlbedo,
+                            Action::ShadingAo,
+                            Action::ShadingDepth,
+                            Action::ShadingClusters,
+                            Action::ShadingCascades,
+                        ] {
+                            self.menu_action(ui, action);
+                        }
+                        ui.separator();
+                        self.menu_action(ui, Action::ShadingCycle);
+                    });
+                });
+                editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
                     #[cfg(target_os = "linux")]
                     ui.add_enabled_ui(
                         !blocked
@@ -3411,27 +3570,25 @@ impl ComponentWorkspace {
                     );
                     self.menu_action(ui, Action::FindContent);
                 });
-                editor_theme::text_menu(ui, "Window", |ui| {
+                editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {
                     self.window_panel_items(ui);
                     ui.separator();
+                    self.menu_action(ui, Action::NextPanel);
+                    self.menu_action(ui, Action::PreviousPanel);
+                    self.menu_action(ui, Action::FocusRuntime);
+                    ui.separator();
                     self.menu_action(ui, Action::PlayChecks);
-                    if ui
-                        .add_enabled(
-                            !blocked
-                                && !self.authored_edit_pending()
-                                && !self.runtime.in_play_mode(),
-                            egui::Button::new("Game HUD…"),
-                        )
-                        .clicked()
-                    {
-                        self.open_game_hud();
-                        ui.close();
-                    }
+                    ui.add_enabled_ui(
+                        !blocked && !self.authored_edit_pending() && !self.runtime.in_play_mode(),
+                        |ui| self.menu_action(ui, Action::GameUi),
+                    );
                     #[cfg(unix)]
-                    if ui.button(Action::AiConnection.label()).clicked() {
-                        self.request_connection = true;
-                        ui.close();
-                    }
+                    self.menu_action(ui, Action::AiConnection);
+                });
+                editor_theme::text_menu(ui, Text::ComponentHelpMenu.plain(), |ui| {
+                    self.menu_action(ui, Action::Documentation);
+                    self.menu_action(ui, Action::KeyboardShortcuts);
+                    self.menu_action(ui, Action::About);
                 });
                 let marker = if self.session.is_dirty() || self.draft_dirty() {
                     "*"
@@ -3671,6 +3828,15 @@ impl ComponentWorkspace {
         self.show_sensor_binding(&ctx);
         self.update_sound_audition();
         self.show_game_hud(&ctx);
+        if std::mem::take(&mut self.about_requested) {
+            crate::branding::open_about(&ctx);
+        }
+        crate::branding::show_about(&ctx);
+        if let Some(url) = self.url_request.take() {
+            if crate::platform::shell::open_url(url).is_err() {
+                self.error = Some(Text::DocumentationOpenFailed.plain().into());
+            }
+        }
         self.show_display_draft(&ctx);
         self.show_camera_draft(&ctx);
         self.show_light_aim(&ctx);
@@ -3811,7 +3977,8 @@ impl ComponentWorkspace {
                         && self.save()
                         || ui.button(Text::ComponentDiscardClose.plain()).clicked()
                     {
-                        self.close_approved = true;
+                        self.close_pending = false;
+                        self.approve_exit();
                     }
                     if ui.button(Text::ComponentCancel.plain()).clicked()
                         || ui.input_mut(|input| {
@@ -3819,6 +3986,7 @@ impl ComponentWorkspace {
                         })
                     {
                         self.close_pending = false;
+                        self.close_to_hub = false;
                     }
                 });
         }

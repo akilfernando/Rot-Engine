@@ -35,8 +35,6 @@ pub(super) fn palette_label(action: Action) -> String {
         | ToggleInspector
         | ToggleAssets
         | ToggleConsole
-        | AssignCube
-        | CreateShaderSource
         | CreateCube
         | CreateSphere
         | CreateCapsule

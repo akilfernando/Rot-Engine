@@ -546,6 +546,23 @@ impl SceneEditor {
         }
     }
 
+    /// Close the open scene and show the Project Hub. The caller has already
+    /// asked about unsaved changes.
+    fn return_to_hub(&mut self) {
+        if let Some(component) = &mut self.component {
+            self.workspace = component.take_workspace();
+        }
+        let mut hub = Self::shell(
+            Workspace::detached(),
+            crate::recovery_ui::RecoveryUi::disabled(),
+        );
+        hub.render = self.render.clone();
+        hub.metrics = self.metrics.clone();
+        hub.project_picker = Some(project_picker::ProjectPicker::default());
+        self.project_picker = None;
+        self.queue_replacement(ReplacementTarget::Prepared(Box::new(hub)));
+    }
+
     fn queue_replacement(&mut self, target: ReplacementTarget) {
         self.revoke_connection();
         self.recovery.open = false;
@@ -704,6 +721,7 @@ impl eframe::App for Host {
         if let Some(component) = &mut self.editor.component {
             let document = component.show(ui);
             let close = component.take_recovery_close();
+            let to_hub = component.take_hub_request();
             if std::mem::take(&mut component.recovery_requested) {
                 self.editor.recovery.show_picker();
             }
@@ -721,7 +739,10 @@ impl eframe::App for Host {
             if revoke {
                 self.disconnect_adapter();
             }
-            if close {
+            if to_hub {
+                self.editor.return_to_hub();
+                ui.ctx().request_repaint();
+            } else if close {
                 self.editor.recovery.open = false;
                 self.editor.component_recovery_close = Some(self.editor.recovery.retire());
                 self.editor.component_close_maintenance(ui.ctx());
