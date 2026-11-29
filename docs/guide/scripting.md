@@ -52,6 +52,14 @@ Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
 ## Play audio from an object
 
+Drop a WAV, OGG, MP3 or FLAC file into **Assets**. Select it to see its
+duration, sample rate and channel count or to preview it. **Load Type**
+defaults to **Automatic**, which decompresses clips shorter than ten seconds
+into memory and streams longer clips from disk. Choose **Streaming** to
+stream a short clip, or **Decompress On Load** to keep a longer clip ready
+in memory. The override follows the asset's `.rotmeta` file into other
+projects when you copy both files.
+
 Import a PCM16 WAV into **Assets**. Choose **Add Component → Audio Source**
 on the emitting object and select the WAV in **Audio Clip**. Use **Preview**
 to hear the clip with its current volume and pitch. **Play On Start** starts

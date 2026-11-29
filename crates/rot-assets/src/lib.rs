@@ -1442,7 +1442,10 @@ impl AssetStore {
                     let pin = ResourcePin::sound_file(&mut file)?;
                     let sound =
                         self.resolve_sound(file, source, hash, pin, record.sound_load_type)?;
-                    self.write_sound_cache(source, hash)?;
+                    let cache = self.write_sound_cache(source, hash)?;
+                    if let ResolvedSound::Streaming(stream) = &sound {
+                        stream.remember_verified(&cache)?;
+                    }
                     sound
                 }
             };
@@ -1510,10 +1513,14 @@ impl AssetStore {
         if pin.source_hash() != hash {
             return Err(error("Sound cache source SHA-256 mismatch"));
         }
-        self.resolve_sound(file, source, hash, pin, load_type)
+        let sound = self.resolve_sound(file.try_clone()?, source, hash, pin, load_type)?;
+        if let ResolvedSound::Streaming(stream) = &sound {
+            stream.remember_verified(&file)?;
+        }
+        Ok(sound)
     }
 
-    fn write_sound_cache(&self, source: &str, hash: &str) -> Result<(), AssetError> {
+    fn write_sound_cache(&self, source: &str, hash: &str) -> Result<File, AssetError> {
         let directory = self.kind_cache_directory("sounds", true)?;
         let destination = self.root.join(Self::sound_cache_relative(hash));
         atomic_write_with(&directory, &destination, |file| {
@@ -2033,14 +2040,14 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, AssetError> {
     Ok(bytes)
 }
 fn atomic_write(parent: &Path, destination: &Path, bytes: &[u8]) -> Result<(), AssetError> {
-    atomic_write_with(parent, destination, |file| Ok(file.write_all(bytes)?))
+    atomic_write_with(parent, destination, |file| Ok(file.write_all(bytes)?)).map(|_| ())
 }
 
 fn atomic_write_with(
     parent: &Path,
     destination: &Path,
     write: impl FnOnce(&mut File) -> Result<(), AssetError>,
-) -> Result<(), AssetError> {
+) -> Result<File, AssetError> {
     match fs::symlink_metadata(destination) {
         Ok(meta) if !meta.file_type().is_file() => {
             return Err(error(
@@ -2054,9 +2061,7 @@ fn atomic_write_with(
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     write(file.as_file_mut())?;
     file.as_file().sync_all()?;
-    file.persist(destination)
-        .map_err(|e| error(e.to_string()))?;
-    Ok(())
+    file.persist(destination).map_err(|e| error(e.to_string()))
 }
 fn validate_id(id: &str) -> Result<(), AssetError> {
     if id.is_empty()

@@ -111,6 +111,60 @@ impl Importer {
 }
 
 impl AssetStore {
+    /// Apply a guarded sidecar preference. The project worker adopts the new
+    /// interpretation through its normal file reconciliation.
+    pub fn edit_sound_load_type(
+        &self,
+        id: &str,
+        source: &str,
+        expected: Option<SoundLoadType>,
+        replacement: Option<SoundLoadType>,
+    ) -> Result<(), AssetError> {
+        self.with_current_catalog(|| self.write_sound_load_type(id, source, expected, replacement))
+    }
+
+    /// Caller owns the current catalog lock.
+    pub(super) fn write_sound_load_type(
+        &self,
+        id: &str,
+        source: &str,
+        expected: Option<SoundLoadType>,
+        replacement: Option<SoundLoadType>,
+    ) -> Result<(), AssetError> {
+        if self
+            .registry
+            .assets
+            .get(id)
+            .is_none_or(|record| record.kind != AssetKind::Sound || record.source != source)
+            || !source.starts_with("Assets/")
+        {
+            return Err(error("The sound asset moved or was removed."));
+        }
+        let path = sidecar_path(&confined_path(&self.root, source, false)?);
+        let previous = load_metadata(&path)?;
+        let mut entries = previous.clone();
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| error("The sound sidecar no longer has the accepted ID."))?;
+        if entry.sound_load_type != expected {
+            return Err(error(
+                "The sound Load Type changed on disk; refresh and retry.",
+            ));
+        }
+        if expected == replacement {
+            return Ok(());
+        }
+        entry.sound_load_type = replacement;
+        self.verify_sidecar(
+            source,
+            Importer::Asset(AssetKind::Sound),
+            &entries,
+            &BTreeMap::new(),
+        )?;
+        write_metadata(&path, Some(&previous), &entries)
+    }
+
     /// Size limit for a project source accepted by the automatic importer.
     pub fn project_source_limit(source: &str) -> Result<usize, AssetError> {
         validate_project_relative(source)?;

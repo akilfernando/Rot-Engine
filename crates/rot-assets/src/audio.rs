@@ -77,12 +77,48 @@ impl ResolvedSound {
 
 /// The canonical root and the relative path are rechecked for each independent voice.
 /// The expected hash identifies the exact accepted bytes, even after replacing a file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct SoundStream {
     root: PathBuf,
     relative: PathBuf,
     fingerprint: [u8; 32],
     metadata: SoundMetadata,
+    #[cfg(unix)]
+    verified: Arc<std::sync::Mutex<Option<FileStamp>>>,
+}
+
+impl PartialEq for SoundStream {
+    fn eq(&self, other: &Self) -> bool {
+        self.root == other.root
+            && self.relative == other.relative
+            && self.fingerprint == other.fingerprint
+            && self.metadata == other.metadata
+    }
+}
+
+impl Eq for SoundStream {}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileStamp {
+    device: u64,
+    inode: u64,
+    size: u64,
+    changed: (i64, i64),
+}
+
+#[cfg(unix)]
+impl FileStamp {
+    fn read(file: &File) -> Result<Self, AssetError> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = file.metadata()?;
+        Ok(Self {
+            device: meta.dev(),
+            inode: meta.ino(),
+            size: meta.len(),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        })
+    }
 }
 
 impl SoundStream {
@@ -97,26 +133,48 @@ impl SoundStream {
             relative,
             fingerprint,
             metadata,
+            #[cfg(unix)]
+            verified: Arc::default(),
         }
     }
 
     /// Validate audio already located by the packaged resource resolver.
     pub fn packaged(root: &Path, relative: &Path, extension: &str) -> Result<Self, AssetError> {
         let mut file = open_sound_file(root, relative)?;
+        #[cfg(unix)]
+        let stamp = FileStamp::read(&file)?;
         let pin = crate::ResourcePin::sound_file(&mut file)?;
-        let metadata = inspect_sound_source(extension, file)?;
-        Ok(Self::new(
-            root,
-            relative.into(),
-            pin.source_sha256,
-            metadata,
-        ))
+        let metadata = inspect_sound_source(extension, file.try_clone()?)?;
+        let stream = Self::new(root, relative.into(), pin.source_sha256, metadata);
+        #[cfg(unix)]
+        if FileStamp::read(&file)? == stamp {
+            *stream.verified.lock().expect("sound stamp lock") = Some(stamp);
+        }
+        Ok(stream)
+    }
+
+    pub(crate) fn remember_verified(&self, _file: &File) -> Result<(), AssetError> {
+        #[cfg(unix)]
+        {
+            *self.verified.lock().expect("sound stamp lock") = Some(FileStamp::read(_file)?);
+        }
+        Ok(())
     }
 
     pub fn decoder(&self) -> Result<SoundDecoder, AssetError> {
         let mut file = open_sound_file(&self.root, &self.relative)?;
+        #[cfg(unix)]
+        let stamp = FileStamp::read(&file)?;
+        #[cfg(unix)]
+        if *self.verified.lock().expect("sound stamp lock") == Some(stamp) {
+            return SoundDecoder::new(file, self.metadata);
+        }
         if crate::ResourcePin::sound_file(&mut file)?.source_sha256 != self.fingerprint {
             return Err(error("Audio source no longer matches its accepted content"));
+        }
+        #[cfg(unix)]
+        if FileStamp::read(&file)? == stamp {
+            *self.verified.lock().expect("sound stamp lock") = Some(stamp);
         }
         SoundDecoder::new(file, self.metadata)
     }
@@ -804,6 +862,47 @@ mod tests {
             store.sound(&short_id).unwrap().load_type(),
             SoundLoadType::Streaming
         );
+        let copy = "Assets/copy.wav";
+        fs::copy(&short, root.join(copy)).unwrap();
+        store
+            .duplicate_import_settings("Assets/short.wav", copy, || true)
+            .unwrap();
+        assert!(store
+            .update_project_files(&[root.join(copy)].into(), || true)
+            .is_empty());
+        let duplicate = store
+            .inspect()
+            .into_iter()
+            .find(|info| info.source == copy)
+            .unwrap();
+        assert_ne!(duplicate.id, short_id);
+        assert_eq!(duplicate.sound_load_type, Some(SoundLoadType::Streaming));
+        let moved = "Assets/moved.wav";
+        fs::rename(root.join(copy), root.join(moved)).unwrap();
+        fs::rename(
+            root.join("Assets/copy.wav.rotmeta"),
+            root.join("Assets/moved.wav.rotmeta"),
+        )
+        .unwrap();
+        assert!(store
+            .update_project_files(&[root.join(copy), root.join(moved)].into(), || true)
+            .is_empty());
+        assert_eq!(store.asset_info(&duplicate.id).unwrap().source, moved);
+        assert_eq!(
+            store.sound(&duplicate.id).unwrap().load_type(),
+            SoundLoadType::Streaming
+        );
+        let script = root.join("Assets/not-a-sound.lua");
+        fs::write(&script, b"return {}").unwrap();
+        fs::write(
+            root.join("Assets/not-a-sound.lua.rotmeta"),
+            br#"{"id":"wrong","sound_load_type":"streaming"}"#,
+        )
+        .unwrap();
+        assert!(!store
+            .update_project_files(&[script].into(), || true)
+            .is_empty());
+        assert!(store.asset_info("wrong").is_none());
         fs::write(&short, b"broken").unwrap();
         assert!(store.refresh(&short_id).is_err());
         drop(store);

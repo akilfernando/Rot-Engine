@@ -122,7 +122,7 @@ impl VoiceHandle {
 }
 
 enum VoiceData {
-    Static(StaticSoundData),
+    Static(Arc<StaticSoundData>),
     Streaming(SoundStream),
 }
 
@@ -231,7 +231,7 @@ pub(super) struct Device<B: Backend = OutputStream> {
     listener: ListenerHandle,
     pose: Option<AudioPose>,
     frame: Option<Arc<AudioFrame>>,
-    clips: BTreeMap<String, StaticSoundData>,
+    clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
     paused: bool,
 }
@@ -425,15 +425,17 @@ impl<B: Backend> Device<B> {
             ResolvedSound::Decoded(clip) => VoiceData::Static(
                 self.clips
                     .entry(id.to_owned())
-                    .or_insert_with(|| StaticSoundData {
-                        sample_rate: clip.sample_rate,
-                        frames: clip
-                            .frames
-                            .iter()
-                            .map(|[left, right]| Frame::new(*left, *right))
-                            .collect(),
-                        settings: Default::default(),
-                        slice: None,
+                    .or_insert_with(|| {
+                        Arc::new(StaticSoundData {
+                            sample_rate: clip.sample_rate,
+                            frames: clip
+                                .frames
+                                .iter()
+                                .map(|[left, right]| Frame::new(*left, *right))
+                                .collect(),
+                            settings: Default::default(),
+                            slice: None,
+                        })
                     })
                     .clone(),
             ),
@@ -619,27 +621,36 @@ mod tests {
                     .unwrap()
             };
             let start_kib = peak_kib();
+            let start = Instant::now();
             let stream =
                 SoundStream::packaged(Path::new(&root), Path::new("long.wav"), "long.wav").unwrap();
+            let load_time = start.elapsed();
             let sound = ResolvedSound::Streaming(stream);
             assert_eq!(sound.duration_seconds(), 180.0);
             let mut device = Device::<RecordingBackend>::new(()).unwrap();
-            assert_eq!(
-                device.play(
-                    "long",
-                    &sound,
-                    VoiceRequest {
-                        managed: None,
-                        route: Route::Flat(None),
-                        values: Values {
-                            volume: 1.0,
-                            pitch: 1.0,
-                            looping: true
-                        },
-                    }
-                ),
-                OutputStatus::Ready
-            );
+            let mut play = |id| {
+                let start = Instant::now();
+                assert_eq!(
+                    device.play(
+                        id,
+                        &sound,
+                        VoiceRequest {
+                            managed: None,
+                            route: Route::Flat(None),
+                            values: Values {
+                                volume: 1.0,
+                                pitch: 1.0,
+                                looping: true
+                            },
+                        }
+                    ),
+                    OutputStatus::Ready
+                );
+                start.elapsed()
+            };
+            let first = play("long");
+            let second = play("long-again");
+            eprintln!("180 s WAV verification: {load_time:?}; first trigger: {first:?}; second trigger: {second:?}");
             let deadline = Instant::now() + Duration::from_secs(2);
             loop {
                 let energy = device.manager.backend_mut().stereo_energy();
@@ -657,7 +668,9 @@ mod tests {
             assert!(increase < 8192, "stream startup exceeded the 8 MiB budget");
             return;
         }
-        let directory = tempfile::tempdir().unwrap();
+        let staging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&staging).unwrap();
+        let directory = tempfile::tempdir_in(staging).unwrap();
         let root = directory.path().canonicalize().unwrap();
         let mut file = fs::File::create(root.join("long.wav")).unwrap();
         let data_bytes = 48_000_u32 * 180 * 4;
@@ -666,7 +679,7 @@ mod tests {
         file.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data")
             .unwrap();
         file.write_all(&data_bytes.to_le_bytes()).unwrap();
-        let pcm = [[0, 16, 0, 16]; 48_000].as_flattened().to_vec();
+        let pcm = [0, 16, 0, 16].repeat(48_000);
         for _ in 0..180 {
             file.write_all(&pcm).unwrap();
         }

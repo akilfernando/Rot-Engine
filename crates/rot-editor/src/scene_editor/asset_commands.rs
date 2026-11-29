@@ -1,5 +1,5 @@
 //! Asset argument parsing and mutation builders shared with v23 component asset writes.
-use rot_assets::{AssetMutation, AssetStore, MeshNormalPolicy, TextureRole};
+use rot_assets::{AssetMutation, AssetStore, MeshNormalPolicy, SoundLoadType, TextureRole};
 use serde_json::Value;
 
 type Error = (String, String);
@@ -35,6 +35,7 @@ pub(super) fn asset_arguments<'a>(
         || fields.iter().any(|key| !map.contains_key(*key))
         || map.keys().any(|key| {
             !fields.contains(&key.as_str())
+                && key != "sound_load_type"
                 && !(op == "asset_import"
                     && matches!(key.as_str(), "normal_policy" | "texture_role"))
         })
@@ -54,9 +55,23 @@ pub(super) fn asset_mutation(
         .as_str()
         .ok_or_else(|| error("invalid_arguments", "asset_id required"))?
         .to_owned();
+    let load_type = map
+        .get("sound_load_type")
+        .map(|value| match value.as_str() {
+            Some("automatic") => Ok(None),
+            Some("decompress_on_load") => Ok(Some(SoundLoadType::DecompressOnLoad)),
+            Some("streaming") => Ok(Some(SoundLoadType::Streaming)),
+            _ => Err(error(
+                "invalid_arguments",
+                "sound_load_type must be automatic, decompress_on_load, or streaming",
+            )),
+        })
+        .transpose()?;
     Ok(match op {
         "asset_refresh" => {
-            if store.model(&id).is_some() {
+            if let Some(load_type) = load_type {
+                AssetMutation::SetSoundLoadType { id, load_type }
+            } else if store.model(&id).is_some() {
                 AssetMutation::RefreshGlb { id }
             } else {
                 AssetMutation::Refresh { id }
@@ -72,7 +87,22 @@ pub(super) fn asset_mutation(
                     "normal_policy and texture_role cannot be combined",
                 ));
             }
-            if let Some(role) = map.get("texture_role") {
+            if let Some(load_type) = load_type {
+                if rot_assets::sound_extension(source).is_none()
+                    || map.contains_key("normal_policy")
+                    || map.contains_key("texture_role")
+                {
+                    return Err(error(
+                        "invalid_arguments",
+                        "sound_load_type applies only to sound imports",
+                    ));
+                }
+                AssetMutation::ImportSound {
+                    id,
+                    source: source.into(),
+                    load_type,
+                }
+            } else if let Some(role) = map.get("texture_role") {
                 if !source.ends_with(".png") {
                     return Err(error(
                         "invalid_arguments",

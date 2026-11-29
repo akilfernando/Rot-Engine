@@ -490,7 +490,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             if name == "scene_model_place" {
                 &["name"]
             } else if name == "asset_import" {
-                &["normal_policy", "texture_role"]
+                &["normal_policy", "texture_role", "sound_load_type"]
+            } else if name == "asset_refresh" {
+                &["sound_load_type"]
             } else {
                 &[]
             },
@@ -536,7 +538,22 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                             .as_str()
                             .is_some_and(|source| source.ends_with(".png"))
                     })
-                    && !(args.contains_key("normal_policy") && args.contains_key("texture_role"))
+                    && args.get("sound_load_type").is_none_or(|value| {
+                        matches!(
+                            value.as_str(),
+                            Some("automatic" | "decompress_on_load" | "streaming")
+                        ) && (name == "asset_refresh"
+                            || args["source"].as_str().is_some_and(|source| {
+                                [".wav", ".ogg", ".mp3", ".flac"]
+                                    .iter()
+                                    .any(|extension| source.ends_with(extension))
+                            }))
+                    })
+                    && ["normal_policy", "texture_role", "sound_load_type"]
+                        .into_iter()
+                        .filter(|key| args.contains_key(*key))
+                        .count()
+                        <= 1
             }
         }
     } else {
@@ -617,8 +634,8 @@ fn tools() -> Value {
     ];
     for (name, description) in [
         ("asset_inspect", "Inspect pages of project assets, GLB models, prefabs, materials, and import issues. Follow *_next_offset fields using the matching offsets."),
-        ("asset_import", "Import one bounded project-relative OBJ mesh, bounded PCM16 WAV sound, supported PNG texture, bounded UTF-8 Lua script or self-contained static GLB model into the immediately persisted typed catalog. GLB rejects normal_policy/texture_role; supports bounded hierarchies with optional names, representable node matrices, Point, Spot and Directional lights, perspective and orthographic cameras, and opaque dielectric materials with Base Color PNG and green-channel packed Roughness. Unsupported semantics reject; place separately with scene_model_place. Optional normal_policy selects a distinct OBJ interpretation: flat or authored_when_complete; omitted preserves flat. PNG-only texture_role selects base_color_srgb or roughness_linear; omission preserves base color. The two options cannot be combined. Another interpretation needs a distinct asset ID; Refresh preserves the accepted interpretation. Requires scene/session/catalog revisions. Does not assign it or save the scene."),
-        ("asset_refresh", "Reimport one registered mesh, texture or static GLB model, retaining last-good accepted content on failure. Model refresh accepts geometry/normal/UV/image changes only with the same named structure, transforms and material settings; it updates resources without rewriting placed scene copies. Catalog persists independently of scene history."),
+        ("asset_import", "Import one bounded project-relative OBJ mesh, bounded WAV, OGG, MP3 or FLAC sound, supported PNG texture, bounded UTF-8 Lua script or self-contained static GLB model into the immediately persisted typed catalog. GLB rejects normal_policy/texture_role; supports bounded hierarchies with optional names, representable node matrices, Point, Spot and Directional lights, perspective and orthographic cameras, and opaque dielectric materials with Base Color PNG and green-channel packed Roughness. Unsupported semantics reject; place separately with scene_model_place. Optional normal_policy selects a distinct OBJ interpretation: flat or authored_when_complete; omitted preserves flat. PNG-only texture_role selects base_color_srgb or roughness_linear; omission preserves base color. The two options cannot be combined. Another interpretation needs a distinct asset ID; Refresh preserves the accepted interpretation. Requires scene/session/catalog revisions. Does not assign it or save the scene."),
+        ("asset_refresh", "Reimport one registered sound, mesh, texture or GLB model, retaining last-good accepted content on failure. Model refresh accepts geometry/normal/UV/image changes only with the same named structure, transforms and material settings; it updates resources without rewriting placed scene copies. Catalog persists independently of scene history."),
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
@@ -678,6 +695,12 @@ fn tools() -> Value {
             hierarchy_tools::creation_properties(&mut properties);
             required.extend(["action","object_id"]);
         }
+        if matches!(name, "asset_import" | "asset_refresh") {
+            properties.insert("sound_load_type".into(), json!({
+                "type":"string", "enum":["automatic","decompress_on_load","streaming"],
+                "description":"Sound-only Load Type. Automatic chooses Streaming at ten seconds or longer. Omission on Refresh preserves the existing setting."
+            }));
+        }
         if name=="asset_import" {properties.insert("normal_policy".into(),json!({"type":"string","enum":["flat","authored_when_complete"],"description":"OBJ mesh import interpretation: flat geometric normals, or complete valid authored corner normals with flat fallback when incomplete. Omitted uses the existing flat route; PNG and GLB imports reject this field. Import another asset identity to change an accepted interpretation."}));}
         if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear"],"description":"PNG-only immutable role. Omission uses base_color_srgb. Cannot combine with normal_policy."}));}
         if matches!(name, "scene_create" | "scene_rename" | "scene_delete") {
@@ -724,6 +747,9 @@ fn tools() -> Value {
         if name == "asset_import" {
             input_schema["allOf"] = json!([
                 {"not":{"required":["normal_policy","texture_role"]}},
+                {"not":{"required":["normal_policy","sound_load_type"]}},
+                {"not":{"required":["texture_role","sound_load_type"]}},
+                {"if":{"required":["sound_load_type"]},"then":{"properties":{"source":{"pattern":"\\.(wav|ogg|mp3|flac)$"}}}},
                 {"if":{"required":["normal_policy"]},"then":{"properties":{"source":{"pattern":"\\.obj$"}}}},
                 {"if":{"required":["texture_role"]},"then":{"properties":{"source":{"pattern":"\\.png$"}}}}
             ]);
@@ -2352,6 +2378,14 @@ mod tests {
         model_import["source"] = json!("models/assembly.glb");
         let mut sound_import = import.clone();
         sound_import["source"] = json!("sounds/chime.wav");
+        let mut stream_import = sound_import.clone();
+        stream_import["source"] = json!("sounds/music.ogg");
+        stream_import["sound_load_type"] = json!("streaming");
+        let mut reset_load_type = refresh.clone();
+        reset_load_type["sound_load_type"] = json!("automatic");
+        let mut invalid_load_type = import.clone();
+        invalid_load_type["sound_load_type"] = json!("streaming");
+        assert!(!valid_arguments("asset_import", &invalid_load_type));
         let placement = refresh.clone();
         let mut named_placement = placement.clone();
         named_placement["name"] = json!("Workshop assembly");
@@ -2362,6 +2396,8 @@ mod tests {
             ("asset_inspect", json!({"offset":"16", "model_offset":"32"})),
             ("asset_import", model_import.clone()),
             ("asset_import", sound_import.clone()),
+            ("asset_import", stream_import),
+            ("asset_refresh", reset_load_type),
             ("scene_model_place", placement.clone()),
             ("scene_model_place", named_placement.clone()),
             ("asset_import", import.clone()),
@@ -2554,7 +2590,13 @@ mod tests {
                 "occlusion_linear"
             ])
         );
-        assert_eq!(schema("asset_import")["allOf"].as_array().unwrap().len(), 3);
+        for operation in ["asset_import", "asset_refresh"] {
+            assert_eq!(
+                schema(operation)["properties"]["sound_load_type"]["enum"],
+                json!(["automatic", "decompress_on_load", "streaming"])
+            );
+        }
+        assert_eq!(schema("asset_import")["allOf"].as_array().unwrap().len(), 6);
         assert_eq!(
             schema("scene_model_place")["required"],
             json!([

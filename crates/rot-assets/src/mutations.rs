@@ -1005,7 +1005,14 @@ impl PreparedAsset {
                     if validate_sidecar {
                         store.validate_project_import_sidecar(&mutation)?;
                     }
-                    publish_plan(&mut store, &mutation, plan, &mut catalog_published, active)
+                    publish_plan(
+                        &mut store,
+                        &mutation,
+                        plan,
+                        &mut catalog_published,
+                        active,
+                        validate_sidecar,
+                    )
                 })(),
             },
         };
@@ -1076,6 +1083,7 @@ fn publish_plan(
     plan: Plan,
     catalog_published: &mut bool,
     active: impl Fn() -> bool,
+    publish_sidecar: bool,
 ) -> Result<AssetOutcome, AssetError> {
     let id = mutation.id();
     match plan {
@@ -1129,13 +1137,35 @@ fn publish_plan(
                         &cache,
                     )?;
                 } else {
-                    store.write_sound_cache(&source, &hash)?;
+                    let cache = store.write_sound_cache(&source, &hash)?;
+                    if let Snapshot::Sound(sound) = &snapshot {
+                        if let ResolvedSound::Streaming(stream) = sound.as_ref() {
+                            stream.remember_verified(&cache)?;
+                        }
+                    }
                 }
                 if let Some(next) = &registry {
                     if !active() {
                         return Err(error("Project closed during asset preparation."));
                     }
-                    atomic_write(&store.root, &store.root.join(REGISTRY), &next.bytes)?;
+                    let setting_change = match mutation {
+                        AssetMutation::SetSoundLoadType { load_type, .. }
+                            if publish_sidecar && source.starts_with("Assets/") =>
+                        {
+                            let before = store.registry.assets[id].sound_load_type;
+                            store.write_sound_load_type(id, &source, before, *load_type)?;
+                            Some((before, *load_type))
+                        }
+                        _ => None,
+                    };
+                    if let Err(failure) =
+                        atomic_write(&store.root, &store.root.join(REGISTRY), &next.bytes)
+                    {
+                        if let Some((before, after)) = setting_change {
+                            store.write_sound_load_type(id, &source, after, before)?;
+                        }
+                        return Err(failure);
+                    }
                 }
                 Ok::<_, AssetError>(())
             })();

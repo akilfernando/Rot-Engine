@@ -1584,6 +1584,67 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn build_loads_streamed_music_from_relocated_package() {
+        use rot_scene::{
+            component_audio::AudioSource,
+            component_scene::{Component, ComponentInstance},
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        let music = include_bytes!("../../../rot-assets/tests/fixtures/audio/tone.ogg");
+        fs::write(root.join("Assets/music.ogg"), music).unwrap();
+        fs::write(
+            root.join("Assets/music.ogg.rotmeta"),
+            br#"{"id":"music","sound_load_type":"streaming"}"#,
+        )
+        .unwrap();
+        let (assets, errors) = AssetStore::open_project(&root).unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "music-source".into(),
+            enabled: true,
+            kind: Component::AudioSource(AudioSource {
+                clip: Some("music".into()),
+                looping: true,
+                ..Default::default()
+            }),
+        });
+        let scene_path = root.join("scene.json");
+        scene.save_new(&scene_path).unwrap();
+        let session = ComponentSession::open(scene_path).unwrap();
+        let build = directory.path().join("build");
+        let player = directory.path().join(PLAYER);
+        fs::write(&player, b"test player").unwrap();
+        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        BuildRequest::capture(&session, Some(&assets))
+            .unwrap()
+            .publish(&build, &player, &AtomicBool::new(false))
+            .unwrap();
+        let relocated = directory.path().join("relocated");
+        fs::rename(build, &relocated).unwrap();
+        fs::rename(root, directory.path().join("offline-source")).unwrap();
+        let packaged = rot_app::ResourceRoot::new(relocated).unwrap();
+        let manifest = CreationManifest::load(&packaged).unwrap();
+        assert!(manifest.streamed_sounds.contains("music"));
+        assert_eq!(
+            manifest.load_runtime_scene(&packaged).unwrap().scene(),
+            &scene
+        );
+        let sounds = manifest.load_sounds(&packaged).unwrap();
+        let rot_assets::ResolvedSound::Streaming(stream) = sounds["music"].as_ref() else {
+            panic!("music did not stream")
+        };
+        let mut decoder = stream.decoder().unwrap();
+        let mut audible = false;
+        for _ in 0..8 {
+            audible |= decoder.decode().unwrap().any(|[left, _]| left.abs() > 0.05);
+        }
+        assert!(audible);
+    }
+
+    #[test]
     fn destination_browse_seeds_and_updates_draft_without_accepting_late_results() {
         let root = tempfile::tempdir().unwrap();
         let scene_path = root.path().join("scene.json");

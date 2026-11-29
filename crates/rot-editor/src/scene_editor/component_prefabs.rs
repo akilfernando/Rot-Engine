@@ -207,6 +207,7 @@ impl ComponentWorkspace {
         let root = project_directory(&self.path);
         let files = &self.prefab_files;
         let project = self.startup_project.as_ref();
+        let assets = self.assets.as_ref();
         let revision = self.session.move_history_with_project(
             revision,
             undo,
@@ -220,6 +221,14 @@ impl ComponentWorkspace {
                 use rot_scene::component_scene::ProjectFileEdit;
                 match edit {
                     ProjectFileEdit::Player(edit) => {
+                        if let Ok(before) = serde_json::from_slice::<
+                            super::component_sound_audition::SoundLoadHistory,
+                        >(&edit.before)
+                        {
+                            let after = serde_json::from_slice(&edit.after)
+                                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+                            return before.publish(&after, assets);
+                        }
                         input_published = super::component_player::publish_history(project, edit)?;
                         Ok(())
                     }

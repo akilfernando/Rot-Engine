@@ -96,6 +96,7 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
                 "diagnostic": diagnostic, "diagnostic_truncated": truncated,
             });
             if info.kind == rot_assets::AssetKind::Sound {
+                asset["sound_load_type"] = json!(info.sound_load_type);
                 if let Some(clip) = store.sound(&info.id) {
                     asset["load_type"] = json!(clip.load_type());
                     asset["duration_seconds"] = json!(clip.duration_seconds());
