@@ -268,6 +268,8 @@ mod tests {
                     states: vec![AnimatorState {
                         name: "Idle".into(),
                         clip: "idle".into(),
+                        blend: None,
+                        events: Vec::new(),
                         looping: true,
                         speed: 2.,
                     }],

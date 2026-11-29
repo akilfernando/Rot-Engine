@@ -18,8 +18,13 @@ pub(super) struct ChangedAnimator<'a> {
 }
 
 fn state_machine_clips(sm: Option<&AnimatorStateMachine>) -> BTreeSet<&str> {
-    sm.map(|sm| sm.states.iter().map(|s| s.clip.as_str()).collect())
-        .unwrap_or_default()
+    sm.map(|sm| {
+        sm.states
+            .iter()
+            .flat_map(|state| state.motion_clip_ids())
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Yield only changes that bind a new clip (on binding or state machine) or edit
@@ -138,8 +143,8 @@ pub(super) fn validate_binding(
     };
     validate_clip_on_model(store, &binding.clip, expected_model_id, binding)?;
     if let Some(sm) = state_machine {
-        for state in &sm.states {
-            validate_clip_on_model(store, &state.clip, expected_model_id, binding)?;
+        for clip in sm.states.iter().flat_map(|state| state.motion_clip_ids()) {
+            validate_clip_on_model(store, clip, expected_model_id, binding)?;
         }
     }
     Ok(())

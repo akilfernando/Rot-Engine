@@ -546,12 +546,18 @@ impl AnimatorCondition {
     }
 }
 
-/// One named clip state in an [`AnimatorStateMachine`].
+/// One named motion state in an [`AnimatorStateMachine`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnimatorState {
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub clip: String,
+    /// When present, this tree supplies the motion for the state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<AnimatorBlendTree>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<AnimatorEvent>,
     #[serde(default = "default_true")]
     pub looping: bool,
     #[serde(
@@ -559,6 +565,47 @@ pub struct AnimatorState {
         skip_serializing_if = "is_default_state_speed"
     )]
     pub speed: f32,
+}
+
+impl AnimatorState {
+    /// Clip IDs used by the selected motion, in threshold order for a blend tree.
+    pub fn motion_clip_ids(&self) -> impl Iterator<Item = &str> {
+        self.blend
+            .is_none()
+            .then_some(self.clip.as_str())
+            .into_iter()
+            .chain(
+                self.blend
+                    .iter()
+                    .flat_map(|blend| blend.children.iter().map(|child| child.clip.as_str())),
+            )
+    }
+}
+
+/// A one-dimensional blend tree driven by a Float parameter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimatorBlendTree {
+    pub parameter: String,
+    pub children: Vec<AnimatorBlendChild>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimatorBlendChild {
+    pub clip: String,
+    pub threshold: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimatorEvent {
+    pub name: String,
+    /// Normalized time in the state, including both endpoints.
+    pub time: f32,
+    /// Restrict the event to this clip when it supplies the motion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
 }
 
 /// Conditional / exit-time transition between states in an [`AnimatorStateMachine`].
@@ -622,7 +669,55 @@ impl AnimatorStateMachine {
                     state.name
                 )));
             }
-            validate_id(&state.clip)?;
+            if let Some(blend) = &state.blend {
+                if !matches!(
+                    self.parameters.get(&blend.parameter),
+                    Some(AnimatorParam::Float { .. })
+                ) {
+                    return Err(invalid(format!(
+                        "Animator blend tree in state {:?} on {owner} requires Float parameter {:?}",
+                        state.name, blend.parameter
+                    )));
+                }
+                if blend.children.len() < 2
+                    || blend
+                        .children
+                        .iter()
+                        .any(|child| !child.threshold.is_finite())
+                    || blend
+                        .children
+                        .windows(2)
+                        .any(|pair| pair[0].threshold >= pair[1].threshold)
+                {
+                    return Err(invalid(format!(
+                        "Animator blend tree in state {:?} on {owner} requires at least two finite, strictly rising thresholds",
+                        state.name
+                    )));
+                }
+            }
+            for clip in state.motion_clip_ids() {
+                validate_id(clip)?;
+            }
+            let mut motion_clips = None;
+            for event in &state.events {
+                validate_animator_name(&event.name, "animation event", owner)?;
+                if let Some(clip) = event.clip.as_deref() {
+                    let clips = motion_clips
+                        .get_or_insert_with(|| state.motion_clip_ids().collect::<BTreeSet<_>>());
+                    if !clips.contains(clip) {
+                        return Err(invalid(format!(
+                            "Animator event {:?} in state {:?} on {owner} names clip {clip:?} outside its motion",
+                            event.name, state.name
+                        )));
+                    }
+                }
+                if !(0.0..=1.0).contains(&event.time) {
+                    return Err(invalid(format!(
+                        "Animator event {:?} in state {:?} on {owner} requires normalized time in [0, 1]",
+                        event.name, state.name
+                    )));
+                }
+            }
             if !(state.speed.is_finite() && state.speed > 0.0 && state.speed <= 100.0) {
                 return Err(invalid(format!(
                     "Animator state {:?} on {owner} requires finite speed in (0, 100]",
@@ -985,6 +1080,64 @@ mod tests {
     }
 
     #[test]
+    fn animator_motion_validation_requires_a_float_parameter_and_ordered_children() {
+        let mut machine: AnimatorStateMachine = serde_json::from_value(serde_json::json!({
+            "entry_state": "Locomotion",
+            "parameters": { "speed": { "type": "float", "default": 0.0 } },
+            "states": [{
+                "name": "Locomotion",
+                "blend": { "parameter": "speed", "children": [
+                    { "clip": "idle", "threshold": 0.0 },
+                    { "clip": "walk", "threshold": 1.0 }
+                ] },
+                "events": [{ "name": "Footstep", "time": 0.5, "clip": "walk" }]
+            }]
+        }))
+        .unwrap();
+        machine.validate("rig").unwrap();
+
+        let mut wrong_param = machine.clone();
+        wrong_param
+            .parameters
+            .insert("speed".into(), AnimatorParam::Int { default: 0 });
+        let error = wrong_param.validate("rig").unwrap_err().to_string();
+        assert!(error.contains("requires Float parameter"), "{error}");
+
+        let mut wrong_threshold = machine.clone();
+        let blend = wrong_threshold.states[0].blend.as_mut().unwrap();
+        blend.children[1].threshold = 0.0;
+        let error = wrong_threshold.validate("rig").unwrap_err().to_string();
+        assert!(error.contains("strictly rising thresholds"), "{error}");
+
+        machine.states[0].events[0].clip = Some("run".into());
+        assert!(machine
+            .validate("rig")
+            .unwrap_err()
+            .to_string()
+            .contains("outside its motion"));
+        machine.states[0].events[0].clip = None;
+        machine.states[0].events[0].time = f32::NAN;
+        assert!(machine.validate("rig").is_err());
+        machine.states[0].events[0].time = 1.0;
+        machine.states[0].events[0].name.clear();
+        assert!(machine.validate("rig").is_err());
+        machine.states[0].events.clear();
+        machine.states[0].blend = None;
+        assert!(
+            machine.validate("rig").is_err(),
+            "clip motion requires a clip"
+        );
+    }
+
+    #[test]
+    fn legacy_animator_state_round_trips_without_optional_fields() {
+        let legacy = serde_json::json!({"name": "Idle", "clip": "idle", "looping": true});
+        let state: AnimatorState = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(state.motion_clip_ids().collect::<Vec<_>>(), ["idle"]);
+        assert_eq!(serde_json::to_value(state).unwrap(), legacy);
+    }
+
+    #[test]
     fn state_machine_limits_accept_the_new_maximum_and_refuse_above_it() {
         let machine = |states: usize, parameters: usize, transitions: usize| AnimatorStateMachine {
             entry_state: "s0".into(),
@@ -995,6 +1148,8 @@ mod tests {
                 .map(|index| AnimatorState {
                     name: format!("s{index}"),
                     clip: "clip".into(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: true,
                     speed: 1.0,
                 })
@@ -1061,12 +1216,16 @@ mod tests {
                 AnimatorState {
                     name: "Idle".into(),
                     clip: "clip_idle".into(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: true,
                     speed: 1.0,
                 },
                 AnimatorState {
                     name: "Run".into(),
                     clip: "clip_run".into(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: true,
                     speed: 1.5,
                 },

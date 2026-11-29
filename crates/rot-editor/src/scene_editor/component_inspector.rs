@@ -1464,6 +1464,8 @@ fn animator_state_machine_fields(
                 states.push(AnimatorState {
                     name: state_name,
                     clip: clip_id.clone(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: binding.looping,
                     speed: 1.0,
                 });
@@ -1472,6 +1474,8 @@ fn animator_state_machine_fields(
                 states.push(AnimatorState {
                     name: "Idle".into(),
                     clip: binding.clip.clone(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: binding.looping,
                     speed: 1.0,
                 });
@@ -1763,6 +1767,8 @@ fn animator_state_machine_fields(
                     sm.states.push(AnimatorState {
                         name,
                         clip: clip_id,
+                        blend: None,
+                        events: Vec::new(),
                         looping: true,
                         speed: 1.0,
                     });

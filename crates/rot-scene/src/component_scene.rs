@@ -1205,9 +1205,7 @@ impl ComponentScene {
             {
                 clips.insert(binding.clip.as_str());
                 if let Some(sm) = state_machine {
-                    for state in &sm.states {
-                        clips.insert(state.clip.as_str());
-                    }
+                    clips.extend(sm.states.iter().flat_map(|state| state.motion_clip_ids()));
                 }
             }
         }
@@ -1226,9 +1224,7 @@ impl ComponentScene {
             {
                 clips.insert(binding.clip.as_str());
                 if let Some(sm) = state_machine {
-                    for state in &sm.states {
-                        clips.insert(state.clip.as_str());
-                    }
+                    clips.extend(sm.states.iter().flat_map(|state| state.motion_clip_ids()));
                 }
             }
         }
@@ -2668,12 +2664,16 @@ mod tests {
                 AnimatorState {
                     name: "Idle".into(),
                     clip: "clip_idle".into(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: true,
                     speed: 1.0,
                 },
                 AnimatorState {
                     name: "Run".into(),
                     clip: "clip_run".into(),
+                    blend: None,
+                    events: Vec::new(),
                     looping: true,
                     speed: 1.2,
                 },

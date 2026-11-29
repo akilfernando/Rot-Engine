@@ -2352,12 +2352,16 @@ return {
                                 rot_scene::AnimatorState {
                                     name: "Idle".into(),
                                     clip: "clip_idle".into(),
+                                    blend: None,
+                                    events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
                                 },
                                 rot_scene::AnimatorState {
                                     name: "Run".into(),
                                     clip: "clip_run".into(),
+                                    blend: None,
+                                    events: Vec::new(),
                                     looping: true,
                                     speed: 1.0,
                                 },

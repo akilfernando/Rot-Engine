@@ -1224,6 +1224,93 @@ mod tests {
     use crate::Content;
 
     #[test]
+    fn build_clip_closure_keeps_blend_children_and_disabled_prefab_motions() {
+        use rot_scene::{
+            component_scene::{AnimatorStart, ComponentInstance, ObjectNode, RuntimePrefab},
+            AnimationBinding, Transform,
+        };
+
+        let scene_with_animator =
+            |name: &str, child_clip: &str| {
+                let mut scene =
+                    ComponentScene::from_legacy(&Session::new(Scene::empty(name)).unwrap())
+                        .unwrap();
+                let object = |id: &str, parent: Option<String>| ObjectNode {
+                    id: id.into(),
+                    name: id.into(),
+                    enabled: true,
+                    parent,
+                    tags: Vec::new(),
+                    transform: Transform::default(),
+                    components: Vec::new(),
+                };
+                scene.objects = vec![object("rig", None), object("leg", Some("rig".into()))];
+                scene.objects[0].components.push(ComponentInstance {
+                id: "animator".into(),
+                enabled: true,
+                kind: Component::Animator {
+                    binding: AnimationBinding {
+                        clip: "model_clip".into(),
+                        looping: true,
+                        targets: BTreeMap::from([("Leg".into(), "leg".into())]),
+                    },
+                    start_playback: AnimatorStart::OnPlay {},
+                    playback_speed: 1.0,
+                    state_machine: Some(serde_json::from_value(serde_json::json!({
+                        "entry_state": "Locomotion",
+                        "parameters": { "speed": { "type": "float" } },
+                        "states": [{
+                            "name": "Locomotion",
+                            "blend": { "parameter": "speed", "children": [
+                                { "clip": "idle", "threshold": 0.0 },
+                                { "clip": child_clip, "threshold": 1.0 }
+                            ] },
+                            "events": [{ "name": "Footstep", "time": 0.5, "clip": child_clip }]
+                        }]
+                    })).unwrap()),
+                },
+            });
+                scene
+            };
+
+        let scene = scene_with_animator("level", "walk");
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        let decoded = ComponentScene::read_json(bytes.as_slice()).unwrap();
+        assert_eq!(decoded, scene);
+        assert_eq!(
+            RuntimeScene::from_components(Box::new(decoded))
+                .unwrap()
+                .active_animation_clip_ids()
+                .unwrap(),
+            BTreeSet::from(["idle".into(), "model_clip".into(), "walk".into()])
+        );
+
+        let mut scene = scene;
+        scene.objects[0].components[0].enabled = false;
+        assert!(RuntimeScene::from_components(Box::new(scene.clone()))
+            .unwrap()
+            .active_animation_clip_ids()
+            .unwrap()
+            .is_empty());
+        assert!(scene.all_animation_clip_ids().contains("walk"));
+
+        let mut prefab = scene_with_animator("prefab", "run");
+        prefab.objects[0].components[0].enabled = false;
+        scene.runtime_prefabs.insert(
+            "prefab".into(),
+            RuntimePrefab::new("prefab", prefab).unwrap(),
+        );
+        assert_eq!(
+            RuntimeScene::from_components(Box::new(scene))
+                .unwrap()
+                .active_animation_clip_ids()
+                .unwrap(),
+            BTreeSet::from(["idle".into(), "model_clip".into(), "run".into()])
+        );
+    }
+
+    #[test]
     fn particle_textures_are_base_color_dependencies_for_disabled_systems_and_prefabs() {
         use rot_scene::{
             component_scene::{ComponentInstance, ObjectNode, RuntimePrefab},
