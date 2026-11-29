@@ -4005,6 +4005,132 @@ mod tests {
     }
 
     #[test]
+    fn mcp_animator_blend_edit_checks_assets_and_shares_history_and_save() {
+        use rot_assets::{
+            fixtures::{animated_glb, AnimatedFixture},
+            AssetStore,
+        };
+
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("locomotion.scene");
+        let fixture = animated_glb(AnimatedFixture {
+            clip_name: "Idle",
+            second_clip_name: Some("Run"),
+            ..Default::default()
+        });
+        for file in ["Rig.glb", "Foreign.glb"] {
+            std::fs::write(project.path().join(file), &fixture).unwrap();
+        }
+        let mut assets = AssetStore::open(project.path()).unwrap();
+        let model = assets.import_glb_at(0, "rig", "Rig.glb").unwrap();
+        let other = assets.import_glb_at(1, "foreign", "Foreign.glb").unwrap();
+
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::empty("locomotion")).unwrap())
+            .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.meshes = assets.mesh_snapshots();
+        let asset_revision = assets.revision().to_string();
+        editor.assets = Some(assets);
+        let owner = editor.place_model(&model.id, None, None).unwrap();
+        let baseline = editor.session.scene().clone();
+        let component = baseline
+            .objects
+            .iter()
+            .find(|object| object.id == owner)
+            .unwrap()
+            .components
+            .iter()
+            .find(|component| matches!(component.kind, Component::Animator { .. }))
+            .unwrap();
+        let idle = &model.clips["Idle"].id;
+        let run = &model.clips["Run"].id;
+        let machine = json!({
+            "entry_state":"Locomotion",
+            "parameters":{"speed":{"type":"float","default":0}},
+            "states":[{
+                "name":"Locomotion","looping":true,
+                "blend":{"parameter":"speed","children":[
+                    {"clip":idle,"threshold":0},{"clip":run,"threshold":1}
+                ]},
+                "events":[{"name":"footstep","time":0.5,"clip":run}]
+            }]
+        });
+        let mut animator = serde_json::to_value(component).unwrap();
+        animator["state_machine"] = machine.clone();
+        let revision = editor.session.revision();
+        let edit = json!({
+            "expected_session_token":"session","expected_revision":revision.to_string(),
+            "expected_asset_revision":asset_revision,
+            "edits":[
+                {"operation":"set_tags","object_id":owner,"tags":["player"]},
+                {"operation":"replace","object_id":owner,"component":animator},
+            ]
+        });
+        let machine_pointer = "/edits/1/component/state_machine/states/0";
+        for (pointer, value, error) in [
+            ("/expected_revision", json!("0"), "stale_revision"),
+            (
+                "/expected_asset_revision",
+                json!("1"),
+                "stale_asset_revision",
+            ),
+            (
+                &format!("{machine_pointer}/blend/children/1/clip"),
+                json!(other.clips["Run"].id),
+                "invalid_clip",
+            ),
+            (
+                &format!("{machine_pointer}/blend/children/1/threshold"),
+                json!(0),
+                "invalid_arguments",
+            ),
+            (
+                &format!("{machine_pointer}/events/0/time"),
+                json!(1.25),
+                "invalid_arguments",
+            ),
+        ] {
+            let mut bad = edit.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            let reply = editor.ai_command("session", "scene_components_edit", &bad);
+            assert_eq!(reply["error"]["code"], error, "{reply}");
+            assert_eq!(editor.session.revision(), revision);
+            assert_eq!(editor.session.scene(), &baseline);
+        }
+        let mut unpinned = edit.clone();
+        unpinned
+            .as_object_mut()
+            .unwrap()
+            .remove("expected_asset_revision");
+        let reply = editor.ai_command("session", "scene_components_edit", &unpinned);
+        assert_eq!(reply["error"]["code"], "asset_revision_required", "{reply}");
+        assert_eq!(editor.session.revision(), revision);
+        assert_eq!(editor.session.scene(), &baseline);
+
+        let reply = editor.ai_command("session", "scene_components_edit", &edit);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let inspect = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":owner,"component_id":component.id}),
+        );
+        let actual = &inspect["result"]["animation"]["state_machine"];
+        assert_eq!(actual["entry_state"], "Locomotion");
+        let state = &actual["states"][0];
+        assert_eq!(state["blend"]["children"][1]["clip"], *run);
+        assert_eq!(state["events"], machine["states"][0]["events"]);
+        let updated = editor.session.scene().clone();
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &baseline);
+        editor.command(Action::Redo);
+        assert_eq!(editor.session.scene(), &updated);
+        assert!(editor.save());
+        assert_eq!(ComponentSession::open(&path).unwrap().scene(), &updated);
+    }
+
+    #[test]
     fn mcp_inspect_and_edit_roundtrip_animator_state_machine_and_reject_invalid_clips() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
@@ -4053,7 +4179,7 @@ mod tests {
                 "expected_session_token": token,
                 "expected_revision": "0",
                 "edits": [{
-                    "operation": "put",
+                    "operation": "replace",
                     "object_id": "rig",
                     "component": {
                         "id": "rig-anim",
@@ -4083,8 +4209,8 @@ mod tests {
             }),
         );
         assert!(
-            rejected.get("error").is_some(),
-            "expected rejection: {rejected}"
+            rejected["error"]["code"] == "asset_revision_required",
+            "expected missing asset revision: {rejected}"
         );
 
         // Direct session update with valid state machine structure roundtrips via scene_components_inspect.

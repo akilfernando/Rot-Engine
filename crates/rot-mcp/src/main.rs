@@ -918,6 +918,11 @@ fn listed() -> Value {
                         .map(|(name, value)| (name.clone(), value.clone())),
                 );
             }
+            // The exact nested Animator shape is available through rot_tools describe.
+            let component =
+                &mut properties.get_mut("component").expect("component schema")["properties"];
+            component["state_machine"] = json!({"type":["object","null"]});
+            component.as_object_mut().unwrap().remove("start_playback");
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),
@@ -1765,6 +1770,15 @@ mod tests {
         eprintln!("tools/list bytes={bytes}");
         assert!(bytes < 15_000, "tools/list is {bytes} bytes");
         let tools = listed["result"]["tools"].as_array().unwrap();
+        let component_edit = tools
+            .iter()
+            .find(|tool| tool["name"] == "scene_components_edit")
+            .unwrap();
+        assert_eq!(
+            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
+                ["component"]["properties"]["state_machine"]["type"],
+            json!(["object", "null"])
+        );
         let all = tool_definitions();
         assert_eq!(all.len(), descriptions::DESCRIPTIONS.len());
         for &(name, summary) in descriptions::DESCRIPTIONS {

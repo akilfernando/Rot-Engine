@@ -105,7 +105,9 @@ pub(super) fn handle(
         };
         return json!({"ok":true,"result":result});
     }
-    let Some(tool) = tool_definition(name).filter(|_| !advertised(name)) else {
+    let Some(tool) = tool_definition(name).filter(|_| {
+        !advertised(name) || name == "scene_components_edit" && args["action"] == "describe"
+    }) else {
         return domain_error(
             "unknown_additional_tool",
             "Use rot_tools list for additional commands or call an advertised tool directly.",
@@ -221,6 +223,25 @@ mod tests {
                 "expected_session_token":"owner", "expected_revision":"2", "edits":[attach]
             })
         ));
+        let edit = catalog(json!({"action":"describe","name":"scene_components_edit"}));
+        let properties = &edit["result"]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
+            ["properties"]["component"]["properties"];
+        assert_eq!(
+            properties["start_playback"]["oneOf"][1]["required"],
+            json!(["type", "action_id"])
+        );
+        let state = &properties["state_machine"]["properties"]["states"]["items"];
+        assert_eq!(state["anyOf"][0]["required"], json!(["clip"]));
+        let blend = &state["properties"]["blend"]["anyOf"][0]["properties"];
+        assert_eq!(blend["children"]["minItems"], 2);
+        assert_eq!(
+            blend["children"]["items"]["required"],
+            json!(["clip", "threshold"])
+        );
+        let events = &state["properties"]["events"]["items"];
+        assert_eq!(events["required"], json!(["name", "time"]));
+        assert_eq!(events["properties"]["time"]["maximum"], 1);
+
         let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
         assert!(components["result"]["components"]["rigid_body"].is_object());
         assert_eq!(

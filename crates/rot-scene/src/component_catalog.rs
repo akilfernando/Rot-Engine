@@ -108,7 +108,7 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}]}; up to 256 states, 256 parameters and 2048 transitions")
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions")
         },
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
@@ -192,8 +192,9 @@ mod tests {
         RigidBodyType, ScriptMovement, ScriptSourceKind,
     };
     use crate::{
-        AnimationBinding, AnimatorState, AnimatorStateMachine, BehaviorBinding, BindingTarget,
-        ColliderRole, ColliderShape, LightKind, LocalShadow,
+        AnimationBinding, AnimatorBlendChild, AnimatorBlendTree, AnimatorEvent, AnimatorParam,
+        AnimatorState, AnimatorStateMachine, BehaviorBinding, BindingTarget, ColliderRole,
+        ColliderShape, LightKind, LocalShadow,
     };
     use std::collections::BTreeSet;
 
@@ -264,12 +265,28 @@ mod tests {
                 playback_speed: 2.,
                 state_machine: Some(AnimatorStateMachine {
                     entry_state: "Idle".into(),
-                    parameters: Default::default(),
+                    parameters: [("speed".into(), AnimatorParam::Float { default: 0.0 })].into(),
                     states: vec![AnimatorState {
                         name: "Idle".into(),
-                        clip: "idle".into(),
-                        blend: None,
-                        events: Vec::new(),
+                        clip: String::new(),
+                        blend: Some(AnimatorBlendTree {
+                            parameter: "speed".into(),
+                            children: vec![
+                                AnimatorBlendChild {
+                                    clip: "idle".into(),
+                                    threshold: 0.0,
+                                },
+                                AnimatorBlendChild {
+                                    clip: "run".into(),
+                                    threshold: 1.0,
+                                },
+                            ],
+                        }),
+                        events: vec![AnimatorEvent {
+                            name: "footstep".into(),
+                            time: 0.5,
+                            clip: Some("run".into()),
+                        }],
                         looping: true,
                         speed: 2.,
                     }],
@@ -379,6 +396,22 @@ mod tests {
         for component in kinds.map(instance) {
             let wire = serde_json::to_value(&component).unwrap();
             assert_eq!(wire["type"], component.id);
+            if component.id == "animator" {
+                let state = &wire["state_machine"]["states"][0];
+                assert_eq!(
+                    state["blend"]["children"][1],
+                    json!({"clip":"run","threshold":1.0})
+                );
+                assert_eq!(
+                    state["events"][0],
+                    json!({"name":"footstep","time":0.5,"clip":"run"})
+                );
+                let description = catalog["animator"]["state_machine"]["range"]
+                    .as_str()
+                    .unwrap();
+                assert!(description.contains("{parameter,children:[{clip,threshold}]}"));
+                assert!(description.contains("[{name,time,clip?}]"));
+            }
             let fields = catalog[&component.id].as_object().unwrap();
             let encoded = wire.as_object().unwrap();
             assert_eq!(

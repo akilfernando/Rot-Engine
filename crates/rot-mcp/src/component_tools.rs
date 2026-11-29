@@ -6,6 +6,56 @@ pub(super) fn supported(name: &str) -> bool {
     matches!(name, "scene_components_inspect" | "scene_components_edit")
 }
 
+fn animator_state_machine_schema() -> Value {
+    use rot_scene::{
+        MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
+    };
+
+    let name = json!({"type":"string","minLength":1,"maxLength":MAX_ANIMATOR_NAME_LEN});
+    let clip_id = json!({"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"});
+    let blend = object_schema(
+        json!({
+             "parameter": {"type":"string","minLength":1,"maxLength":MAX_ANIMATOR_NAME_LEN,
+                "description":"Name of a declared Float parameter."},
+            "children": {"type":"array","minItems":2,
+                "description":"Use clips from the placed model, in strictly rising threshold order.",
+                "items":object_schema(
+                json!({"clip":clip_id,"threshold":{"type":"number"}}),vec!["clip","threshold"])},
+        }),
+        vec!["parameter", "children"],
+    );
+    let events = json!({"type":"array","items":object_schema(json!({
+        "name":name,"time":{"type":"number","minimum":0,"maximum":1},
+        "clip":{"anyOf":[clip_id,{"type":"null"}],
+            "description":"Optional clip from this state's motion. In a blend, the dominant child supplies clip events."},
+    }),vec!["name","time"])});
+    let mut state = object_schema(
+        json!({
+            "name":name,"clip":{"type":"string","maxLength":128},
+            "blend":{"anyOf":[blend,{"type":"null"}]},"events":events,
+            "looping":{"type":"boolean"},"speed":{"type":"number","exclusiveMinimum":0,"maximum":100},
+        }),
+        vec!["name"],
+    );
+    state["anyOf"] = json!([
+        {"required":["clip"],"properties":{"clip":clip_id}},
+        {"required":["blend"],"properties":{"blend":{"type":"object"}}}
+    ]);
+    let mut machine = object_schema(
+        json!({
+            "entry_state":name,
+            "states":{"type":"array","minItems":1,"maxItems":MAX_ANIMATOR_STATES,"items":state},
+            "parameters":{"type":"object","maxProperties":MAX_ANIMATOR_PARAMS,"additionalProperties":
+                object_schema(json!({"type":{"enum":["bool","float","int","trigger"]},
+                    "default":{"type":["boolean","number"]}}),vec!["type"])},
+            "transitions":{"type":"array","maxItems":MAX_ANIMATOR_TRANSITIONS,"items":{"type":"object"}},
+        }),
+        vec!["entry_state", "states"],
+    );
+    machine["type"] = json!(["object", "null"]);
+    machine
+}
+
 pub(super) fn list() -> [Value; 2] {
     let id = json!({"type":"string","minLength":1,"maxLength":128});
     let offset = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$"});
@@ -21,7 +71,13 @@ pub(super) fn list() -> [Value; 2] {
             "friction":{"type":"number"},
             "bounciness":{"type":"number"},
             "view":{"type":"object"},"priority":{"type":"integer"},
-            "binding":{"type":"object"},"playback_speed":{"type":"number"},"source_kind":{"enum":["asset"]},
+            "binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},
+            "start_playback":{"oneOf":[
+                object_schema(json!({"type":{"const":"on_play"}}),vec!["type"]),
+                object_schema(json!({"type":{"const":"on_button_press"},"action_id":id}),vec!["type","action_id"])
+            ]},
+            "state_machine":animator_state_machine_schema(),
+            "source_kind":{"enum":["asset"]},
             "color":{"type":"array"},"intensity":{"type":"number"},
             "sort_order":{"type":"integer"},"reference_height":{"type":"number"},
             "anchor_min":{"type":"array"},"anchor_max":{"type":"array"},
@@ -69,7 +125,10 @@ pub(super) fn list() -> [Value; 2] {
             "annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":"scene_components_edit","description":"",
             "inputSchema":object_schema(json!({"expected_session_token":{"type":"string","minLength":1,"maxLength":256},
-                "expected_revision":offset,"expected_asset_revision":offset,"edits":{"type":"array","minItems":1,"maxItems":64,"items":edit}}),
+                "expected_revision":offset,"expected_asset_revision":{
+                    "type":"string","pattern":"^(0|[1-9][0-9]*)$",
+                    "description":"Pass the current asset revision from asset_inspect when changing clip references."
+                },"edits":{"type":"array","minItems":1,"maxItems":64,"items":edit}}),
                 vec!["expected_session_token","expected_revision","edits"]),
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
     ]
@@ -272,6 +331,28 @@ mod tests {
                 }}]
             })
         ));
+    }
+
+    #[test]
+    fn animator_blend_and_single_clip_states_are_accepted_by_the_adapter() {
+        let request = json!({
+            "expected_session_token":"session","expected_revision":"1","expected_asset_revision":"2",
+            "edits":[{"operation":"replace","object_id":"rig","component":{
+                "type":"animator","id":"animator","enabled":true,
+                "binding":{"clip":"idle","looping":true,"targets":{"Bone":"bone"}},
+                "state_machine":{
+                    "entry_state":"Locomotion",
+                    "parameters":{"speed":{"type":"float"}},
+                    "states":[
+                        {"name":"Locomotion","blend":{"parameter":"speed","children":[
+                            {"clip":"idle","threshold":0},{"clip":"run","threshold":1}
+                        ]},"events":[{"name":"footstep","time":0.5,"clip":"run"}]},
+                        {"name":"Jump","clip":"jump","looping":false}
+                    ]
+                }
+            }}]
+        });
+        assert!(valid("scene_components_edit", &request));
     }
 
     #[test]
