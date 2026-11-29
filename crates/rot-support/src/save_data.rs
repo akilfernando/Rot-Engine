@@ -324,35 +324,52 @@ fn read_pair(directory: &SaveDirectory, slot: &str) -> io::Result<(SaveFile, Sav
     ))
 }
 
-/// Check the exact on-disk representation while it is still in memory.
+/// Serialize the exact on-disk representation while it is still in memory.
 pub fn encode(data: &SaveMap) -> io::Result<Vec<u8>> {
-    struct Limited(Vec<u8>);
-    impl Write for Limited {
+    let mut output = Vec::new();
+    write_bounded(data, &mut output)?;
+    Ok(output)
+}
+
+/// Enforce the on-disk limit without constructing another copy of the slot.
+pub fn validate_size(data: &SaveMap) -> io::Result<()> {
+    write_bounded(data, io::sink())
+}
+
+fn write_bounded(data: &SaveMap, output: impl Write) -> io::Result<()> {
+    struct Limited<W> {
+        output: W,
+        remaining: usize,
+    }
+    impl<W: Write> Write for Limited<W> {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.len() > MAX_SAVE_BYTES - self.0.len() {
+            if bytes.len() > self.remaining {
                 return Err(io::Error::new(
                     ErrorKind::InvalidData,
                     "save slot exceeds 16 MiB",
                 ));
             }
-            self.0.extend_from_slice(bytes);
-            Ok(bytes.len())
+            let written = self.output.write(bytes)?;
+            self.remaining -= written;
+            Ok(written)
         }
         fn flush(&mut self) -> io::Result<()> {
-            Ok(())
+            self.output.flush()
         }
     }
-    let mut output = Limited(Vec::new());
+    let output = Limited {
+        output,
+        remaining: MAX_SAVE_BYTES,
+    };
     serde_json::to_writer(
-        &mut output,
+        output,
         &Envelope {
             format: "rot-save".into(),
             version: 1,
             data,
         },
     )
-    .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
-    Ok(output.0)
+    .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
 }
 
 #[cfg(test)]

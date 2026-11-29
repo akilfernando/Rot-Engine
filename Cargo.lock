@@ -3432,6 +3432,7 @@ dependencies = [
  "rapier3d-f64",
  "rot-assets",
  "rot-scene",
+ "rot-support",
  "serde",
  "serde_json",
  "sha2",

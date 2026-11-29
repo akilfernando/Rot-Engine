@@ -214,7 +214,7 @@ fn read_fast_num(value: Value) -> mlua::Result<f64> {
     Ok(n)
 }
 
-fn read_only_table(lua: &Lua, template: &Table) -> mlua::Result<Table> {
+pub(super) fn read_only_table(lua: &Lua, template: &Table) -> mlua::Result<Table> {
     let proxy = lua.create_table()?;
     let meta = lua.create_table_with_capacity(0, 2)?;
     meta.raw_set("__index", template.clone())?;
@@ -1020,6 +1020,7 @@ fn build_host_table(
     }
 
     host.raw_set("ui", menu::namespace(lua)?)?;
+    host.raw_set("save", crate::lua_save::namespace(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {
         let snapshot = current_callback(lua)?;
@@ -2395,7 +2396,7 @@ pub(super) struct CallbackSnapshot {
     physics: Option<Rc<RefCell<PhysicsState>>>,
     fixed_dt: f64,
     fixed_frame: u64,
-    scene: crate::scene_flow::SceneCallback,
+    pub(super) scene: crate::scene_flow::SceneCallback,
     physics_queries: Cell<u32>,
     queries: Rc<QueryInvocation>,
     audio: Option<CueContext>,
@@ -2824,7 +2825,7 @@ impl Drop for CurrentCallback {
     }
 }
 
-fn current_callback(lua: &Lua) -> mlua::Result<mlua::AppDataRef<'_, CallbackSnapshot>> {
+pub(super) fn current_callback(lua: &Lua) -> mlua::Result<mlua::AppDataRef<'_, CallbackSnapshot>> {
     lua.app_data_ref::<CallbackSnapshot>()
         .ok_or_else(|| mlua::Error::runtime("host access requires an active Script callback"))
 }

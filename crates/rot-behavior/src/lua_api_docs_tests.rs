@@ -48,7 +48,8 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         assert!(!captured.is_empty(), "no registered members for {prefix}");
         for (separator, key) in captured {
             let end = if separator == ':'
-                || prefix == "host" && !matches!(key.as_str(), "self" | "ui" | "globals" | "audio")
+                || prefix == "host"
+                    && !matches!(key.as_str(), "self" | "ui" | "globals" | "audio" | "save")
             {
                 '('
             } else {
@@ -76,7 +77,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         .is_err());
     members.borrow_mut().insert(('.', "globals".into()));
     check("host");
-    for namespace in ["ui", "audio"] {
+    for namespace in ["ui", "audio", "save"] {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;
         for entry in backing.pairs::<String, Value>() {

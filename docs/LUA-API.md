@@ -172,6 +172,7 @@ fresh session.
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
 | `host.audio` | Read-only access to the Play session mixer. |
+| `host.save` | Read-only namespace for persistent game save slots. |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
@@ -263,6 +264,29 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `MeshRenderer.enabled` | Component enabled flag. |
 | `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+
+### Save data
+
+| Signature | Behavior |
+| --- | --- |
+| `host.save.set(key, value)` | Stage a value in the default slot. |
+| `host.save.get(key, default)` | Read the latest staged or committed value. An absent key returns the supplied default or nil. |
+| `host.save.delete(key)` | Remove a key from the default slot. |
+| `host.save.clear()` | Remove all script data from the default slot. |
+| `host.save.slot(name)` | Return a read-only table with the same four functions bound to the named slot. Use dot syntax. |
+| `host.save.slots()` | Return a sorted array of save slot names. |
+
+Keys and strings must be UTF-8. Save values can contain booleans, finite
+numbers, strings, and nested plain tables. Use string keys for records or
+contiguous integer keys starting at 1 for arrays. Each `get` returns a fresh
+copy of a saved table. Slot names are case insensitive and use 1–64 ASCII
+letters, digits, hyphens, or underscores. Device names are reserved. Each
+slot has a 16 MiB limit including its JSON format fields. The default slot
+reserves `rot.settings` for engine use. Scripts cannot access that key in
+the default slot, and `host.save.clear()` preserves it.
+
+Save changes commit with successful callbacks and survive a restart in a
+built game. Editor Play uses its own saves under `.rot-cache/play-saves`.
 
 ### Audio mixer
 

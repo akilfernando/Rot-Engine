@@ -60,6 +60,7 @@ pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedCompon
 mod component_topology;
 mod lua_component;
 mod lua_modules;
+mod lua_save;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod physics;
@@ -315,6 +316,12 @@ impl Runtime {
 
     pub fn has_scene_request(&self) -> bool {
         self.scene_flow.request.is_some()
+    }
+
+    /// Publish only after the editor or player accepts this runtime or tick.
+    /// Returns warnings from recovery and write failures for the host console.
+    pub fn flush_saves(&self) -> Vec<String> {
+        self.scene_flow.flush_saves()
     }
 
     pub fn take_scene_request(&mut self) -> Option<SceneRequest> {

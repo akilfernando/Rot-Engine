@@ -234,6 +234,11 @@ impl Engine {
                 }
             }
         }
+        if first_error.is_none() {
+            runtime
+                .scene_flow
+                .commit_saves(callback.take_scene_writes());
+        }
         Ok((callback.take_logs(), first_error))
     }
 }

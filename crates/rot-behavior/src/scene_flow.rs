@@ -1,6 +1,8 @@
 //! Committed Play session data and requests returned to the editor or player.
+use crate::lua_save::{self, SaveSession, SaveUpdates};
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
+use rot_support::save_data::{SaveMap, SaveStore};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,6 +17,7 @@ pub struct SceneSession {
     entries: Arc<[(String, String)]>,
     current_file: Arc<str>,
     globals: Arc<GlobalGraph>,
+    saves: Arc<SaveSession>,
     time_scale: f64,
     time: f64,
     mixer: Arc<AudioMixerState>,
@@ -27,10 +30,18 @@ impl SceneSession {
             entries: entries.into(),
             current_file: current_file.into(),
             globals: Arc::default(),
+            saves: Arc::default(),
             time_scale: 1.0,
             time: 0.0,
             mixer: Arc::default(),
         }
+    }
+
+    /// Attach persistent storage to an accepted host Play session. The default
+    /// stays in memory for tools that validate or prepare speculative scenes.
+    pub fn with_save_store(mut self, store: SaveStore) -> Self {
+        Arc::make_mut(&mut self.saves).store = Some(store);
+        self
     }
 
     /// Seed a fresh Play session from authored mixer settings.
@@ -47,6 +58,7 @@ impl SceneSession {
 pub(super) struct SceneFlow {
     session: SceneSession,
     globals: Rc<PlayGlobals>,
+    saves: Rc<RefCell<Arc<SaveSession>>>,
     pub(super) request: Option<SceneRequest>,
 }
 
@@ -59,6 +71,7 @@ impl Default for SceneFlow {
 impl SceneFlow {
     pub(super) fn new(mut session: SceneSession) -> Self {
         Self {
+            saves: Rc::new(RefCell::new(std::mem::take(&mut session.saves))),
             globals: Rc::new(PlayGlobals {
                 committed: RefCell::new(std::mem::take(&mut session.globals)),
                 live_tables: RefCell::default(),
@@ -73,6 +86,7 @@ impl SceneFlow {
             entries: Arc::clone(&self.session.entries),
             current_file: current_file.into(),
             globals: self.globals.committed.borrow().clone(),
+            saves: self.saves.borrow().clone(),
             time_scale: self.session.time_scale,
             time: self.session.time,
             mixer: self.session.mixer.clone(),
@@ -100,6 +114,7 @@ impl SceneFlow {
             entries: Arc::clone(&self.session.entries),
             current_file: Arc::clone(&self.session.current_file),
             globals: Rc::clone(&self.globals),
+            saves: Rc::clone(&self.saves),
             unscaled_dt,
             time_scale: self.scale(),
             time,
@@ -116,7 +131,20 @@ impl SceneFlow {
         }
     }
 
-    pub(super) fn commit(&mut self, writes: SceneWrites) {
+    pub(super) fn flush_saves(&self) -> Vec<String> {
+        Arc::make_mut(&mut self.saves.borrow_mut()).flush()
+    }
+
+    pub(super) fn commit_saves(&self, writes: SceneWrites) {
+        if !writes.saves.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut()).commit(writes.saves);
+        }
+    }
+
+    pub(super) fn commit(&mut self, mut writes: SceneWrites) {
+        if !writes.saves.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut()).commit(std::mem::take(&mut writes.saves));
+        }
         if let Some(scale) = writes.scale {
             self.session.time_scale = scale;
         }
@@ -151,12 +179,14 @@ pub(super) struct SceneWrites {
     request: Option<SceneRequest>,
     bus_volume: HashMap<String, f32>,
     mixer_paused: Option<bool>,
+    saves: SaveUpdates,
 }
 
 pub(super) struct SceneCallback {
     entries: Arc<[(String, String)]>,
     current_file: Arc<str>,
     globals: Rc<PlayGlobals>,
+    saves: Rc<RefCell<Arc<SaveSession>>>,
     pub(super) unscaled_dt: f64,
     pub(super) time_scale: f64,
     pub(super) time: f64,
@@ -167,6 +197,48 @@ pub(super) struct SceneCallback {
 impl SceneCallback {
     pub(super) fn globals(&self, lua: &Lua) -> mlua::Result<Table> {
         self.globals.table(lua)
+    }
+
+    pub(super) fn with_save_data<T>(
+        &self,
+        id: &str,
+        read: impl FnOnce(&SaveMap) -> T,
+    ) -> mlua::Result<T> {
+        if let Some(data) = self.writes.borrow().saves.get(id) {
+            return Ok(read(data));
+        }
+        let mut saves = self.saves.borrow_mut();
+        let data = Arc::make_mut(&mut saves)
+            .data(id)
+            .map_err(mlua::Error::external)?;
+        Ok(read(data))
+    }
+
+    pub(super) fn update_save(
+        &self,
+        id: &str,
+        update: impl FnOnce(&mut SaveMap),
+    ) -> mlua::Result<()> {
+        let mut data = self.with_save_data(id, SaveMap::clone)?;
+        update(&mut data);
+        lua_save::validate(&data)?;
+        let mut saves = self.saves.borrow_mut();
+        let committed = Arc::make_mut(&mut saves)
+            .data(id)
+            .map_err(mlua::Error::external)?;
+        let mut writes = self.writes.borrow_mut();
+        if committed.as_ref() == &data {
+            writes.saves.remove(id);
+        } else {
+            writes.saves.insert(id.to_owned(), data);
+        }
+        Ok(())
+    }
+
+    pub(super) fn save_names(&self) -> mlua::Result<std::collections::BTreeSet<String>> {
+        let mut names = self.saves.borrow().names().map_err(mlua::Error::external)?;
+        names.extend(self.writes.borrow().saves.keys().cloned());
+        Ok(names)
     }
 
     pub(super) fn set_scale(&self, value: f64) -> mlua::Result<()> {

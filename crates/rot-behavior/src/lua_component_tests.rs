@@ -2804,3 +2804,157 @@ return {
     engine.step(&mut runtime).unwrap();
     assert!(runtime.draw_frame().particles().is_none());
 }
+
+#[test]
+fn lua_save_stages_fresh_values_and_persists_only_an_accepted_runtime() {
+    use crate::SceneSession;
+    use rot_support::save_data::{SaveMap, SaveStore};
+    use serde_json::json;
+
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let store = SaveStore::for_game(&base, "Trail").unwrap();
+    let mut source = empty_component_scene("save-source");
+    source.objects.push(simple_object("driver", None));
+    attach_file_script(
+        &mut source,
+        "driver",
+        "save",
+        "save-file",
+        "Assets/Save.lua",
+        r#"return {
+            on_start = function(_, _, h)
+                local s = h.save
+                assert(s.get("unknown", 15) == 15 and s.get("unknown") == nil)
+                s.clear()
+                local a = s.slot("Save_A")
+                a.set("rot.settings", "ordinary key")
+                assert(a.get("rot.settings") == "ordinary key")
+                a.clear()
+                assert(a.get("rot.settings") == nil and #s.slots() == 1)
+                local original = {objects = {"world", {score = 14}}, earned = true}
+                a.set("progress", original)
+                original.objects[2].score = 20
+                local first = a.get("progress")
+                assert(first.earned and first.objects[2].score == 14)
+                first.objects[2].score = 12
+                assert(a.get("progress").objects[2].score == 14)
+                s.set("winner", "世界")
+                s.set("temporary", true)
+                s.delete("temporary")
+                assert(s.get("temporary") == nil)
+                local slots = s.slots()
+                assert(#slots == 2 and slots[1] == "default" and slots[2] == "save_a")
+            end,
+            on_update = function(_, _, _, h)
+                h.save.set("winner", "rolled back")
+                h.save.slot("save_a").clear()
+                assert(h.save.get("winner") == "rolled back")
+                error("tick rejected")
+            end,
+            on_destroy = function(_, _, h) h.save.set("quit", true) end,
+        }"#,
+        BTreeMap::new(),
+    );
+    let data: SaveMap = [("rot.settings".to_owned(), json!({"volumes":{"music":0.2}}))]
+        .into_iter()
+        .collect();
+    store.write("default", &Default::default(), &data).unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let session =
+        || SceneSession::new(Vec::new(), "save-source".into()).with_save_store(store.clone());
+    let mut runtime = engine
+        .reset_component_with_session(&source, 0, false, session())
+        .unwrap();
+    assert_eq!(store.load("default").unwrap().data, data);
+    assert_eq!(store.slots().unwrap(), ["default"]);
+    assert!(runtime.flush_saves().is_empty());
+    assert!(engine.step(&mut runtime).is_err());
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(store.load("default").unwrap().data["winner"], json!("世界"));
+    assert_eq!(
+        store.load("default").unwrap().data["rot.settings"],
+        data["rot.settings"]
+    );
+    assert_eq!(
+        store.load("save_a").unwrap().data["progress"]["objects"][1]["score"],
+        json!(14)
+    );
+    assert!(engine.stop_components(&runtime).1.is_none());
+    assert!(!store.load("default").unwrap().data.contains_key("quit"));
+    assert!(runtime.flush_saves().is_empty());
+
+    let mut reader = empty_component_scene("save-restart");
+    reader.objects.push(simple_object("driver", None));
+    attach_file_script(
+        &mut reader,
+        "driver",
+        "save",
+        "save-file",
+        "Assets/Save.lua",
+        r#"return {on_start = function(_, _, h)
+            assert(h.save.get("winner") == "世界" and h.save.get("quit") == true)
+            assert(h.save.slot("SAVE_A").get("progress").objects[2].score == 14)
+        end}"#,
+        BTreeMap::new(),
+    );
+    let mut fresh = Engine::new(Limits::default()).unwrap();
+    fresh
+        .reset_component_with_session(&reader, 0, false, session())
+        .unwrap();
+}
+
+#[test]
+fn lua_save_refuses_malformed_or_oversized_values_without_publishing() {
+    use crate::SceneSession;
+    use rot_support::save_data::SaveStore;
+
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let store = SaveStore::for_game(&base, "Validation").unwrap();
+    let mut scene = empty_component_scene("save-validation");
+    scene.objects.push(simple_object("driver", None));
+    for (attempt, expected) in [
+        (
+            "local cycle = {}; cycle.self = cycle; s.set('ok', cycle)",
+            "cycles",
+        ),
+        ("s.set('ok', {[2] = 4})", "contiguous"),
+        ("s.set('ok', {'one', age = 4})", "either all"),
+        ("s.set('ok', {[false] = 4})", "either all"),
+        ("s.set('ok', 0/0)", "finite"),
+        ("s.set('ok', 1/0)", "finite"),
+        ("s.set('ok', function() end)", "plain tables"),
+        ("s.set('ok', string.char(255))", "utf-8"),
+        ("s.set('ok', nil)", "plain tables"),
+        ("s.set(1, true)", "UTF-8 string"),
+        ("s.slot('../outside')", "save slot must"),
+        ("s.slot('lpt1')", "device name"),
+        ("s.set('ok', string.rep('x', 16 * 1024 * 1024))", "16 MiB"),
+        ("s.set = 42", "read-only"),
+        ("s.get('rot.settings')", "reserved"),
+        ("s.set('rot.settings', true)", "reserved"),
+        ("s.delete('rot.settings')", "reserved"),
+    ] {
+        scene.objects[0].components.clear();
+        attach_file_script(
+            &mut scene,
+            "driver",
+            "save",
+            "save-file",
+            "Assets/Save.lua",
+            &format!("return {{on_start = function(_, _, h) local s = h.save; s.set('ok', 42); {attempt} end}}"),
+            BTreeMap::new(),
+        );
+        let session =
+            SceneSession::new(Vec::new(), "save-validation".into()).with_save_store(store.clone());
+        let Err(error) = Engine::new(Limits::default())
+            .unwrap()
+            .reset_component_with_session(&scene, 0, false, session)
+        else {
+            panic!("invalid save succeeded: {attempt}");
+        };
+        assert!(error.message.contains(expected), "{attempt}: {error:?}");
+        assert!(!base.join("Validation").exists());
+    }
+}
