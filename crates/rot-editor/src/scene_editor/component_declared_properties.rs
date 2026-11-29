@@ -440,12 +440,11 @@ fn reference_field(
     );
     let picker_width = ui_kit::tokens::CONTROL_HEIGHT;
     let reserved = picker_width + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
-    let width = (ui.available_width() - reserved).max(24.0);
+    let width = (ui.available_width() - reserved).max(1.0);
     let target = ui
-        .add(
-            egui::Button::new(title)
-                .truncate()
-                .min_size(egui::vec2(width, picker_width)),
+        .add_sized(
+            egui::vec2(width, picker_width),
+            egui::Button::new(title).truncate(),
         )
         .labelled_by(label);
     if let Some(display) = display {
