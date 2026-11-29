@@ -20,6 +20,10 @@ use rot_scene::{
     RuntimeVisualOverrides, Sky, Transform,
 };
 
+#[path = "component_prepared.rs"]
+mod component_prepared;
+pub use component_prepared::PreparedComponentScene;
+
 use super::animator::{
     self, AnimatorRuntimeSnapshot, AnimatorWrite, LiveAnimatorParamPatch, ResolvedAnimatorMode,
     ResolvedComponentAnimation, RuntimeAnimatorState, RuntimeParamValue,
@@ -2309,11 +2313,40 @@ impl Engine {
         gamepad_connected: bool,
         session: super::SceneSession,
     ) -> Result<Runtime, Diagnostic> {
+        self.reset_component_scene(scene, revision, gamepad_connected, session, None)
+    }
+
+    /// Install prevalidated authoring and draw data, then initialize Lua and physics on this thread.
+    pub fn reset_prepared_component(
+        &mut self,
+        prepared: &PreparedComponentScene,
+        gamepad_connected: bool,
+        session: Option<super::SceneSession>,
+    ) -> Result<Runtime, Diagnostic> {
+        self.reset_component_scene(
+            &prepared.scene,
+            prepared.revision,
+            gamepad_connected,
+            session
+                .unwrap_or_else(|| super::SceneSession::new(Vec::new(), prepared.scene.id.clone())),
+            Some(prepared),
+        )
+    }
+
+    fn reset_component_scene(
+        &mut self,
+        scene: &ComponentScene,
+        revision: u64,
+        gamepad_connected: bool,
+        session: super::SceneSession,
+        prepared: Option<&PreparedComponentScene>,
+    ) -> Result<Runtime, Diagnostic> {
         let mut candidate = super::lua_modules::ProjectModules::default();
         candidate.files.clone_from(&scene.script_modules);
         let previous =
             std::mem::replace(&mut self.project_modules, Rc::new(RefCell::new(candidate)));
-        let result = self.initialize_component(scene, revision, gamepad_connected, session);
+        let result =
+            self.initialize_component(scene, revision, gamepad_connected, session, prepared);
         if result.is_err() {
             self.project_modules = previous;
         } else if let Some(debugger) = self.debugger.borrow_mut().as_mut() {
@@ -2328,26 +2361,25 @@ impl Engine {
         revision: u64,
         gamepad_connected: bool,
         session: super::SceneSession,
+        prepared: Option<&PreparedComponentScene>,
     ) -> Result<Runtime, Diagnostic> {
+        use component_prepared::{
+            component_draw_plan, initial_draw_frame, object_indices, validated_hierarchy,
+            world_transforms,
+        };
+
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
         let globals = scene_flow.globals_transaction(&self.lua);
-        let hierarchy = Arc::new(scene.validate().map_err(|error| {
-            diag(
-                DiagnosticCode::InvalidAuthoring,
-                Phase::Setup,
-                &error.to_string(),
-            )
-        })?);
+        let hierarchy = match prepared {
+            Some(prepared) => Arc::clone(&prepared.hierarchy),
+            None => validated_hierarchy(scene)?,
+        };
         self.component_cache
             .seed_random()
             .map_err(|error| self.error(error, Phase::Setup, DiagnosticCode::Runtime))?;
-        let object_indices: Arc<HashMap<String, usize>> = Arc::new(
-            scene
-                .objects
-                .iter()
-                .enumerate()
-                .map(|(index, object)| (object.id.clone(), index))
-                .collect(),
+        let object_indices = prepared.map_or_else(
+            || object_indices(scene),
+            |prepared| Arc::clone(&prepared.indices),
         );
         for component in scene.objects.iter().flat_map(|object| &object.components) {
             if let Component::Script {
@@ -2366,17 +2398,10 @@ impl Engine {
                 ));
             }
         }
-        let draw_plan = Arc::new(
-            ComponentDrawPlan::new(scene, &hierarchy, &object_indices, revision).map_err(
-                |error| {
-                    diag(
-                        DiagnosticCode::InvalidAuthoring,
-                        Phase::Setup,
-                        &error.to_string(),
-                    )
-                },
-            )?,
-        );
+        let draw_plan = match prepared {
+            Some(prepared) => Arc::clone(&prepared.draw_plan),
+            None => component_draw_plan(scene, &hierarchy, &object_indices, revision)?,
+        };
 
         let (animations, mut animator_states, animated_objects) =
             self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
@@ -2445,40 +2470,44 @@ impl Engine {
         }
         scripts.sort_by(|left, right| left.component_id.cmp(&right.component_id));
 
-        let authoring = Arc::new(scene.authoring_snapshot(&hierarchy));
-        let mut local_transforms: Vec<Transform> = scene
-            .objects
-            .iter()
-            .map(|object| object.transform.clone())
-            .collect();
-        let authored_transforms: Arc<Vec<Transform>> = if animations
+        let authoring = prepared.map_or_else(
+            || Arc::new(scene.authoring_snapshot(&hierarchy)),
+            |prepared| Arc::clone(&prepared.authoring),
+        );
+        let mut local_transforms = prepared.map_or_else(
+            || {
+                Arc::new(
+                    scene
+                        .objects
+                        .iter()
+                        .map(|object| object.transform.clone())
+                        .collect(),
+                )
+            },
+            |prepared| Arc::clone(&prepared.local),
+        );
+        let authored_transforms = if animations
             .iter()
             .any(ResolvedComponentAnimation::has_state_machine)
         {
-            Arc::new(local_transforms.clone())
+            Arc::clone(&local_transforms)
         } else {
             Arc::default()
         };
         let mut pose_scratch = BlendedPoseScratch::default();
-        sample_initial_animations(
-            &animations,
-            &animator_states,
-            &authored_transforms,
-            &mut local_transforms,
-        )?;
-        let mut local_transforms = Arc::new(local_transforms);
-        let mut world_matrices = Vec::with_capacity(local_transforms.len());
-        let mut world_rotations = Vec::with_capacity(local_transforms.len());
-        scene
-            .resolve_world_matrices_into(&hierarchy, &local_transforms, &mut world_matrices)
-            .map_err(|error| {
-                diag(
-                    DiagnosticCode::InvalidOutput,
-                    Phase::Setup,
-                    &error.to_string(),
-                )
-            })?;
-        scene.resolve_world_rotations_into(&hierarchy, &local_transforms, &mut world_rotations);
+        if !animations.is_empty() {
+            sample_initial_animations(
+                &animations,
+                &animator_states,
+                &authored_transforms,
+                Arc::make_mut(&mut local_transforms).as_mut_slice(),
+            )?;
+        }
+        let prepared_pose = prepared.filter(|_| animations.is_empty());
+        let (mut world_matrices, mut world_rotations) = match prepared_pose {
+            Some(prepared) => (Arc::clone(&prepared.world), Arc::clone(&prepared.rotations)),
+            None => world_transforms(scene, &hierarchy, &local_transforms)?,
+        };
         validate_component_colliders(
             scene,
             &colliders,
@@ -2488,19 +2517,11 @@ impl Engine {
             &hierarchy.parents,
             Phase::Setup,
         )?;
-        let draw_frame = draw_plan
-            .build_frame(scene, &world_matrices, &world_rotations)
-            .map_err(|error| {
-                diag(
-                    DiagnosticCode::InvalidOutput,
-                    Phase::Setup,
-                    &error.to_string(),
-                )
-            })?;
-
+        let draw_frame = match prepared_pose {
+            Some(prepared) => prepared.draw_frame.clone(),
+            None => initial_draw_frame(scene, &draw_plan, &world_matrices, &world_rotations)?,
+        };
         let colliders = Arc::new(colliders);
-        let mut world_matrices = Arc::new(world_matrices);
-        let mut world_rotations = Arc::new(world_rotations);
 
         let kinematic_owner =
             kinematic_owner_component(scene, &hierarchy, &object_indices, &animated_objects)
@@ -2541,12 +2562,13 @@ impl Engine {
             .take(scripts.len())
             .collect();
         let mut lookup = None;
-        let mut scene_arc = None;
+        let mut scene_arc = prepared.map(|prepared| Arc::clone(&prepared.scene));
         let mut topology = TopologyEdits::default();
         let mut events_bus = None;
         let mut coroutines_sched = None;
         let mut host_per_slot = None;
         let mut reset_writes = None;
+        let mut startup_transforms_changed = false;
         let mut reset_cues = Vec::new();
         let mut reset_logs = Vec::new();
         let mut cursor = CursorSettings::default();
@@ -2866,6 +2888,7 @@ impl Engine {
             }
             trial_state.validate_total()?;
             if let Some(start_transforms) = start_transforms {
+                startup_transforms_changed = true;
                 local_transforms = Arc::new(start_transforms);
                 scene
                     .resolve_world_matrices_into(
@@ -2917,6 +2940,8 @@ impl Engine {
         } else {
             Vec::new()
         };
+        let redraw =
+            startup_transforms_changed || visual_overrides != RuntimeVisualOverrides::default();
         let visual_overrides = Arc::new(visual_overrides);
         let built_modules = lookup.and_then(|lookup| {
             Modules::new(
@@ -3022,7 +3047,7 @@ impl Engine {
                     runtime.draw_frame =
                         rebuilt.install(world, &mut modules, self, &mut runtime.animation_starts);
                 }
-            } else {
+            } else if prepared.is_none() || redraw {
                 // Ensure draw_frame reflects start_transforms or visual_overrides if modified during on_start.
                 runtime.draw_frame = world
                     .draw_plan

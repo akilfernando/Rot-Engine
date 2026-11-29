@@ -339,7 +339,10 @@ fn transform_camera_pose_commits_with_animated_parent_owner_and_rejected_step() 
     binding.target = BindingTarget::Object("fault".into());
     binding.source_id = "clock".into();
 
-    let mut runtime = engine.reset_component(&authored, 0).unwrap();
+    let prepared = crate::PreparedComponentScene::new(Arc::new(authored), 0).unwrap();
+    let mut runtime = engine
+        .reset_prepared_component(&prepared, false, None)
+        .unwrap();
     for _ in 0..2 {
         engine.step(&mut runtime).unwrap();
         assert_eq!(runtime.transform_camera(), Some(first));

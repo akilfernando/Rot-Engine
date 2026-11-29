@@ -54,7 +54,7 @@ mod component_runtime;
 mod scene_flow;
 pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
-pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch};
+pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
 mod lua_component;
 mod lua_modules;
