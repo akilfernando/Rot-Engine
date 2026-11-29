@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Next in Play is spatial audio. See the [backlog](BACKLOG.md).
+The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Next is spatial audio. Its implementation and output tests can run unattended. A person must hear Preview and Play to close it. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -34,27 +34,26 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Game previews the highest-priority enabled camera. Lua can cut or blend to
-a moving camera. Canopy Crossing blends to the overlook at the flag.
-The toolbar gives quick access to Play, layouts and AI Connection, and the
-status bar opens Console from its warning and error counts. Double-click
-a Lua error to open its file and line. The Script Debugger and approved AI
-apps share breakpoints, stack frames, locals, Step and Continue.
+Lua can blend between cameras and update Canvas text, images and bars. Canopy Crossing shows coins, hearts and the finish banner.
+The toolbar opens Play, layouts and AI Connection. Console links Lua errors
+to source. The debugger and AI apps share breakpoints, frames and stepping.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
-with the sticks or keyboard and mouse, jump with South or Space, and use F4
-to rebind Jump for the session. Collect ten coins across four islands. Lua can declare Inspector fields, reference objects and assets,
-find tagged objects and spawn complete prefab hierarchies.
+with controller or keyboard and mouse. Jump with South or Space and rebind
+with F4. Collect ten coins across four islands. Lua exposes Inspector fields,
+references, tag queries and prefab spawning.
 
 See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 804 Rust tests and 28 Python runner tests. The
-  default run skipped 23 opt-in tests.
+- The full gate passed 810 Rust tests and 28 Python runner tests. The
+  default run skipped 24 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- A real Codex client set, undid and saved camera priority. Reopening confirmed
-  the active camera. A relocated Build switched to the goal camera. Game rendered
-  intermediate poses between ticks and followed both moving endpoints.
+- A real Codex client added and saved Canvas text. A relocated build rendered
+  a UI-only texture under the legacy HUD. In Canopy, a coin updated the score,
+  a fall removed one heart, and the flag enabled Level Complete.
+- A 500-element Canvas with 250 labels and 250 images took 0.069 ms p50 and
+  0.076 ms p95 to lay out and paint at 1920×1080 in release.
 - Virtual controllers exercised all 14 buttons and six axes in the Linux player.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
@@ -64,7 +63,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.592 ms p50 and transform writes 1.772 ms
+  limits: 10,000 logic scripts 1.574 ms p50 and transform writes 1.796 ms
   p50. The full 1,000-rigid-body step took 0.70 ms p50.
   With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
   frame took 0.156 µs, up from 0.138 µs.
@@ -73,8 +72,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
   p50 and 3.70–3.85 ms p95 per full step at steady state over five pinned
   runs. The settling period reached 4.20 ms p95.
-- In the native Inspector, Enter committed Capsule friction in one revision.
-  An AI client saw that value, and shared Undo restored the previous value.
+- Inspector Enter and shared Undo were verified with an AI client.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published nine-page guide in a private Firefox profile.
@@ -102,7 +100,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`091b6998` on 2026-11-29. The installed editor, player and MCP adapter match
+`8e56c8f6` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
