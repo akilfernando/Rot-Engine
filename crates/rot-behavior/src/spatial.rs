@@ -185,21 +185,42 @@ impl SpatialWorld {
             .ok_or_else(|| format!("probe {id} requires an enabled sphere collider"))
     }
 
+    #[cfg(test)]
     pub(crate) fn sweep(
         &self,
         probe_id: &str,
         delta: [f64; 3],
         cancel: &impl Fn() -> bool,
     ) -> Result<SweepResult, String> {
-        check_cancel(cancel)?;
-        let probe = self.probe(probe_id)?;
-        Self::sweep_probe(probe, &self.blockers(probe_id), delta, false, cancel)
+        self.sweep_filtered(probe_id, delta, None, cancel)
     }
 
-    fn blockers(&self, probe_id: &str) -> Vec<&Entry> {
+    pub(crate) fn sweep_filtered(
+        &self,
+        probe_id: &str,
+        delta: [f64; 3],
+        allows: Option<&dyn Fn(&str) -> bool>,
+        cancel: &impl Fn() -> bool,
+    ) -> Result<SweepResult, String> {
+        check_cancel(cancel)?;
+        let probe = self.probe(probe_id)?;
+        Self::sweep_probe(
+            probe,
+            &self.blockers(probe_id, allows),
+            delta,
+            false,
+            cancel,
+        )
+    }
+
+    fn blockers(&self, probe_id: &str, allows: Option<&dyn Fn(&str) -> bool>) -> Vec<&Entry> {
         self.entries
             .iter()
-            .filter(|entry| entry.id != probe_id && entry.resolved.role == ColliderRole::Blocker)
+            .filter(|entry| {
+                entry.id != probe_id
+                    && entry.resolved.role == ColliderRole::Blocker
+                    && allows.is_none_or(|allows| allows(&entry.id))
+            })
             .collect()
     }
 
@@ -404,7 +425,7 @@ impl SpatialWorld {
                 "move_and_slide displacement components must be finite in -100..=100".into(),
             );
         }
-        let blockers = self.blockers(probe_id);
+        let blockers = self.blockers(probe_id, None);
         let mut moving = Entry {
             id: probe.id.clone(),
             resolved: probe.resolved,
@@ -546,7 +567,7 @@ impl SpatialWorld {
         sensor_id: &str,
         cancel: &impl Fn() -> bool,
     ) -> Result<OverlapResult, String> {
-        self.overlap_with_mesh(probe_id, position, sensor_id, None, cancel)
+        self.overlap_with_mesh(probe_id, position, sensor_id, None, true, cancel)
     }
 
     pub(crate) fn overlap_with_mesh(
@@ -555,6 +576,7 @@ impl SpatialWorld {
         position: [f64; 3],
         sensor_id: &str,
         mesh_sensor: Option<(Pose, SharedShape)>,
+        sensor_allowed: bool,
         cancel: &impl Fn() -> bool,
     ) -> Result<OverlapResult, String> {
         check_cancel(cancel)?;
@@ -568,7 +590,14 @@ impl SpatialWorld {
             .entries
             .iter()
             .find(|entry| entry.id == sensor_id && entry.resolved.role == ColliderRole::Sensor);
-        let value = if let Some(sensor) = sensor {
+        if sensor.is_none() && mesh_sensor.is_none() {
+            return Err(format!(
+                "sensor {sensor_id} requires an enabled sensor collider"
+            ));
+        }
+        let value = if !sensor_allowed {
+            None
+        } else if let Some(sensor) = sensor {
             contact(&sphere, &sensor.resolved, 0.0, cancel)?
         } else if let Some((sensor_pose, mesh)) = mesh_sensor {
             let shape = Primitive::new(sphere.shape);
@@ -582,9 +611,7 @@ impl SpatialWorld {
             check_cancel(cancel)?;
             result.map_err(|error| format!("unsupported mesh contact: {error:?}"))?
         } else {
-            return Err(format!(
-                "sensor {sensor_id} requires an enabled sensor collider"
-            ));
+            unreachable!("validated sensor")
         };
         if value
             .as_ref()

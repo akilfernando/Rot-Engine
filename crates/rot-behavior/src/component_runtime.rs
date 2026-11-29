@@ -34,7 +34,7 @@ use super::lua_component::{
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
 use super::particles::{self, ParticleRuntime};
-use super::physics::PhysicsState;
+use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
@@ -114,6 +114,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) colliders: Arc<Vec<ComponentColliderSlot>>,
     collision_meshes: super::CollisionMeshes,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
+    pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
     pub(super) particles: ParticleRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
@@ -255,6 +256,9 @@ impl RebuiltPopulation {
         world.scene = self.scene;
         world.hierarchy = self.hierarchy;
         world.object_indices = self.object_indices;
+        if let Some(layers) = &mut world.layer_overrides {
+            Arc::make_mut(layers).retain(|id, _| world.object_indices.contains_key(id));
+        }
         world.local_transforms = self.local;
         world.world_matrices = Arc::new(self.world);
         world.world_rotations = Arc::new(self.rotations);
@@ -731,6 +735,24 @@ fn build_trial_overrides(
     (next, visual_changed)
 }
 
+fn stage_layer_overrides(
+    scene: &ComponentScene,
+    committed: Option<&Arc<LayerOverrides>>,
+    writes: Option<&CallbackWrites>,
+) -> Option<Arc<LayerOverrides>> {
+    let writes = &writes?.object_layers;
+    if writes.is_empty() {
+        return None;
+    }
+    let mut layers = committed.cloned().unwrap_or_default();
+    Arc::make_mut(&mut layers).extend(
+        writes
+            .iter()
+            .map(|(&index, &assignment)| (scene.objects[index].id.clone(), assignment)),
+    );
+    Some(layers)
+}
+
 fn scene_with_write_toggles(
     base_scene: &ComponentScene,
     writes: Option<&CallbackWrites>,
@@ -1131,9 +1153,13 @@ impl Runtime {
         }
         if let Some(world) = &self.component_world {
             if let Some(physics) = &world.physics {
-                physics
-                    .borrow_mut()
-                    .sync_collision_layers(&world.scene, &settings);
+                physics.borrow_mut().sync_collision_layers(
+                    &world.scene,
+                    CollisionLayers {
+                        settings: &settings,
+                        overrides: world.layer_overrides.as_deref(),
+                    },
+                );
             }
         }
         self.scene_flow.set_physics_settings(settings);
@@ -1259,6 +1285,12 @@ impl Engine {
         let mut staged_colliders: Option<Vec<ComponentColliderSlot>> = None;
         let mut staged_draw_plan: Option<Arc<ComponentDrawPlan>> = None;
         let mut staged_overrides: Option<RuntimeVisualOverrides> = None;
+        let mut layers = world.layer_overrides.clone();
+        if let Some(overrides) = &mut layers {
+            if !patch.object_layers.is_empty() {
+                Arc::make_mut(overrides).retain(|id, _| !patch.object_layers.contains_key(id));
+            }
+        }
         let mut physics_dirty = false;
         let mut collider_materials = Vec::new();
         let mut script_prop_updates: Vec<ScriptPropUpdate> = Vec::new();
@@ -1707,7 +1739,10 @@ impl Engine {
                     &world.collision_meshes,
                     self.limits.fixed_dt,
                     !world.scripts.is_empty(),
-                    runtime.scene_flow.physics_settings(),
+                    CollisionLayers {
+                        settings: runtime.scene_flow.physics_settings(),
+                        overrides: layers.as_deref(),
+                    },
                 )?
                 .map(|p| Rc::new(RefCell::new(p))),
             )
@@ -1762,13 +1797,19 @@ impl Engine {
         if let Ok(vec) = Arc::try_unwrap(prev_rot) {
             world_mut.spare_rotations.put(vec);
         }
+        world_mut.layer_overrides = layers;
         if let Some(next_physics) = rebuilt_physics {
             world_mut.physics = next_physics;
         } else if let Some(physics) = world_mut.physics.as_ref() {
             let mut physics = physics.borrow_mut();
             if !patch.object_layers.is_empty() {
-                physics
-                    .sync_collision_layers(&world_mut.scene, runtime.scene_flow.physics_settings());
+                physics.sync_collision_layers(
+                    &world_mut.scene,
+                    CollisionLayers {
+                        settings: runtime.scene_flow.physics_settings(),
+                        overrides: world_mut.layer_overrides.as_deref(),
+                    },
+                );
             }
             for (component, friction, bounciness) in collider_materials {
                 physics.set_collider_material(&component, friction, bounciness);
@@ -1823,6 +1864,7 @@ impl Engine {
                 || !patch.object_enabled.is_empty()
                 || !patch.object_names.is_empty()
                 || !patch.object_tags.is_empty()
+                || !patch.object_layers.is_empty()
                 || !patch.components.is_empty()
                 || patch.gameplay_camera.is_some()
             {
@@ -2081,6 +2123,7 @@ impl Engine {
                 animations: &world.animations,
                 animator_states: Arc::new(animator_states_empty.unwrap_or_default()),
                 physics: world.physics.clone(),
+                layer_overrides: world.layer_overrides.clone(),
                 fixed_dt: self.limits.fixed_dt * runtime.time_scale(),
                 fixed_frame: runtime.tick,
                 scene: runtime
@@ -2188,6 +2231,11 @@ impl Engine {
         positioned.retain(|cue| cue.position.is_some());
         let (trial_overrides, _) =
             build_trial_overrides(&world.visual_overrides, writes.as_ref(), &modules.lookup);
+        let layer_overrides = stage_layer_overrides(
+            &world.scene,
+            world.layer_overrides.as_ref(),
+            writes.as_ref(),
+        );
         let scene_with_enabled = scene_with_write_toggles(&world.scene, writes.as_ref());
         let rebuilt = if !edits.is_empty() || scene_with_enabled.is_some() {
             world
@@ -2324,6 +2372,19 @@ impl Engine {
                 presentation.commit(&mut draw, world, switch);
             }
             runtime.draw_frame = draw;
+        }
+        if let Some(layers) = layer_overrides {
+            let world = runtime.component_world.as_mut().expect("component reload");
+            world.layer_overrides = Some(layers);
+            if let Some(physics) = &world.physics {
+                physics.borrow_mut().sync_collision_layers(
+                    &world.scene,
+                    CollisionLayers {
+                        settings: runtime.scene_flow.physics_settings(),
+                        overrides: world.layer_overrides.as_deref(),
+                    },
+                );
+            }
         }
         runtime
             .scene_flow
@@ -2802,6 +2863,7 @@ impl Engine {
                         animations: &animations,
                         animator_states: Arc::clone(&reset_anim_states),
                         physics: None,
+                        layer_overrides: None,
                         fixed_dt: self.limits.fixed_dt * scene_flow.scale(),
                         fixed_frame: 0,
                         scene: scene_flow.snapshot(scene_flow.time(), self.limits.fixed_dt),
@@ -3095,6 +3157,7 @@ impl Engine {
                 colliders,
                 collision_meshes: Arc::clone(&self.collision_meshes),
                 physics: None,
+                layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,
                 particles,
                 audio_emitters,
@@ -3162,7 +3225,10 @@ impl Engine {
                 &world.collision_meshes,
                 self.limits.fixed_dt,
                 !world.scripts.is_empty(),
-                runtime.scene_flow.physics_settings(),
+                CollisionLayers {
+                    settings: runtime.scene_flow.physics_settings(),
+                    overrides: world.layer_overrides.as_deref(),
+                },
             )? {
                 let physics_rc = Rc::new(RefCell::new(physics));
                 if let Some(writes) = reset_writes.as_ref() {
@@ -3514,6 +3580,7 @@ impl Engine {
                     animations: &world.animations,
                     animator_states: callback_animator_states,
                     physics: world.physics.clone(),
+                    layer_overrides: world.layer_overrides.clone(),
                     fixed_dt: dt,
                     fixed_frame: if advance { next } else { runtime.tick },
                     scene: runtime.scene_flow.snapshot(time, unscaled_dt),
@@ -4138,6 +4205,11 @@ impl Engine {
             } else {
                 (None, false)
             };
+        let layer_overrides = stage_layer_overrides(
+            &world.scene,
+            world.layer_overrides.as_ref(),
+            writes.as_ref(),
+        );
         let scene_with_enabled =
             scene_with_write_toggles(&world.scene, writes.as_ref()).or_else(|| {
                 world
@@ -4255,7 +4327,12 @@ impl Engine {
                         &world.collision_meshes,
                         self.limits.fixed_dt,
                         !world.scripts.is_empty(),
-                        runtime.scene_flow.physics_settings(),
+                        CollisionLayers {
+                            settings: runtime.scene_flow.physics_settings(),
+                            overrides: layer_overrides
+                                .as_deref()
+                                .or(world.layer_overrides.as_deref()),
+                        },
                     )
                     .map(|physics| physics.map(|physics| Rc::new(RefCell::new(physics))))
                 })
@@ -4287,6 +4364,10 @@ impl Engine {
             .expect("component world checked above");
         let topology_changed = rebuilt.is_some();
         let had_pre_physics_transforms = staged_transforms.is_some();
+        let layers_changed = layer_overrides.is_some();
+        if let Some(layers) = layer_overrides {
+            world_mut.layer_overrides = Some(layers);
+        }
         if let Some(rebuilt) = rebuilt {
             for &index in &pressed {
                 runtime.animation_starts[index] = Some(next);
@@ -4378,6 +4459,15 @@ impl Engine {
             let mut post_physics_local: Option<Vec<Transform>> = None;
             let moved = {
                 let mut physics = physics_rc.borrow_mut();
+                if layers_changed && !topology_changed {
+                    physics.sync_collision_layers(
+                        &world_mut.scene,
+                        CollisionLayers {
+                            settings: runtime.scene_flow.physics_settings(),
+                            overrides: world_mut.layer_overrides.as_deref(),
+                        },
+                    );
+                }
                 if simulate {
                     physics.clear_pending_events();
                 }

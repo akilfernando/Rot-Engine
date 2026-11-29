@@ -26,7 +26,8 @@ use super::animator::{
 use super::audio::{has_sound_cue, CueContext};
 use super::component_topology::{ObjectSession, TopologyEdits};
 use super::physics::{
-    CastShapeSpec, CharacterMoveWrite, ContactEventKind, PhysicsHit, PhysicsState, RigidBodyWrite,
+    CastShapeSpec, CharacterMoveWrite, CollisionLayers, ContactEventKind, LayerOverrides,
+    PhysicsHit, PhysicsQueryFilter, PhysicsState, RigidBodyWrite,
 };
 use super::runtime_camera::{CameraSwitch, CameraWrites};
 use super::spatial_host::QueryInvocation;
@@ -804,6 +805,13 @@ fn build_host_table(
     host.raw_set("spawn", lua.create_function(spawn_object)?)?;
     host.raw_set("destroy", lua.create_function(destroy_object)?)?;
     host.raw_set(
+        "layer_mask",
+        lua.create_function(|lua, names: Table| {
+            let snapshot = current_callback(lua)?;
+            layer_mask(&snapshot, names)
+        })?,
+    )?;
+    host.raw_set(
         "raycast",
         lua.create_function(
             |lua, (origin, direction, max_distance, options): (Table, Table, f64, Option<Table>)| {
@@ -838,26 +846,50 @@ fn build_host_table(
     )?;
     host.raw_set(
         "sweep",
-        lua.create_function(|lua, (probe, delta): (AnyUserData, Table)| {
-            let snapshot = current_callback(lua)?;
-            let probe = probe.borrow::<ObjectHandle>()?;
-            let binding_id = snapshot.active_binding_id();
-            snapshot
-                .queries
-                .sweep_lua(lua, binding_id, probe.query_id(&snapshot)?, delta)
-        })?,
+        lua.create_function(
+            |lua, (probe, delta, options): (AnyUserData, Table, Option<Table>)| {
+                let snapshot = current_callback(lua)?;
+                let probe = probe.borrow::<ObjectHandle>()?;
+                let binding_id = snapshot.active_binding_id();
+                let layers = query_layers(&snapshot, options.as_ref())?;
+                let allows = |id: &str| {
+                    snapshot.lookup.ids.get(id).is_some_and(|&owner| {
+                        layers
+                            .is_some_and(|mask| mask & (1 << snapshot.committed_layer(owner)) != 0)
+                    })
+                };
+                snapshot.queries.sweep_lua(
+                    lua,
+                    binding_id,
+                    probe.query_id(&snapshot)?,
+                    delta,
+                    layers.map(|_| &allows as &dyn Fn(&str) -> bool),
+                )
+            },
+        )?,
     )?;
     host.raw_set(
         "overlap",
         lua.create_function(
-            |lua, (probe, position, sensor): (AnyUserData, Table, AnyUserData)| {
+            |lua,
+             (probe, position, sensor, options): (
+                AnyUserData,
+                Table,
+                AnyUserData,
+                Option<Table>,
+            )| {
                 let snapshot = current_callback(lua)?;
                 let probe = probe.borrow::<ObjectHandle>()?;
                 let sensor = sensor.borrow::<ObjectHandle>()?;
                 let binding_id = snapshot.active_binding_id();
-                let mesh_sensor = sensor
-                    .index_in(&snapshot)
+                let sensor_owner = sensor.index_in(&snapshot);
+                let mesh_sensor = sensor_owner
                     .and_then(|owner| snapshot.physics.as_ref()?.borrow().mesh_sensor(owner));
+                let layers = query_layers(&snapshot, options.as_ref())?;
+                let sensor_allowed = layers.is_none_or(|mask| {
+                    sensor_owner
+                        .is_some_and(|owner| mask & (1 << snapshot.committed_layer(owner)) != 0)
+                });
                 snapshot.queries.overlap_lua(
                     lua,
                     binding_id,
@@ -865,6 +897,7 @@ fn build_host_table(
                     position,
                     sensor.query_id(&snapshot)?,
                     mesh_sensor,
+                    sensor_allowed,
                 )
             },
         )?,
@@ -2357,6 +2390,7 @@ pub(super) struct CallbackWrites {
     pub(super) transforms: BTreeMap<usize, Transform>,
     pub(super) transform_log: Vec<(usize, usize, Transform)>,
     pub(super) object_enabled: BTreeMap<usize, bool>,
+    pub(super) object_layers: BTreeMap<usize, rot_scene::physics_settings::LayerAssignment>,
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub(super) ui: BTreeMap<String, rot_scene::game_ui::UiOverride>,
@@ -2396,6 +2430,7 @@ pub(super) struct CallbackSnapshot {
     world_matrices: Arc<Vec<DMat4>>,
     world_rotations: Arc<Vec<DQuat>>,
     visual_overrides: Arc<RuntimeVisualOverrides>,
+    layer_overrides: Option<Arc<LayerOverrides>>,
     animations: Arc<Vec<ResolvedComponentAnimation>>,
     animator_states: Arc<Vec<RuntimeAnimatorState>>,
     physics: Option<Rc<RefCell<PhysicsState>>>,
@@ -2424,6 +2459,18 @@ pub(super) struct CallbackSnapshot {
 }
 
 impl CallbackSnapshot {
+    fn collision_layers(&self) -> CollisionLayers<'_> {
+        CollisionLayers {
+            settings: self.scene.physics_settings(),
+            overrides: self.layer_overrides.as_deref(),
+        }
+    }
+
+    fn committed_layer(&self, index: usize) -> u8 {
+        self.collision_layers()
+            .effective_layer(&self.lookup.scene.objects[index])
+    }
+
     pub(super) fn active_slot_index(&self) -> usize {
         if self.batch_override_depth.get() == 0 {
             if let (Some(state), Some(slots)) = (&self.batch_state, &self.batch_slots) {
@@ -2576,6 +2623,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) world_matrices: &'a Arc<Vec<DMat4>>,
     pub(super) world_rotations: &'a Arc<Vec<DQuat>>,
     pub(super) visual_overrides: &'a Arc<RuntimeVisualOverrides>,
+    pub(super) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(super) animations: &'a Arc<Vec<ResolvedComponentAnimation>>,
     pub(super) animator_states: Arc<Vec<RuntimeAnimatorState>>,
     pub(super) physics: Option<Rc<RefCell<PhysicsState>>>,
@@ -2604,6 +2652,7 @@ impl CurrentCallback {
             world_matrices: Arc::clone(ctx.world_matrices),
             world_rotations: Arc::clone(ctx.world_rotations),
             visual_overrides: Arc::clone(ctx.visual_overrides),
+            layer_overrides: ctx.layer_overrides,
             animations: Arc::clone(ctx.animations),
             animator_states: ctx.animator_states,
             physics: ctx.physics,
@@ -2747,6 +2796,7 @@ impl CurrentCallback {
             }
         }
         let has_other = !writes.object_enabled.is_empty()
+            || !writes.object_layers.is_empty()
             || !writes.lights.is_empty()
             || !writes.meshes.is_empty()
             || !writes.ui.is_empty()
@@ -2931,6 +2981,32 @@ impl UserData for ObjectHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.object_enabled(index)))
         });
+        fields.add_field_method_get("layer", |lua, object| {
+            let snapshot = current_callback(lua)?;
+            let Some(index) = object.index_in(&snapshot) else {
+                return Ok(None);
+            };
+            let layer = snapshot
+                .writes
+                .borrow()
+                .object_layers
+                .get(&index)
+                .map_or_else(
+                    || snapshot.committed_layer(index),
+                    |assignment| {
+                        snapshot
+                            .scene
+                            .physics_settings()
+                            .effective_layer(*assignment)
+                    },
+                );
+            snapshot
+                .scene
+                .physics_settings()
+                .name(layer)
+                .map(|name| lua.create_string(name))
+                .transpose()
+        });
         fields.add_field_method_get("parent", |lua, object| {
             let snapshot = current_callback(lua)?;
             let Some(index) = object.index_in(&snapshot) else {
@@ -2995,6 +3071,34 @@ impl UserData for ObjectHandle {
                 .borrow_mut()
                 .object_enabled
                 .insert(index, enabled);
+            Ok(())
+        });
+        methods.add_method("set_layer", |lua, object, name: Value| {
+            let snapshot = current_callback(lua)?;
+            let index = object.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime("set_layer requires an object from the current Play session")
+            })?;
+            let Value::String(name) = name else {
+                return Err(mlua::Error::runtime("set_layer requires a layer name"));
+            };
+            let name = name.to_str()?;
+            let settings = snapshot.scene.physics_settings();
+            let assignment = settings
+                .layer_by_name(&name)
+                .and_then(|layer| settings.assignment(layer))
+                .ok_or_else(|| {
+                    mlua::Error::runtime(format!("unknown collision layer {:?}", name.as_ref()))
+                })?;
+            let committed = snapshot
+                .collision_layers()
+                .assignment(&snapshot.lookup.scene.objects[index]);
+            let mut writes = snapshot.writes.borrow_mut();
+            if committed == assignment {
+                writes.object_layers.remove(&index);
+            } else {
+                writes.object_layers.insert(index, assignment);
+                snapshot.writes_dirty.set(true);
+            }
             Ok(())
         });
         methods.add_method("children", |lua, object, ()| {
@@ -4294,10 +4398,53 @@ fn check_physics_query_budget(snapshot: &CallbackSnapshot) -> mlua::Result<()> {
     Ok(())
 }
 
+fn layer_mask(snapshot: &CallbackSnapshot, names: Table) -> mlua::Result<u32> {
+    let mut mask = 0;
+    let mut count = 0;
+    let len = names.raw_len();
+    for pair in names.pairs::<Value, Value>() {
+        let (index, name) = pair?;
+        if !matches!(index, Value::Integer(index) if index >= 1 && index as usize <= len) {
+            return Err(mlua::Error::runtime("layer names must be a sequence"));
+        }
+        let Value::String(name) = name else {
+            return Err(mlua::Error::runtime("layer names must be strings"));
+        };
+        let name = name.to_str()?;
+        let slot = snapshot
+            .scene
+            .physics_settings()
+            .layer_by_name(&name)
+            .ok_or_else(|| {
+                mlua::Error::runtime(format!("unknown collision layer {:?}", name.as_ref()))
+            })?;
+        mask |= 1 << slot;
+        count += 1;
+    }
+    if count != len {
+        return Err(mlua::Error::runtime("layer names must be a sequence"));
+    }
+    Ok(mask)
+}
+
+fn query_layers(snapshot: &CallbackSnapshot, options: Option<&Table>) -> mlua::Result<Option<u32>> {
+    let Some(options) = options else {
+        return Ok(None);
+    };
+    match options.raw_get("layers")? {
+        Value::Nil => Ok(None),
+        Value::Table(names) => layer_mask(snapshot, names).map(Some),
+        Value::Integer(mask) if u32::try_from(mask).is_ok() => Ok(Some(mask as u32)),
+        _ => Err(mlua::Error::runtime(
+            "options.layers requires layer names or a 32-bit layer mask",
+        )),
+    }
+}
+
 fn parse_query_options(
     snapshot: &CallbackSnapshot,
     options: Option<&Table>,
-) -> mlua::Result<(bool, Option<usize>, bool)> {
+) -> mlua::Result<(PhysicsQueryFilter, bool)> {
     let mut include_sensors = false;
     let mut exclude_self = true;
     let mut explicit_exclude: Option<usize> = None;
@@ -4341,7 +4488,14 @@ fn parse_query_options(
             None
         }
     });
-    Ok((include_sensors, exclude_owner, solid))
+    Ok((
+        PhysicsQueryFilter {
+            include_sensors,
+            exclude_owner,
+            layers: query_layers(snapshot, options)?,
+        },
+        solid,
+    ))
 }
 
 fn hit_to_lua(lua: &Lua, snapshot: &CallbackSnapshot, hit: PhysicsHit) -> mlua::Result<Table> {
@@ -4371,20 +4525,13 @@ fn raycast_lua(
     check_physics_query_budget(snapshot)?;
     let origin = read_physics_vec3(origin, "raycast origin")?;
     let direction = read_physics_vec3(direction, "raycast direction")?;
-    let (include_sensors, exclude_owner, solid) = parse_query_options(snapshot, options)?;
+    let (query, solid) = parse_query_options(snapshot, options)?;
     let Some(physics_rc) = snapshot.physics.as_ref() else {
         return Ok(None);
     };
     let hit = physics_rc
         .borrow()
-        .raycast(
-            origin,
-            direction,
-            max_distance,
-            include_sensors,
-            exclude_owner,
-            solid,
-        )
+        .raycast(origin, direction, max_distance, query, solid)
         .map_err(mlua::Error::runtime)?;
     hit.map(|h| hit_to_lua(lua, snapshot, h)).transpose()
 }
@@ -4452,20 +4599,13 @@ fn shapecast_lua(
             )));
         }
     };
-    let (include_sensors, exclude_owner, _) = parse_query_options(snapshot, options)?;
+    let (query, _) = parse_query_options(snapshot, options)?;
     let Some(physics_rc) = snapshot.physics.as_ref() else {
         return Ok(None);
     };
     let hit = physics_rc
         .borrow()
-        .shapecast(
-            spec,
-            origin,
-            direction,
-            max_distance,
-            include_sensors,
-            exclude_owner,
-        )
+        .shapecast(spec, origin, direction, max_distance, query)
         .map_err(mlua::Error::runtime)?;
     hit.map(|h| hit_to_lua(lua, snapshot, h)).transpose()
 }

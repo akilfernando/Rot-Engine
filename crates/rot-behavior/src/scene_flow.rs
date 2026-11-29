@@ -148,6 +148,7 @@ impl SceneFlow {
             time_scale: self.scale(),
             time,
             mixer: self.session.mixer.clone(),
+            physics: self.session.physics.clone(),
             writes: RefCell::default(),
         }
     }
@@ -274,10 +275,15 @@ pub(super) struct SceneCallback {
     pub(super) time_scale: f64,
     pub(super) time: f64,
     mixer: Arc<AudioMixerState>,
+    physics: Arc<PhysicsSettings>,
     writes: RefCell<SceneWrites>,
 }
 
 impl SceneCallback {
+    pub(super) fn physics_settings(&self) -> &PhysicsSettings {
+        &self.physics
+    }
+
     pub(super) fn globals(&self, lua: &Lua) -> mlua::Result<Table> {
         self.globals.table(lua)
     }

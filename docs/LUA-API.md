@@ -225,12 +225,21 @@ gains. Editor Play keeps its own save data under the project.
 
 | Signature | Behavior and limits |
 | --- | --- |
+| `host.layer_mask(names)` | Returns a reusable 32-bit mask from a sequence of collision layer names. |
 | `host.raycast(origin, direction, max_distance [, options])` | Finds the closest enabled collider on a world-space ray, returning a hit or `nil`. |
 | `host.shapecast(shape, origin, direction, max_distance [, options])` | Sweeps a world-space shape and returns the closest hit or `nil`. Supported query shapes are sphere, box and capsule. |
-| `host.sweep(probe, delta)` | Sweeps an Object's enabled sphere against Box, Sphere, and Capsule blockers by a world-space displacement. Use `host.shapecast` for Mesh Colliders. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
-| `host.overlap(probe, position, sensor)` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. The sensor can use any Collider shape. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
+| `host.sweep(probe, delta [, options])` | Sweeps an Object's enabled sphere against Box, Sphere, and Capsule blockers by a world-space displacement. Use `host.shapecast` for Mesh Colliders. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
+| `host.overlap(probe, position, sensor [, options])` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. The sensor can use any Collider shape. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
 | `host.move_and_slide(delta)` | Kinematic Sphere mode only. Moves by up to 100 units per axis and resolves up to four contacts. Call at most once per reset or tick and apply the exact `suggested_translation` to the callback's Transform while preserving rotation and scale. Returns `{outcome, suggested_translation, contacts}`. |
 | `host.sensor_crossing(name)` | Kinematic Sphere mode only. After movement, reads a named Sensor Reference for a stationary Box Sensor. Returns `{state, sensor_id, was_inside, is_inside}`. State is `entered`, `inside`, `exited` or `outside`. |
+
+For any of these four queries, pass `options.layers` as a sequence of exact,
+case-sensitive names such as `{"Ground", "Enemy"}` or reuse the integer from
+`host.layer_mask({"Ground", "Enemy"})`. Queries without a mask consider every
+layer. An empty sequence or mask 0 excludes every layer. Unknown names raise an
+error. These queries use layer membership independently of the Layer Collision
+Matrix. An overlap against an excluded sensor returns `overlapping = false`
+and leaves `signed_distance` unset.
 
 Raycasts and shapecasts share a 1,024-query budget per tick. Use finite three-number vectors, a direction longer than `0.000001` units and a finite positive `max_distance`. Rot normalizes the direction. A hit contains `object`, `object_id`, `distance` in world units, `point`, `normal` and `is_sensor`. Options are `include_sensors` (default `false`), `exclude_self` (default `true`), and `exclude` (Object or ID). An explicit exclusion that resolves overrides the self exclusion. Raycasts also accept `solid` (default `true`) to report a hit at distance zero when the origin is inside a collider.
 
@@ -275,9 +284,11 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object.transform` | A copy of the local pose. |
 | `Object.world_transform` | World pose resolved through the hierarchy in the same table shape as the local pose. |
 | `Object.enabled` | The object's enabled flag. |
+| `Object.layer` | Current collision layer name, including a value staged in this callback. |
 | `Object.parent` | Parent handle or `nil` at the root. |
 | `Object:set_transform(pose)` | Stages a validated local pose. Errors when changing a transform protected by animation or Kinematic Sphere movement. |
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
+| `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
 | `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
 

@@ -630,7 +630,7 @@ pub(super) fn install_spatial<'scope, 'env: 'scope>(
     host.raw_set(
         "sweep",
         scope.create_function(move |lua, (id, delta): (mlua::LuaString, Table)| {
-            queries.sweep_lua(lua, input.binding_id, &object_id(&id)?, delta)
+            queries.sweep_lua(lua, input.binding_id, &object_id(&id)?, delta, None)
         })?,
     )?;
     host.raw_set(
@@ -644,6 +644,7 @@ pub(super) fn install_spatial<'scope, 'env: 'scope>(
                     position,
                     &object_id(&sensor)?,
                     None,
+                    true,
                 )
             },
         )?,
@@ -775,12 +776,13 @@ impl QueryInvocation {
         binding: &str,
         id: &str,
         delta: Table,
+        allows: Option<&dyn Fn(&str) -> bool>,
     ) -> mlua::Result<Table> {
         let delta = query_vector(delta)?;
         self.admit()?;
         let result = self
             .world()?
-            .sweep(id, delta, &|| self.cancelled())
+            .sweep_filtered(id, delta, allows, &|| self.cancelled())
             .map_err(mlua::Error::runtime)?;
         let copied = lua.create_table()?;
         copied.raw_set(
@@ -827,6 +829,7 @@ impl QueryInvocation {
         Ok(copied)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn overlap_lua(
         &self,
         lua: &Lua,
@@ -838,12 +841,15 @@ impl QueryInvocation {
             rapier3d_f64::math::Pose,
             rapier3d_f64::geometry::SharedShape,
         )>,
+        sensor_allowed: bool,
     ) -> mlua::Result<Table> {
         let position = query_vector(position)?;
         self.admit()?;
         let result = self
             .world()?
-            .overlap_with_mesh(id, position, sensor, mesh_sensor, &|| self.cancelled())
+            .overlap_with_mesh(id, position, sensor, mesh_sensor, sensor_allowed, &|| {
+                self.cancelled()
+            })
             .map_err(mlua::Error::runtime)?;
         let copied = lua.create_table()?;
         copied.raw_set("probe_id", result.probe_id.as_str())?;

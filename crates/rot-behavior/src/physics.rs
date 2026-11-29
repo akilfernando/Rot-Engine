@@ -27,7 +27,7 @@ use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent
 use rot_scene::component_scene::{
     Component, ComponentScene, JointKind, ObjectHierarchy, ObjectNode,
 };
-use rot_scene::physics_settings::PhysicsSettings;
+use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
 use super::physics_mesh::{collider_mesh, cook_mesh};
@@ -221,6 +221,37 @@ pub(crate) struct CharacterControllerInfo {
     pub(crate) offset: [f64; 3],
 }
 
+#[derive(Default)]
+pub(crate) struct PhysicsQueryFilter {
+    pub(crate) include_sensors: bool,
+    pub(crate) exclude_owner: Option<usize>,
+    pub(crate) layers: Option<u32>,
+}
+
+impl PhysicsQueryFilter {
+    fn allows(&self, collider: &rapier3d_f64::geometry::Collider) -> bool {
+        self.exclude_owner
+            .is_none_or(|owner| collider.user_data != owner as u128)
+            && self
+                .layers
+                .is_none_or(|mask| collider.collision_groups().memberships.bits() & mask != 0)
+    }
+
+    fn rapier_filter<'a>(
+        &self,
+        predicate: &'a impl Fn(ColliderHandle, &rapier3d_f64::geometry::Collider) -> bool,
+    ) -> QueryFilter<'a> {
+        let mut filter = QueryFilter::default();
+        if !self.include_sensors {
+            filter = filter.exclude_sensors();
+        }
+        if self.exclude_owner.is_some() || self.layers.is_some() {
+            filter = filter.predicate(predicate);
+        }
+        filter
+    }
+}
+
 pub(crate) struct PhysicsState {
     world: PhysicsWorld,
     initial_queries: Option<DefaultBroadPhase>,
@@ -383,11 +414,32 @@ fn locked_axes(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> LockedA
     axes
 }
 
-fn layer_groups(object: &ObjectNode, settings: &PhysicsSettings) -> InteractionGroups {
-    let layer = settings.effective_layer(object.layer_assignment());
+pub(crate) type LayerOverrides = BTreeMap<String, LayerAssignment>;
+
+#[derive(Clone, Copy)]
+pub(crate) struct CollisionLayers<'a> {
+    pub(crate) settings: &'a PhysicsSettings,
+    pub(crate) overrides: Option<&'a LayerOverrides>,
+}
+
+impl CollisionLayers<'_> {
+    pub(crate) fn assignment(&self, object: &ObjectNode) -> LayerAssignment {
+        self.overrides
+            .and_then(|layers| layers.get(&object.id))
+            .copied()
+            .unwrap_or_else(|| object.layer_assignment())
+    }
+
+    pub(crate) fn effective_layer(&self, object: &ObjectNode) -> u8 {
+        self.settings.effective_layer(self.assignment(object))
+    }
+}
+
+fn layer_groups(object: &ObjectNode, layers: CollisionLayers<'_>) -> InteractionGroups {
+    let layer = layers.effective_layer(object);
     InteractionGroups::new(
         Group::from_bits_retain(1 << layer),
-        Group::from_bits_retain(settings.mask(layer)),
+        Group::from_bits_retain(layers.settings.mask(layer)),
         InteractionTestMode::And,
     )
 }
@@ -404,7 +456,7 @@ impl PhysicsState {
         meshes: &CollisionMeshes,
         fixed_dt: f64,
         collect_events: bool,
-        settings: &PhysicsSettings,
+        layers: CollisionLayers<'_>,
     ) -> Result<Option<Self>, Diagnostic> {
         let mut authored_bodies = Vec::new();
         let mut authored_joints = Vec::new();
@@ -671,7 +723,7 @@ impl PhysicsState {
                 .restitution(f64::from(slot.bounciness))
                 .restitution_combine_rule(CoefficientCombineRule::Max)
                 .active_events(active_events)
-                .collision_groups(layer_groups(&scene.objects[slot.owner_index], settings))
+                .collision_groups(layer_groups(&scene.objects[slot.owner_index], layers))
                 .user_data(slot.owner_index as u128);
             if collect_events {
                 cb = cb.active_collision_types(
@@ -781,7 +833,7 @@ impl PhysicsState {
             let collider = ColliderBuilder::capsule_y(half_height, radius)
                 .position(Pose::from_translation(Vector::from_array(offset)))
                 .active_events(active_events)
-                .collision_groups(layer_groups(&scene.objects[cc.owner_index], settings))
+                .collision_groups(layer_groups(&scene.objects[cc.owner_index], layers))
                 .active_collision_types(if collect_events {
                     ActiveCollisionTypes::default()
                         | ActiveCollisionTypes::KINEMATIC_FIXED
@@ -864,28 +916,28 @@ impl PhysicsState {
     pub(crate) fn sync_collision_layers(
         &mut self,
         scene: &ComponentScene,
-        settings: &PhysicsSettings,
+        layers: CollisionLayers<'_>,
     ) {
         for (&handle, &owner) in &self.collider_to_owner {
-            let groups = layer_groups(&scene.objects[owner], settings);
+            let groups = layer_groups(&scene.objects[owner], layers);
             if self.world.colliders[handle].collision_groups() != groups {
                 self.world.colliders[handle].set_collision_groups(groups);
             }
         }
-        self.retain_allowed_events(scene, settings);
+        self.retain_allowed_events(scene, layers);
     }
 
-    fn retain_allowed_events(&mut self, scene: &ComponentScene, settings: &PhysicsSettings) {
+    fn retain_allowed_events(&mut self, scene: &ComponentScene, layers: CollisionLayers<'_>) {
         self.pending_events.retain(|event| {
             let layer = |owner: usize| {
                 scene
                     .objects
                     .get(owner)
-                    .map(|object| settings.effective_layer(object.layer_assignment()))
+                    .map(|object| layers.effective_layer(object))
             };
             layer(event.owner_a)
                 .zip(layer(event.owner_b))
-                .is_some_and(|(a, b)| settings.collides(a, b))
+                .is_some_and(|(a, b)| layers.settings.collides(a, b))
         });
     }
 
@@ -953,8 +1005,7 @@ impl PhysicsState {
         origin: [f64; 3],
         direction: [f64; 3],
         max_distance: f64,
-        include_sensors: bool,
-        exclude_owner: Option<usize>,
+        query: PhysicsQueryFilter,
         solid: bool,
     ) -> Result<Option<PhysicsHit>, String> {
         let dir = DVec3::from_array(direction);
@@ -971,16 +1022,8 @@ impl PhysicsState {
             Vector::from_array(origin),
             Vector::from_array(unit.to_array()),
         );
-        let mut filter = QueryFilter::default();
-        if !include_sensors {
-            filter = filter.exclude_sensors();
-        }
-        let pred = |_: ColliderHandle, col: &rapier3d_f64::geometry::Collider| {
-            exclude_owner.is_none_or(|excl| col.user_data != excl as u128)
-        };
-        if exclude_owner.is_some() {
-            filter = filter.predicate(&pred);
-        }
+        let predicate = |_, collider: &rapier3d_f64::geometry::Collider| query.allows(collider);
+        let filter = query.rapier_filter(&predicate);
         let Some((handle, hit)) =
             self.queries(filter)
                 .cast_ray_and_get_normal(&ray, max_distance, solid)
@@ -1010,8 +1053,7 @@ impl PhysicsState {
         origin: [f64; 3],
         direction: [f64; 3],
         max_distance: f64,
-        include_sensors: bool,
-        exclude_owner: Option<usize>,
+        query: PhysicsQueryFilter,
     ) -> Result<Option<PhysicsHit>, String> {
         let dir = DVec3::from_array(direction);
         let len_sq = dir.length_squared();
@@ -1072,16 +1114,8 @@ impl PhysicsState {
             }
         };
 
-        let mut filter = QueryFilter::default();
-        if !include_sensors {
-            filter = filter.exclude_sensors();
-        }
-        let pred = |_: ColliderHandle, col: &rapier3d_f64::geometry::Collider| {
-            exclude_owner.is_none_or(|excl| col.user_data != excl as u128)
-        };
-        if exclude_owner.is_some() {
-            filter = filter.predicate(&pred);
-        }
+        let predicate = |_, collider: &rapier3d_f64::geometry::Collider| query.allows(collider);
+        let filter = query.rapier_filter(&predicate);
         let options = ShapeCastOptions {
             max_time_of_impact: max_distance,
             target_distance: 0.0,
@@ -1250,7 +1284,7 @@ impl PhysicsState {
         meshes: &CollisionMeshes,
         fixed_dt: f64,
         collect_events: bool,
-        settings: &PhysicsSettings,
+        layers: CollisionLayers<'_>,
     ) -> Result<Option<Self>, Diagnostic> {
         let Some(mut next) = Self::build(
             scene,
@@ -1262,7 +1296,7 @@ impl PhysicsState {
             meshes,
             fixed_dt,
             collect_events,
-            settings,
+            layers,
         )?
         else {
             return Ok(None);
@@ -1300,7 +1334,7 @@ impl PhysicsState {
                 }
             }
             next.pending_events = prev.pending_events.clone();
-            next.retain_allowed_events(scene, settings);
+            next.retain_allowed_events(scene, layers);
         }
         Ok(Some(next))
     }
@@ -2444,17 +2478,41 @@ return {
         scene
             .objects
             .push(box_object("far", [9.0, 0.0, 0.0], [0.5, 2.0, 2.0], None));
+        let mut settings = rot_scene::physics_settings::PhysicsSettings::default();
+        settings.set_layer_name(31, Some("Far".into())).unwrap();
+        settings.set_layer_name(30, Some("17".into())).unwrap();
+        settings.set_collision(31, 0, false).unwrap();
+        settings.set_collision(31, 31, false).unwrap();
+        let far = settings.assignment(31).unwrap();
+        scene.objects[0].set_layer_assignment(far);
+        scene.objects[2].set_layer_assignment(far);
         let mut caster = box_object("caster", [0.0, 0.0, 0.0], [0.2, 0.2, 0.2], None);
-        caster
-            .components
-            .retain(|c| !matches!(c.kind, Component::Collider { .. }));
+        if let Component::Collider { shape, .. } = &mut caster.components[1].kind {
+            *shape = ColliderShape::Sphere { radius: 0.2 };
+        }
         scene.script_files.insert(
             "ray-src".into(),
             ScriptFile {
                 asset_id: "ray-src".into(),
                 path: "Scripts/ray.lua".into(),
                 text: r#"return {
+    on_start = function(o, props, host)
+        assert(host.self.layer == "Default")
+        host.self:set_layer("Far")
+        assert(host.self.layer == "Far")
+    end,
     on_update = function(o, props, dt, host)
+        assert(host.self.layer == "Far")
+        local wall = host.find("wall")
+        local far = host.layer_mask({"Far"})
+        assert(far == 2147483648)
+        if host.frame() == 2 then
+            assert(wall.layer == "Far")
+            assert(host.raycast({0, 0, 0}, {1, 0, 0}, 20, {layers = far}).object_id == "wall")
+            wall:set_layer("Default")
+            assert(wall.layer == "Default")
+            error("discard staged layer")
+        end
         local r1 = host.raycast({0, 0, 0}, {1, 0, 0}, 20.0)
         assert(r1 ~= nil and r1.object.id == "wall" and r1.object_id == "wall", "default raycast ignores sensor and hits wall")
         assert(math.abs(r1.distance - 4.5) < 0.05, "distance to x=4.5 surface")
@@ -2464,7 +2522,7 @@ return {
         local r2 = host.raycast({0, 0, 0}, {1, 0, 0}, 20.0, { include_sensors = true })
         assert(r2 ~= nil and r2.object.id == "zone" and r2.is_sensor == true)
 
-        local r3 = host.raycast({0, 0, 0}, {1, 0, 0}, 20.0, { exclude = "wall" })
+        local r3 = host.raycast({1, 0, 0}, {1, 0, 0}, 20.0, { exclude = "wall" })
         assert(r3 ~= nil and r3.object.id == "far")
 
         local r4 = host.raycast({0, 0, 0}, {0, 1, 0}, 20.0)
@@ -2474,11 +2532,30 @@ return {
         assert(s1 ~= nil and s1.object.id == "wall")
         assert(math.abs(s1.distance - 4.25) < 0.05)
 
-        local b1 = host.shapecast({ type = "box", half_extents = {0.5, 0.5, 0.5} }, {0, 0, 0}, {1, 0, 0}, 20.0, { exclude = "wall" })
+        local b1 = host.shapecast({ type = "box", half_extents = {0.5, 0.5, 0.5} }, {1, 0, 0}, {1, 0, 0}, 20.0, { exclude = "wall" })
         assert(b1 ~= nil and b1.object.id == "far")
 
         local c1 = host.shapecast({ type = "capsule", radius = 0.25, height = 1.5 }, {0, 0, 0}, {1, 0, 0}, 20.0)
         assert(c1 ~= nil and c1.object.id == "wall")
+
+        local filtered = host.raycast({0, 0, 0}, {1, 0, 0}, 20, {layers = {"Far"}})
+        assert(filtered.object_id == "far")
+        local sensor = host.raycast({0, 0, 0}, {1, 0, 0}, 20, {layers = far, include_sensors = true})
+        assert(sensor.object_id == "zone" and sensor.is_sensor)
+        assert(host.raycast({0, 0, 0}, {1, 0, 0}, 20, {layers = {}}) == nil)
+        local spec = {type = "sphere", radius = 0.25}
+        local filtered_shape = host.shapecast(spec, {0, 0, 0}, {1, 0, 0}, 20, {layers = far})
+        assert(filtered_shape.object_id == "far")
+        assert(host.shapecast(spec, {0, 0, 0}, {1, 0, 0}, 20, {layers = 0}) == nil)
+
+        local zone = host.find("zone")
+        assert(host.sweep(host.self, {12, 0, 0}, {layers = far}).target_id == "far")
+        assert(host.sweep(host.self, {12, 0, 0}, {layers = {}}).outcome == "clear")
+        assert(host.overlap(host.self, {2, 0, 0}, zone, {layers = {"Far"}}).overlapping)
+        local excluded = host.overlap(host.self, {2, 0, 0}, zone, {layers = {"Default"}})
+        assert(not excluded.overlapping and excluded.signed_distance == nil)
+        wall:set_layer("Far")
+        assert(wall.layer == "Far")
     end,
 }"#
                 .into(),
@@ -2503,9 +2580,43 @@ return {
         scene.objects.push(caster);
 
         let mut engine = Engine::new(Limits::default()).unwrap();
-        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let session = crate::SceneSession::new(vec![], scene.id.clone())
+            .with_physics_settings(settings.clone());
+        let mut runtime = engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .unwrap();
         engine.step(&mut runtime).unwrap();
         assert_eq!(runtime.tick(), 1);
+        let world = runtime.component_world.as_ref().unwrap();
+        assert_eq!(world.layer_overrides.as_ref().unwrap()["wall"], far);
+        assert_eq!(world.scene.objects[1].layer, 0);
+        let failed = engine.step(&mut runtime).unwrap_err();
+        assert!(
+            failed.message.contains("discard staged layer"),
+            "{failed:?}"
+        );
+        assert_eq!(runtime.tick(), 1);
+        let world = runtime.component_world.as_ref().unwrap();
+        assert_eq!(world.layer_overrides.as_ref().unwrap()["wall"], far);
+
+        for (call, expected) in [
+            (r#"host.layer_mask({"missing"})"#, "unknown collision layer"),
+            ("host.layer_mask({17})", "layer names must be strings"),
+            (
+                r#"host.layer_mask({[1] = "Far", [3] = "Far"})"#,
+                "layer names must be a sequence",
+            ),
+            ("host.self:set_layer(17)", "set_layer requires a layer name"),
+        ] {
+            scene.script_files.get_mut("ray-src").unwrap().text =
+                format!("return {{on_start = function(_, _, host) {call} end}}");
+            let session = crate::SceneSession::new(vec![], scene.id.clone())
+                .with_physics_settings(settings.clone());
+            let error = engine
+                .reset_component_with_session(&scene, 0, false, session)
+                .unwrap_err();
+            assert!(error.message.contains(expected), "{error:?}");
+        }
     }
 
     #[test]

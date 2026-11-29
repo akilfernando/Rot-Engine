@@ -187,6 +187,7 @@ impl Engine {
                 world_matrices: &world.world_matrices,
                 world_rotations: &world.world_rotations,
                 visual_overrides: &world.visual_overrides,
+                layer_overrides: world.layer_overrides.clone(),
                 animations: &world.animations,
                 animator_states: Arc::new(world.animator_states.clone()),
                 physics: world.physics.clone(),
