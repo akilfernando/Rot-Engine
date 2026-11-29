@@ -127,6 +127,11 @@ like `shadow_gpu.rs::gpu_skinning_probe`. Use `i32` or `u16` arithmetic when
 comparing pixel values; `u8` addition overflows. Run every probe with
 `python3 scripts/check.py --gpu`.
 
+Some probes draw by hand (`material_probe::render`, `shadow_probe`). When a
+shader gains a vertex stream or a binding, bind it in those probes in the
+same package. A draw with a missing stream is a validation error that draws
+nothing, and the probe then reads black.
+
 ### 4.7 Platform code
 
 Sockets, processes, file dialogs, file watching, OS directories and audio

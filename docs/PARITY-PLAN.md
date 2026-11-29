@@ -122,8 +122,8 @@ scripts as files, general MCP tools, one-click Build.
 
 **Phase 3A and 3B — Look.** Closed 2026-11-26. PBR materials, sky and
 image-based lighting, transparency, culling and instancing, clustered
-lights, shadows, fog, post-processing, debug views. `R-01` repairs its
-probes.
+lights, shadows, fog, post-processing, debug views. `R-01` repaired its
+probes on 2026-11-27.
 
 **Phase 4 — Play: real games.** Active. Done: the Lua component API, live
 editing during Play, rigid bodies, joints, character controller, physics

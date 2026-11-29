@@ -68,7 +68,7 @@ undocumented.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-02](briefs/R-02.md) | Prototype limits on scripts, animation, audio, input lifted | S | open |
+| [R-02](briefs/R-02.md) | Prototype limits on scripts, animation, audio, input lifted | S | in progress — Claude Code pilot, 2026-11-29 |
 | [R-03](briefs/R-03.md) | Lua reference; AI apps can discover components and script functions | M | open |
 | [R-04](briefs/R-04.md) | 10,000-script budget measured with shipping limits, with headroom | S | open |
 | [R-05](briefs/R-05.md) | Creator guide matches the editor | M | open |

@@ -231,7 +231,10 @@ Use what your host offers. Do not research or benchmark models.
 Helpers (subagents): use a read-only search agent to map unfamiliar code.
 Use at most two implementing helpers at once, on different lanes, each told
 its package id and the commit to start from. Review a helper's diff against
-the brief's Done-when list before merging it.
+the brief's Done-when list, and rerun its checks, before merging it. A
+helper's sandbox may refuse `git bisect run`, a commit message from a
+heredoc and chained git commands: it bisects by hand and writes the message
+to a file for `git commit -F <file>`.
 
 **Autonomous runs** (user, 2026-11-22). Repeat the loop in section 2 while
 the user's run limit permits. The goal of each round is the next brief; do
@@ -278,6 +281,9 @@ next package.
   subtracting. A debug build panics on overflow; a release build wraps and
   the assertion passes for the wrong reason.
 - **Benchmarks.** Use `Limits::default()`. Close other heavy programs.
+- **Bisecting a test.** `cargo test <filter>` exits 0 when no test matches,
+  so an old commit without the test looks good. Treat a step as good only
+  when the output says `1 passed`, and skip a commit that does not build.
 - **Flaky tests under load.** `connection/worker.rs`
   `conflict_never_reads_back…` and `bridge.rs` `enrolled_local_transport…`
   failed once each under heavy parallel load; if the gate fails only there,
