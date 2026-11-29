@@ -74,7 +74,7 @@ undocumented.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-03](briefs/R-03.md) | Lua reference; AI apps can discover components and script functions | M | open |
+| [R-03](briefs/R-03.md) | Lua reference; AI apps can discover components and script functions | M | in progress — Codex Sol, 2026-11-29 |
 | [R-04](briefs/R-04.md) | 10,000-script budget measured with shipping limits, with headroom | S | open |
 | [R-05](briefs/R-05.md) | Creator guide matches the editor | M | open |
 
