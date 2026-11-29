@@ -12,6 +12,25 @@ pub(super) fn source(id: &str, path: &str, text: String) -> ScriptFile {
     }
 }
 
+pub(super) fn module_ids(store: &AssetStore) -> impl Iterator<Item = &str> {
+    store
+        .infos()
+        .filter(|info| {
+            info.kind == rot_assets::AssetKind::Script
+                && info.source.starts_with("Assets/")
+                && info.source.ends_with(".lua")
+        })
+        .map(|info| info.id.as_str())
+}
+
+pub(super) fn module_files(files: &BTreeMap<String, ScriptFile>) -> BTreeMap<String, ScriptFile> {
+    files
+        .values()
+        .filter(|file| file.path.starts_with("Assets/") && file.path.ends_with(".lua"))
+        .map(|file| (file.path.clone(), file.clone()))
+        .collect()
+}
+
 pub(crate) fn reload_candidate(
     store: &AssetStore,
     asset_id: &str,
@@ -100,13 +119,20 @@ fn resolve(
     scene: &ComponentScene,
     assets: Option<&AssetStore>,
     verify: bool,
-    provenance: Option<&mut ProjectSources>,
+    mut provenance: Option<&mut ProjectSources>,
 ) -> Result<Option<ComponentScene>, String> {
     let ids = scene.script_asset_ids();
-    if ids.is_empty() {
+    let Some(store) = assets else {
+        return if ids.is_empty() {
+            Ok(None)
+        } else {
+            Err("Lua sources need a ready Assets catalog.".to_owned())
+        };
+    };
+    let module_ids: Vec<_> = module_ids(store).collect();
+    if ids.is_empty() && module_ids.is_empty() {
         return Ok(None);
     }
-    let store = assets.ok_or_else(|| "Lua sources need a ready Assets catalog.".to_owned())?;
     if verify {
         for object in &scene.objects {
             for component in &object.components {
@@ -156,6 +182,33 @@ fn resolve(
     let keys = resolved
         .bake_script_assets_with_keys(sources)
         .map_err(|failure| failure.to_string())?;
+    for id in module_ids {
+        let Some((info, text)) = store.ready_script(id) else {
+            continue;
+        };
+        let text = if verify {
+            store
+                .verify_script(id)
+                .map_err(|error| error.to_string())?
+                .1
+        } else {
+            text
+        };
+        resolved.script_modules.insert(
+            info.source.clone(),
+            source(id, &info.source, text.to_string()),
+        );
+        if let Some(provenance) = provenance.as_deref_mut() {
+            provenance.insert(
+                info.source.clone(),
+                ProjectSource {
+                    asset_id: id.to_owned(),
+                    source: info.source.clone(),
+                    accepted_hash: info.hash.clone().expect("ready module hash"),
+                },
+            );
+        }
+    }
     if let Some(provenance) = provenance {
         for (asset_id, variants) in keys {
             let info = store.asset_info(&asset_id).expect("resolved Lua asset");

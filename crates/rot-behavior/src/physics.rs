@@ -1687,6 +1687,7 @@ mod tests {
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

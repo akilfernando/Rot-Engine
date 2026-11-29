@@ -560,7 +560,11 @@ impl PlayerApp {
 }
 
 fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
-    for entry in runtime.script_logs() {
+    emit_script_entries(runtime.script_logs(), to_stderr);
+}
+
+fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool) {
+    for entry in entries {
         if to_stderr || entry.level == rot_behavior::ScriptLogLevel::Warning {
             eprintln!("[Script][{}] {}", entry.object_id, entry.message);
         } else {
@@ -584,12 +588,31 @@ pub fn step_with_input(
     runtime.step()
 }
 
+impl PlayerApp {
+    fn finish_play(&self) {
+        if let Some((engine, runtime)) = self.engine.as_ref().zip(self.runtime.as_ref()) {
+            let (entries, error) = engine.stop_components(runtime);
+            emit_script_entries(&entries, self.script_logs_to_stderr);
+            if let Some(error) = error {
+                eprintln!("{error}");
+            }
+        }
+    }
+}
+
+impl Drop for PlayerApp {
+    fn drop(&mut self) {
+        self.finish_play();
+    }
+}
+
 impl Application for PlayerApp {
     fn content(&self) -> &Content {
         &self.content
     }
 
     fn reset(&mut self) -> Result<(), String> {
+        self.finish_play();
         self.host_tick_origin = 0;
         self.scene_switch_pending_presentation = false;
         self.pending_start = None;

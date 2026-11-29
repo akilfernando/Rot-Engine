@@ -375,3 +375,46 @@ fn missing_corrupt_symlink_and_play_check_failures_exit_with_code_two() {
         .unwrap();
     assert_eq!(failed.status.code(), Some(2));
 }
+
+#[test]
+fn packaged_player_requires_lua_module_and_runs_destroy_when_it_exits() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "module-test");
+    let scene_path = directory.path().join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    document["scene"]["script_files"] = json!({"entry": {
+        "asset_id": "entry", "path": "Assets/entry.lua",
+        "text": r#"local helper = require("Scripts/helper")
+            return {on_update = function(t) t.translation[1] = helper.position end,
+                on_destroy = function(t, p, h) h.log("destroyed at frame " .. h.frame()) end}"#
+    }});
+    document["scene"]["script_modules"] = json!({"Assets/Scripts/helper.lua": {
+        "asset_id": "helper", "path": "Assets/Scripts/helper.lua",
+        "text": "return {position = 37}"
+    }});
+    document["scene"]["objects"] = json!([{
+        "id": "test-object", "name": "Test Object", "enabled": true, "transform": Transform::default(),
+        "components": [{"id": "test-script", "enabled": true, "type": "script",
+            "binding": {"object_id": "test-object", "source_id": "entry", "enabled": true, "properties": {}}}]
+    }]);
+    fs::write(&scene_path, serde_json::to_vec(&document).unwrap()).unwrap();
+
+    let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+        .arg("--creation")
+        .arg(directory.path().join("app.json"))
+        .args(["--headless", "--ticks", "4"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{stderr}");
+    let result: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(
+        result["runtime_scene"]["objects"][0]["transform"]["translation"][0],
+        37.0
+    );
+    assert_eq!(
+        stderr.matches("destroyed at frame 4").count(),
+        1,
+        "{stderr}"
+    );
+}

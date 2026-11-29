@@ -508,6 +508,62 @@
         ]
       },
       {
+        "id": "bonus-coin-template",
+        "name": "Bonus Coin",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.39,
+            0.55
+          ],
+          "rotation": [
+            0.0,
+            -0.19,
+            0.0
+          ],
+          "scale": [
+            1.33,
+            1.33,
+            1.33
+          ]
+        },
+        "components": [
+          {
+            "id": "bonus-coin-template-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              0.72,
+              0.95,
+              1.0,
+              1.0
+            ],
+            "material": "gold-coin"
+          },
+          {
+            "id": "bonus-coin-template-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          }
+        ]
+      },
+      {
         "id": "coin-01",
         "name": "Coin 01",
         "enabled": true,

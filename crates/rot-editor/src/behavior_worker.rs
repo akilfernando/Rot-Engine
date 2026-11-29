@@ -291,6 +291,7 @@ pub(super) enum Event {
         key: RunKey,
         state: State,
         last_good: Option<RunInfo>,
+        stop_output: Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)>,
     },
     Error {
         key: RunKey,
@@ -1158,6 +1159,11 @@ impl Execution {
             .unwrap_or_else(|p| p.into_inner()) = Some((key, report));
     }
 
+    fn finish_play(&self) -> Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)> {
+        let (engine, runtime) = self.engine.as_ref().zip(self.runtime.as_ref())?;
+        Some(engine.stop_components(runtime))
+    }
+
     fn stop(&mut self, shared: &Shared) {
         self.stop_audio(shared);
         let _ = shared.revoke_input(true);
@@ -1518,10 +1524,12 @@ fn process(
             {
                 return None;
             }
-            let result = execution
-                .engine
-                .as_mut()?
-                .reload_component_file(runtime, &source_id, source);
+            let engine = execution.engine.as_mut()?;
+            let result = if source_id.starts_with("Assets/") {
+                engine.reload_project_module(runtime, source)
+            } else {
+                engine.reload_component_file(runtime, &source_id, source)
+            };
             Some(Event::ScriptReload {
                 key,
                 scene_id,
@@ -1710,14 +1718,17 @@ fn process(
                 key,
                 state: State::Invalidated,
                 last_good: execution.info(),
+                stop_output: None,
             })
         }
         Command::Stop { .. } => {
+            let stop_output = execution.finish_play();
             execution.stop(shared);
             Some(Event::State {
                 key,
                 state: State::Stopped,
                 last_good: None,
+                stop_output,
             })
         }
         Command::ProgramStep {
@@ -1847,6 +1858,7 @@ fn process(
                         key,
                         state: State::Playing,
                         last_good: execution.info(),
+                        stop_output: None,
                     })
                 }
                 Operation::Pause => {
@@ -1859,6 +1871,7 @@ fn process(
                         key,
                         state: State::Paused,
                         last_good: execution.info(),
+                        stop_output: None,
                     })
                 }
                 Operation::Step => {
@@ -2146,6 +2159,7 @@ fn step_with_admitted(
                     key,
                     state: State::Paused,
                     last_good: execution.info(),
+                    stop_output: None,
                 });
             }
             Some(Event::Step {
@@ -2269,6 +2283,7 @@ fn run(
     let mut pending: Option<Event> = None;
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
+            let _ = execution.finish_play();
             break;
         }
         if execution.key.is_some_and(|key| !active(&shared, key)) {
@@ -3708,7 +3723,7 @@ mod tests {
         // No poll_event (which wakes on consumed output), queue retry or other UI
         // action occurs before this direct receive observes the current ack.
         assert!(
-            matches!(worker.events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::State { key, state: State::Stopped, last_good: None } if key == current)
+            matches!(worker.events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::State { key, state: State::Stopped, last_good: None, .. } if key == current)
         );
         close(&mut worker);
     }
@@ -3929,6 +3944,7 @@ mod tests {
                 },
             )]),
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

@@ -76,6 +76,9 @@ pub struct ComponentScene {
     /// Accepted file content embedded for Play, Play Checks, and Build.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub script_files: BTreeMap<String, ScriptFile>,
+    /// Project Lua modules keyed by their exact Assets/ path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub script_modules: BTreeMap<String, ScriptFile>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: ActionMap,
     #[serde(default, skip_serializing_if = "Hud::is_default")]
@@ -470,6 +473,14 @@ impl ComponentScene {
             && self.sources.len() + self.script_files.len() > MAX_SOURCES
         {
             return Err(SceneError::Invalid("script source limit exceeded".into()));
+        }
+        for (path, file) in &self.script_modules {
+            file.validate()?;
+            if path != &file.path || !path.starts_with("Assets/") || !path.ends_with(".lua") {
+                return Err(SceneError::Invalid(format!(
+                    "invalid Lua module path: {path}"
+                )));
+            }
         }
         validate_action_map(&self.actions)?;
         self.hud.validate()?;
@@ -1017,6 +1028,7 @@ impl ComponentScene {
             ambient,
             sources: authoring.sources.clone(),
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: authoring.actions.clone(),
             hud: authoring.hud.clone(),
             gameplay_camera,
@@ -2597,6 +2609,7 @@ mod tests {
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
@@ -2665,6 +2678,7 @@ mod tests {
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,

@@ -811,6 +811,7 @@ fn build_sm_scene(
         ],
         sources,
         script_files,
+        script_modules: BTreeMap::new(),
         materials: BTreeMap::new(),
         hud: Default::default(),
         display: Default::default(),

@@ -23,8 +23,8 @@ use super::animator::{
 };
 use super::component_topology::{ObjectSession, Population, TopologyEdits};
 use super::lua_component::{
-    self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus, Module,
-    ModuleProbe, Modules, ObjectLookup, SlotMeta,
+    self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
+    Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
 use super::physics::PhysicsState;
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
@@ -39,6 +39,7 @@ use super::{
 pub(super) struct ComponentScriptSlot {
     pub(super) component_id: String,
     pub(super) owner_index: usize,
+    pub(super) active: bool,
     pub(super) owner_id: String,
     pub(super) has_object_input: bool,
     pub(super) movement: ScriptMovement,
@@ -95,6 +96,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) scripts: Vec<ComponentScriptSlot>,
     pub(crate) has_state_scripts: bool,
     modules: Option<Rc<RefCell<Modules>>>,
+    lifecycle_pending: bool,
     pub(crate) animations: Arc<Vec<ResolvedComponentAnimation>>,
     pub(crate) animator_states: Vec<RuntimeAnimatorState>,
     pub(crate) authored_transforms: Arc<Vec<Transform>>,
@@ -137,6 +139,8 @@ struct RebuiltPopulation {
     draw: rot_scene::SceneDrawFrame,
     lookup: Rc<ObjectLookup>,
     visual_overrides: Arc<RuntimeVisualOverrides>,
+    remap: Option<Vec<Option<usize>>>,
+    kinematic_owner: Option<super::KinematicOwner>,
 }
 
 impl RebuiltPopulation {
@@ -144,7 +148,75 @@ impl RebuiltPopulation {
         self,
         world: &mut ComponentWorld,
         modules: &mut Modules,
+        engine: &Engine,
+        animation_starts: &mut Vec<Option<u64>>,
     ) -> rot_scene::SceneDrawFrame {
+        let mut rebuild_batch = false;
+        for (index, slot) in world.scripts.iter_mut().enumerate() {
+            let owner = self.object_indices.get(&slot.owner_id).copied();
+            let active = owner.is_some_and(|index| self.hierarchy.effectively_enabled[index]);
+            rebuild_batch |= slot.active != active || owner != Some(slot.owner_index);
+            slot.active = active;
+            if let Some(owner) = owner {
+                slot.owner_index = owner;
+            } else if slot.owner_index != usize::MAX {
+                slot.owner_index = usize::MAX;
+                modules.instances[index] = None;
+                Rc::make_mut(&mut modules.host_per_slot)[index] = None;
+                modules.events.borrow_mut().prune_module(index);
+                modules.coroutines.borrow_mut().prune_module(index);
+            }
+        }
+        if let Some(remap) = &self.remap {
+            let mut keep_animators = Vec::with_capacity(world.animations.len());
+            for animation in Arc::make_mut(&mut world.animations) {
+                keep_animators.push(self.object_indices.get(&animation.object_id).is_some_and(
+                    |&index| {
+                        self.scene.objects[index]
+                            .components
+                            .iter()
+                            .any(|component| component.id == animation.component_id)
+                    },
+                ));
+                animation.remap_objects(remap);
+            }
+            retain_animation_rows(Arc::make_mut(&mut world.animations), &keep_animators);
+            retain_animation_rows(&mut world.animator_states, &keep_animators);
+            if !animation_starts.is_empty() {
+                retain_animation_rows(animation_starts, &keep_animators);
+            }
+            let old = &world.authored_transforms;
+            if !old.is_empty() {
+                world.authored_transforms = Arc::new(
+                    old.iter()
+                        .zip(remap)
+                        .filter(|(_, mapped)| mapped.is_some())
+                        .map(|(transform, _)| transform.clone())
+                        .collect(),
+                );
+            }
+            if let Some(emitters) = &world.audio_emitters {
+                world.audio_emitters = Some(Arc::new(
+                    emitters
+                        .iter()
+                        .filter_map(|(id, &index)| {
+                            remap
+                                .get(index)
+                                .copied()
+                                .flatten()
+                                .map(|index| (id.clone(), index))
+                        })
+                        .collect(),
+                ));
+            }
+        }
+        if rebuild_batch {
+            modules.batch =
+                lua_component::BatchState::try_build(engine, &modules.instances, &world.scripts)
+                    .ok()
+                    .flatten();
+        }
+        world.lifecycle_pending = false;
         world.scene = self.scene;
         world.hierarchy = self.hierarchy;
         world.object_indices = self.object_indices;
@@ -160,6 +232,11 @@ impl RebuiltPopulation {
         modules.lookup = self.lookup;
         self.draw
     }
+}
+
+fn retain_animation_rows<T>(rows: &mut Vec<T>, keep: &[bool]) {
+    let mut keep = keep.iter().copied();
+    rows.retain(|_| keep.next().expect("one mask row per animation"));
 }
 
 impl ComponentWorld {
@@ -235,38 +312,33 @@ impl ComponentWorld {
         } else {
             Arc::clone(&self.hierarchy)
         };
-        let (scene, local, origins) = if !edits.is_empty() {
-            let Some(Population {
-                scene,
+        let population = edits
+            .materialize(
+                base_scene,
+                &base_hierarchy,
+                &self.object_indices,
                 local,
-                origins,
-            }) = edits
-                .materialize(
-                    base_scene,
-                    &base_hierarchy,
-                    &self.object_indices,
+                session,
+            )
+            .map_err(|(binding, message)| topology_diagnostic(authoring, &binding, &message))?;
+        let (scene, local, origins) = match (population, scene_with_enabled) {
+            (
+                Some(Population {
+                    scene,
                     local,
-                    session.authored_count(),
-                )
-                .map_err(|(binding, message)| topology_diagnostic(authoring, &binding, &message))?
-            else {
-                if scene_with_enabled.is_none() {
-                    return Ok(None);
-                }
-                unreachable!("branch handled below")
-            };
-            (scene, local, origins)
-        } else if let Some(scene) = scene_with_enabled {
-            (scene, local.to_vec(), Vec::new())
-        } else {
-            return Ok(None);
+                    origins,
+                }),
+                _,
+            ) => (scene, local, origins),
+            (None, Some(scene)) => (scene, local.to_vec(), Vec::new()),
+            (None, None) => return Ok(None),
         };
         let origin = origins.last().map_or("", |(_, binding)| binding.as_str());
         let invalid = |error: rot_scene::SceneError| {
             topology_diagnostic(authoring, origin, &error.to_string())
         };
         let hierarchy = Arc::new(scene.validate().map_err(invalid)?);
-        let object_indices = Arc::new(
+        let object_indices: Arc<HashMap<String, usize>> = Arc::new(
             scene
                 .objects
                 .iter()
@@ -274,12 +346,26 @@ impl ComponentWorld {
                 .map(|(index, object)| (object.id.clone(), index))
                 .collect(),
         );
-        // Authored rows are never removed or moved, so these bindings, animation tracks and
-        // positional audio indices survive without recompiling modules or restarting clocks.
+        let remap = (scene.objects.len() < self.scene.objects.len()
+            || self
+                .scene
+                .objects
+                .iter()
+                .zip(&scene.objects)
+                .any(|(old, new)| old.id != new.id))
+        .then(|| {
+            self.scene
+                .objects
+                .iter()
+                .map(|object| object_indices.get(&object.id).copied())
+                .collect::<Vec<_>>()
+        });
         let mut animated_objects = HashSet::new();
         for animation in self.animations.iter() {
             animation.for_each_target_index(|index| {
-                animated_objects.insert(index);
+                if let Some(index) = remap.as_ref().map_or(Some(index), |remap| remap[index]) {
+                    animated_objects.insert(index);
+                }
             });
         }
         let kinematic =
@@ -301,7 +387,7 @@ impl ComponentWorld {
                 .scripts
                 .iter()
                 .filter(|slot| slot.has_object_input)
-                .map(|slot| slot.owner_index)
+                .filter_map(|slot| object_indices.get(&slot.owner_id).copied())
                 .collect();
             let mut driven = vec![false; scene.objects.len()];
             for &index in &hierarchy.order {
@@ -349,6 +435,13 @@ impl ComponentWorld {
             Arc::clone(slots),
         ));
         let mut visual_overrides = overrides.clone();
+        if let Some(remap) = &remap {
+            visual_overrides.object_enabled = visual_overrides
+                .object_enabled
+                .iter()
+                .filter_map(|(&index, &enabled)| remap[index].map(|next| (next, enabled)))
+                .collect();
+        }
         prune_visual_overrides(&mut visual_overrides, &lookup);
 
         let mut world = Vec::new();
@@ -386,9 +479,15 @@ impl ComponentWorld {
             draw,
             lookup,
             visual_overrides: Arc::new(visual_overrides),
+            remap,
+            kinematic_owner: kinematic,
         }))
     }
 }
+
+#[path = "component_lifecycle.rs"]
+mod component_lifecycle;
+use component_lifecycle::run_lifecycle_changes;
 
 fn collider_slot(
     owner_index: usize,
@@ -1389,6 +1488,8 @@ impl Engine {
             world_mut.scene = Arc::new(next_scene);
         }
         if let Some(next_hierarchy) = staged_hierarchy {
+            world_mut.lifecycle_pending |=
+                world_mut.modules.is_some() && !patch.object_enabled.is_empty();
             world_mut.hierarchy = next_hierarchy;
         }
         if let Some(next_colliders) = staged_colliders {
@@ -1475,9 +1576,7 @@ impl Engine {
                 || !patch.components.is_empty()
                 || patch.gameplay_camera.is_some()
             {
-                mods.lookup
-                    .session
-                    .set_authored(Arc::clone(&world_mut.scene));
+                mods.lookup.session.update_templates(&world_mut.scene);
                 let updated_slots: Arc<Vec<SlotMeta>> = if script_prop_updates.is_empty() {
                     Arc::clone(&mods.lookup.slots)
                 } else {
@@ -1576,6 +1675,65 @@ impl Engine {
         source: BehaviorSource,
         file_path: Option<&str>,
     ) -> Result<bool, Diagnostic> {
+        self.replace_component_sources(
+            runtime,
+            &BTreeMap::from([(source_id.to_owned(), (source, file_path.map(str::to_owned)))]),
+        )
+    }
+
+    /// Reload an Assets module and every live instance that depends on it.
+    pub fn reload_project_module(
+        &mut self,
+        runtime: &mut Runtime,
+        file: ScriptFile,
+    ) -> Result<bool, Diagnostic> {
+        file.validate().map_err(|error| {
+            diag(
+                DiagnosticCode::InvalidAuthoring,
+                Phase::Setup,
+                &error.to_string(),
+            )
+        })?;
+        let path = file.path.clone();
+        if !path.starts_with("Assets/") || !path.ends_with(".lua") {
+            return Err(diag(
+                DiagnosticCode::InvalidAuthoring,
+                Phase::Setup,
+                "Invalid project Lua module path",
+            ));
+        }
+        if runtime.component_world.is_none() {
+            return Ok(false);
+        }
+        let affected = self.project_modules.borrow().invalidated(&path);
+        let sources = affected
+            .iter()
+            .filter_map(|id| {
+                let source = runtime.authoring.sources.get(id)?.clone();
+                let path = source.label.clone();
+                Some((id.clone(), (source, path)))
+            })
+            .collect();
+        let previous = self.project_modules.borrow().clone();
+        {
+            let mut state = self.project_modules.borrow_mut();
+            state.invalidate(&affected);
+            state.files.insert(path, file);
+        }
+        match self.replace_component_sources(runtime, &sources) {
+            Ok(_) => Ok(true),
+            Err(error) => {
+                *self.project_modules.borrow_mut() = previous;
+                Err(error)
+            }
+        }
+    }
+
+    fn replace_component_sources(
+        &mut self,
+        runtime: &mut Runtime,
+        sources: &BTreeMap<String, (BehaviorSource, Option<String>)>,
+    ) -> Result<bool, Diagnostic> {
         let Some(world) = &runtime.component_world else {
             return Ok(false);
         };
@@ -1591,7 +1749,7 @@ impl Engine {
             .filter_map(|(idx, slot_opt)| slot_opt.as_ref().map(|_| idx))
             .filter(|&index| {
                 let slot = &world.scripts[index];
-                runtime.authoring.bindings[&slot.component_id].source_id == source_id
+                sources.contains_key(&runtime.authoring.bindings[&slot.component_id].source_id)
             })
             .collect();
         if affected_indices.is_empty() {
@@ -1647,6 +1805,7 @@ impl Engine {
                 animator_states: Arc::new(animator_states_empty.unwrap_or_default()),
                 physics: world.physics.clone(),
                 fixed_dt: self.limits.fixed_dt,
+                fixed_frame: runtime.tick,
                 queries: &queries,
                 audio: audio_cues
                     .as_ref()
@@ -1660,18 +1819,22 @@ impl Engine {
         );
         let mut replacements = Vec::new();
         let mut staged_transforms = None;
-        let describe_reload_error = |mut error: Diagnostic| {
-            if let Some(path) = file_path.or(source.label.as_deref()) {
-                let location = error
-                    .line
-                    .map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"));
-                error.message = super::bounded_message(&format!("{location}: {}", error.message));
-            }
-            error
-        };
         for &index in &affected_indices {
             let slot = &world.scripts[index];
             let binding = &runtime.authoring.bindings[&slot.component_id];
+            let source_id = binding.source_id.as_str();
+            let (source, file_path) = &sources[source_id];
+            let file_path = file_path.as_deref();
+            let describe_reload_error = |mut error: Diagnostic| {
+                if let Some(path) = file_path.or(source.label.as_deref()) {
+                    let location = error
+                        .line
+                        .map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"));
+                    error.message =
+                        super::bounded_message(&format!("{location}: {}", error.message));
+                }
+                error
+            };
             callback.set_active_slot(index);
             let stage = (|| {
                 source.validate().map_err(|error| {
@@ -1683,7 +1846,7 @@ impl Engine {
                 })?;
                 if file_path.is_none()
                     && (world.scene.script_files.contains_key(source_id)
-                        || !lua_component::legacy_file_source(source_id, &source))
+                        || !lua_component::legacy_file_source(source_id, source))
                 {
                     return Err(diag(
                         DiagnosticCode::UnsupportedBackend,
@@ -1701,7 +1864,11 @@ impl Engine {
                     kinematic,
                 )?;
                 let original = &world.local_transforms[slot.owner_index];
-                let implicit = module.start(self, original)?;
+                let implicit = if slot.active {
+                    module.lifecycle(self, original, Lifecycle::Enable)?
+                } else {
+                    None
+                };
                 if kinematic {
                     if let Some(output) = &implicit {
                         queries
@@ -1722,7 +1889,7 @@ impl Engine {
                 Ok(module)
             })();
             let module = stage.map_err(|error| {
-                describe_reload_error(error.context(&slot.component_id, binding, Some(&source)))
+                describe_reload_error(error.context(&slot.component_id, binding, Some(source)))
             })?;
             replacements.push((index, module));
         }
@@ -1747,10 +1914,19 @@ impl Engine {
                     runtime.draw_frame.scene().revision,
                 )
                 .map_err(|mut error| {
-                    if error.binding_id.is_some() {
+                    if let Some((source, path)) = error
+                        .binding_id
+                        .as_deref()
+                        .and_then(|id| runtime.authoring.bindings.get(id))
+                        .and_then(|binding| sources.get(&binding.source_id))
+                    {
                         error.source_hash = Some(super::source_hash(&source.text).into_boxed_str());
+                        if let Some(path) = path.as_deref().or(source.label.as_deref()) {
+                            error.message =
+                                super::bounded_message(&format!("{path}: {}", error.message));
+                        }
                     }
-                    describe_reload_error(error)
+                    error
                 })?
         } else {
             None
@@ -1800,14 +1976,31 @@ impl Engine {
         modules_ref.batch =
             lua_component::BatchState::try_build(self, &modules_ref.instances, &world.scripts)
                 .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
-        Arc::make_mut(&mut runtime.authoring)
-            .sources
-            .insert(source_id.to_owned(), source);
+        let authoring = Arc::make_mut(&mut runtime.authoring);
+        for (id, (source, _)) in sources {
+            authoring.sources.insert(id.clone(), source.clone());
+        }
         Ok(true)
     }
 
     /// Initialize a native flat-array runtime directly from an authored/baked `ComponentScene`.
     pub fn reset_component(
+        &mut self,
+        scene: &ComponentScene,
+        revision: u64,
+    ) -> Result<Runtime, Diagnostic> {
+        let mut candidate = super::lua_modules::ProjectModules::default();
+        candidate.files.clone_from(&scene.script_modules);
+        let previous =
+            std::mem::replace(&mut self.project_modules, Rc::new(RefCell::new(candidate)));
+        let result = self.initialize_component(scene, revision);
+        if result.is_err() {
+            self.project_modules = previous;
+        }
+        result
+    }
+
+    fn initialize_component(
         &mut self,
         scene: &ComponentScene,
         revision: u64,
@@ -1819,6 +2012,9 @@ impl Engine {
                 &error.to_string(),
             )
         })?);
+        self.component_cache
+            .seed_random()
+            .map_err(|error| self.error(error, Phase::Setup, DiagnosticCode::Runtime))?;
         let object_indices: Arc<HashMap<String, usize>> = Arc::new(
             scene
                 .objects
@@ -1951,9 +2147,7 @@ impl Engine {
         let mut colliders = Vec::new();
         let mut has_state_scripts = false;
         for (owner_index, object) in scene.objects.iter().enumerate() {
-            if !hierarchy.effectively_enabled[owner_index] {
-                continue;
-            }
+            let owner_active = hierarchy.effectively_enabled[owner_index];
             for component in &object.components {
                 if !component.enabled {
                     continue;
@@ -1961,7 +2155,13 @@ impl Engine {
                 match &component.kind {
                     Component::Script {
                         binding, movement, ..
-                    } if binding.enabled => {
+                    } if binding.enabled
+                        && (owner_active
+                            || scene.script_files.contains_key(&binding.source_id)
+                            || scene.sources.get(&binding.source_id).is_some_and(|source| {
+                                lua_component::legacy_file_source(&binding.source_id, source)
+                            })) =>
+                    {
                         let has_object_input = match &binding.target {
                             BindingTarget::Object(id) | BindingTarget::Group(id) => {
                                 if animated_objects.contains(&owner_index) {
@@ -1989,6 +2189,7 @@ impl Engine {
                             });
                         has_state_scripts |= is_state_script;
                         scripts.push(ComponentScriptSlot {
+                            active: hierarchy.effectively_enabled[owner_index],
                             component_id: component.id.clone(),
                             owner_index,
                             owner_id: object.id.clone(),
@@ -1996,7 +2197,10 @@ impl Engine {
                             movement: *movement,
                         });
                     }
-                    _ => colliders.extend(collider_slot(owner_index, &object.id, component)),
+                    _ if owner_active => {
+                        colliders.extend(collider_slot(owner_index, &object.id, component))
+                    }
+                    _ => {}
                 }
             }
         }
@@ -2131,10 +2335,11 @@ impl Engine {
             self.begin_debug(0, 0, 0, 0, true);
             for slot in &scripts {
                 let binding = &authoring.bindings[&slot.component_id];
-                if authoring
-                    .sources
-                    .get(&binding.source_id)
-                    .is_some_and(|source| source.host_api_version == LIFECYCLE_HOST_API_VERSION)
+                if slot.active
+                    && authoring
+                        .sources
+                        .get(&binding.source_id)
+                        .is_some_and(|source| source.host_api_version == LIFECYCLE_HOST_API_VERSION)
                 {
                     let patch = self.evaluate_lifecycle(
                         &slot.component_id,
@@ -2259,6 +2464,7 @@ impl Engine {
                         animator_states: Arc::clone(&reset_anim_states),
                         physics: None,
                         fixed_dt: self.limits.fixed_dt,
+                        fixed_frame: 0,
                         queries: queries
                             .as_ref()
                             .expect("component callbacks can run queries"),
@@ -2319,6 +2525,19 @@ impl Engine {
                 )?;
             }
             if let Some(callback) = callback {
+                run_lifecycle_changes(
+                    self,
+                    &callback,
+                    &hierarchy,
+                    &object_indices,
+                    false,
+                    &scripts,
+                    &mut modules,
+                    &local_transforms,
+                    &mut start_transforms,
+                    &authoring,
+                    0,
+                )?;
                 reset_writes = callback.finish_writes(&local_transforms, &mut start_transforms);
                 topology = callback.take_topology();
                 reset_logs = callback.take_logs();
@@ -2500,6 +2719,7 @@ impl Engine {
                 scripts,
                 has_state_scripts,
                 modules: built_modules,
+                lifecycle_pending: false,
                 animations,
                 animator_states,
                 authored_transforms,
@@ -2538,7 +2758,9 @@ impl Engine {
                     revision,
                 )? {
                     self.check_cancelled()?;
-                    runtime.draw_frame = rebuilt.install(world, &mut modules);
+                    runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
+                    runtime.draw_frame =
+                        rebuilt.install(world, &mut modules, self, &mut runtime.animation_starts);
                 }
             } else {
                 // Ensure draw_frame reflects start_transforms or visual_overrides if modified during on_start.
@@ -2829,6 +3051,7 @@ impl Engine {
         let audio_cues = world.audio_requests.as_ref().map(audio::CueRequests::trial);
         let debugger_armed = self.debugger_armed.get();
         let use_batch = !debugger_armed
+            && !world.lifecycle_pending
             && modules
                 .as_ref()
                 .is_some_and(|modules| modules.batch.is_some());
@@ -2849,6 +3072,7 @@ impl Engine {
                     animator_states: callback_animator_states,
                     physics: world.physics.clone(),
                     fixed_dt: self.limits.fixed_dt,
+                    fixed_frame: next,
                     queries: queries
                         .as_ref()
                         .expect("component callbacks can run queries"),
@@ -2892,7 +3116,10 @@ impl Engine {
                         };
                         let other_id = &world.scene.objects[other_idx].id;
                         for (slot_idx, slot) in world.scripts.iter().enumerate() {
-                            if slot.owner_index != owner_idx {
+                            if !slot.active
+                                || slot.owner_index != owner_idx
+                                || !world.hierarchy.effectively_enabled[owner_idx]
+                            {
                                 continue;
                             }
                             if !mods_mut.instances[slot_idx]
@@ -3108,6 +3335,12 @@ impl Engine {
             }
         } else {
             for (index, slot) in world.scripts.iter().enumerate() {
+                if !slot.active
+                    || (world.lifecycle_pending
+                        && !world.hierarchy.effectively_enabled[slot.owner_index])
+                {
+                    continue;
+                }
                 if modules
                     .as_ref()
                     .and_then(|modules| modules.instances[index].as_ref())
@@ -3237,6 +3470,25 @@ impl Engine {
                 return Err(err);
             }
         }
+        if let (Some(modules), Some(cb)) = (modules.as_deref_mut(), callback.as_ref()) {
+            let result = run_lifecycle_changes(
+                self,
+                cb,
+                &world.hierarchy,
+                &world.object_indices,
+                world.lifecycle_pending,
+                &world.scripts,
+                &mut modules.instances,
+                &world.local_transforms,
+                &mut staged_transforms,
+                &runtime.authoring,
+                next,
+            );
+            if result.is_err() {
+                modules.max_attempt = modules.max_attempt.max(next);
+            }
+            result?;
+        }
         let (writes, topology, script_logs, has_external_xform) = if let Some(cb) = callback {
             let has_external_xform = cb.has_pending_transforms();
             let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
@@ -3338,7 +3590,12 @@ impl Engine {
             } else {
                 (None, false)
             };
-        let scene_with_enabled = scene_with_write_toggles(&world.scene, writes.as_ref());
+        let scene_with_enabled =
+            scene_with_write_toggles(&world.scene, writes.as_ref()).or_else(|| {
+                world
+                    .lifecycle_pending
+                    .then(|| world.scene.as_ref().clone())
+            });
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
@@ -3409,32 +3666,64 @@ impl Engine {
                 .unwrap_or_else(|| runtime.transform_camera());
             let mut cues = audio_cues.map_or_else(Vec::new, audio::CueTrial::take);
             if let Some(emitters) = &world.audio_emitters {
-                let active_world = rebuilt
-                    .as_ref()
-                    .map(|population| population.world.as_slice())
-                    .or_else(|| staged_frames.as_ref().map(|(world, _, _)| world.as_slice()))
-                    .unwrap_or(&world.world_matrices);
-                audio::resolve_cues_component(&mut cues, emitters, transform_camera, active_world);
+                audio::resolve_cues_component(&mut cues, transform_camera, |binding_id| {
+                    let &old_index = emitters.get(binding_id)?;
+                    let matrix = if let Some(population) = &rebuilt {
+                        population
+                            .object_indices
+                            .get(&world.scene.objects[old_index].id)
+                            .map(|&new_index| &population.world[new_index])
+                            .unwrap_or(&world.world_matrices[old_index])
+                    } else {
+                        staged_frames
+                            .as_ref()
+                            .map_or(&world.world_matrices[old_index], |(world, _, _)| {
+                                &world[old_index]
+                            })
+                    };
+                    Some(matrix.w_axis.truncate())
+                });
             }
+            let rebuilt_physics = rebuilt
+                .as_ref()
+                .map(|population| {
+                    let prev_physics = world.physics.as_ref().map(|physics| physics.borrow());
+                    PhysicsState::rebuild_preserving_velocities(
+                        prev_physics.as_deref(),
+                        &population.scene,
+                        &population.hierarchy,
+                        &population.local,
+                        &population.world,
+                        &population.rotations,
+                        &population.colliders,
+                        &world.collision_meshes,
+                        self.limits.fixed_dt,
+                        !world.scripts.is_empty(),
+                    )
+                    .map(|physics| physics.map(|physics| Rc::new(RefCell::new(physics))))
+                })
+                .transpose()?;
             self.check_cancelled()?;
             let observations = queries.map_or_else(Vec::new, |queries| queries.observations.take());
             Ok((
                 rebuilt,
+                rebuilt_physics,
                 staged_frames,
                 staged_light_frame,
                 cues,
                 observations,
             ))
         })();
-        let (rebuilt, staged_frames, staged_light_frame, cues, observations) = match pre_commit {
-            Ok(ok) => ok,
-            Err(err) => {
-                if use_batch {
-                    mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+        let (rebuilt, rebuilt_physics, staged_frames, staged_light_frame, cues, observations) =
+            match pre_commit {
+                Ok(ok) => ok,
+                Err(err) => {
+                    if use_batch {
+                        mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+                    }
+                    return Err(err);
                 }
-                return Err(err);
-            }
-        };
+            };
         runtime.audio_batch = (!cues.is_empty()).then_some(super::AudioBatch {
             tick: next,
             commit_revision,
@@ -3447,27 +3736,20 @@ impl Engine {
         let topology_changed = rebuilt.is_some();
         let had_pre_physics_transforms = staged_transforms.is_some();
         if let Some(rebuilt) = rebuilt {
+            for &index in &pressed {
+                runtime.animation_starts[index] = Some(next);
+            }
+            if let Some(next_states) = staged_animator_states.take() {
+                world_mut.animator_states = next_states;
+            }
+            runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
             runtime.draw_frame = rebuilt.install(
                 world_mut,
                 modules.as_mut().expect("topology requires Lua modules"),
+                self,
+                &mut runtime.animation_starts,
             );
-            let next_physics = {
-                let prev_physics = world_mut.physics.as_ref().map(|p| p.borrow());
-                PhysicsState::rebuild_preserving_velocities(
-                    prev_physics.as_deref(),
-                    &world_mut.scene,
-                    &world_mut.hierarchy,
-                    &world_mut.local_transforms,
-                    &world_mut.world_matrices,
-                    &world_mut.world_rotations,
-                    &world_mut.colliders,
-                    &world_mut.collision_meshes,
-                    self.limits.fixed_dt,
-                    !world_mut.scripts.is_empty(),
-                )?
-                .map(|p| Rc::new(RefCell::new(p)))
-            };
-            world_mut.physics = next_physics;
+            world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
         } else if let Some((next_world, next_rot, next_draw)) = staged_frames {
             runtime.draw_frame = next_draw;
             let changed_owners = if had_pre_physics_transforms && world_mut.physics.is_some() {
@@ -3592,8 +3874,10 @@ impl Engine {
                 }
             }
         }
-        for index in pressed {
-            runtime.animation_starts[index] = Some(next);
+        if !topology_changed {
+            for index in pressed {
+                runtime.animation_starts[index] = Some(next);
+            }
         }
         if let Some(next_anim_states) = staged_animator_states {
             world_mut.animator_states = next_anim_states;
@@ -3727,6 +4011,8 @@ impl Engine {
                     || (matches!(binding.target, BindingTarget::Object(_))
                         && lua_component::legacy_file_source(&binding.source_id, source)))
                 .then(|| ModuleProbe {
+                    source_id: &binding.source_id,
+                    active: slot.active,
                     target: &mut detected,
                     slot_index,
                     kinematic: slot.movement == ScriptMovement::KinematicSphere,
@@ -3818,6 +4104,7 @@ mod tests {
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
+            script_modules: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

@@ -196,6 +196,39 @@ impl ResolvedComponentAnimation {
         }
     }
 
+    pub(super) fn remap_objects(&mut self, remap: &[Option<usize>]) {
+        let remap_tracks = |tracks: &mut Vec<(usize, usize)>| {
+            tracks.retain_mut(|(_, index)| {
+                let Some(next) = remap[*index] else {
+                    return false;
+                };
+                *index = next;
+                true
+            });
+        };
+        match &mut self.mode {
+            ResolvedAnimatorMode::SingleClip {
+                resolved_tracks, ..
+            } => remap_tracks(resolved_tracks),
+            ResolvedAnimatorMode::StateMachine(machine) => {
+                for state in &mut machine.states {
+                    remap_tracks(&mut state.resolved_tracks);
+                }
+                machine.touched_objects = machine
+                    .touched_objects
+                    .iter()
+                    .filter_map(|&index| remap[index])
+                    .collect();
+                machine.object_to_local = machine
+                    .touched_objects
+                    .iter()
+                    .enumerate()
+                    .map(|(local, &index)| (index, local))
+                    .collect();
+            }
+        }
+    }
+
     pub(super) fn has_state_machine(&self) -> bool {
         matches!(self.mode, ResolvedAnimatorMode::StateMachine(_))
     }

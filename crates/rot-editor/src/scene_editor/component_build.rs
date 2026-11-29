@@ -275,6 +275,12 @@ impl BuildRequest {
             .chain(&sounds.assets)
             .chain(&script_ids)
             .cloned()
+            .chain(
+                store
+                    .into_iter()
+                    .flat_map(super::script_assets::module_ids)
+                    .map(str::to_owned),
+            )
             .chain(animations)
             .collect::<std::collections::BTreeSet<_>>();
         let assets = if ids.is_empty() {
@@ -581,6 +587,9 @@ impl BuildRequest {
                         .detail(format!("Lua source {}: {error}", source.path))
                 })?;
             }
+            authored
+                .script_modules
+                .extend(super::script_assets::module_files(&lua_sources));
             authored
                 .bake_script_assets(lua_sources)
                 .map_err(|error| error.to_string())?;

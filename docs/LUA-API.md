@@ -30,6 +30,9 @@ Return a table with at least one callback. The runtime ignores callback return v
 
 | Callback | When it runs |
 | --- | --- |
+| `on_enable(transform, properties, host)` | Runs when the script's object becomes active, including during initial Play before `on_start`. |
+| `on_disable(transform, properties, host)` | Runs when the object stops being active, including through a parent, destruction, or Stop. |
+| `on_destroy(transform, properties, host)` | Runs once when the object is destroyed or Play stops. Writes to the world during Stop are discarded. |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
 | `on_update(transform, properties, dt, host)` | Runs each simulation tick. `dt` is the fixed step in seconds, normally `1/60`. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
@@ -51,6 +54,23 @@ Edit `transform` in place to stage a local pose. It has `translation`, `rotation
 
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
+## Project modules and random numbers
+
+`require("Scripts/util")` loads `Assets/Scripts/util.lua`. Paths are
+case-sensitive, relative to **Assets**, and omit the extension. Each module
+runs once per Play session and its return value is shared between callers.
+A module with no return value is cached as `true`. Cyclic imports report
+the files in the cycle. Saving a module reloads it and the scripts that
+depend on it, directly or through other modules. Build includes project
+Lua modules in the exported game.
+
+`math.random()` returns a number in `[0, 1)`. `math.random(n)` returns
+an integer from 1 through `n`, and `math.random(m, n)` returns an integer
+from `m` through `n`, inclusive. `math.randomseed(seed [, second_seed])`
+sets the shared Play random sequence explicitly. Play starts with the same
+seed on each run. Use `host.randomize()` when you want an operating-system
+seed.
+
 ## Host API
 
 ### Input, objects and audio
@@ -61,8 +81,13 @@ A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2
 | `host.button(id)` | Returns `{held, pressed, released}` booleans from the current input frame. Requires an existing Button action ID. |
 | `host.axis(id)` | Returns `-1`, `0` or `1` for an existing 1D Axis action. |
 | `host.find(id_or_name)` | Finds an exact object ID first, then the first exact, case-sensitive name in scene order. Returns an Object or `nil`. Input IDs and lookup strings are limited to 128 UTF-8 bytes. |
+| `host.find_all(name)` | Returns all exact, case-sensitive object name matches in scene order as a 1-based array. |
+| `host.time()` | Fixed simulation seconds since Play started. |
+| `host.frame()` | The current simulation tick, starting at zero during Play initialization. |
+| `host.dt()` | The fixed tick length in seconds. |
+| `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
 | `host.spawn(template, pose [, parent])` | Queues a clone of an authored object's subtree at the given local pose and returns the pending root handle. An optional parent can be a live or pending object. |
-| `host.destroy(object)` | Queues removal of a runtime-spawned object and its descendants. Accepts live and pending spawned objects. |
+| `host.destroy(object)` | Queues removal of a live or pending object and its descendants. Authored objects return on the next Play session. |
 | `host.play_sound(cue_name)` | Queues an assigned WAV Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues require an enabled active Transform Game Camera. |
 
 Spawned objects become readable after the tick commits. Supported template components are Mesh Renderer, Light, Collider, Rigid Body and Skin. The queue and live spawned population each allow 100,000 combined object and component rows.

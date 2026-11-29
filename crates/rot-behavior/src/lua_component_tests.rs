@@ -26,6 +26,7 @@ fn empty_component_scene(id: &str) -> ComponentScene {
         ambient: None,
         sources: BTreeMap::new(),
         script_files: BTreeMap::new(),
+        script_modules: BTreeMap::new(),
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,
@@ -549,7 +550,7 @@ fn component_sandbox_blocks_unsafe_globals_and_library_mutation() {
             on_start = function(t, p, host)
                 if io or os or debug or package or load or loadfile or dofile
                     or pcall or xpcall or _G or setmetatable or getmetatable
-                    or math.random or math.randomseed or string.dump
+                    or not math.random or not math.randomseed or string.dump
                 then
                     host.warn("leak")
                 else
@@ -1053,4 +1054,236 @@ fn an_infinite_loop_still_stops_with_a_readable_error_and_reports_its_time() {
         "{}",
         error.message
     );
+}
+
+fn project_module(path: &str, text: &str) -> ScriptFile {
+    ScriptFile {
+        asset_id: "module".into(),
+        path: format!("Assets/{path}.lua"),
+        text: text.into(),
+    }
+}
+
+#[test]
+fn project_require_shares_values_and_reloads_transitive_dependents() {
+    let mut scene = empty_component_scene("require");
+    for id in ["a", "b", "unrelated"] {
+        scene.objects.push(simple_object(id, None));
+    }
+    for (id, code) in [
+        (
+            "a",
+            r#"local a = require("Scripts/entry")
+            assert(a == require("Scripts/entry"))
+            a.count = (a.count or 0) + 1
+            return {on_update = function(t) t.translation[1] = a.value + a.count end}"#,
+        ),
+        (
+            "b",
+            r#"local a = require("Scripts/entry")
+            a.count = (a.count or 0) + 1
+            return {on_update = function(t) t.translation[1] = a.value + a.count end}"#,
+        ),
+        (
+            "unrelated",
+            "local n = 0; return {on_update = function(t) n = n + 1; t.translation[1] = n end}",
+        ),
+    ] {
+        attach_file_script(
+            &mut scene,
+            id,
+            id,
+            id,
+            "Assets/attached.lua",
+            code,
+            BTreeMap::new(),
+        );
+    }
+    for file in [
+        project_module("Scripts/entry", r#"return require("Scripts/value")"#),
+        project_module("Scripts/value", "return {value = 10}"),
+    ] {
+        scene.script_modules.insert(file.path.clone(), file);
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let positions = |runtime: &crate::Runtime| {
+        runtime
+            .component_transforms()
+            .unwrap()
+            .iter()
+            .map(|transform| transform.translation[0])
+            .collect::<Vec<_>>()
+    };
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(positions(&runtime), [12.0, 12.0, 1.0]);
+    assert!(engine
+        .reload_project_module(
+            &mut runtime,
+            project_module("Scripts/value", "return {value = 20}")
+        )
+        .unwrap());
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(positions(&runtime), [22.0, 22.0, 2.0]);
+    let failure = engine
+        .reload_project_module(
+            &mut runtime,
+            project_module("Scripts/value", "\nerror('broken module')"),
+        )
+        .unwrap_err();
+    assert_eq!(
+        failure.source_id.as_deref(),
+        Some("Assets/Scripts/value.lua")
+    );
+    assert_eq!(failure.line, Some(2));
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(positions(&runtime), [22.0, 22.0, 3.0]);
+
+    let cycle = project_module("Scripts/value", r#"return require("Scripts/entry")"#);
+    scene.script_modules.insert(cycle.path.clone(), cycle);
+    let failure = engine.reset_component(&scene, 0).unwrap_err();
+    assert!(failure.message.contains("Lua module cycle"));
+    assert!(failure.message.contains("Assets/Scripts/entry.lua"));
+    assert!(failure.message.contains("Assets/Scripts/value.lua"));
+}
+
+#[test]
+fn project_require_rejects_escapes_and_attributes_callback_errors() {
+    let mut scene = empty_component_scene("module-errors");
+    scene.objects.push(simple_object("target", None));
+    attach_file_script(
+        &mut scene,
+        "target",
+        "target-script",
+        "target-file",
+        "Assets/target.lua",
+        r#"local fails = require("library")
+        return {on_update = function()
+            fails()
+        end}"#,
+        BTreeMap::new(),
+    );
+    let file = project_module(
+        "library",
+        "\nreturn function()\n    error('callback failure')\nend",
+    );
+    scene.script_modules.insert(file.path.clone(), file);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let failure = engine.step(&mut runtime).unwrap_err();
+    assert_eq!(failure.source_id.as_deref(), Some("Assets/library.lua"));
+    assert_eq!(failure.line, Some(3));
+    for name in [
+        "../library",
+        "/library",
+        "nested/../../library",
+        "library.lua",
+        "C:/library",
+    ] {
+        scene.script_files.get_mut("target-file").unwrap().text =
+            format!("return require({name:?})");
+        let failure = engine.reset_component(&scene, 0).unwrap_err();
+        assert!(
+            failure.message.contains("invalid Lua module path"),
+            "{failure}"
+        );
+    }
+}
+
+#[test]
+fn clock_and_random_replay_and_lifecycle_removes_only_live_objects() {
+    use std::sync::atomic::Ordering;
+
+    let mut scene = empty_component_scene("lifecycle");
+    scene.objects.push(simple_object("controller", None));
+    scene.objects.push(simple_object("parent", None));
+    scene
+        .objects
+        .push(simple_object("first-child", Some("parent")));
+    scene
+        .objects
+        .push(simple_object("second-child", Some("parent")));
+    for object in &mut scene.objects[2..] {
+        object.name = "Child".into();
+    }
+    scene.objects[1].enabled = false;
+    attach_file_script(
+        &mut scene,
+        "first-child",
+        "child-script",
+        "child-file",
+        "Assets/child.lua",
+        r#"return {
+            on_enable = function(t, p, h) h.log("enabled") end,
+            on_start = function(t, p, h) h.log("started") end,
+            on_disable = function(t, p, h) h.log("disabled") end,
+            on_destroy = function(t, p, h) h.log("destroyed") end,
+        }"#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut scene,
+        "controller",
+        "controller-script",
+        "controller-file",
+        "Assets/controller.lua",
+        r#"return {
+            on_start = function(t, p, h)
+                assert(h.frame() == 0 and h.time() == 0)
+                local children = h.find_all("Child")
+                assert(#children == 2 and children[1].id == "first-child" and #h.find_all("unknown") == 0)
+            end,
+            on_update = function(t, p, dt, h)
+                assert(dt == h.dt() and h.time() == h.frame() * dt)
+                t.translation[1] = math.random(1, 1000)
+                local parent = h.find("parent")
+                if h.frame() == 1 or h.frame() == 3 then parent:set_enabled(true) end
+                if h.frame() == 2 then parent:set_enabled(false) end
+                if h.frame() == 4 then h.destroy(parent) end
+                if h.frame() == 5 then assert(parent == nil and #h.find_all("Child") == 0) end
+            end,
+            on_destroy = function(t, p, h) h.log("stopped") end,
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut sequences = Vec::new();
+    for _ in 0..2 {
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert_eq!(runtime.component_scene().unwrap().objects.len(), 4);
+        assert!(runtime.script_logs().is_empty());
+        let mut rng = Vec::new();
+        for expected in [
+            &["enabled", "started"][..],
+            &["disabled"],
+            &["enabled"],
+            &["disabled", "destroyed"],
+            &[],
+        ] {
+            engine.step(&mut runtime).unwrap();
+            rng.push(runtime.component_transforms().unwrap()[0].translation[0]);
+            let logs: Vec<_> = runtime
+                .script_logs()
+                .iter()
+                .map(|entry| entry.message.as_str())
+                .collect();
+            assert_eq!(logs, expected);
+        }
+        assert_eq!(runtime.component_scene().unwrap().objects.len(), 1);
+        let cancel = engine.cancellation();
+        cancel.store(true, Ordering::SeqCst);
+        let (logs, error) = engine.stop_components(&runtime);
+        assert_eq!(
+            logs.iter()
+                .map(|entry| entry.message.as_str())
+                .collect::<Vec<_>>(),
+            ["stopped"]
+        );
+        assert!(error.is_none(), "{error:?}");
+        assert!(engine.stop_components(&runtime).0.is_empty());
+        assert!(cancel.load(Ordering::SeqCst));
+        cancel.store(false, Ordering::SeqCst);
+        sequences.push(rng);
+    }
+    assert_eq!(sequences[0], sequences[1]);
 }

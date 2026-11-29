@@ -387,6 +387,17 @@ impl ComponentWorkspace {
                 }
             }
         }
+        for log in self.runtime.take_stop_logs() {
+            let level = match log.level {
+                rot_behavior::ScriptLogLevel::Info => Level::Info,
+                rot_behavior::ScriptLogLevel::Warning => Level::Warning,
+            };
+            self.console.push(
+                level,
+                "Script",
+                format!("[{}] {}", log.object_id, log.message),
+            );
+        }
         let rename_error = self
             .hierarchy_rename
             .as_ref()

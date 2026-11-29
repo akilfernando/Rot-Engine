@@ -205,25 +205,27 @@ pub(super) fn emitters_component(
 
 pub(super) fn resolve_cues_component(
     cues: &mut [AudioCue],
-    emitters: &BTreeMap<String, usize>,
     listener: Option<TransformCameraPose>,
-    world: &[glam::DMat4],
+    position_for: impl Fn(&str) -> Option<glam::DVec3>,
 ) {
     if !cues.iter().any(|cue| cue.range.is_some()) {
         return;
     }
-    let listener = listener.expect("validated positional listener");
-    let eye = glam::DVec3::from_array(listener.eye.map(f64::from));
-    let forward = glam::DVec3::from_array(listener.forward.map(f64::from));
-    let up = glam::DVec3::from_array(listener.up.map(f64::from));
-    let right = forward.cross(up).normalize();
+    let listener_basis = listener.map(|listener| {
+        let eye = glam::DVec3::from_array(listener.eye.map(f64::from));
+        let forward = glam::DVec3::from_array(listener.forward.map(f64::from));
+        let up = glam::DVec3::from_array(listener.up.map(f64::from));
+        (eye, forward.cross(up).normalize())
+    });
     for cue in cues {
         let Some(range) = cue.range.take() else {
             continue;
         };
-        let owner_index = emitters[&cue.binding_id];
-        let position = world[owner_index].w_axis.truncate();
-        apply_attenuation(cue, position, range, eye, right);
+        if let Some(((eye, right), position)) = listener_basis.zip(position_for(&cue.binding_id)) {
+            apply_attenuation(cue, position, range, eye, right);
+        } else {
+            cue.gain = 0.0;
+        }
     }
 }
 
