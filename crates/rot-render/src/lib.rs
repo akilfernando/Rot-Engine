@@ -820,6 +820,8 @@ pub struct ViewportWording {
     pub shading_hint: &'static str,
     pub shading_labels: [&'static str; 11],
     pub stats: &'static str,
+    pub colliders: &'static str,
+    pub view_options: &'static str,
     pub stats_hint: &'static str,
     pub orientation_hint: &'static str,
     pub perspective_short: &'static str,
@@ -858,6 +860,8 @@ static DEFAULT_VIEWPORT_WORDING: ViewportWording = ViewportWording {
         "Cascades",
     ],
     stats: "Stats",
+    colliders: "Colliders",
+    view_options: "View Options",
     stats_hint: "Show frame time, FPS, draw calls and triangles.",
     orientation_hint: "Click an axis to align. Click the center to switch projection.",
     perspective_short: "Persp",
@@ -917,6 +921,8 @@ pub struct NavigationOptions {
     pub shading_mode: ShadingMode,
     /// The Stats overlay is open. Toggled by the Stats button in the view options.
     pub show_stats: bool,
+    pub collider_overlay_available: bool,
+    pub show_colliders: bool,
     /// Renderer counters for the Stats overlay (from `install`).
     pub metrics: Option<MetricsHandle>,
     /// CPU time of the previous editor frame, for the Stats overlay.
@@ -947,6 +953,8 @@ impl Default for NavigationOptions {
             overlay_origin: None,
             shading_mode: ShadingMode::Lit,
             show_stats: false,
+            collider_overlay_available: false,
+            show_colliders: false,
             metrics: None,
             frame_cpu_seconds: None,
             focusable: false,
@@ -1522,10 +1530,26 @@ pub fn allocate_viewport_with_menus(
         && visible.height() >= 160.0;
     let mut gizmo = None;
     let mut stats_anchor = None;
-    if navigation.player_view && navigation.show_controls && navigation.show_stats {
-        // The editor keeps an open Stats readout over Play after hiding Scene tools.
-        ui.ctx().set_sublayer(layer, overlay_layer);
-        stats_anchor = Some(visible.min + egui::vec2(8.0, 8.0));
+    if navigation.player_view && navigation.show_controls {
+        let mut origin = visible.min + egui::vec2(8.0, 8.0);
+        if navigation.collider_overlay_available {
+            ui.ctx().set_sublayer(layer, overlay_layer);
+            let mut overlay = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("play-scene-view-options")
+                    .layer_id(overlay_layer)
+                    .max_rect(egui::Rect::from_min_max(origin, visible.max)),
+            );
+            let menu = overlay.menu_button(navigation.wording.view_options, |ui| {
+                ui.checkbox(&mut navigation.show_colliders, navigation.wording.colliders);
+                ui.checkbox(&mut navigation.show_stats, navigation.wording.stats);
+            });
+            origin.y = menu.response.rect.bottom() + 4.0;
+        }
+        if navigation.show_stats {
+            ui.ctx().set_sublayer(layer, overlay_layer);
+            stats_anchor = Some(origin);
+        }
     }
     // View options float in the viewport's top-left corner (UX-STANDARDS §3).
     // Drawn after the surface so they sit on top for input.
@@ -1614,6 +1638,10 @@ pub fn allocate_viewport_with_menus(
                         camera.set_preset(preset);
                         ui.close();
                     }
+                }
+                if navigation.collider_overlay_available {
+                    ui.separator();
+                    ui.checkbox(&mut navigation.show_colliders, wording.colliders);
                 }
                 ui.separator();
                 if ui

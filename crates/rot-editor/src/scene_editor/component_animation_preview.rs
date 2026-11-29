@@ -100,6 +100,12 @@ fn euler(transform: &Transform) -> DQuat {
 }
 
 impl AnimationPreview {
+    pub(super) fn preview_worlds(&self) -> impl Iterator<Item = (usize, DMat4)> + '_ {
+        self.nodes
+            .iter()
+            .map(|node| (node.object_index, node.world))
+    }
+
     fn prepare(
         editor: &ComponentWorkspace,
         owner_id: &str,

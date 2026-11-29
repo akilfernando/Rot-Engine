@@ -1284,6 +1284,7 @@ impl ComponentWorkspace {
     }
 
     fn refresh(&mut self) {
+        self.collider_tool.invalidate_outlines();
         if !self.selection.is_empty() || self.selection_anchor.is_some() {
             let present: HashSet<_> = self
                 .session
@@ -2677,7 +2678,12 @@ impl ComponentWorkspace {
         Ok(camera)
     }
 
-    fn viewport(&mut self, ui: &mut egui::Ui, blocked: bool) -> Option<PaintedViewport> {
+    fn viewport(
+        &mut self,
+        ui: &mut egui::Ui,
+        scene_view: bool,
+        blocked: bool,
+    ) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
         let scene = if let Some(frame) = &frame {
@@ -2708,6 +2714,7 @@ impl ComponentWorkspace {
         self.navigation.enabled =
             !blocked && !self.runtime.input_owned() && !self.viewport_edit_active();
         self.navigation.show_editor_grid = frame.is_none();
+        self.navigation.collider_overlay_available = scene_view;
         let mut tool = None;
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
         let mut surface = rot_render::allocate_viewport_with_menus(
@@ -2836,6 +2843,9 @@ impl ComponentWorkspace {
             || self.draft_dirty()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
+        if scene_view {
+            self.draw_collider_outlines(ui, &interaction, frame.as_ref());
+        }
         let moving = frame.is_none()
             && (self.draw_collider_tool(ui, &interaction, edit_blocked)
                 || self.draw_transform_tool(ui, &interaction, edit_blocked));

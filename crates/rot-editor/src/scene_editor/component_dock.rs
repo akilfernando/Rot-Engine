@@ -285,6 +285,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                     // One render surface: both tabs show it.
                     editor.painted_viewport = editor.viewport(
                         ui,
+                        *pane == Pane::Scene,
                         env.blocked
                             || env.asset_dialog
                             || editor.project_settings.is_some()

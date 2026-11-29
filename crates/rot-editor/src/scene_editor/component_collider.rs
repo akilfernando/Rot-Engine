@@ -1,22 +1,30 @@
 //! Viewport editing for one exact authored Collider.
+#[path = "collider_outlines.rs"]
+mod outlines;
+
 use super::{viewport_transform::PointerRelease, ComponentWorkspace};
 use crate::strings::Text;
 use eframe::egui;
 use glam::{DMat4, DQuat, DVec3};
 use rot_render::ViewportInteraction;
 use rot_scene::{
-    component_scene::{Component, ComponentInstance, ObjectNode},
+    component_scene::{Component, ComponentInstance},
     Collider, ColliderShape, ResolvedShape, Transform,
 };
 
 #[derive(Default)]
 pub(super) struct ColliderTool {
     component: Option<String>,
+    outlines: outlines::Outlines,
     gesture: Option<Gesture>,
     release: PointerRelease,
 }
 
 impl ColliderTool {
+    pub(super) fn invalidate_outlines(&mut self) {
+        self.outlines.invalidate();
+    }
+
     pub(super) fn active(&self) -> bool {
         self.gesture.is_some()
     }
@@ -140,6 +148,7 @@ pub(super) fn collider_component(component: &ComponentInstance) -> Option<Collid
         role,
         offset,
         shape,
+        ..
     } = component.kind
     else {
         return None;
@@ -182,6 +191,8 @@ impl WorldBox {
 pub(super) enum WorldCollider {
     Box(WorldBox),
     Sphere(rot_scene::ResolvedCollider),
+    Capsule(rot_scene::ResolvedCollider),
+    Mesh(DMat4),
 }
 
 impl WorldCollider {
@@ -192,6 +203,7 @@ impl WorldCollider {
         point: egui::Pos2,
     ) -> Option<Grip> {
         match self {
+            Self::Capsule(_) | Self::Mesh(_) => None,
             Self::Box(world) => face_at(world, camera, point).map(Grip::Face),
             Self::Sphere(world) => {
                 let (origin, axis) = sphere_axis(world, viewport);
@@ -230,18 +242,22 @@ impl WorldCollider {
 }
 
 fn resolve_collider(
-    object: &ObjectNode,
+    root_pose: Option<&Transform>,
     world: DMat4,
     mut collider: Collider,
 ) -> Result<WorldCollider, Text> {
+    if matches!(collider.shape, ColliderShape::Mesh { .. }) {
+        let offset = DVec3::from(collider.offset.map(f64::from));
+        return Ok(WorldCollider::Mesh(world * DMat4::from_translation(offset)));
+    }
     let sphere = matches!(collider.shape, ColliderShape::Sphere { .. });
     let unavailable = if sphere {
         Text::ColliderSphereUnavailable
     } else {
         Text::ColliderWorldUnavailable
     };
-    let world_pose = if object.parent.is_none() {
-        object.transform.clone()
+    let world_pose = if let Some(pose) = root_pose {
+        pose.clone()
     } else {
         let axes = [
             world.x_axis.truncate(),
@@ -283,6 +299,8 @@ fn resolve_collider(
             half_extents: DVec3::from_array(half_extents),
         }),
         ResolvedShape::Sphere { .. } => WorldCollider::Sphere(resolved),
+        ResolvedShape::Capsule { .. } => WorldCollider::Capsule(resolved),
+        ResolvedShape::Mesh { .. } => unreachable!("mesh uses the full world matrix"),
     })
 }
 
@@ -355,7 +373,13 @@ impl ComponentWorkspace {
         self.preview_world
             .get(row)
             .ok_or(Text::ColliderWorldUnavailable)
-            .and_then(|world| resolve_collider(object, *world, collider))
+            .and_then(|world| {
+                resolve_collider(
+                    object.parent.is_none().then_some(&object.transform),
+                    *world,
+                    collider,
+                )
+            })
     }
 
     fn collider_mode_reason(&self, row: usize, collider: Collider) -> Option<Text> {
@@ -540,6 +564,7 @@ impl ComponentWorkspace {
             (world, None)
         };
         match display {
+            WorldCollider::Capsule(_) | WorldCollider::Mesh(_) => {}
             WorldCollider::Box(world) => {
                 let face = |grip| match grip {
                     Grip::Face(face) => Some(face),

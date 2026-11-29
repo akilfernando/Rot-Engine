@@ -158,6 +158,28 @@ impl TransformTool {
         self.gesture.as_ref().map(|gesture| &gesture.preview)
     }
 
+    pub(super) fn preview_worlds(&self, authored: &[DMat4], out: &mut HashMap<usize, DMat4>) {
+        let Some(gesture) = &self.gesture else { return };
+        for root in &gesture.roots {
+            if gesture.settings.tool == Tool::Translate {
+                let delta = root.parent_basis
+                    * (DVec3::from(root.local.translation.map(f64::from))
+                        - DVec3::from(root.original.translation.map(f64::from)));
+                for &(row, position) in &root.object_translations {
+                    let mut world = authored[row];
+                    world.w_axis = (position + delta).extend(1.0);
+                    out.insert(row, world);
+                }
+            } else {
+                out.extend(
+                    root.nodes
+                        .iter()
+                        .map(|node| (node.object_index, node.world)),
+                );
+            }
+        }
+    }
+
     pub fn invalidate_target(&mut self) {
         self.target = None;
         self.target_dirty = true;
@@ -207,6 +229,14 @@ impl InspectorScrub {
 
     pub(super) fn preview(&self) -> &ComponentPreview {
         &self.preview
+    }
+
+    pub(super) fn preview_worlds(&self) -> impl Iterator<Item = (usize, DMat4)> + '_ {
+        self.roots.iter().flat_map(|root| {
+            root.nodes
+                .iter()
+                .map(|node| (node.object_index, node.world))
+        })
     }
 
     pub(super) fn stage(&mut self, candidates: &[Transform]) -> bool {
