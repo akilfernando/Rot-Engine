@@ -1,5 +1,5 @@
 //! Cross-platform device output for committed cues and Audio Source commands.
-use rot_assets::AudioClip;
+use rot_assets::ResolvedSound;
 use rot_scene::{
     component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction},
     SceneDrawFrame,
@@ -15,7 +15,7 @@ mod mixer;
 use mixer::{Device, Route, Values, VoiceRequest};
 
 pub const MAX_ACTIVE_VOICES: usize = 64;
-pub type Sounds = BTreeMap<String, Arc<AudioClip>>;
+pub type Sounds = BTreeMap<String, Arc<ResolvedSound>>;
 pub type PlaybackGuard = Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub fn sound_durations(sounds: &Sounds) -> BTreeMap<String, f64> {
@@ -298,7 +298,7 @@ impl Audition {
 
     pub fn play(
         &mut self,
-        clip: Arc<AudioClip>,
+        clip: Arc<ResolvedSound>,
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<(), String> {
         self.play_at_gain(clip, 1.0, wake)
@@ -306,7 +306,7 @@ impl Audition {
 
     pub fn play_at_gain(
         &mut self,
-        clip: Arc<AudioClip>,
+        clip: Arc<ResolvedSound>,
         gain: f64,
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<(), String> {
@@ -315,7 +315,7 @@ impl Audition {
 
     pub fn play_source(
         &mut self,
-        clip: Arc<AudioClip>,
+        clip: Arc<ResolvedSound>,
         gain: f64,
         pitch: f32,
         wake: impl FnOnce() + Send + 'static,
@@ -346,7 +346,7 @@ impl Audition {
 mod audition {
     use super::{
         mixer::{Device, Route, Values, VoiceRequest},
-        AudioClip, OutputStatus,
+        OutputStatus, ResolvedSound,
     };
     use std::{
         sync::{
@@ -366,7 +366,7 @@ mod audition {
 
     impl Task {
         pub(super) fn start(
-            clip: Arc<AudioClip>,
+            clip: Arc<ResolvedSound>,
             gain: f64,
             pitch: f32,
             wake: impl FnOnce() + Send + 'static,
@@ -375,7 +375,7 @@ mod audition {
             let worker_live = live.clone();
             let (done, result) = mpsc::sync_channel(1);
             let worker = thread::Builder::new()
-                .name("rot-wav-preview".into())
+                .name("rot-sound-preview".into())
                 .spawn(move || {
                     let mut result = audition(&worker_live, &clip, gain, pitch);
                     if !worker_live.load(Ordering::Acquire) {
@@ -421,7 +421,7 @@ mod audition {
 
     fn audition(
         live: &Arc<AtomicBool>,
-        clip: &AudioClip,
+        clip: &ResolvedSound,
         gain: f64,
         pitch: f32,
     ) -> Result<(), String> {

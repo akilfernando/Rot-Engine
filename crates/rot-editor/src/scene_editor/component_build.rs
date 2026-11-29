@@ -19,7 +19,7 @@ use rot_app::creation::{
 };
 use rot_assets::{AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -542,6 +542,7 @@ impl BuildRequest {
             textures: BTreeMap::new(),
             texture_roles: Some(roles.clone()),
             sounds: sound.uses_sound.then(BTreeMap::new),
+            streamed_sounds: BTreeSet::new(),
             animations: animated.then(BTreeMap::new),
             tick_millis: None,
             tick_nanos: Some(rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64),
@@ -551,11 +552,16 @@ impl BuildRequest {
         let resource_dir = stage.join("assets");
         if let Some(assets) = self.assets {
             fs::create_dir(&resource_dir).map_err(|error| error.to_string())?;
-            let copied = assets.read_verified_sources(|id, bytes| {
+            let copied = assets.read_verified_payloads(|id, payload| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(rot_assets::AssetError("Cancelled".into()));
                 }
                 if let Some(path) = assets.script_path(id) {
+                    let rot_assets::ExportPayload::Bytes(bytes) = payload else {
+                        return Err(rot_assets::AssetError(format!(
+                            "Lua source {path} is a streamed sound."
+                        )));
+                    };
                     let text = String::from_utf8(bytes).map_err(|_| {
                         rot_assets::AssetError(format!("Lua source {path} must be UTF-8."))
                     })?;
@@ -593,7 +599,10 @@ impl BuildRequest {
                     )));
                 };
                 let path = format!("assets/{id}.{extension}");
-                fs::write(stage.join(&path), bytes)?;
+                if matches!(payload, rot_assets::ExportPayload::StreamedSound { .. }) {
+                    manifest.streamed_sounds.insert(id.into());
+                }
+                payload.write_to(&stage.join(&path))?;
                 map.insert(id.into(), path);
                 Ok(())
             });

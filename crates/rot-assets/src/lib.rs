@@ -620,6 +620,28 @@ struct ExportSource {
     source: String,
     hash: String,
     model_id: Option<String>,
+    streamed_sound: bool,
+}
+
+/// Verified package input. Streamed sound bytes stay on disk during export.
+pub enum ExportPayload {
+    Bytes(Vec<u8>),
+    StreamedSound { file: File, pin: ResourcePin },
+}
+
+impl ExportPayload {
+    pub fn write_to(self, path: &Path) -> Result<(), AssetError> {
+        match self {
+            Self::Bytes(bytes) => Ok(fs::write(path, bytes)?),
+            Self::StreamedSound { mut file, pin } => {
+                let actual = audio::copy_sound_source(&mut file, File::create(path)?)?;
+                if actual != pin.source_sha256 {
+                    return Err(error("Streamed sound changed during export"));
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 /// A verified source payload plus its immutable render interpretation.
@@ -765,7 +787,14 @@ impl ExportSnapshot {
         mut script: impl FnMut(&str, String),
     ) -> Result<String, AssetError> {
         let mut resources = BTreeMap::new();
-        self.read_verified_sources(|id, bytes| {
+        self.read_verified_payloads(|id, payload| {
+            let bytes = match payload {
+                ExportPayload::Bytes(bytes) => bytes,
+                ExportPayload::StreamedSound { pin, .. } => {
+                    resources.insert(id.to_owned(), pin);
+                    return Ok(());
+                }
+            };
             let pin = if let Some(policy) = self.mesh_normal_policy(id) {
                 ResourcePin::mesh(&bytes, policy)
             } else if let Some(role) = self.texture_role(id) {
@@ -820,18 +849,50 @@ impl ExportSnapshot {
         &self,
         mut visit: impl FnMut(&str, Vec<u8>) -> Result<(), AssetError>,
     ) -> Result<(), AssetError> {
+        self.read_verified_payloads(|id, payload| {
+            let bytes = match payload {
+                ExportPayload::Bytes(bytes) => bytes,
+                ExportPayload::StreamedSound { file, pin } => {
+                    let bytes = read_bounded_sound(file)?;
+                    if ResourcePin::sound(&bytes).source_sha256 != pin.source_sha256 {
+                        return Err(error("Streamed sound changed during export"));
+                    }
+                    bytes
+                }
+            };
+            visit(id, bytes)
+        })
+    }
+
+    pub fn read_verified_payloads(
+        &self,
+        mut visit: impl FnMut(&str, ExportPayload) -> Result<(), AssetError>,
+    ) -> Result<(), AssetError> {
         self.check_baseline()?;
         for (id, source) in &self.sources {
             if source.model_id.is_some() {
                 continue;
             }
-            let bytes = read_source_bytes(&self.root, &source.source, source.kind)?;
-            if digest(&bytes) != source.hash {
-                return Err(error(format!(
-                    "asset {id:?} ({}) source changed since its accepted content; Refresh the asset and retry export", source.source,
-                )));
-            }
-            visit(id, bytes)?;
+            let changed = || {
+                error(format!(
+                "asset {id:?} ({}) source changed since its accepted content; Refresh the asset and retry export", source.source,
+            ))
+            };
+            let payload = if source.streamed_sound {
+                let mut file = open_source_sound(&self.root, &source.source)?;
+                let pin = ResourcePin::sound_file(&mut file)?;
+                if pin.source_hash() != source.hash {
+                    return Err(changed());
+                }
+                ExportPayload::StreamedSound { file, pin }
+            } else {
+                let bytes = read_source_bytes(&self.root, &source.source, source.kind)?;
+                if digest(&bytes) != source.hash {
+                    return Err(changed());
+                }
+                ExportPayload::Bytes(bytes)
+            };
+            visit(id, payload)?;
         }
         for (model_id, info) in &self.models {
             let decoded = glb_catalog::read_accepted(&self.root, info)?;
@@ -842,7 +903,7 @@ impl ExportSnapshot {
                     .and_then(|source| source.model_id.as_ref())
                     == Some(model_id)
                 {
-                    visit(&id, resource.export_bytes()?)?;
+                    visit(&id, ExportPayload::Bytes(resource.export_bytes()?))?;
                 }
             }
         }
@@ -1094,6 +1155,7 @@ impl AssetStore {
                         source: model.source.clone(),
                         hash: model.hash.clone(),
                         model_id: Some(model.id.clone()),
+                        streamed_sound: false,
                     },
                 );
                 continue;
@@ -1133,6 +1195,10 @@ impl AssetStore {
                     source: record.source.clone(),
                     hash: hash.clone(),
                     model_id: None,
+                    streamed_sound: self
+                        .sounds
+                        .get(id)
+                        .is_some_and(|sound| sound.load_type() == SoundLoadType::Streaming),
                 },
             );
         }

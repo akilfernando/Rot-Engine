@@ -593,8 +593,7 @@ fn execute_play_check(options: &Options) -> Result<bool, String> {
     }
     if let Some(sounds) = &manifest.sounds {
         for (id, path) in sounds {
-            let bytes = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
-            pins.insert(id.clone(), ResourcePin::sound(&bytes));
+            pins.insert(id.clone(), root.sound_pin(path)?);
         }
     }
     let clip_payloads = manifest.load_animations(&root)?;

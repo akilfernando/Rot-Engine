@@ -97,9 +97,10 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
             });
             if info.kind == rot_assets::AssetKind::Sound {
                 if let Some(clip) = store.sound(&info.id) {
+                    asset["load_type"] = json!(clip.load_type());
                     asset["duration_seconds"] = json!(clip.duration_seconds());
-                    asset["sample_rate_hz"] = json!(clip.sample_rate);
-                    asset["channels"] = json!(clip.channels);
+                    asset["sample_rate_hz"] = json!(clip.metadata().sample_rate);
+                    asset["channels"] = json!(clip.metadata().channels);
                 }
             }
             asset

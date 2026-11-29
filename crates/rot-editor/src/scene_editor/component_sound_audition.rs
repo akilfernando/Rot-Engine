@@ -2,7 +2,7 @@
 use super::ComponentWorkspace;
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
-use rot_assets::{AssetStore, AudioClip};
+use rot_assets::{AssetStore, ResolvedSound};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -15,7 +15,7 @@ pub(in crate::scene_editor) enum Preview {
 struct Target {
     preview: Preview,
     id: String,
-    clip: Arc<AudioClip>,
+    clip: Arc<ResolvedSound>,
     cue_source: Option<String>,
     source_component: Option<String>,
 }
@@ -198,12 +198,12 @@ impl ComponentWorkspace {
         ui.label(format!(
             "{} · {} Hz",
             Text::SoundSampleRate.plain(),
-            clip.sample_rate
+            clip.metadata().sample_rate
         ));
         ui.label(format!(
             "{} · {}",
             Text::SoundChannels.plain(),
-            clip.channels
+            clip.metadata().channels
         ));
         self.sound_audition.controls(
             ui,

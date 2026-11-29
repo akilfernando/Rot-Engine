@@ -99,7 +99,7 @@ pub struct PlayerApp {
     ui_start: bool,
     host_running: bool,
     hud_controls: HudControls,
-    sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>,
+    sounds: rot_app::audio::Sounds,
     audio: AudioOutput,
     clips: rot_behavior::Clips,
     start_transition: Option<(ResourceRoot, StartupTransition)>,
@@ -656,7 +656,7 @@ impl PlayerApp {
         ui.separator();
     }
 
-    pub fn set_sounds(&mut self, sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>) {
+    pub fn set_sounds(&mut self, sounds: rot_app::audio::Sounds) {
         self.sounds = sounds;
         self.audio.stop();
     }

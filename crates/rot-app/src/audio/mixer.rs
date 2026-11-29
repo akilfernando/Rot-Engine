@@ -6,12 +6,13 @@ use kira::{
     listener::ListenerHandle,
     sound::{
         static_sound::{StaticSoundData, StaticSoundHandle},
-        PlaybackState,
+        streaming::{Decoder, StreamingSoundData, StreamingSoundHandle},
+        PlaybackState, Region, Sound, SoundData,
     },
     track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle},
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
-use rot_assets::AudioClip;
+use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
 use rot_scene::component_audio::{AudioFrame, AudioPose, AudioSource};
 use std::{
     collections::BTreeMap,
@@ -48,17 +49,148 @@ pub(super) struct VoiceRequest {
     pub values: Values,
 }
 
+struct StreamDecoder(SoundDecoder);
+
+impl Decoder for StreamDecoder {
+    type Error = AssetError;
+
+    fn sample_rate(&self) -> u32 {
+        self.0.metadata().sample_rate
+    }
+
+    fn num_frames(&self) -> usize {
+        self.0.metadata().frame_count
+    }
+
+    fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
+        Ok(self
+            .0
+            .decode()?
+            .map(|[left, right]| Frame::new(left, right))
+            .collect())
+    }
+
+    fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+        self.0.seek(index)
+    }
+}
+
+enum VoiceHandle {
+    Static(StaticSoundHandle),
+    Streaming(StreamingSoundHandle<AssetError>),
+}
+
+macro_rules! handle_method {
+    ($name:ident($($arg:ident: $ty:ty),*)) => {
+        fn $name(&mut self $(, $arg: $ty)*) {
+            match self {
+                Self::Static(handle) => handle.$name($($arg),*),
+                Self::Streaming(handle) => handle.$name($($arg),*),
+            }
+        }
+    };
+}
+
+impl VoiceHandle {
+    fn state(&self) -> PlaybackState {
+        match self {
+            Self::Static(handle) => handle.state(),
+            Self::Streaming(handle) => handle.state(),
+        }
+    }
+
+    fn position(&self) -> f64 {
+        match self {
+            Self::Static(handle) => handle.position(),
+            Self::Streaming(handle) => handle.position(),
+        }
+    }
+
+    handle_method!(stop(tween: Tween));
+    handle_method!(pause(tween: Tween));
+    handle_method!(resume(tween: Tween));
+    handle_method!(set_volume(volume: Decibels, tween: Tween));
+    handle_method!(set_playback_rate(rate: PlaybackRate, tween: Tween));
+
+    fn set_looping(&mut self, looping: bool) {
+        let region = looping.then_some(Region::from(..));
+        match self {
+            Self::Static(handle) => handle.set_loop_region(region),
+            Self::Streaming(handle) => handle.set_loop_region(region),
+        }
+    }
+}
+
+enum VoiceData {
+    Static(StaticSoundData),
+    Streaming(SoundStream),
+}
+
+enum VoiceSound {
+    Static(StaticSoundData),
+    Streaming(StreamingSoundData<AssetError>),
+}
+
+impl SoundData for VoiceSound {
+    type Handle = VoiceHandle;
+    type Error = AssetError;
+
+    fn into_sound(self) -> Result<(Box<dyn Sound>, Self::Handle), Self::Error> {
+        match self {
+            Self::Static(sound) => sound
+                .into_sound()
+                .map(|(sound, handle)| (sound, VoiceHandle::Static(handle)))
+                .map_err(|()| AssetError("Could not start decoded sound".into())),
+            Self::Streaming(sound) => sound
+                .into_sound()
+                .map(|(sound, handle)| (sound, VoiceHandle::Streaming(handle))),
+        }
+    }
+}
+
+impl VoiceData {
+    fn sound(
+        &self,
+        values: Values,
+        gain: f32,
+        start: f64,
+        pan: Option<f32>,
+    ) -> Result<VoiceSound, AssetError> {
+        let gain = db(values.volume * gain);
+        let rate = PlaybackRate(f64::from(values.pitch));
+        let region = values.looping.then_some(Region::from(..));
+        let pan = Panning(pan.unwrap_or_default());
+        match self {
+            Self::Static(data) => Ok(VoiceSound::Static(
+                data.volume(gain)
+                    .playback_rate(rate)
+                    .loop_region(region)
+                    .start_position(start)
+                    .panning(pan),
+            )),
+            Self::Streaming(stream) => Ok(VoiceSound::Streaming(
+                StreamingSoundData::from_decoder(StreamDecoder(stream.decoder()?))
+                    .volume(gain)
+                    .playback_rate(rate)
+                    .loop_region(region)
+                    .start_position(start)
+                    .panning(pan),
+            )),
+        }
+    }
+}
+
 struct Voice {
-    dry: StaticSoundHandle,
-    data: StaticSoundData,
-    spatial: Option<(SpatialTrackHandle, StaticSoundHandle)>,
+    dry: VoiceHandle,
+    data: VoiceData,
+    spatial: Option<(SpatialTrackHandle, VoiceHandle)>,
     request: VoiceRequest,
     gain: f32,
     paused: bool,
 }
 
 impl Voice {
-    fn apply(&mut self, change: impl Fn(&mut StaticSoundHandle)) {
+    fn apply(&mut self, change: impl Fn(&mut VoiceHandle)) {
         change(&mut self.dry);
         if let Some((_, handle)) = &mut self.spatial {
             change(handle);
@@ -197,9 +329,14 @@ impl<B: Backend> Device<B> {
             let frame = frame.map(AsRef::as_ref);
             if voice.spatial.is_none() && spatial_enabled(&voice.request.route, frame) {
                 let (position, wet, _) = route_mix(&voice.request.route, frame, listener);
-                let sound = source_sound(&voice.data, voice.request.values, wet)
-                    .start_position(voice.dry.position());
-                voice.spatial = play_spatial(&mut self.manager, &self.listener, position, sound);
+                if let Ok(sound) =
+                    voice
+                        .data
+                        .sound(voice.request.values, wet, voice.dry.position(), None)
+                {
+                    voice.spatial =
+                        play_spatial(&mut self.manager, &self.listener, position, sound);
+                }
                 if self.paused || voice.paused {
                     if let Some((_, sound)) = &mut voice.spatial {
                         sound.pause(Tween::default());
@@ -260,13 +397,7 @@ impl<B: Backend> Device<B> {
                 });
             }
             if old.looping != values.looping {
-                voice.apply(|sound| {
-                    if values.looping {
-                        sound.set_loop_region(..);
-                    } else {
-                        sound.set_loop_region(None);
-                    }
-                });
+                voice.apply(|sound| sound.set_looping(values.looping));
             }
         }
     }
@@ -274,7 +405,7 @@ impl<B: Backend> Device<B> {
     pub(super) fn play(
         &mut self,
         id: &str,
-        clip: &AudioClip,
+        clip: &ResolvedSound,
         request: VoiceRequest,
     ) -> OutputStatus {
         self.reap();
@@ -290,40 +421,59 @@ impl<B: Backend> Device<B> {
             };
             self.voices.swap_remove(index).stop();
         }
-        let data = self
-            .clips
-            .entry(id.to_owned())
-            .or_insert_with(|| StaticSoundData {
-                sample_rate: clip.sample_rate,
-                frames: clip
-                    .frames
-                    .iter()
-                    .map(|[left, right]| Frame::new(*left, *right))
-                    .collect(),
-                settings: Default::default(),
-                slice: None,
-            });
-        let data = data.clone();
+        let data = match clip {
+            ResolvedSound::Decoded(clip) => VoiceData::Static(
+                self.clips
+                    .entry(id.to_owned())
+                    .or_insert_with(|| StaticSoundData {
+                        sample_rate: clip.sample_rate,
+                        frames: clip
+                            .frames
+                            .iter()
+                            .map(|[left, right]| Frame::new(*left, *right))
+                            .collect(),
+                        settings: Default::default(),
+                        slice: None,
+                    })
+                    .clone(),
+            ),
+            ResolvedSound::Streaming(stream) => VoiceData::Streaming(stream.clone()),
+        };
         let (position, wet, dry) = route_mix(&request.route, self.frame.as_deref(), self.pose);
-        let spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
-            let Some(voice) = play_spatial(
-                &mut self.manager,
-                &self.listener,
-                position,
-                source_sound(&data, request.values, wet),
-            ) else {
+        let pan = match request.route {
+            Route::Flat(pan) => pan,
+            _ => None,
+        };
+        let Ok(dry_sound) = data.sound(request.values, dry, 0.0, pan) else {
+            return OutputStatus::Unavailable;
+        };
+        let mut spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
+            let Ok(wet_sound) = data.sound(request.values, wet, 0.0, None) else {
+                return OutputStatus::Unavailable;
+            };
+            let Some(voice) = play_spatial(&mut self.manager, &self.listener, position, wet_sound)
+            else {
                 return OutputStatus::VoiceLimit;
             };
             Some(voice)
         } else {
             None
         };
-        let mut dry_sound = source_sound(&data, request.values, dry);
-        if let Route::Flat(Some(pan)) = request.route {
-            dry_sound.settings.panning = Panning(pan).into();
-        }
-        let Ok(dry_handle) = self.manager.play(dry_sound) else {
-            return OutputStatus::VoiceLimit;
+        let dry_handle = match self.manager.play(dry_sound) {
+            Ok(handle) => handle,
+            Err(error) => {
+                if let Some((_, handle)) = &mut spatial {
+                    handle.stop(Tween {
+                        duration: Duration::ZERO,
+                        ..Tween::default()
+                    });
+                }
+                return if matches!(error, kira::PlaySoundError::SoundLimitReached) {
+                    OutputStatus::VoiceLimit
+                } else {
+                    OutputStatus::Unavailable
+                };
+            }
         };
         self.voices.push(Voice {
             dry: dry_handle,
@@ -337,23 +487,12 @@ impl<B: Backend> Device<B> {
     }
 }
 
-fn source_sound(data: &StaticSoundData, values: Values, gain: f32) -> StaticSoundData {
-    let sound = data
-        .volume(db(values.volume * gain))
-        .playback_rate(PlaybackRate(f64::from(values.pitch)));
-    if values.looping {
-        sound.loop_region(..)
-    } else {
-        sound
-    }
-}
-
 fn play_spatial<B: Backend>(
     manager: &mut AudioManager<B>,
     listener: &ListenerHandle,
     position: [f32; 3],
-    sound: StaticSoundData,
-) -> Option<(SpatialTrackHandle, StaticSoundHandle)> {
+    sound: VoiceSound,
+) -> Option<(SpatialTrackHandle, VoiceHandle)> {
     let mut track = manager
         .add_spatial_sub_track(
             listener,
@@ -450,14 +589,104 @@ mod tests {
         }
     }
 
-    fn clip() -> AudioClip {
-        AudioClip {
+    fn clip() -> ResolvedSound {
+        ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
             channels: 2,
             sample_rate: 8_000,
             frames: (0..8_000)
                 .map(|frame| [((frame as f32 * 0.172).sin() * 0.1); 2])
                 .collect(),
+        }))
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    #[ignore = "release process memory probe with a three-minute stereo fixture"]
+    fn three_minute_stream_starts_under_eight_mib() {
+        use std::{fs, io::Write, path::Path, process::Command, thread, time::Instant};
+        const FIXTURE_ROOT: &str = "ROT_TEST_STREAM_FIXTURE_ROOT";
+        if let Some(root) = std::env::var_os(FIXTURE_ROOT) {
+            let peak_kib = || {
+                fs::read_to_string("/proc/self/status")
+                    .unwrap()
+                    .lines()
+                    .find_map(|line| line.strip_prefix("VmHWM:"))
+                    .unwrap()
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap()
+            };
+            let start_kib = peak_kib();
+            let stream =
+                SoundStream::packaged(Path::new(&root), Path::new("long.wav"), "long.wav").unwrap();
+            let sound = ResolvedSound::Streaming(stream);
+            assert_eq!(sound.duration_seconds(), 180.0);
+            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            assert_eq!(
+                device.play(
+                    "long",
+                    &sound,
+                    VoiceRequest {
+                        managed: None,
+                        route: Route::Flat(None),
+                        values: Values {
+                            volume: 1.0,
+                            pitch: 1.0,
+                            looping: true
+                        },
+                    }
+                ),
+                OutputStatus::Ready
+            );
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                let energy = device.manager.backend_mut().stereo_energy();
+                if energy.iter().all(|value| *value > 0.01) {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "recording backend never received PCM"
+                );
+                thread::sleep(Duration::from_millis(2));
+            }
+            let increase = peak_kib().saturating_sub(start_kib);
+            eprintln!("stream startup VmHWM increase: {increase} KiB");
+            assert!(increase < 8192, "stream startup exceeded the 8 MiB budget");
+            return;
         }
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let mut file = fs::File::create(root.join("long.wav")).unwrap();
+        let data_bytes = 48_000_u32 * 180 * 4;
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&(data_bytes + 36).to_le_bytes()).unwrap();
+        file.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data")
+            .unwrap();
+        file.write_all(&data_bytes.to_le_bytes()).unwrap();
+        let pcm = [[0, 16, 0, 16]; 48_000].as_flattened().to_vec();
+        for _ in 0..180 {
+            file.write_all(&pcm).unwrap();
+        }
+        drop(file);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "audio::mixer::tests::three_minute_stream_starts_under_eight_mib",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(FIXTURE_ROOT, root)
+            .output()
+            .unwrap();
+        eprint!("{}", String::from_utf8_lossy(&child.stderr));
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
     }
 
     #[test]

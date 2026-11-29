@@ -697,6 +697,8 @@ pub struct CreationManifest {
         deserialize_with = "unique_optional_mapping"
     )]
     pub sounds: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub streamed_sounds: BTreeSet<String>,
     /// Descriptor7 carries the accepted `rot-clip` payload for every clip a
     /// current Scene22 animation binding uses, including an empty map.
     #[serde(
@@ -827,6 +829,13 @@ impl CreationManifest {
             if !self.textures.keys().eq(roles.keys()) {
                 return Err("Descriptor4 and later require exactly one role per texture".into());
             }
+        }
+        if self.streamed_sounds.iter().any(|id| {
+            self.sounds
+                .as_ref()
+                .is_none_or(|sounds| !sounds.contains_key(id))
+        }) {
+            return Err("Streamed sounds must be present in the sound map".into());
         }
         if (self.version == NO_ANIMATION_VERSION && self.sounds.is_none())
             || (self.version < NO_ANIMATION_VERSION && self.sounds.is_some())
@@ -1110,17 +1119,19 @@ impl CreationManifest {
         Ok(())
     }
 
-    pub fn load_sounds(
-        &self,
-        root: &ResourceRoot,
-    ) -> Result<BTreeMap<String, Arc<rot_assets::AudioClip>>, String> {
+    pub fn load_sounds(&self, root: &ResourceRoot) -> Result<crate::audio::Sounds, String> {
         self.validate()?;
         let mut sounds = BTreeMap::new();
         let mut total_bytes = 0;
         for (id, path) in self.sounds.iter().flatten() {
-            let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
-            let clip = rot_assets::decode_sound_source(path, &source)
-                .map_err(|error| format!("sound {id}: {error}"))?;
+            let clip = if self.streamed_sounds.contains(id) {
+                rot_assets::ResolvedSound::Streaming(root.sound_stream(path)?)
+            } else {
+                let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
+                let clip = rot_assets::decode_sound_source(path, &source)
+                    .map_err(|error| format!("sound {id}: {error}"))?;
+                rot_assets::ResolvedSound::Decoded(Arc::new(clip))
+            };
             total_bytes += clip.payload_bytes();
             if total_bytes > rot_assets::MAX_SOUND_RESOLVED_BYTES {
                 return Err("Application samples exceed MAX_SOUND_RESOLVED_BYTES".into());
@@ -1591,7 +1602,11 @@ mod tests {
         // PCM16 mono at 8000 Hz, one zero-valued frame.
         std::fs::write(source, b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0").unwrap();
         assert_eq!(
-            manifest.load_sounds(&root).unwrap()["beep"].frames.as_ref(),
+            manifest.load_sounds(&root).unwrap()["beep"]
+                .decoded()
+                .unwrap()
+                .frames
+                .as_ref(),
             [[0.; 2]]
         );
         raw["sounds"] = serde_json::json!({"beep": "cue.ogg"});
@@ -1605,8 +1620,27 @@ mod tests {
             .unwrap()
             .load_sounds(&root)
             .unwrap();
-        assert_eq!(clip["beep"].sample_rate, 44_100);
-        assert_eq!(clip["beep"].channels, 1);
+        assert_eq!(clip["beep"].metadata().sample_rate, 44_100);
+        assert_eq!(clip["beep"].metadata().channels, 1);
+        raw["streamed_sounds"] = serde_json::json!(["missing"]);
+        write(&raw);
+        assert!(CreationManifest::load(&root).is_err());
+        raw["streamed_sounds"] = serde_json::json!(["beep"]);
+        write(&raw);
+        let relocated = tempfile::tempdir().unwrap();
+        let moved = relocated.path().join("moved");
+        std::fs::create_dir(&moved).unwrap();
+        for name in [DESCRIPTOR_NAME, "cue.ogg", "scene.json"] {
+            std::fs::rename(project.path().join(name), moved.join(name)).unwrap();
+        }
+        let moved = ResourceRoot::new(moved).unwrap();
+        let built = CreationManifest::load(&moved).unwrap();
+        built.load_session(&moved).unwrap();
+        let sounds = built.load_sounds(&moved).unwrap();
+        let rot_assets::ResolvedSound::Streaming(stream) = sounds["beep"].as_ref() else {
+            panic!("streamed descriptor resolved as resident samples");
+        };
+        assert!(stream.decoder().unwrap().decode().unwrap().next().is_some());
         raw["sounds"] = serde_json::Value::Null;
         write(&raw);
         assert!(CreationManifest::load(&root).is_err());
@@ -1783,6 +1817,7 @@ mod tests {
             textures: BTreeMap::new(),
             texture_roles: Some(BTreeMap::new()),
             sounds: None,
+            streamed_sounds: BTreeSet::new(),
             animations: None,
             tick_millis: None,
             tick_nanos: Some(16_666_667),

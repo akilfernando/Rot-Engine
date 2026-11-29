@@ -111,6 +111,19 @@ impl ResourceRoot {
         self.read(relative, limit).map(|bytes| (bytes, packed))
     }
 
+    pub fn sound_pin(&self, relative: &str) -> Result<rot_assets::ResourcePin, String> {
+        let mut file = self.open_regular(relative)?;
+        rot_assets::ResourcePin::sound_file(&mut file)
+            .map_err(|error| format!("sound resource {relative}: {error}"))
+    }
+
+    pub(crate) fn sound_stream(&self, relative: &str) -> Result<rot_assets::SoundStream, String> {
+        let path = self.resolve(relative)?;
+        let canonical_relative = path.strip_prefix(&self.0).expect("confined path");
+        rot_assets::SoundStream::packaged(&self.0, canonical_relative, relative)
+            .map_err(|error| format!("sound resource {relative}: {error}"))
+    }
+
     pub fn texture(&self, relative: impl AsRef<Path>) -> Result<Arc<rot_assets::Texture>, String> {
         self.texture_with_role(relative, rot_assets::TextureRole::BaseColor)
     }
