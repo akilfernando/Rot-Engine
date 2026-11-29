@@ -47,11 +47,11 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 760 Rust tests and 27 Python runner tests. The
+- The full gate passed 761 Rust tests and 27 Python runner tests. The
   default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
-  viewport in its dock tab.
+- The MCP smoke covers edit, screenshot and Undo. The screenshot waits for
+  the edited viewport to redraw while preserving the scene and revision guards.
 - Claude Code discovered the Rigid Body and Lua APIs, attached a body and
   script to a disposable cube, and produced floor-hit logs in Play. It
   also added Capsule and Mesh Colliders and saved their material values.

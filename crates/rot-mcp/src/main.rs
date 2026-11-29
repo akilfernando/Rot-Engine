@@ -1047,22 +1047,35 @@ fn screenshot(bridge: &mut impl FnMut(&str, &Value) -> Value) -> Value {
     // Framing updates the shared viewport on its next redraw. Never capture
     // the old camera if a client immediately asks for the framed image.
     let redraw_deadline = std::time::Instant::now() + std::time::Duration::from_millis(750);
-    let view = loop {
+    let mut pinned_scene = None;
+    let started = loop {
         let view = bridge("viewport_inspect", &json!({}));
-        if view["error"]["code"] != "viewport_pending"
-            || std::time::Instant::now() >= redraw_deadline
+        let result = if view["ok"] == true {
+            let view = &view["result"];
+            // A redraw may advance the view while the authored scene stays at the
+            // same revision. Keep the original scene guards on every start attempt.
+            let (token, revision) = pinned_scene
+                .get_or_insert_with(|| (view["session_token"].clone(), view["revision"].clone()));
+            bridge(
+                "viewport_capture_start",
+                &json!({
+                    "expected_session_token": token,
+                    "expected_revision": revision,
+                    "expected_view_revision": view["view_revision"],
+                }),
+            )
+        } else {
+            view
+        };
+        if !matches!(
+            result["error"]["code"].as_str(),
+            Some("viewport_pending" | "stale_view")
+        ) || std::time::Instant::now() >= redraw_deadline
         {
-            break view;
+            break result;
         }
         std::thread::sleep(std::time::Duration::from_millis(30));
     };
-    if view["ok"] != true {
-        return view;
-    }
-    let started = bridge(
-        "viewport_capture_start",
-        &json!({"expected_session_token":view["result"]["session_token"],"expected_revision":view["result"]["revision"],"expected_view_revision":view["result"]["view_revision"]}),
-    );
     if started["ok"] != true {
         return started;
     }
@@ -1300,6 +1313,40 @@ fn main() {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn screenshot_waits_for_new_pixels_and_preserves_scene_guards() {
+        for replaced in [false, true] {
+            let mut starts = 0;
+            let result = screenshot(&mut |op, args| match op {
+                "viewport_inspect" => json!({"ok":true,"result":{
+                    "session_token": if replaced && starts != 0 { "new" } else { "doc" },
+                    "revision": if replaced && starts != 0 { "0" } else { "5" },
+                    "view_revision": starts.to_string()
+                }}),
+                "viewport_capture_start" => {
+                    assert_eq!(args["expected_session_token"], "doc");
+                    assert_eq!(args["expected_revision"], "5");
+                    assert_eq!(args["expected_view_revision"], starts.to_string());
+                    starts += 1;
+                    match (starts, replaced) {
+                        (1, _) => domain_error("stale_view", "redraw pending"),
+                        (2, true) => domain_error("stale_session", "document changed"),
+                        (2, false) => json!({"ok":true,"result":{"capture_id":"1"}}),
+                        _ => panic!("unexpected retry"),
+                    }
+                }
+                "viewport_capture_inspect" => json!({"ok":true,"result":{"status":"ready"}}),
+                other => panic!("unexpected operation {other}"),
+            });
+            assert_eq!(starts, 2);
+            if replaced {
+                assert_eq!(result["error"]["code"], "stale_session");
+            } else {
+                assert_eq!(result["result"]["status"], "ready");
+            }
+        }
+    }
 
     #[test]
     fn registered_project_tools_route_without_implicit_project_access() {
