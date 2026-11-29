@@ -3208,15 +3208,12 @@ impl RuntimeUi {
         generation: u64,
         blocked: bool,
         assets: Option<&rot_assets::AssetStore>,
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] code_editor: Option<
-            &crate::behavior_files::LaunchSpec,
-        >,
+        workspace: Option<&crate::workspace::Workspace>,
         mut before_start: impl FnMut(),
     ) -> Option<RunKey> {
         let mut reset = None;
         let focus_controls = std::mem::take(&mut self.focus_controls);
         self.maintain_control_focus(ui.ctx());
-        let inline_feedback = ui.available_width() >= 560.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding.x = 6.0;
@@ -3263,40 +3260,60 @@ impl RuntimeUi {
             if idle && std::mem::take(&mut self.restart_play) {
                 start(self, Operation::Play);
             }
+            use crate::{editor_theme::PlaybackIcon, workspace::Action};
+            let hint = |action| workspace.map_or_else(String::new, |w| w.shortcut_hint(action));
+            let in_play_mode = self.in_play_mode();
+            let play_hint = hint(Action::Play);
             let play_button = crate::editor_theme::playback_button(
                 ui,
                 idle,
-                if self.playing {
-                    crate::editor_theme::PlaybackIcon::Pause
-                } else {
-                    crate::editor_theme::PlaybackIcon::Play
-                },
-                self.in_play_mode(),
+                PlaybackIcon::Play,
+                in_play_mode,
+                &play_hint,
             );
             self.restore_control_focus(&play_button);
             if focus_controls && play_button.enabled() {
                 play_button.request_focus();
                 play_button.scroll_to_me(Some(egui::Align::Center));
             }
-            let in_play_mode = self.in_play_mode();
-            let toggle_play =
-                play_button.clicked() || (shortcut == Some(PlayShortcut::Pause) && in_play_mode);
-            if shortcut == Some(PlayShortcut::Play) && in_play_mode {
+            let pause_button = crate::editor_theme::playback_button(
+                ui,
+                idle && in_play_mode,
+                PlaybackIcon::Pause,
+                in_play_mode && !self.playing,
+                &hint(Action::Pause),
+            );
+            self.restore_control_focus(&pause_button);
+            let toggle_pause =
+                pause_button.clicked() || shortcut == Some(PlayShortcut::Pause) && in_play_mode;
+            if shortcut == Some(PlayShortcut::Play) && in_play_mode
+                || play_button.clicked() && self.playing
+            {
                 self.stop(generation, source.revision());
-            } else if toggle_play || shortcut == Some(PlayShortcut::Play) {
+                if let Some(key) = self.current_run() {
+                    self.arm_control_focus(&play_button, key, Operation::Stop);
+                }
+            } else if play_button.clicked() || toggle_pause || shortcut == Some(PlayShortcut::Play)
+            {
+                let response = if toggle_pause {
+                    &pause_button
+                } else {
+                    &play_button
+                };
                 if self.playing {
                     let key = self.worker.as_ref().unwrap().current_key();
                     self.pending = Some(Request::Pause(key));
-                    self.arm_control_focus(&play_button, key, Operation::Pause);
+                    self.arm_control_focus(response, key, Operation::Pause);
                 } else if let Some(key) = start(self, Operation::Play) {
-                    self.arm_control_focus(&play_button, key, Operation::Play);
+                    self.arm_control_focus(response, key, Operation::Play);
                 }
             }
             let step_button = crate::editor_theme::playback_button(
                 ui,
                 idle && !self.playing,
-                crate::editor_theme::PlaybackIcon::Step,
+                PlaybackIcon::Step,
                 false,
+                &hint(Action::Step),
             );
             self.restore_control_focus(&step_button);
             if step_button.clicked() || (shortcut == Some(PlayShortcut::Step) && !self.playing) {
@@ -3307,8 +3324,9 @@ impl RuntimeUi {
             let stop_button = crate::editor_theme::playback_button(
                 ui,
                 self.worker.is_some() && !self.shutdown,
-                crate::editor_theme::PlaybackIcon::Stop,
+                PlaybackIcon::Stop,
                 false,
+                &play_hint,
             );
             self.restore_control_focus(&stop_button);
             if stop_button.clicked() {
@@ -3325,173 +3343,142 @@ impl RuntimeUi {
                     self.arm_control_focus(&stop_button, key, Operation::Stop);
                 }
             }
-            // Play options: game-view toggle, controls help and run status.
-            // The Script Debugger lives under Window, Game Controls also under Help.
-            let (runtime_menu, _) = egui::containers::menu::MenuButton::new("…")
-                .config(
-                    egui::containers::menu::MenuConfig::new()
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
-                )
-                .ui(ui, |ui| {
-                    if ui.button(Text::LabelGameControls.plain()).clicked() {
-                        self.open_input_help(ui.ctx());
-                        ui.close();
-                    }
-                    ui.add_enabled(
-                        self.frame.is_some(),
-                        egui::Checkbox::new(
-                            &mut self.visible,
-                            if self.stale {
-                                "Show Last Game Frame"
-                            } else {
-                                "Show Game"
-                            },
-                        ),
-                    );
-                    self.spatial_feedback_menu(ui);
-                    if let Some(report) = self
-                        .worker
-                        .as_ref()
-                        .and_then(|worker| worker.audio_report(worker.current_key()))
-                    {
-                        use rot_app::audio::OutputStatus;
-                        ui.label(match report.status {
-                            OutputStatus::Idle => Text::AudioReadyForFirstCue.plain(),
-                            OutputStatus::Ready => Text::AudioOutputReady.plain(),
-                            OutputStatus::Paused => Text::AudioPausedStepIsSilent.plain(),
-                            OutputStatus::Unavailable => {
-                                Text::BehaviorUiAudioUnavailableNoUsable.plain()
-                            }
-                            OutputStatus::MissingAsset => {
-                                Text::AudioReferencedSoundIsMissing.plain()
-                            }
-                            OutputStatus::VoiceLimit => Text::AudioVoiceLimitReached.plain(),
-                        });
-                        if let Some(batch) = &report.last_batch {
-                            ui.label(format!(
-                                "Last committed audio batch: {} cue{}",
-                                batch.cues.len(),
-                                if batch.cues.len() == 1 { "" } else { "s" }
-                            ));
-                        }
-                    }
-                    if let Some(frame) = &self.frame {
-                        ui.label(format!("Committed tick {}", frame.tick));
-                    }
-                    if !self.status.is_empty() {
-                        ui.label(self.status.lines().next().unwrap_or(&self.status))
-                            .on_hover_text(&self.status);
-                    }
-                    if let Some(diagnostic) = &self.diagnostic {
-                        #[cfg(target_os = "linux")]
-                        let mut open = None;
-                        let details = ui.collapsing(Text::ErrorDetails.plain(), |ui| {
-                            ui.set_max_width(360.0);
-                            if let Some(project) = self.project_error_source() {
-                                use crate::scene_editor::script_assets::SourceStatus;
-                                let source = project.observe(assets);
-                                ui.label(source.current_source.unwrap_or(&project.source));
-                                let problem = match source.status {
-                                    SourceStatus::Ready => None,
-                                    SourceStatus::Changed => Some(Text::LuaErrorSourceChanged),
-                                    SourceStatus::Unavailable => {
-                                        Some(Text::LuaErrorSourceUnavailable)
-                                    }
-                                };
-                                if let Some(problem) = problem {
-                                    ui.label(problem.plain());
-                                }
-                                #[cfg(target_os = "linux")]
-                                if let Some(launch) = code_editor.filter(|_| problem.is_none()) {
-                                    let line = diagnostic
-                                        .line
-                                        .filter(|line| *line > 0 && launch.has_line_argument());
-                                    if ui
-                                        .add_enabled(
-                                            !blocked,
-                                            egui::Button::new(if line.is_some() {
-                                                Text::OpenErrorLine.plain()
-                                            } else {
-                                                Text::OpenFile.plain()
-                                            }),
-                                        )
-                                        .clicked()
-                                    {
-                                        open = Some((
-                                            project.asset_id.clone(),
-                                            project.accepted_hash.clone(),
-                                            line,
-                                        ));
-                                    }
-                                }
-                            }
-                            egui::ScrollArea::vertical()
-                                .id_salt("runtime_diagnostic_details")
-                                .max_height(160.0)
-                                .show(ui, |ui| {
-                                    ui.colored_label(
-                                        ui.visuals().error_fg_color,
-                                        &diagnostic.message,
-                                    );
-                                    ui.label(format!(
-                                        "Script {} · hash {} · line {} · object {} · instance {}",
-                                        diagnostic.source_id.as_deref().unwrap_or("—"),
-                                        diagnostic.source_hash.as_deref().unwrap_or("—"),
-                                        diagnostic
-                                            .line
-                                            .map(|line| line.to_string())
-                                            .as_deref()
-                                            .unwrap_or("—"),
-                                        diagnostic.object_id.as_deref().unwrap_or("—"),
-                                        diagnostic.binding_id.as_deref().unwrap_or("—")
-                                    ));
-                                });
-                        });
-                        if self.project_error_source().is_some()
-                            && details.header_response.clicked()
-                        {
-                            details.header_response.request_focus();
-                        }
-                        #[cfg(target_os = "linux")]
-                        if open.is_some() {
-                            self.open_project_error = open;
-                        }
-                    }
-                });
-            self.input_help_menu_response(&runtime_menu);
-            if inline_feedback {
-                ui.separator();
-                let width = (ui.available_size_before_wrap().x - 12.0).clamp(150.0, 410.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(width, ui.spacing().interact_size.y),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| self.control_feedback(ui, blocked, !source.actions().is_empty()),
-                );
-            }
         });
-        if !inline_feedback {
-            // Narrow toolbar: keep the one row; status lives in the "…" menu.
-        }
         self.flush();
         self.input_help_window(ui.ctx(), source, generation);
         reset
     }
 
-    fn control_feedback(&mut self, ui: &mut egui::Ui, _blocked: bool, _has_actions: bool) {
-        let status = self.debug_snapshot().is_some().then_some((
-            "Paused in debugger",
-            "Window → Script Debugger shows where the script stopped.",
-        ));
-        if let Some((label, detail)) = status {
-            ui.add_sized(
-                egui::vec2(ui.available_width().max(0.0), ui.spacing().interact_size.y),
-                egui::Label::new(egui::RichText::new(label).color(ui.visuals().warn_fg_color))
-                    .truncate(),
-            )
-            .on_hover_text(detail);
-        } else {
-            self.spatial_feedback_summary(ui);
+    pub(super) fn game_controls_menu_item(&mut self, ui: &mut egui::Ui) -> egui::Response {
+        let button = ui.button(Text::LabelGameControls.plain());
+        if button.clicked() {
+            self.open_input_help(ui.ctx());
+            ui.close();
         }
+        button
+    }
+
+    pub(super) fn play_options_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        blocked: bool,
+        assets: Option<&rot_assets::AssetStore>,
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] code_editor: Option<
+            &crate::behavior_files::LaunchSpec,
+        >,
+    ) {
+        ui.menu_button(Text::PlayOptions.plain(), |ui| {
+            ui.add_enabled(
+                self.frame.is_some(),
+                egui::Checkbox::new(
+                    &mut self.visible,
+                    if self.stale {
+                        "Show Last Game Frame"
+                    } else {
+                        "Show Game"
+                    },
+                ),
+            );
+            self.spatial_feedback_menu(ui);
+            self.spatial_feedback_summary(ui);
+            if let Some(report) = self
+                .worker
+                .as_ref()
+                .and_then(|worker| worker.audio_report(worker.current_key()))
+            {
+                use rot_app::audio::OutputStatus;
+                ui.label(match report.status {
+                    OutputStatus::Idle => Text::AudioReadyForFirstCue.plain(),
+                    OutputStatus::Ready => Text::AudioOutputReady.plain(),
+                    OutputStatus::Paused => Text::AudioPausedStepIsSilent.plain(),
+                    OutputStatus::Unavailable => Text::BehaviorUiAudioUnavailableNoUsable.plain(),
+                    OutputStatus::MissingAsset => Text::AudioReferencedSoundIsMissing.plain(),
+                    OutputStatus::VoiceLimit => Text::AudioVoiceLimitReached.plain(),
+                });
+                if let Some(batch) = &report.last_batch {
+                    ui.label(format!(
+                        "Last committed audio batch: {} cue{}",
+                        batch.cues.len(),
+                        if batch.cues.len() == 1 { "" } else { "s" }
+                    ));
+                }
+            }
+            if let Some(frame) = &self.frame {
+                ui.label(format!("Committed tick {}", frame.tick));
+            }
+            if !self.status.is_empty() {
+                ui.label(self.status.lines().next().unwrap_or(&self.status))
+                    .on_hover_text(&self.status);
+            }
+            if let Some(diagnostic) = &self.diagnostic {
+                #[cfg(target_os = "linux")]
+                let mut open = None;
+                let details = ui.collapsing(Text::ErrorDetails.plain(), |ui| {
+                    ui.set_max_width(360.0);
+                    if let Some(project) = self.project_error_source() {
+                        use crate::scene_editor::script_assets::SourceStatus;
+                        let source = project.observe(assets);
+                        ui.label(source.current_source.unwrap_or(&project.source));
+                        let problem = match source.status {
+                            SourceStatus::Ready => None,
+                            SourceStatus::Changed => Some(Text::LuaErrorSourceChanged),
+                            SourceStatus::Unavailable => Some(Text::LuaErrorSourceUnavailable),
+                        };
+                        if let Some(problem) = problem {
+                            ui.label(problem.plain());
+                        }
+                        #[cfg(target_os = "linux")]
+                        if let Some(launch) = code_editor.filter(|_| problem.is_none()) {
+                            let line = diagnostic
+                                .line
+                                .filter(|line| *line > 0 && launch.has_line_argument());
+                            if ui
+                                .add_enabled(
+                                    !blocked,
+                                    egui::Button::new(if line.is_some() {
+                                        Text::OpenErrorLine.plain()
+                                    } else {
+                                        Text::OpenFile.plain()
+                                    }),
+                                )
+                                .clicked()
+                            {
+                                open = Some((
+                                    project.asset_id.clone(),
+                                    project.accepted_hash.clone(),
+                                    line,
+                                ));
+                            }
+                        }
+                    }
+                    egui::ScrollArea::vertical()
+                        .id_salt("runtime_diagnostic_details")
+                        .max_height(160.0)
+                        .show(ui, |ui| {
+                            ui.colored_label(ui.visuals().error_fg_color, &diagnostic.message);
+                            ui.label(format!(
+                                "Script {} · hash {} · line {} · object {} · instance {}",
+                                diagnostic.source_id.as_deref().unwrap_or("—"),
+                                diagnostic.source_hash.as_deref().unwrap_or("—"),
+                                diagnostic
+                                    .line
+                                    .map(|line| line.to_string())
+                                    .as_deref()
+                                    .unwrap_or("—"),
+                                diagnostic.object_id.as_deref().unwrap_or("—"),
+                                diagnostic.binding_id.as_deref().unwrap_or("—")
+                            ));
+                        });
+                });
+                if self.project_error_source().is_some() && details.header_response.clicked() {
+                    details.header_response.request_focus();
+                }
+                #[cfg(target_os = "linux")]
+                if open.is_some() {
+                    self.open_project_error = open;
+                }
+            }
+        });
     }
 }
 

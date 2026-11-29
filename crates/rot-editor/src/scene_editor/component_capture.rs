@@ -1072,7 +1072,7 @@ mod tests {
         };
         assert!((resized.offset[0] - 0.5).abs() < 1e-5);
         assert!((half_extents[0] - 0.75).abs() < 1e-5);
-        assert_eq!(resized.offset[0] - half_extents[0], -0.25);
+        assert!((resized.offset[0] - half_extents[0] + 0.25).abs() < 1e-6);
         assert_eq!(committed.transform, scene.objects[0].transform);
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &scene);

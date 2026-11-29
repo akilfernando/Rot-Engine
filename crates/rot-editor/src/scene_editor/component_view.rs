@@ -88,6 +88,7 @@ impl Flag {
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), set, &label)
         });
+        crate::editor_theme::paint_focus_ring(ui, &response);
         response
             .on_hover_text(&label)
             .on_disabled_hover_text(label)

@@ -3,29 +3,23 @@ use eframe::egui;
 
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
+    Select,
     Move,
     Rotate,
     Scale,
-    Duplicate,
-    Delete,
+    Object,
+    Mesh,
+    Light,
+    Camera,
 }
 
 impl Icon {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Move => "Move",
-            Self::Rotate => "Rotate",
-            Self::Scale => "Scale",
-            Self::Duplicate => "Duplicate",
-            Self::Delete => "Delete",
-        }
-    }
-
     pub(super) fn button(
         self,
         ui: &mut egui::Ui,
         enabled: bool,
         selected: Option<bool>,
+        label: &str,
         shortcut: &str,
     ) -> egui::Response {
         let button = match selected {
@@ -34,9 +28,8 @@ impl Icon {
         };
         let response = ui.add_enabled(
             enabled,
-            button.min_size(egui::vec2(32.0, ui.spacing().interact_size.y)),
+            button.min_size(egui::Vec2::splat(crate::ui_kit::tokens::CONTROL_HEIGHT)),
         );
-        let label = self.label();
         response.widget_info(|| match selected {
             Some(selected) => {
                 egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), selected, label)
@@ -57,6 +50,7 @@ impl Icon {
                 egui::Stroke::new(1.5, color),
             );
         }
+        crate::editor_theme::paint_focus_ring(ui, &response);
         let tooltip = if shortcut.is_empty() {
             label.to_owned()
         } else {
@@ -67,7 +61,21 @@ impl Icon {
             .on_disabled_hover_text(tooltip)
     }
 
-    fn paint(self, painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
+    pub(super) fn for_object(object: &rot_scene::component_scene::ObjectNode) -> Self {
+        use rot_scene::component_scene::Component;
+        object
+            .components
+            .iter()
+            .find_map(|component| match &component.kind {
+                Component::Camera { .. } => Some(Self::Camera),
+                Component::Light { .. } => Some(Self::Light),
+                Component::MeshRenderer { .. } => Some(Self::Mesh),
+                _ => None,
+            })
+            .unwrap_or(Self::Object)
+    }
+
+    pub(super) fn paint(self, painter: &egui::Painter, center: egui::Pos2, stroke: egui::Stroke) {
         let point = |x, y| center + egui::vec2(x, y);
         let line = |a, b| painter.line_segment([a, b], stroke);
         let rect = |a, b| {
@@ -79,6 +87,20 @@ impl Icon {
             )
         };
         match self {
+            Self::Select => {
+                painter.add(egui::Shape::closed_line(
+                    vec![
+                        point(-5., -8.),
+                        point(6., 2.),
+                        point(1., 2.),
+                        point(3., 7.),
+                        point(0., 8.),
+                        point(-2., 3.),
+                        point(-5., 6.),
+                    ],
+                    stroke,
+                ));
+            }
             Self::Move => {
                 for offset in [
                     egui::vec2(8., 0.),
@@ -107,23 +129,38 @@ impl Icon {
                 rect(point(-7., -3.), point(3., 7.));
                 painter.arrow(point(-2., 2.), egui::vec2(9., -9.), stroke);
             }
-            Self::Duplicate => {
-                rect(point(-4., -4.), point(6., 7.));
-                painter.add(egui::Shape::line(
-                    vec![point(3., -7.), point(-7., -7.), point(-7., 4.)],
+            Self::Object => {
+                rect(point(-5., -5.), point(5., 5.));
+            }
+            Self::Mesh => {
+                let top = point(0., -7.);
+                let left = point(-6., -4.);
+                let right = point(6., -4.);
+                let bottom = point(0., 7.);
+                painter.add(egui::Shape::closed_line(
+                    vec![top, right, point(6., 3.), bottom, point(-6., 3.), left],
                     stroke,
                 ));
+                let middle = point(0., 0.);
+                line(left, middle);
+                line(right, middle);
+                line(middle, bottom);
             }
-            Self::Delete => {
-                line(point(-7., -4.), point(7., -4.));
-                line(point(-2., -7.), point(2., -7.));
+            Self::Light => {
+                painter.circle_stroke(center, 3.0, stroke);
+                for offset in [
+                    egui::vec2(0., 1.),
+                    egui::vec2(1., 0.),
+                    egui::vec2(0., -1.),
+                    egui::vec2(-1., 0.),
+                ] {
+                    line(center + offset * 5., center + offset * 7.);
+                }
+            }
+            Self::Camera => {
+                rect(point(-7., -4.), point(2., 4.));
                 painter.add(egui::Shape::line(
-                    vec![
-                        point(-5., -2.),
-                        point(-4., 7.),
-                        point(4., 7.),
-                        point(5., -2.),
-                    ],
+                    vec![point(2., -1.), point(7., -4.), point(7., 4.), point(2., 1.)],
                     stroke,
                 ));
             }

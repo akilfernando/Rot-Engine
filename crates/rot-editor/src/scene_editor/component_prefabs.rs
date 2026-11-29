@@ -64,6 +64,10 @@ pub(super) struct PrefabFeedback {
 }
 
 impl PrefabFeedback {
+    pub(super) fn detail(&self) -> &str {
+        &self.detail
+    }
+
     pub(super) fn show(&self, ui: &mut egui::Ui, details_open: &mut bool) -> bool {
         let mut dismiss = false;
         ui.horizontal_wrapped(|ui| {

@@ -183,7 +183,7 @@ impl RuntimeUi {
         self.input_control.help_activation_frame = Some(ctx.cumulative_frame_nr());
     }
 
-    pub(super) fn input_help_menu_response(&mut self, response: &egui::Response) {
+    pub(crate) fn input_help_menu_response(&mut self, response: &egui::Response) {
         if self.input_control.help_activation_frame == Some(response.ctx.cumulative_frame_nr()) {
             self.input_control.help_return_focus = Some(response.id);
         }
@@ -893,6 +893,8 @@ mod tests {
                         .show(ui, |ui| {
                             ui.button("Inspector control").clicked();
                         });
+                    let help = runtime.game_controls_menu_item(ui);
+                    runtime.input_help_menu_response(&help);
                     runtime.input_begin(&ctx, false);
                     if let Some(key) =
                         runtime.controls(ui, &session, 1, controls_blocked.get(), "Ctrl+Shift+P")
@@ -1182,19 +1184,16 @@ mod tests {
                 draw(&mut runtime, vec![], false);
             }
             for close_key in [egui::Key::Escape, egui::Key::Enter] {
-                let menu = label_point(&rendered.borrow(), "…");
-                draw(&mut runtime, vec![egui::Event::PointerMoved(menu)], false);
-                draw(&mut runtime, vec![pointer(menu, true)], false);
-                draw(&mut runtime, vec![pointer(menu, false)], false);
-                draw(&mut runtime, vec![], false);
                 let item = label_point(&rendered.borrow(), "Game Controls…");
                 draw(&mut runtime, vec![egui::Event::PointerMoved(item)], false);
                 draw(&mut runtime, vec![pointer(item, true)], false);
                 draw(&mut runtime, vec![pointer(item, false)], false);
                 draw(&mut runtime, vec![], false);
                 let close = label_point(&rendered.borrow(), "Close input help");
-                let focused = ctx.memory(|memory| memory.focused()).and_then(|id| ctx.read_response(id))
-                    .expect("opening the actual Runtime menu help must hand keyboard focus to Close after the popup settles");
+                let focused = ctx
+                    .memory(|memory| memory.focused())
+                    .and_then(|id| ctx.read_response(id))
+                    .expect("opening Game Controls must hand keyboard focus to Close");
                 assert!(
                     focused.has_focus() && focused.rect.contains(close),
                     "genuine opening focuses the visible Close button"
@@ -1313,8 +1312,8 @@ mod tests {
             assert!(response.interact_rect.contains_rect(response.rect));
             response.id
         };
-        // S-05: there is no Reset button. The focus shortcut lands on Play,
-        // which toggles the already-current run without another reset.
+        // The focus shortcut lands on Play. The separate Pause control pauses
+        // the current run without another reset.
         if runtime.playing {
             let current = runtime.worker.as_ref().unwrap().current_key();
             runtime.pending = Some(Request::Pause(current));
@@ -1329,6 +1328,13 @@ mod tests {
         let reset_key = runtime.worker.as_ref().unwrap().current_key();
         let admitted = reset_admissions.borrow().len();
         for playing in [true, false] {
+            let (label, button) = if playing {
+                ("Play", play_id)
+            } else {
+                draw(&mut runtime, vec![key_event(egui::Key::Tab, true)], false);
+                draw(&mut runtime, vec![key_event(egui::Key::Tab, false)], false);
+                ("Pause", focused_control("Pause"))
+            };
             draw(&mut runtime, vec![key_event(egui::Key::Enter, true)], false);
             assert!(runtime.awaiting.is_some() || runtime.pending.is_some());
             controls_blocked.set(true);
@@ -1346,9 +1352,9 @@ mod tests {
                 draw(&mut runtime, vec![], false);
             }
             assert_eq!(
-                focused_control(if playing { "Pause" } else { "Play" }),
-                play_id,
-                "Play/Pause acknowledgement must preserve the activated button identity"
+                focused_control(label),
+                button,
+                "Playback acknowledgement must preserve the activated button identity"
             );
             assert_eq!(runtime.worker.as_ref().unwrap().current_key(), reset_key);
             assert_eq!(

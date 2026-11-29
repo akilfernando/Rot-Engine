@@ -63,21 +63,46 @@ fn padded_mark(ui: &mut egui::Ui, size: f32, padding: egui::Margin) {
 
 /// The mushroom, tinted, as a clickable control. `label` names it for
 /// screen readers and the tooltip.
-#[cfg(all(unix, test))]
+#[cfg(unix)]
 pub fn connection_indicator(ui: &mut egui::Ui, tint: egui::Color32, label: &str) -> egui::Response {
-    let texture = texture(ui.ctx(), true);
-    let source = texture.size_vec2();
-    ui.add(
-        egui::Image::new((texture.id(), source * (24.0 / source.y)))
-            .alt_text(label)
-            .tint(tint)
-            .sense(egui::Sense::click()),
-    )
-    .on_hover_text(label)
+    use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON_TOOLBAR};
+    let button = ui.add(
+        egui::Button::new("")
+            .min_size(egui::Vec2::splat(CONTROL_HEIGHT))
+            .frame_when_inactive(false),
+    );
+    let painter = ui.painter();
+    let center = button.rect.center();
+    if editor_theme::style(ui.ctx()) == editor_theme::Style::Rot {
+        let texture = texture(ui.ctx(), true);
+        let source = texture.size_vec2();
+        let rect =
+            egui::Rect::from_center_size(center, source * (ICON_TOOLBAR / source.y.max(source.x)));
+        painter.image(
+            texture.id(),
+            rect,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+            tint,
+        );
+    } else {
+        // A plain link icon gives the neutral style a matching hit target and state.
+        let stroke = egui::Stroke::new(1.5, tint);
+        for direction in [-1.0, 1.0] {
+            let end = center + egui::vec2(direction * 4.0, 0.0);
+            painter.rect_stroke(
+                egui::Rect::from_center_size(end, egui::vec2(8.0, 7.0)),
+                3.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, button.enabled(), label));
+    editor_theme::paint_focus_ring(ui, &button);
+    button
 }
 
-/// The indicator's idle grey for the current theme.
-#[cfg(all(unix, test))]
+#[cfg(unix)]
 pub fn idle_tint(ui: &egui::Ui) -> egui::Color32 {
     if ui.visuals().dark_mode {
         egui::Color32::from_gray(151)

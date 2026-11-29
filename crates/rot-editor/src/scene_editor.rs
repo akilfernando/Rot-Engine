@@ -37,6 +37,7 @@ mod project_settings;
 pub(crate) mod project_startup;
 mod runtime_commands;
 pub(crate) mod script_assets;
+mod toolbar_icons;
 mod view_commands;
 
 use crate::workspace::Workspace;
@@ -719,7 +720,7 @@ impl eframe::App for Host {
             self.editor.ai_toast_ui(ui.ctx());
         }
         if let Some(component) = &mut self.editor.component {
-            let document = component.show(ui);
+            let document = component.show(ui, &self.editor.ai_status);
             let close = component.take_recovery_close();
             let to_hub = component.take_hub_request();
             if std::mem::take(&mut component.recovery_requested) {

@@ -11,6 +11,7 @@ use super::{
     component_view::Flag,
     hud_interaction, palette,
     project_settings::{self, ProjectPage},
+    toolbar_icons::Icon,
     OpenedScene,
 };
 use crate::behavior_ui::{PlayShortcut, RuntimeSource, RuntimeUi};
@@ -54,6 +55,9 @@ mod component_hierarchy_search;
 #[path = "component_dock.rs"]
 mod component_dock;
 use component_dock::{LayoutKind, Pane};
+
+#[path = "component_chrome.rs"]
+mod component_chrome;
 
 #[path = "component_commands.rs"]
 mod component_commands;
@@ -340,6 +344,8 @@ pub(super) struct ComponentWorkspace {
     #[cfg(target_os = "linux")]
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
     #[cfg(target_os = "linux")]
+    asset_import_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    #[cfg(target_os = "linux")]
     asset_move: Option<(String, PathBuf)>,
     #[cfg(target_os = "linux")]
     asset_import_error: Option<String>,
@@ -411,6 +417,7 @@ pub(super) struct ComponentWorkspace {
     edit_scene_during_play: bool,
     live_inspector: component_live::LiveInspectorState,
     component_picker: component_inspector::ComponentPicker,
+    component_menu_picker: component_inspector::ComponentPicker,
     inspector_error: Option<String>,
     error: Option<String>,
     console: crate::console::Console,
@@ -600,6 +607,8 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             asset_import: None,
             #[cfg(target_os = "linux")]
+            asset_import_cancel: None,
+            #[cfg(target_os = "linux")]
             asset_move: None,
             #[cfg(target_os = "linux")]
             asset_import_error: None,
@@ -643,6 +652,7 @@ impl ComponentWorkspace {
             edit_scene_during_play: false,
             live_inspector: Default::default(),
             component_picker: Default::default(),
+            component_menu_picker: Default::default(),
             inspector_error: None,
             error: None,
             console: crate::console::Console::default(),
@@ -812,10 +822,23 @@ impl ComponentWorkspace {
             match import.try_recv() {
                 Ok(super::project_assets::ImportResult {
                     errors,
+                    cancelled,
                     created_script,
                     created_material,
                 }) => {
                     self.asset_import = None;
+                    if self.asset_import_cancel.take().is_some() && errors.is_empty() {
+                        self.console.push(
+                            crate::console::Level::Info,
+                            "Assets",
+                            if cancelled {
+                                Text::StatusImportCancelled
+                            } else {
+                                Text::StatusImportFinished
+                            }
+                            .plain(),
+                        );
+                    }
                     let moved = self.asset_move.take();
                     self.asset_import_error = match errors.as_slice() {
                         [] => None,
@@ -839,6 +862,7 @@ impl ComponentWorkspace {
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.asset_import = None;
+                    self.asset_import_cancel = None;
                     self.asset_move = None;
                     self.asset_import_error = Some("The project asset worker stopped.".into());
                 }
@@ -891,14 +915,16 @@ impl ComponentWorkspace {
             self.asset_import_error = Some("Another import is running.".into());
             return;
         }
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         match self
             .asset_watcher
             .as_ref()
             .ok_or_else(|| "The project asset worker is unavailable.".into())
-            .and_then(|watcher| watcher.import_files(folder, files))
+            .and_then(|watcher| watcher.import_files(folder, files, cancel.clone()))
         {
             Ok(reply) => {
                 self.asset_import = Some(reply);
+                self.asset_import_cancel = Some(cancel);
                 self.asset_import_error = None;
             }
             Err(error) => self.asset_import_error = Some(error),
@@ -2143,6 +2169,14 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
 
+            Action::SelectTool => {
+                self.collider_tool.exit();
+                self.transform_tool.enabled = false;
+                if self.error.as_deref() == Some(Text::ComponentTransformHidden.plain()) {
+                    self.error = None;
+                }
+                return Handled::Done;
+            }
             Action::Move | Action::Rotate | Action::Scale => {
                 self.collider_tool.exit();
                 self.transform_tool.enabled = true;
@@ -2181,7 +2215,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             #[cfg(target_os = "linux")]
-            Action::Export => {
+            Action::Export | Action::BuildAndRun => {
                 let startup = self
                     .startup_project
                     .as_ref()
@@ -2189,6 +2223,16 @@ impl ComponentWorkspace {
                     .and_then(super::project_startup::ProjectDirectory::observe);
                 self.build
                     .open(&self.path, &self.session.scene().id, startup);
+                self.build.prefer_run(action == Action::BuildAndRun);
+                return Handled::Done;
+            }
+            #[cfg(target_os = "linux")]
+            Action::RefreshAssets => {
+                if let Some(watcher) = &self.asset_watcher {
+                    if let Err(error) = watcher.refresh() {
+                        self.asset_error = Some(error);
+                    }
+                }
                 return Handled::Done;
             }
             Action::ToggleHierarchy => {
@@ -2428,7 +2472,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(target_os = "linux"))]
-            Action::ImportAsset | Action::Export => {
+            Action::ImportAsset | Action::Export | Action::BuildAndRun | Action::RefreshAssets => {
                 return Handled::Package("not available on this platform")
             }
             // The script debugger window is built in U-06.
@@ -2660,8 +2704,27 @@ impl ComponentWorkspace {
         self.navigation.enabled =
             !blocked && !self.runtime.input_owned() && !self.viewport_edit_active();
         self.navigation.show_editor_grid = frame.is_none();
-        let mut surface =
-            rot_render::allocate_viewport(ui, scene, selection.as_slice(), &mut self.navigation);
+        let mut tool = None;
+        let tools_enabled = !blocked && !self.runtime.in_play_mode();
+        let mut surface = rot_render::allocate_viewport_with_menus(
+            ui,
+            scene,
+            selection.as_slice(),
+            &mut self.navigation,
+            Some(rot_render::ViewportMenus {
+                shortcut: &|command| component_chrome::viewport_shortcut(&self.workspace, command),
+                extra: &mut |ui| {
+                    component_chrome::viewport_tool_menu(
+                        ui,
+                        &self.workspace,
+                        &mut tool,
+                        tools_enabled,
+                    );
+                },
+                projection_label: Action::Projection.label(),
+                cycle_shading_label: Action::ShadingCycle.label(),
+            }),
+        );
         let rect = surface.rect;
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
         let mut hud_owns = false;
@@ -2846,50 +2909,10 @@ impl ComponentWorkspace {
             }
         }
         self.runtime.paint_play_border(ui, rect);
+        if let Some(action) = tool {
+            self.command_from_ui(&ctx, action);
+        }
         painted
-    }
-
-    fn transform_toolbar(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        ui.add_enabled_ui(!blocked, |ui| {
-            if ui
-                .selectable_label(
-                    !self.transform_tool.enabled && self.collider_tool.mode().is_none(),
-                    Text::ComponentSelectTool.plain(),
-                )
-                .clicked()
-            {
-                self.collider_tool.exit();
-                self.transform_tool.enabled = false;
-                if self.error.as_deref() == Some(Text::ComponentTransformHidden.plain()) {
-                    self.error = None;
-                }
-            }
-            for (tool, action) in [
-                (Tool::Translate, Action::Move),
-                (Tool::Rotate, Action::Rotate),
-                (Tool::Scale, Action::Scale),
-            ] {
-                let label = action.label();
-                let tooltip = self.workspace.shortcut_hint(action);
-                if ui
-                    .selectable_label(
-                        self.transform_tool.enabled && self.transform_tool.tool == tool,
-                        label,
-                    )
-                    .on_hover_text(format!("{label} {tooltip}"))
-                    .clicked()
-                {
-                    self.command(action);
-                }
-            }
-            if ui.available_width() < 440.0 {
-                ui.menu_button(Text::ComponentTransformOptions.plain(), |ui| {
-                    self.transform_options(ui);
-                });
-            } else {
-                self.transform_options(ui);
-            }
-        });
     }
 
     fn transform_options(&mut self, ui: &mut egui::Ui) {
@@ -2981,8 +3004,12 @@ impl ComponentWorkspace {
         self.runtime.release_input(ctx);
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> Option<OpenedScene> {
-        self.show_workspace(ui, true)
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        ai: &super::ai_indicator::AiStatus,
+    ) -> Option<OpenedScene> {
+        self.show_workspace_with_ai(ui, true, Some(ai))
     }
 
     #[cfg(target_os = "linux")]
@@ -3273,7 +3300,17 @@ impl ComponentWorkspace {
         }
     }
 
+    #[cfg(test)]
     fn show_workspace(&mut self, ui: &mut egui::Ui, draw_viewport: bool) -> Option<OpenedScene> {
+        self.show_workspace_with_ai(ui, draw_viewport, None)
+    }
+
+    fn show_workspace_with_ai(
+        &mut self,
+        ui: &mut egui::Ui,
+        draw_viewport: bool,
+        ai: Option<&super::ai_indicator::AiStatus>,
+    ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
         crate::focus::track_focus(&ctx);
         let popup_was_open = egui::Popup::is_any_open(&ctx);
@@ -3403,325 +3440,13 @@ impl ComponentWorkspace {
         ) {
             self.command_from_ui(&ctx, action);
         }
-        egui::Panel::top("component_menu").show(ui, |ui| {
-            if transform_active {
-                ui.disable();
-            }
-            egui::MenuBar::new().ui(ui, |ui| {
-                editor_theme::text_menu(ui, Text::ComponentFileMenu.plain(), |ui| {
-                    self.menu_action(ui, Action::New);
-                    self.menu_action(ui, Action::Open);
-                    self.menu_action(ui, Action::Save);
-                    self.menu_action(ui, Action::SaveAs);
-                    self.menu_action(ui, Action::RecoveryCheckpoints);
-                    #[cfg(target_os = "linux")]
-                    self.menu_action(ui, Action::Export);
-                    ui.separator();
-                    self.menu_action(ui, Action::NewProject);
-                    self.menu_action(ui, Action::OpenProject);
-                    ui.separator();
-                    self.menu_action(ui, Action::Quit);
-                });
-                editor_theme::text_menu(ui, Text::ComponentEditMenu.plain(), |ui| {
-                    self.menu_action(ui, Action::Undo);
-                    self.menu_action(ui, Action::Redo);
-                    ui.separator();
-                    ui.add_enabled_ui(!blocked && !self.selection.is_empty(), |ui| {
-                        self.menu_action(ui, Action::Cut);
-                        self.menu_action(ui, Action::Copy);
-                    });
-                    ui.add_enabled_ui(!blocked && self.object_clip.is_some(), |ui| {
-                        self.menu_action(ui, Action::Paste);
-                    });
-                    ui.separator();
-                    ui.add_enabled_ui(self.selected_index.is_some(), |ui| {
-                        self.menu_action(ui, Action::Rename);
-                    });
-                    self.menu_action(ui, Action::SelectAll);
-                    ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
-                        self.menu_action(ui, Action::Frame);
-                    });
-                    self.menu_action(ui, Action::FindObjects);
-                    ui.separator();
-                    self.menu_action(ui, Action::Play);
-                    self.menu_action(ui, Action::Pause);
-                    self.menu_action(ui, Action::Step);
-                    ui.separator();
-                    self.menu_action(ui, Action::ProjectSettings);
-                    self.menu_action(ui, Action::InputActions);
-                    self.menu_action(ui, Action::Preferences);
-                    ui.separator();
-                    if ui
-                        .add_enabled(
-                            !blocked && !self.authored_edit_pending(),
-                            egui::Button::new(Text::SceneDisplay.plain()),
-                        )
-                        .clicked()
-                    {
-                        self.begin_display();
-                        ui.close();
-                    }
-                    self.menu_action(ui, Action::CommandPalette);
-                });
-                editor_theme::text_menu(ui, Text::ComponentObjectMenu.plain(), |ui| {
-                    self.create_menu(ui);
-                    ui.separator();
-                    ui.add_enabled_ui(!blocked && !self.selection.is_empty(), |ui| {
-                        self.menu_action(ui, Action::GroupSelection);
-                        self.menu_action(ui, Action::Duplicate);
-                    });
-                    ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
-                        self.menu_action(ui, Action::Delete);
-                        self.menu_action(ui, Action::PlaceSelectionOnGround);
-                    });
-                    self.menu_action(ui, Action::SetGameCameraFromView);
-                    let objects = &self.session.scene().objects;
-                    if let Some(index) = objects
-                        .iter()
-                        .position(|object| self.selection.contains(&object.id))
-                    {
-                        if let Some(destination) =
-                            sibling_move_items(ui, objects, index, &self.selection)
-                        {
-                            let id = objects[index].id.clone();
-                            self.move_in_hierarchy(Some(&id), destination);
-                        }
-                    }
-                    self.view_menu(ui);
-                });
-                editor_theme::text_menu(ui, Text::ComponentViewMenu.plain(), |ui| {
-                    for action in [Action::Move, Action::Rotate, Action::Scale] {
-                        self.menu_action(ui, action);
-                    }
-                    ui.separator();
-                    self.menu_action(ui, Action::Projection);
-                    for action in [
-                        Action::Front,
-                        Action::Back,
-                        Action::Left,
-                        Action::Right,
-                        Action::Top,
-                        Action::Bottom,
-                        Action::Isometric,
-                        Action::FreeView,
-                    ] {
-                        self.menu_action(ui, action);
-                    }
-                    ui.separator();
-                    ui.menu_button(Text::LabelShading.plain(), |ui| {
-                        for action in [
-                            Action::ShadingLit,
-                            Action::ShadingUnlit,
-                            Action::ShadingWireframe,
-                            Action::ShadingNormals,
-                            Action::ShadingRoughness,
-                            Action::ShadingMetallic,
-                            Action::ShadingAlbedo,
-                            Action::ShadingAo,
-                            Action::ShadingDepth,
-                            Action::ShadingClusters,
-                            Action::ShadingCascades,
-                        ] {
-                            self.menu_action(ui, action);
-                        }
-                        ui.separator();
-                        self.menu_action(ui, Action::ShadingCycle);
-                    });
-                });
-                editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
-                    #[cfg(target_os = "linux")]
-                    ui.add_enabled_ui(
-                        !blocked
-                            && self.asset_picker.is_none()
-                            && self.asset_import.is_none()
-                            && self.ai_asset_write.is_none(),
-                        |ui| {
-                            self.menu_action(ui, Action::ImportAsset);
-                        },
-                    );
-                    #[cfg(target_os = "linux")]
-                    if ui
-                        .add_enabled(
-                            !blocked,
-                            egui::Button::new(Text::AssetNewFolderCommand.plain()),
-                        )
-                        .clicked()
-                    {
-                        self.asset_browser.open_new_folder();
-                        ui.close();
-                    }
-                    #[cfg(target_os = "linux")]
-                    ui.add_enabled_ui(
-                        !blocked && self.asset_import.is_none() && self.ai_asset_write.is_none(),
-                        |ui| {
-                            ui.menu_button(Text::ComponentCreate.plain(), |ui| {
-                                if ui.button(Text::AssetNewLuaScript.plain()).clicked() {
-                                    self.asset_browser
-                                        .open_new_script(self.asset_browser.import_folder());
-                                    ui.close();
-                                }
-                                if ui.button(Text::AssetNewMaterial.plain()).clicked() {
-                                    self.asset_browser
-                                        .open_new_material(self.asset_browser.import_folder());
-                                    ui.close();
-                                }
-                            });
-                        },
-                    );
-                    self.menu_action(ui, Action::FindContent);
-                });
-                editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {
-                    self.window_panel_items(ui);
-                    ui.separator();
-                    self.menu_action(ui, Action::NextPanel);
-                    self.menu_action(ui, Action::PreviousPanel);
-                    self.menu_action(ui, Action::FocusRuntime);
-                    ui.separator();
-                    self.menu_action(ui, Action::PlayChecks);
-                    ui.add_enabled_ui(
-                        !blocked && !self.authored_edit_pending() && !self.runtime.in_play_mode(),
-                        |ui| self.menu_action(ui, Action::GameUi),
-                    );
-                    #[cfg(unix)]
-                    self.menu_action(ui, Action::AiConnection);
-                });
-                editor_theme::text_menu(ui, Text::ComponentHelpMenu.plain(), |ui| {
-                    self.menu_action(ui, Action::Documentation);
-                    self.menu_action(ui, Action::KeyboardShortcuts);
-                    self.menu_action(ui, Action::About);
-                });
-                let marker = if self.session.is_dirty() || self.draft_dirty() {
-                    "*"
-                } else {
-                    ""
-                };
-                let label = self
-                    .path
-                    .file_name()
-                    .and_then(|file| file.to_str())
-                    .and_then(|file| file.strip_suffix(".scene.json"))
-                    .unwrap_or(&self.session.scene().id);
-                ui.label(format!("{label}{marker}"));
-            });
-        });
-        let assets_loading = self.assets_loading();
-        egui::Panel::top("component_play").show(ui, |ui| {
-            if transform_active {
-                ui.disable();
-            }
-            ui.horizontal(|ui| {
-                self.transform_toolbar(ui, blocked || self.runtime.in_play_mode());
-                self.runtime.controls_for_source(
-                    ui,
-                    RuntimeSource::Components(
-                        &self.session,
-                        self.startup_project
-                            .as_ref()
-                            .ok()
-                            .map(|project| (project, self.path.as_path())),
-                    ),
-                    RUNTIME_GENERATION,
-                    blocked || assets_loading || transform_active || self.draft_dirty(),
-                    self.assets.as_ref(),
-                    Some(&self.workspace.prefs.external_editor),
-                    || self.sound_audition.stop(),
-                );
-            });
-        });
+        self.menu_bar(ui, blocked, transform_active);
+        self.main_toolbar(ui, blocked, transform_active, ai);
         #[cfg(target_os = "linux")]
         if let Some((asset_id, expected_hash, line)) = self.runtime.open_project_error.take() {
             self.open_project_error_source(asset_id, expected_hash, line);
         }
-        #[cfg(target_os = "linux")]
-        let build_status = self.build.status();
-        #[cfg(not(target_os = "linux"))]
-        let build_status = None::<Text>;
-        let scene_error = self
-            .hierarchy_rename
-            .as_ref()
-            .and_then(|draft| draft.error.as_ref())
-            .or(self.error.as_ref())
-            .or(self.asset_error.as_ref());
-        #[cfg(target_os = "linux")]
-        let scene_error = self.asset_import_error.as_ref().or(scene_error);
-        #[cfg(target_os = "linux")]
-        let build_status = if self.asset_import.is_some() {
-            Some(Text::ImportingAssets)
-        } else {
-            build_status
-        };
-        self.console.drain_engine_log();
-        let next_log_commit = self
-            .runtime
-            .displayed_frame()
-            .filter(|frame| !frame.script_logs.is_empty())
-            .map(|frame| {
-                (
-                    (frame.key, frame.commit_revision),
-                    frame.script_logs.clone(),
-                )
-            });
-        if let Some((commit_id, logs)) = next_log_commit {
-            if self.last_script_log_commit != Some(commit_id) {
-                self.last_script_log_commit = Some(commit_id);
-                for log in logs.iter() {
-                    let level = match log.level {
-                        rot_behavior::ScriptLogLevel::Info => crate::console::Level::Info,
-                        rot_behavior::ScriptLogLevel::Warning => crate::console::Level::Warning,
-                    };
-                    self.console.push(
-                        level,
-                        "Script",
-                        format!("[{}] {}", log.object_id, log.message),
-                    );
-                }
-            }
-        }
-        let has_import_issues = !self.asset_browser.issues.is_empty();
-        let light_budget_exceeded = self.light_budget_exceeded();
-        #[cfg(target_os = "linux")]
-        let mut reveal_error = None;
-        if scene_error.is_some()
-            || self.inspector_error.is_some()
-            || build_status.is_some()
-            || self.prefab_feedback.is_some()
-            || has_import_issues
-            || light_budget_exceeded
-        {
-            egui::Panel::bottom("component_status").show(ui, |ui| {
-                if let Some(error) = &self.inspector_error {
-                    crate::ui_kit::status_error(ui, error);
-                }
-                if let Some(error) = scene_error {
-                    crate::ui_kit::status_error(ui, error);
-                } else if let Some(status) = build_status {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Label::new(crate::strings::tr(ui.ctx(), status)).truncate());
-                        #[cfg(target_os = "linux")]
-                        {
-                            reveal_error = self.build.show_artifact(ui);
-                        }
-                    });
-                } else if light_budget_exceeded {
-                    crate::ui_kit::status_warning(ui, Text::ViewportLightLimit.plain())
-                        .on_hover_text(Text::ViewportLightLimitDetail.plain());
-                } else if has_import_issues {
-                    crate::ui_kit::status_error(ui, Text::AssetImportsNeedAttention.plain());
-                }
-                if self
-                    .prefab_feedback
-                    .as_ref()
-                    .is_some_and(|feedback| feedback.show(ui, &mut self.prefab_details_open))
-                {
-                    self.prefab_feedback = None;
-                    self.prefab_details_open = false;
-                }
-            });
-        }
-        #[cfg(target_os = "linux")]
-        if let Some(error) = reveal_error {
-            self.error = Some(error);
-        }
+        let status_rect = Self::reserve_status_bar(ui);
         self.workspace.settings_ui(&ctx);
         if let Some(mut palette) = self.palette.take() {
             let (action, keep_open) = palette.show(
@@ -3735,6 +3460,7 @@ impl ComponentWorkspace {
                             | Action::Save
                             | Action::SaveAs
                             | Action::RecoveryCheckpoints
+                            | Action::SelectTool
                             | Action::Move
                             | Action::Rotate
                             | Action::Scale
@@ -3782,7 +3508,13 @@ impl ComponentWorkspace {
                             | Action::ShadingCascades
                             | Action::ShadingCycle
                     ) || cfg!(target_os = "linux")
-                        && matches!(action, Action::ImportAsset | Action::Export)
+                        && matches!(
+                            action,
+                            Action::ImportAsset
+                                | Action::Export
+                                | Action::BuildAndRun
+                                | Action::RefreshAssets
+                        )
                 },
                 |action| {
                     !blocked
@@ -3815,6 +3547,8 @@ impl ComponentWorkspace {
         #[cfg(target_os = "linux")]
         self.asset_context_frame(&ctx, blocked || transform_active);
         let viewport = self.dock_ui(ui, env, draw_viewport);
+        self.status_bar(ui, status_rect);
+        #[cfg(target_os = "linux")]
         {
             let draft_dirty = self.draft_dirty();
             self.build
@@ -4893,7 +4627,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    editor.show(ui);
+                    editor.show_workspace(ui, true);
                 },
             );
             output.textures_delta.clear();
@@ -5163,7 +4897,7 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-                editor.show(ui);
+                editor.show_workspace(ui, true);
             });
             output.textures_delta.clear();
             if let Some(frame) = editor
