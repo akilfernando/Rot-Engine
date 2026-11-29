@@ -1037,6 +1037,7 @@ impl BuildUi {
         session: &ComponentSession,
         assets: Option<&AssetStore>,
         draft_dirty: bool,
+        assets_loading: bool,
     ) {
         if self.worker.is_some() {
             return;
@@ -1177,6 +1178,9 @@ impl BuildUi {
                 if let Some(error) = self.browse_error {
                     ui.colored_label(editor_theme::colors(ui).error, error.plain());
                 }
+                if assets_loading {
+                    ui.weak(Text::ImportingAssets.plain());
+                }
                 let selection = match self.startup.as_ref().expect("opened Build") {
                     StartupSelection::Preparing { file, .. } => {
                         ui.label(format!("{}  {file}", Text::StartupScene.plain()));
@@ -1292,6 +1296,7 @@ impl BuildUi {
                         .clicked()
                         || escape;
                     let enabled = saved
+                        && !assets_loading
                         && !path.trim().is_empty()
                         && self.browse_result.is_none()
                         && !chooser_owned;
@@ -1557,7 +1562,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                build.show(ui.ctx(), &session, None, false);
+                build.show(ui.ctx(), &session, None, false, false);
                 assert!(!ui.input(|input| input.key_pressed(egui::Key::Enter)
                     || input.key_pressed(egui::Key::Escape)));
             },
@@ -1983,7 +1988,7 @@ f 1 2 3
                 }],
                 ..Default::default()
             },
-            |ui| build.show(ui.ctx(), &active, Some(&assets), false),
+            |ui| build.show(ui.ctx(), &active, Some(&assets), false, false),
         )
         .textures_delta
         .clear();

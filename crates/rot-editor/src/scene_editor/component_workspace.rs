@@ -3617,8 +3617,13 @@ impl ComponentWorkspace {
         #[cfg(target_os = "linux")]
         {
             let draft_dirty = self.inspector_scrub.is_some();
-            self.build
-                .show(&ctx, &self.session, self.assets.as_ref(), draft_dirty);
+            self.build.show(
+                &ctx,
+                &self.session,
+                self.assets.as_ref(),
+                draft_dirty,
+                self.assets_loading(),
+            );
         }
         self.component_play_checks_ui(&ctx);
         self.show_project_settings(&ctx);
