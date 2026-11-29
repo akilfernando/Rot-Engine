@@ -840,3 +840,68 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         game.app().object_translation("player")
     );
 }
+
+#[test]
+fn packaged_save_survives_player_restart_using_project_identity() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let package = root.join("Package");
+    let data = root.join("data");
+    fs::create_dir(&package).unwrap();
+    write_empty_package(&package, "save-level");
+    let manifest_path = package.join("app.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["game_name"] = json!("My Trail 世界");
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let scene_path = package.join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    document["scene"]["script_files"] = json!({"entry": {
+        "asset_id": "entry", "path": "Assets/entry.lua",
+        "text": r#"return {
+            on_start = function(_, _, h)
+                local history = h.save.slot("Campaign")
+                local visits = history.get("visits", 0)
+                if visits == 0 then
+                    assert(h.audio.bus_volume("Music") == 1)
+                    h.audio.set_bus_volume("Music", .125)
+                else
+                    assert(h.audio.bus_volume("Music") == .125)
+                    assert(h.save.get("closed") == true)
+                end
+                h.log("Visits " .. visits)
+                history.set("visits", visits + 1)
+            end,
+            on_destroy = function(_, _, h) h.save.set("closed", true) end,
+        }"#
+    }});
+    document["scene"]["objects"] = json!([{
+        "id": "test-object", "name": "Test Object", "enabled": true, "transform": Transform::default(),
+        "components": [{"id": "test-script", "enabled": true, "type": "script",
+            "binding": {"object_id": "test-object", "source_id": "entry", "enabled": true, "properties": {}}}]
+    }]);
+    fs::write(&scene_path, serde_json::to_vec(&document).unwrap()).unwrap();
+
+    for visit in [0, 1] {
+        let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(&manifest_path)
+            .args(["--headless", "--ticks", "1"])
+            .env("XDG_DATA_HOME", &data)
+            .env("APPDATA", &data)
+            .env("HOME", &root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{stderr}");
+        assert!(stderr.contains(&format!("Visits {visit}")), "{stderr}");
+    }
+    let data = if cfg!(target_os = "macos") {
+        root.join("Library/Application Support")
+    } else {
+        data
+    };
+    let store = rot_support::save_data::SaveStore::for_game(&data, "My Trail 世界").unwrap();
+    assert_eq!(store.load("campaign").unwrap().data["visits"], json!(2));
+    assert_eq!(store.load("default").unwrap().data["closed"], json!(true));
+    assert!(!data.join("save-level").exists());
+}

@@ -394,6 +394,16 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         textures,
         tick_duration,
     )?;
+    let store = rot_support::platform::dirs::data_dir()
+        .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
+        .and_then(|base| {
+            rot_support::save_data::SaveStore::for_game(&base, &manifest.save_game_name())
+                .map_err(|error| error.to_string())
+        });
+    match store {
+        Ok(store) => app.set_save_store(store),
+        Err(error) => eprintln!("[Save] {error} Saves will stay in memory."),
+    }
     app.set_sounds(manifest.load_sounds(&root)?);
     app.set_input_settings(manifest.input);
     app.set_audio_settings(manifest.audio.clone());

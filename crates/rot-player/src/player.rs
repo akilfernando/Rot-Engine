@@ -20,6 +20,7 @@ use rot_scene::input::{
     ActionFrame, ActionMap, ActionValue, CursorSettings, GamepadFrame, InputKey, InputSettings,
     KeyEventAccumulator, NativeInputFrame, PhysicalInput,
 };
+use rot_support::save_data::SaveStore;
 
 mod commands;
 mod hud_controls;
@@ -73,6 +74,13 @@ impl StartTarget {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SavePublication {
+    Accepted,
+    Candidate,
+    Discard,
+}
+
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
     title: String,
@@ -106,6 +114,8 @@ pub struct PlayerApp {
     start_transition: Option<(ResourceRoot, StartupTransition)>,
     catalog: Option<(ResourceRoot, Arc<SceneCatalog>)>,
     initial_session: Option<SceneSession>,
+    save_store: Option<SaveStore>,
+    save_publication: SavePublication,
     queued_load: Option<String>,
     quit: bool,
     asynchronous_start: bool,
@@ -174,6 +184,8 @@ impl PlayerApp {
             start_transition: None,
             catalog: None,
             initial_session: None,
+            save_store: None,
+            save_publication: SavePublication::Accepted,
             queued_load: None,
             quit: false,
             asynchronous_start: false,
@@ -362,6 +374,8 @@ impl PlayerApp {
             .ok_or("Runtime identity exhausted")?;
         let mut candidate =
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
+        candidate.save_publication = SavePublication::Candidate;
+        candidate.save_store.clone_from(&self.save_store);
         candidate.catalog = self.catalog.clone();
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
@@ -384,16 +398,18 @@ impl PlayerApp {
             &mut candidate.action_keys,
             KeyEventAccumulator::new(ActionMap::new()).expect("empty map is valid"),
         );
-        self.action_keys.switch_start_scene(next_keys);
+        self.action_keys.switch_scene(next_keys);
         std::mem::swap(&mut candidate.action_keys, &mut self.action_keys);
-        if let Some(runtime) = &mut candidate.runtime {
-            runtime.adopt_input_bindings(&candidate.action_keys);
-        }
         candidate.run_epoch = next_epoch;
         candidate.host_tick_origin = host_tick;
         candidate.scene_switched = true;
         candidate.scene_switch_pending_presentation = true;
+        // Destination startup is accepted now. The old world's separate
+        // teardown must not publish over the accepted destination snapshot.
+        self.save_publication = SavePublication::Discard;
+        candidate.save_publication = SavePublication::Accepted;
         *self = candidate;
+        self.flush_saves();
         Ok(())
     }
 
@@ -669,6 +685,10 @@ impl PlayerApp {
         self.audio.stop();
     }
 
+    pub fn set_save_store(&mut self, store: SaveStore) {
+        self.save_store = Some(store);
+    }
+
     pub fn set_clips(&mut self, clips: rot_behavior::Clips) {
         self.clips = clips;
         self.needs_reset = true;
@@ -714,6 +734,7 @@ impl PlayerApp {
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
+        self.validate_save_boundary()?;
         self.collect_scene_request();
         self.live_step_committed();
         Ok(())
@@ -758,6 +779,22 @@ pub fn step_with_input(
 }
 
 impl PlayerApp {
+    fn validate_save_boundary(&mut self) -> Result<(), String> {
+        self.content
+            .validate()
+            .inspect_err(|_| self.save_publication = SavePublication::Discard)
+    }
+
+    fn flush_saves(&self) {
+        if self.save_publication == SavePublication::Accepted {
+            if let Some(runtime) = &self.runtime {
+                for warning in runtime.flush_saves() {
+                    eprintln!("[Save] {warning}");
+                }
+            }
+        }
+    }
+
     fn finish_play(&self) {
         if let Some((engine, runtime)) = self.engine.as_ref().zip(self.runtime.as_ref()) {
             let (entries, error) = engine.stop_components(runtime);
@@ -765,6 +802,7 @@ impl PlayerApp {
             if let Some(error) = error {
                 eprintln!("{error}");
             }
+            self.flush_saves();
         }
     }
 }
@@ -804,8 +842,6 @@ impl Application for PlayerApp {
             .run_epoch
             .checked_add(1)
             .ok_or("Runtime identity exhausted")?;
-        let mut keys = KeyEventAccumulator::new(self.prepared.scene().actions.clone())
-            .map_err(|e| e.to_string())?;
         if self.engine.is_none() {
             let result = Engine::new(Limits {
                 fixed_dt: self.fixed_dt.as_secs_f64(),
@@ -824,7 +860,12 @@ impl Application for PlayerApp {
             let file = self
                 .current_file()
                 .unwrap_or_else(|| self.prepared.scene().id.clone());
-            SceneSession::new(entries, file).with_audio_settings(self.audio_settings.clone())
+            let session =
+                SceneSession::new(entries, file).with_audio_settings(self.audio_settings.clone());
+            match &self.save_store {
+                Some(store) => session.with_save_store(store.clone()),
+                None => session,
+            }
         });
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
@@ -833,6 +874,8 @@ impl Application for PlayerApp {
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
         let mut candidate = self.report(result)?;
+        let mut keys = KeyEventAccumulator::with_bindings(candidate.input_bindings())
+            .map_err(|error| error.to_string())?;
         keys.set_settings(self.input_settings);
         keys.gamepad_frame(&GamepadFrame {
             connected: self.gamepad_connected,
@@ -843,6 +886,7 @@ impl Application for PlayerApp {
         }
         emit_script_logs(&candidate, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(candidate.draw_frame());
+        self.validate_save_boundary()?;
         self.hud_cache.clear();
         self.runtime = Some(candidate);
         self.collect_scene_request();
@@ -859,6 +903,10 @@ impl Application for PlayerApp {
         self.action_keys = keys;
         self.needs_reset = false;
         self.diagnostic = None;
+        if self.save_publication != SavePublication::Candidate {
+            self.save_publication = SavePublication::Accepted;
+        }
+        self.flush_saves();
         Ok(())
     }
 
@@ -882,6 +930,7 @@ impl Application for PlayerApp {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
+        self.flush_saves();
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
         self.audio.set_mixer(
@@ -1222,6 +1271,7 @@ impl Application for PlayerApp {
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
+        self.validate_save_boundary()?;
         self.diagnostic = None;
         self.consume_scene_request(step.tick)?;
         Ok(())
