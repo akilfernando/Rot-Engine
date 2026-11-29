@@ -6,7 +6,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{Read, Seek, Write},
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
@@ -30,7 +30,8 @@ mod mutations;
 mod project_files;
 pub use audio::{
     decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
-    SoundMetadata, MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
+    ResolvedSound, SoundDecoder, SoundLoadType, SoundMetadata, SoundStream,
+    MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
 };
 pub use glb::{
     ClipProperty, ClipTarget, ModelAlphaMode, ModelCamera, ModelClip, ModelInfo, ModelLight,
@@ -628,6 +629,14 @@ impl ResourcePin {
             source_sha256: Sha256::digest(bytes).into(),
             interpretation: 5,
         }
+    }
+
+    pub fn sound_file(file: &mut File) -> Result<Self, AssetError> {
+        file.rewind()?;
+        Ok(Self {
+            source_sha256: audio::copy_sound_source(file, std::io::sink())?,
+            interpretation: 5,
+        })
     }
 
     pub fn clip(bytes: &[u8]) -> Self {

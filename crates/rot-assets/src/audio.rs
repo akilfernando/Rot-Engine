@@ -1,7 +1,9 @@
 //! Bounded audio decoding shared by the asset catalog and packaged runtime.
 use super::{error, AssetError};
 use std::{
-    io::{Cursor, Read, Seek, SeekFrom},
+    fs::File,
+    io::{BufReader, Cursor, Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -9,6 +11,155 @@ pub const MAX_SOUND_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_SOUND_RESOLVED_BYTES: usize = 512 * 1024 * 1024;
 pub const MAX_SOUND_SECONDS: u32 = 600;
 pub(super) const SOUND_CACHE_VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundLoadType {
+    DecompressOnLoad,
+    Streaming,
+}
+
+impl SoundLoadType {
+    pub fn automatic(metadata: SoundMetadata) -> Self {
+        if metadata.frame_count < metadata.sample_rate as usize * 10 {
+            Self::DecompressOnLoad
+        } else {
+            Self::Streaming
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ResolvedSound {
+    Decoded(Arc<AudioClip>),
+    Streaming(SoundStream),
+}
+
+impl ResolvedSound {
+    pub fn metadata(&self) -> SoundMetadata {
+        match self {
+            Self::Decoded(clip) => SoundMetadata {
+                sample_rate: clip.sample_rate,
+                channels: clip.channels,
+                frame_count: clip.frames.len(),
+            },
+            Self::Streaming(stream) => stream.metadata,
+        }
+    }
+
+    pub fn duration_seconds(&self) -> f64 {
+        self.metadata().duration_seconds()
+    }
+
+    pub fn load_type(&self) -> SoundLoadType {
+        match self {
+            Self::Decoded(_) => SoundLoadType::DecompressOnLoad,
+            Self::Streaming(_) => SoundLoadType::Streaming,
+        }
+    }
+
+    pub fn payload_bytes(&self) -> usize {
+        match self {
+            Self::Decoded(clip) => clip.payload_bytes(),
+            Self::Streaming(_) => 0,
+        }
+    }
+}
+
+/// The canonical root and the relative path are rechecked for each independent voice.
+/// The expected hash identifies the exact accepted bytes, even after replacing a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundStream {
+    root: PathBuf,
+    relative: PathBuf,
+    fingerprint: [u8; 32],
+    metadata: SoundMetadata,
+}
+
+impl SoundStream {
+    pub(crate) fn new(
+        root: &Path,
+        relative: PathBuf,
+        fingerprint: [u8; 32],
+        metadata: SoundMetadata,
+    ) -> Self {
+        Self {
+            root: root.into(),
+            relative,
+            fingerprint,
+            metadata,
+        }
+    }
+
+    /// Validate audio already located by the packaged resource resolver.
+    pub fn packaged(root: &Path, relative: &Path, extension: &str) -> Result<Self, AssetError> {
+        let mut file = open_sound_file(root, relative)?;
+        let pin = crate::ResourcePin::sound_file(&mut file)?;
+        let metadata = inspect_sound_source(extension, file)?;
+        Ok(Self::new(
+            root,
+            relative.into(),
+            pin.source_sha256,
+            metadata,
+        ))
+    }
+
+    pub fn decoder(&self) -> Result<SoundDecoder, AssetError> {
+        let mut file = open_sound_file(&self.root, &self.relative)?;
+        if crate::ResourcePin::sound_file(&mut file)?.source_sha256 != self.fingerprint {
+            return Err(error("Audio source no longer matches its accepted content"));
+        }
+        SoundDecoder::new(file, self.metadata)
+    }
+}
+
+fn open_sound_file(root: &Path, relative: &Path) -> Result<File, AssetError> {
+    // Cache paths may use reserved components, but reject symlinks here just as
+    // the catalog does. Resolve the packaged path before building its locator.
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(error("Invalid audio resource path"));
+    }
+    let mut path = root.to_path_buf();
+    for part in relative.components() {
+        path.push(part.as_os_str());
+        super::reject_symlink(&path)?;
+    }
+    let canonical = path.canonicalize()?;
+    if !canonical.starts_with(root) {
+        return Err(error("Audio resource escapes its root"));
+    }
+    super::open_regular_file(&canonical)
+}
+
+pub(crate) fn copy_sound_source(
+    source: &mut File,
+    mut destination: impl Write,
+) -> Result<[u8; 32], AssetError> {
+    use sha2::{Digest, Sha256};
+    if source.metadata()?.len() > MAX_SOUND_SOURCE_BYTES as u64 {
+        return Err(error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"));
+    }
+    let mut sha = Sha256::new();
+    let mut buffer = [0; 32 * 1024];
+    let mut remaining = MAX_SOUND_SOURCE_BYTES;
+    loop {
+        let count = source.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        remaining = remaining
+            .checked_sub(count)
+            .ok_or_else(|| error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"))?;
+        sha.update(&buffer[..count]);
+        destination.write_all(&buffer[..count])?;
+    }
+    source.rewind()?;
+    Ok(sha.finalize().into())
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioClip {
@@ -50,8 +201,13 @@ pub fn sound_extension(path: &str) -> Option<&str> {
 
 /// Decode an audio resource and validate its declared file type.
 pub fn decode_sound_source(path: &str, bytes: &[u8]) -> Result<AudioClip, AssetError> {
+    check_format(path, bytes)?;
+    decode_sound(bytes)
+}
+
+fn check_format(path: &str, bytes: &[u8]) -> Result<(), AssetError> {
     let matches_format = match sound_extension(path) {
-        Some("wav") => return decode_wav(bytes),
+        Some("wav") => bytes.starts_with(b"RIFF"),
         Some("ogg") => bytes.starts_with(b"OggS"),
         Some("flac") => bytes.starts_with(b"fLaC"),
         Some("mp3") => {
@@ -60,10 +216,20 @@ pub fn decode_sound_source(path: &str, bytes: &[u8]) -> Result<AudioClip, AssetE
         }
         _ => false,
     };
-    if !matches_format {
-        return Err(error("Audio file contents do not match the extension"));
-    }
-    decode_sound(bytes)
+    matches_format
+        .then_some(())
+        .ok_or_else(|| error("Audio file contents do not match the extension"))
+}
+
+pub fn inspect_sound_source(
+    path: &str,
+    mut source: impl symphonia::core::io::MediaSource,
+) -> Result<SoundMetadata, AssetError> {
+    let mut header = [0; 4];
+    source.read_exact(&mut header)?;
+    check_format(path, &header)?;
+    source.rewind()?;
+    inspect_sound(source)
 }
 
 /// Decode accepted encoded sound bytes from an import, cache or build.
@@ -101,56 +267,93 @@ pub fn inspect_sound(
     read_compressed(source, |_, _| {})
 }
 
-fn read_compressed(
-    source: impl symphonia::core::io::MediaSource,
-    mut accept: impl FnMut(&[f32], usize),
-) -> Result<SoundMetadata, AssetError> {
-    if source
-        .byte_len()
-        .is_some_and(|size| size > MAX_SOUND_SOURCE_BYTES as u64)
-    {
-        return Err(error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"));
-    }
-    use symphonia::core::{codecs::CodecParameters, formats::TrackType, io::MediaSourceStream};
-    let invalid =
-        |source: symphonia::core::errors::Error| error(format!("Invalid audio: {source}"));
-    let source = MediaSourceStream::new(Box::new(source), Default::default());
-    let mut reader = symphonia::default::get_probe()
-        .probe(
-            &Default::default(),
-            source,
-            Default::default(),
-            Default::default(),
-        )
-        .map_err(invalid)?;
-    let track = reader
-        .default_track(TrackType::Audio)
-        .ok_or_else(|| error("Missing audio track"))?;
-    let Some(CodecParameters::Audio(params)) = &track.codec_params else {
-        return Err(error("Missing audio codec parameters"));
-    };
-    let track_id = track.id;
-    let rate = params
-        .sample_rate
-        .filter(|rate| (8_000..=48_000).contains(rate))
-        .ok_or_else(|| error("Audio requires a sample rate of 8000–48000 Hz"))?;
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(params, &Default::default())
-        .map_err(invalid)?;
-    let mut source_channels = None;
-    let mut frame_count = 0;
-    let mut samples = Vec::<f32>::new();
-    while let Some(packet) = reader.next_packet().map_err(invalid)? {
-        if packet.track_id != track_id {
-            continue;
+use symphonia::core::{
+    audio::GenericAudioBufferRef,
+    codecs::{audio::AudioDecoder, CodecParameters},
+    errors::Error as SymphoniaError,
+    formats::{FormatReader, TrackType},
+    io::{MediaSource, MediaSourceStream},
+};
+
+struct CompressedAudio<'s> {
+    reader: Box<dyn FormatReader + 's>,
+    decoder: Box<dyn AudioDecoder>,
+    track_id: u32,
+    rate: u32,
+}
+
+fn invalid(source: SymphoniaError) -> AssetError {
+    error(format!("Invalid audio: {source}"))
+}
+
+impl<'s> CompressedAudio<'s> {
+    fn new(source: impl MediaSource + 's) -> Result<Self, AssetError> {
+        if source
+            .byte_len()
+            .is_some_and(|size| size > MAX_SOUND_SOURCE_BYTES as u64)
+        {
+            return Err(error("Sound source exceeds MAX_SOUND_SOURCE_BYTES"));
         }
-        let buffer = decoder.decode(&packet).map_err(invalid)?;
-        let channels = buffer.spec().channels().count();
-        if !matches!(channels, 1 | 2) || buffer.spec().rate() != rate {
+        let source = MediaSourceStream::new(Box::new(source), Default::default());
+        let reader = symphonia::default::get_probe()
+            .probe(
+                &Default::default(),
+                source,
+                Default::default(),
+                Default::default(),
+            )
+            .map_err(invalid)?;
+        let track = reader
+            .default_track(TrackType::Audio)
+            .ok_or_else(|| error("Missing audio track"))?;
+        let Some(CodecParameters::Audio(params)) = &track.codec_params else {
+            return Err(error("Missing audio codec parameters"));
+        };
+        let track_id = track.id;
+        let rate = params
+            .sample_rate
+            .filter(|rate| (8_000..=48_000).contains(rate))
+            .ok_or_else(|| error("Audio requires a sample rate of 8000–48000 Hz"))?;
+        let decoder = symphonia::default::get_codecs()
+            .make_audio_decoder(params, &Default::default())
+            .map_err(invalid)?;
+        Ok(Self {
+            reader,
+            decoder,
+            track_id,
+            rate,
+        })
+    }
+
+    fn next(&mut self) -> Result<Option<GenericAudioBufferRef<'_>>, AssetError> {
+        let packet = loop {
+            match self.reader.next_packet().map_err(invalid)? {
+                Some(packet) if packet.track_id == self.track_id => break packet,
+                Some(_) => {}
+                None => return Ok(None),
+            }
+        };
+        let buffer = self.decoder.decode(&packet).map_err(invalid)?;
+        if !matches!(buffer.spec().channels().count(), 1 | 2) || buffer.spec().rate() != self.rate {
             return Err(error(
                 "Audio requires a fixed sample rate and mono or stereo channels",
             ));
         }
+        Ok(Some(buffer))
+    }
+}
+
+fn read_compressed(
+    source: impl MediaSource,
+    mut accept: impl FnMut(&[f32], usize),
+) -> Result<SoundMetadata, AssetError> {
+    let mut audio = CompressedAudio::new(source)?;
+    let rate = audio.rate;
+    let mut source_channels = None;
+    let mut frame_count = 0;
+    let mut samples = Vec::<f32>::new();
+    while let Some(buffer) = audio.next()? {
+        let channels = buffer.spec().channels().count();
         if source_channels
             .replace(channels)
             .is_some_and(|previous| previous != channels)
@@ -173,6 +376,107 @@ fn read_compressed(
         channels: source_channels.unwrap_or(1) as u16,
         frame_count,
     })
+}
+
+/// One bounded decoder cursor per playing voice, including a separate cursor
+/// for its spatial route. Kira owns scheduling and the playback ring buffer.
+pub struct SoundDecoder {
+    reader: SoundReader,
+    metadata: SoundMetadata,
+    samples: Vec<f32>,
+    at_start: bool,
+}
+
+enum SoundReader {
+    Wav(hound::WavReader<BufReader<File>>),
+    Compressed {
+        decoder: CompressedAudio<'static>,
+        file: File,
+    },
+}
+
+impl SoundDecoder {
+    fn new(mut file: File, metadata: SoundMetadata) -> Result<Self, AssetError> {
+        let mut header = [0; 4];
+        file.read_exact(&mut header)?;
+        file.rewind()?;
+        let reader = if header == *b"RIFF" {
+            SoundReader::Wav(hound::WavReader::new(BufReader::new(file)).map_err(wav_error)?)
+        } else {
+            SoundReader::Compressed {
+                decoder: CompressedAudio::new(file.try_clone()?)?,
+                file,
+            }
+        };
+        Ok(Self {
+            reader,
+            metadata,
+            samples: Vec::new(),
+            at_start: true,
+        })
+    }
+
+    pub fn metadata(&self) -> SoundMetadata {
+        self.metadata
+    }
+
+    pub fn decode(&mut self) -> Result<impl Iterator<Item = [f32; 2]> + '_, AssetError> {
+        self.at_start = false;
+        self.samples.clear();
+        match &mut self.reader {
+            SoundReader::Wav(reader) => {
+                for sample in reader
+                    .samples::<i16>()
+                    .take(1024 * usize::from(self.metadata.channels))
+                {
+                    self.samples
+                        .push(f32::from(sample.map_err(wav_error)?) / 32768.);
+                }
+            }
+            SoundReader::Compressed { decoder, .. } => {
+                while let Some(buffer) = decoder.next()? {
+                    buffer.copy_to_vec_interleaved(&mut self.samples);
+                    if !self.samples.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+        // Kira requests indices below the validated frame count only. Report
+        // unexpected EOF to its scheduler so it cannot spin on empty packets.
+        if self.samples.is_empty() {
+            return Err(error("Unexpected end of audio stream"));
+        }
+        let channels = usize::from(self.metadata.channels);
+        Ok(self
+            .samples
+            .chunks_exact(channels)
+            .map(move |frame| [frame[0], frame[channels - 1]]))
+    }
+
+    pub fn seek(&mut self, frame: usize) -> Result<usize, AssetError> {
+        if self.at_start && (frame == 0 || matches!(self.reader, SoundReader::Compressed { .. })) {
+            return Ok(0);
+        }
+        self.at_start = false;
+        let frame = frame.min(self.metadata.frame_count - 1);
+        match &mut self.reader {
+            SoundReader::Wav(reader) => {
+                reader.seek(frame as u32)?;
+                Ok(frame)
+            }
+            SoundReader::Compressed { decoder, file } => {
+                // Codec overlap and bit reservoirs can make decoded PCM differ
+                // after a container seek. Replay from the original packet to
+                // keep loop boundaries sample-accurate. Kira skips to the index
+                // it wants on its decoding thread.
+                file.rewind()?;
+                *decoder = CompressedAudio::new(file.try_clone()?)?;
+                self.at_start = true;
+                Ok(0)
+            }
+        }
+    }
 }
 
 /// Decode a short uncompressed, signed 16-bit mono or stereo PCM WAV.
@@ -355,6 +659,84 @@ mod tests {
             assert_eq!(metadata.frame_count, clip.frames.len());
             assert_eq!(metadata.sample_rate, clip.sample_rate);
             assert_eq!(metadata.channels, clip.channels);
+        }
+    }
+
+    #[test]
+    fn independent_streams_decode_and_seek_like_static_clips() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let wave = wav(2, 8_000, (0..8000).map(|n| (n % 293) as i16 - 146));
+        for (name, bytes) in [
+            ("tone.wav", wave.as_slice()),
+            (
+                "tone.ogg",
+                include_bytes!("../tests/fixtures/audio/tone.ogg"),
+            ),
+            (
+                "tone.mp3",
+                include_bytes!("../tests/fixtures/audio/tone.mp3"),
+            ),
+            (
+                "tone.flac",
+                include_bytes!("../tests/fixtures/audio/tone.flac"),
+            ),
+        ] {
+            fs::write(root.join(name), bytes).unwrap();
+            let sound = SoundStream::packaged(&root, Path::new(name), name).unwrap();
+            let clip = decode_sound_source(name, bytes).unwrap();
+            let mut first = sound.decoder().unwrap();
+            let mut second = sound.decoder().unwrap();
+            let read_first = first.decode().unwrap().collect::<Vec<_>>();
+            assert_eq!(read_first, clip.frames[..read_first.len()], "{name}");
+            assert_eq!(
+                second.decode().unwrap().collect::<Vec<_>>(),
+                read_first,
+                "{name}"
+            );
+
+            let frame = clip.frames.len() / 2;
+            let mut actual = first.seek(frame).unwrap();
+            assert!(actual <= frame, "{name}: {actual} > {frame}");
+            loop {
+                let packet = first.decode().unwrap().collect::<Vec<_>>();
+                if frame < actual + packet.len() {
+                    assert!(
+                        (packet[frame - actual][0] - clip.frames[frame][0]).abs() < 0.01,
+                        "{name}: seek {frame} landed at {actual}"
+                    );
+                    break;
+                }
+                actual += packet.len();
+            }
+            assert_eq!(first.seek(0).unwrap(), 0, "{name}");
+            assert_eq!(
+                first.decode().unwrap().collect::<Vec<_>>(),
+                read_first,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn stream_rejects_replaced_missing_and_escaping_audio() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let relative = Path::new("tone.wav");
+        let name = root.join(relative);
+        fs::write(&name, wav(1, 8_000, [123])).unwrap();
+        let sound = SoundStream::packaged(&root, relative, "tone.wav").unwrap();
+        fs::write(&name, wav(1, 8_000, [321])).unwrap();
+        assert!(sound.decoder().is_err());
+        fs::remove_file(&name).unwrap();
+        assert!(sound.decoder().is_err());
+        assert!(SoundStream::packaged(&root, Path::new("../tone.wav"), "tone.wav").is_err());
+        #[cfg(unix)]
+        {
+            let outside = tempfile::NamedTempFile::new().unwrap();
+            fs::write(outside.path(), wav(1, 8_000, [123])).unwrap();
+            std::os::unix::fs::symlink(outside.path(), &name).unwrap();
+            assert!(sound.decoder().is_err());
         }
     }
 
