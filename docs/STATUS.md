@@ -79,14 +79,13 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published nine-page guide in a private Firefox profile.
-- The native audit covered 46 editor states at 1280×800, 1920×1080 and
-  960×1080. Integrated checks covered all eight declared property types and
-  all four reference pickers. Enter opened the focused prefab picker, and
-  Escape restored focus. AI Connection now keeps the Assets filter and Inspector
-  options reachable at 960 px. Geometry shows model and node names. Focused asset
-  tiles show the type and full filename. The editor gate passed 339 tests.
-  External Tools edits arguments individually and preserves spaces and placeholders.
-  Two walkthrough findings remain in the [Inbox](BACKLOG.md#inbox).
+- The native UI audit covered 46 states at three widths, including 960×1080.
+  All eight declared Script types and four reference pickers were exercised.
+  AI Connection keeps Inspector and Assets controls accessible at 960 px.
+  Geometry identifies imported models and nodes. Focusing an asset shows its
+  full filename and type. External Tools preserves literal arguments.
+  One Add Property menu handles manual Script fields and sound cues.
+  The remaining walkthrough finding concerns long lists. See the [Inbox](BACKLOG.md#inbox).
 
 ## Known problems
 
@@ -103,7 +102,7 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`aaf71dce` on 2026-11-29. The installed editor, player and MCP adapter match
+`85a7b25e` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
