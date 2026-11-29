@@ -1,0 +1,41 @@
+# Set the look
+
+Use the **Basic 3D** project so you have a cube, ground and a sun to light.
+
+## Adjust lights and shadows
+
+1. Select **Sun** in the **Hierarchy**. In its **Directional Light**
+   component, use **Color** and **Intensity** to set the light.
+2. Turn on **Shadows** and choose a **Quality**. Open **Advanced Shadows**
+   to adjust **Depth Bias** and **Normal Offset** if the shadow has
+   speckles or separates from its object.
+3. For a local light, use **Object → Light → Point Light** or **Spot
+   Light** and position the new object with **Move**.
+
+## Set the atmosphere and post-processing
+
+1. Choose **Edit → Scene Display**. Change **Profile** from **Legacy SDR**
+   to **Surface HDR**. Use **Exposure (EV)** to adjust overall brightness.
+2. Under **Sky & IBL**, choose **Procedural Sky** and try **Sunset**.
+   **Sky Intensity** changes the sky's lighting contribution. Turn on
+   **Show Sky Backdrop** to see the sky behind the scene.
+3. Under **Fog**, choose **Exponential**, then try the **Mist** preset.
+   Change **Density** or **Fog Color** to tune the haze.
+4. Under **Post-Processing**, choose **Custom** and try **Cinematic**.
+   You can tune **Anti-Aliasing**, **Tonemapper**, **SSAO**, **Bloom** and
+   color adjustments here.
+5. Click **Done**, then choose **File → Save** to keep the display settings.
+
+## Inspect the result
+
+1. In **Scene**, open the shading dropdown, which reads **Lit** by
+   default. Choose **Unlit** to inspect surfaces independent of the lights.
+2. Use **Clusters** to inspect where local lights overlap in Surface HDR.
+   Use **Cascades** to inspect the distance bands of directional shadows.
+3. Choose **Lit** when you are ready to return to the rendered view.
+
+A sky or light change is easier to judge when the scene contains both a
+raised object and ground beneath it, so you can see the highlight and
+shadow together.
+
+Next, [write a script](scripting.md).

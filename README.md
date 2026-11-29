@@ -62,7 +62,7 @@ To install the editor for your user, with a **Rot Engine** entry in the app
 launcher, run `python3 scripts/install_local.py`. It installs release builds
 of `rot-editor`, `rot-player`, and `rot-mcp` in `~/.local/bin`.
 Use `python3 scripts/install_local.py --rollback` to restore the previous
-version. The [creator workflow](docs/CREATOR-WORKFLOW.md) covers building a
+version. The [creator guide](docs/guide/README.md) covers building a
 standalone Linux game from the editor.
 
 Run `cargo run --locked -p rot-editor` for a blank creation workspace. Scene sources, workspace preferences and local recovery records have separate lifetimes; see the [editor guide](crates/rot-editor/README.md).

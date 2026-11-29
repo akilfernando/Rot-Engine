@@ -80,7 +80,7 @@ editor_text! {
     ComponentHelpMenu => "Help",
     LabelShading => "Shading",
     ObjectsStopPlay => "Stop Play before changing objects.",
-    DocumentationOpenFailed => "Couldn't open the documentation. Open the project's docs folder instead.",
+    DocumentationOpenFailed => "Couldn't open the creator guide. Open it in the Rot Engine repository.",
     AboutVersion => "Version {version}",
     AboutLicense => "Licensed under MIT or Apache-2.0",
     AboutNotices => "Third-party notices",

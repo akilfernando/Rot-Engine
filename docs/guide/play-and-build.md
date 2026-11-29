@@ -1,0 +1,41 @@
+# Play and build
+
+The **Basic 3D** project includes a **Gameplay Camera**. Open its scene
+to try these steps.
+
+## Check the Game view
+
+1. Click the **Game** tab to preview the scene from its active camera.
+   If the scene has none, click **Create Camera** in the Game view.
+2. Open the **Game Aspect Ratio** dropdown and try **16:9** for a
+   fixed frame. **Free** fits the view, while **Project Size** previews
+   the player window's proportions.
+3. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
+   to open the Game view when you start Play. In **Game**, turn on
+   **Maximize on Play** to give it the dock area during Play. Click
+   **Stop** to restore the previous editing view and layout.
+
+## Test the scene
+
+1. Click **Play** in the toolbar. Use **Pause** to halt the simulation
+   and **Step** to advance it one tick while paused.
+2. Select an object and switch the **Inspector** to **Play Values** to
+   inspect or try changes to its running state. Use **Apply to Scene**
+   to keep the available changes in the scene, or **Scene Values** to
+   edit the scene values directly.
+3. Click **Stop** to return to editing. Temporary Play Values are
+   discarded.
+
+## Package the game on Linux
+
+1. Choose **File → Save**, then **File → Build…**.
+2. In **Build Application**, choose **Folder** as the **Output Format**.
+   Check **Build Folder** and use a new path in a folder you can write to.
+3. Click **Build** to package the game. After **Build finished**, use
+   **Open Build Folder** to find the output. Keep the whole folder
+   together, and run its `application` file to start the game.
+4. To package and immediately launch it, use **Build and Run** and a new
+   output folder.
+
+The built game runs independently of the editor. Next, [connect an AI app](ai.md)
+if you want to edit the same project alongside it.
