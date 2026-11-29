@@ -2,6 +2,7 @@
 
 Follow the coins across the floating islands to the summit flag. If you
 miss a jump, you return to the meadow and keep the coins you collected.
+When you reach the flag, the view blends to an overlook of the summit.
 
 In the Rot Engine Project Hub, choose **Open Project** and select this
 folder. The project opens `level-1.scene.json` and imports its assets.
@@ -37,6 +38,8 @@ See the [getting started guide](../../docs/guide/getting-started.md).
   The rig's Animator selects Idle, Run or Jump from `speed` and `grounded`.
 - **Follow Camera** orbits the player using the mouse. Its sphere cast shortens
   the camera's distance when a blocker is behind the player.
+- **Goal Camera** overlooks the summit. The first finish event asks Lua to
+  blend to it over one second.
 - The islands use the imported geometry as Mesh Colliders. Windward Rock
   has zero friction and Side Meadow has 0.8 bounciness for rigid bodies.
 - Ten coin sensors disable their own objects on contact and play a chime.

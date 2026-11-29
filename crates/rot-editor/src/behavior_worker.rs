@@ -1631,8 +1631,8 @@ fn process(
                 let binding_command = runtime.take_binding_command();
                 if binding_command.is_some() {
                     commit_input_bindings(shared, key, input_epoch, None, binding_command);
-                    frame(shared, execution, repaint, false);
                 }
+                frame(shared, execution, repaint, false);
             }
             Some(Event::ScriptReload {
                 key,

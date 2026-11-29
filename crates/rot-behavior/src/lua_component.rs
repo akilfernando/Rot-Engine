@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DMat4, DQuat, EulerRot};
 use mlua::prelude::LuaThreadStatus as ThreadStatus;
 use mlua::{
-    AnyUserData, Function, Lua, LuaString, Table, Thread, UserData, UserDataFields,
+    AnyUserData, Function, Lua, LuaString, MetaMethod, Table, Thread, UserData, UserDataFields,
     UserDataMethods, Value,
 };
 use rot_scene::component_scene::{Component, ComponentScene, RigidBodyType, TransformLens};
@@ -28,6 +28,7 @@ use super::component_topology::{ObjectSession, TopologyEdits};
 use super::physics::{
     CastShapeSpec, CharacterMoveWrite, ContactEventKind, PhysicsHit, PhysicsState, RigidBodyWrite,
 };
+use super::runtime_camera::{CameraSwitch, CameraWrites};
 use super::spatial_host::QueryInvocation;
 use super::{
     action_axis, action_button, property_value, read_transform, same_transform, transform_table,
@@ -459,6 +460,55 @@ fn build_host_table(
     host.raw_set(
         "axis",
         lua.create_function(|lua, id: LuaString| action_axis(&current_callback(lua)?.input, &id))?,
+    )?;
+    host.raw_set(
+        "active_camera",
+        lua.create_function(|lua, ()| {
+            let snapshot = current_callback(lua)?;
+            snapshot
+                .lookup
+                .active_camera
+                .as_ref()
+                .map(|id| {
+                    lua.create_userdata(CameraHandle {
+                        session: Rc::downgrade(&snapshot.lookup.session),
+                        id: id.clone(),
+                    })
+                })
+                .transpose()
+        })?,
+    )?;
+    host.raw_set(
+        "set_active_camera",
+        lua.create_function(|lua, (camera, options): (AnyUserData, Option<Table>)| {
+            let snapshot = current_callback(lua)?;
+            let handle = camera.borrow::<CameraHandle>()?;
+            let index = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_active_camera requires a Camera from the current Play session",
+                )
+            })?;
+            let blend = match options
+                .map(|table| table.raw_get::<Value>("blend"))
+                .transpose()?
+                .unwrap_or(Value::Nil)
+            {
+                Value::Nil => 0.0,
+                Value::Integer(n) => n as f64,
+                Value::Number(n) => n,
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "camera blend must be a number of seconds",
+                    ))
+                }
+            };
+            if !blend.is_finite() || blend < 0.0 {
+                return Err(mlua::Error::runtime(
+                    "camera blend must be finite and non-negative",
+                ));
+            }
+            snapshot.set_active_camera(index, blend)
+        })?,
     )?;
     host.raw_set(
         "gamepad_connected",
@@ -1832,6 +1882,7 @@ pub(super) struct ObjectLookup {
     mesh_indices: HashMap<String, usize>,
     first_mesh_indices: HashMap<usize, usize>,
     cameras: Vec<CameraSlot>,
+    active_camera: Option<String>,
     camera_indices: HashMap<String, usize>,
     first_camera_indices: HashMap<usize, usize>,
     rigid_bodies: Vec<RigidBodySlot>,
@@ -1869,7 +1920,7 @@ struct CameraSlot {
     owner: usize,
     authored_enabled: bool,
     authored_fov: Option<f32>,
-    is_gameplay_camera: bool,
+    authored_priority: i32,
 }
 
 #[derive(Debug)]
@@ -1940,7 +1991,6 @@ impl ObjectLookup {
         let mut animators = Vec::new();
         let mut animator_indices = HashMap::new();
         let mut first_animator_indices = HashMap::new();
-        let gameplay_camera = scene.gameplay_camera.as_deref();
         for (index, object) in objects.iter().enumerate() {
             names.entry(object.name.clone()).or_insert(index);
             for tag in &object.tags {
@@ -1974,7 +2024,7 @@ impl ObjectLookup {
                             authored_tint: *tint,
                         });
                     }
-                    Component::Camera { view } => {
+                    Component::Camera { view, priority } => {
                         let fov = match view {
                             rot_scene::component_scene::CameraView::Transform(
                                 TransformLens::Perspective(lens),
@@ -1988,7 +2038,7 @@ impl ObjectLookup {
                             owner: index,
                             authored_enabled: component.enabled,
                             authored_fov: fov,
-                            is_gameplay_camera: gameplay_camera == Some(component.id.as_str()),
+                            authored_priority: *priority,
                         });
                     }
                     Component::RigidBody {
@@ -2057,6 +2107,10 @@ impl ObjectLookup {
                 (index, format!("cannot set Transform of {id:?}: {reason}"))
             })
             .collect();
+        let active_camera = (!cameras.is_empty())
+            .then(|| scene.camera_selection(hierarchy))
+            .flatten()
+            .map(|camera| camera.component.id.clone());
         Self {
             session,
             scene,
@@ -2074,6 +2128,7 @@ impl ObjectLookup {
             mesh_indices,
             first_mesh_indices,
             cameras,
+            active_camera,
             camera_indices,
             first_camera_indices,
             rigid_bodies,
@@ -2107,6 +2162,10 @@ impl ObjectLookup {
         )
     }
 
+    pub(super) fn contains_camera(&self, id: &str) -> bool {
+        self.camera_indices.contains_key(id)
+    }
+
     pub(super) fn contains_mesh(&self, id: &str) -> bool {
         self.mesh_indices.contains_key(id)
     }
@@ -2128,10 +2187,7 @@ pub(super) struct CallbackWrites {
     pub(super) object_enabled: BTreeMap<usize, bool>,
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
-    pub(super) camera_fov: Option<f32>,
-    pub(super) camera_enabled: Option<bool>,
-    pub(super) secondary_camera_fovs: BTreeMap<String, f32>,
-    pub(super) secondary_camera_enabled: BTreeMap<String, bool>,
+    pub(super) cameras: CameraWrites,
     pub(super) rigid_bodies: BTreeMap<String, RigidBodyWrite>,
     pub(super) character_moves: Vec<CharacterMoveWrite>,
     pub(super) cc_staged_transforms: HashMap<usize, Transform>,
@@ -2244,20 +2300,85 @@ impl CallbackSnapshot {
         (tint, enabled)
     }
 
-    fn camera_state(&self, cam: &CameraSlot) -> (Option<f32>, bool) {
-        let fov = if cam.is_gameplay_camera {
-            self.visual_overrides.camera_fov.or(cam.authored_fov)
-        } else {
-            cam.authored_fov
+    fn set_active_camera(&self, index: usize, seconds: f64) -> mlua::Result<()> {
+        let camera = &self.lookup.cameras[index];
+        let mut writes = self.writes.borrow_mut();
+        let enabled = writes
+            .cameras
+            .enabled
+            .get(&camera.id)
+            .copied()
+            .unwrap_or(camera.authored_enabled);
+        let mut owner = Some(camera.owner);
+        while let Some(index) = owner {
+            if !writes
+                .object_enabled
+                .get(&index)
+                .copied()
+                .unwrap_or_else(|| self.object_enabled(index))
+            {
+                return Err(mlua::Error::runtime(
+                    "set_active_camera requires an enabled Camera and object hierarchy",
+                ));
+            }
+            owner = self.lookup.parents[index];
+        }
+        if !enabled {
+            return Err(mlua::Error::runtime(
+                "set_active_camera requires an enabled Camera",
+            ));
+        }
+        let priorities = &mut writes.cameras.priorities;
+        let current = |camera: &CameraSlot| {
+            priorities
+                .get(&camera.id)
+                .copied()
+                .unwrap_or(camera.authored_priority)
         };
-        let enabled = if cam.is_gameplay_camera {
-            self.visual_overrides
-                .camera_enabled
-                .unwrap_or(cam.authored_enabled)
-        } else {
-            cam.authored_enabled
+        let target_priority = current(camera);
+        let other_max = self
+            .lookup
+            .cameras
+            .iter()
+            .filter(|other| other.id != camera.id)
+            .map(current)
+            .max();
+        let raised = match other_max {
+            Some(max) if target_priority > max => target_priority,
+            Some(i32::MAX) => {
+                // If the signed range is exhausted, preserve the order and ties
+                // among other cameras while making room at the top.
+                let mut ranks = self
+                    .lookup
+                    .cameras
+                    .iter()
+                    .filter(|other| other.id != camera.id)
+                    .map(|other| (current(other), &other.id))
+                    .collect::<Vec<_>>();
+                ranks.sort_unstable();
+                let mut rank = 0;
+                let mut previous = None;
+                for (priority, id) in ranks {
+                    if previous != Some(priority) {
+                        rank += 1;
+                        previous = Some(priority);
+                    }
+                    priorities.insert(id.clone(), rank);
+                }
+                rank + 1
+            }
+            Some(max) => max + 1,
+            None => target_priority,
         };
-        (fov, enabled)
+        if raised != target_priority {
+            priorities.insert(camera.id.clone(), raised);
+        }
+        writes.cameras.switch = Some(CameraSwitch {
+            target: camera.id.clone(),
+            seconds,
+        });
+        self.writes_dirty.set(true);
+        Ok(())
     }
 
     fn object_enabled(&self, index: usize) -> bool {
@@ -2430,10 +2551,7 @@ impl CurrentCallback {
         let has_other = !writes.object_enabled.is_empty()
             || !writes.lights.is_empty()
             || !writes.meshes.is_empty()
-            || writes.camera_fov.is_some()
-            || writes.camera_enabled.is_some()
-            || !writes.secondary_camera_fovs.is_empty()
-            || !writes.secondary_camera_enabled.is_empty()
+            || !writes.cameras.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
             || !writes.animator_writes.is_empty();
@@ -2974,19 +3092,36 @@ impl UserData for CameraHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_field_method_get("fov", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            Ok(handle
-                .index_in(&snapshot)
-                .and_then(|index| snapshot.camera_state(&snapshot.lookup.cameras[index]).0))
+            Ok(handle.index_in(&snapshot).and_then(|index| {
+                let camera = &snapshot.lookup.cameras[index];
+                snapshot
+                    .visual_overrides
+                    .camera_fovs
+                    .get(&camera.id)
+                    .copied()
+                    .or(camera.authored_fov)
+            }))
         });
         fields.add_field_method_get("enabled", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle
                 .index_in(&snapshot)
-                .map(|index| snapshot.camera_state(&snapshot.lookup.cameras[index]).1))
+                .map(|index| snapshot.lookup.cameras[index].authored_enabled))
+        });
+        fields.add_field_method_get("priority", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle
+                .index_in(&snapshot)
+                .map(|index| snapshot.lookup.cameras[index].authored_priority))
         });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Eq, |_, handle, other: AnyUserData| {
+            Ok(other.borrow::<CameraHandle>().is_ok_and(|other| {
+                handle.id == other.id && Weak::ptr_eq(&handle.session, &other.session)
+            }))
+        });
         methods.add_method("set_fov", |lua, handle, value: Value| {
             let snapshot = current_callback(lua)?;
             let index = handle.index_in(&snapshot).ok_or_else(|| {
@@ -3009,28 +3144,54 @@ impl UserData for CameraHandle {
                 ));
             }
             snapshot.writes_dirty.set(true);
-            let mut writes = snapshot.writes.borrow_mut();
-            if cam.is_gameplay_camera {
-                writes.camera_fov = Some(fov);
-            } else {
-                writes.secondary_camera_fovs.insert(handle.id.clone(), fov);
-            }
+            snapshot
+                .writes
+                .borrow_mut()
+                .cameras
+                .fovs
+                .insert(handle.id.clone(), fov);
             Ok(())
         });
         methods.add_method("set_enabled", |lua, handle, enabled: bool| {
             let snapshot = current_callback(lua)?;
-            let index = handle.index_in(&snapshot).ok_or_else(|| {
+            handle.index_in(&snapshot).ok_or_else(|| {
                 mlua::Error::runtime("set_enabled requires a Camera from the current Play session")
             })?;
-            let cam = &snapshot.lookup.cameras[index];
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .cameras
+                .enabled
+                .insert(handle.id.clone(), enabled);
+            Ok(())
+        });
+        methods.add_method("set_priority", |lua, handle, value: Value| {
+            let snapshot = current_callback(lua)?;
+            let index = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime("set_priority requires a Camera from the current Play session")
+            })?;
+            let invalid =
+                || mlua::Error::runtime("camera priority must be a signed 32-bit whole number");
+            let priority = match value {
+                Value::Integer(n) => i32::try_from(n).map_err(|_| invalid())?,
+                Value::Number(n)
+                    if n.fract() == 0.0
+                        && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) =>
+                {
+                    n as i32
+                }
+                _ => return Err(invalid()),
+            };
             snapshot.writes_dirty.set(true);
             let mut writes = snapshot.writes.borrow_mut();
-            if cam.is_gameplay_camera {
-                writes.camera_enabled = Some(enabled);
+            if priority == snapshot.lookup.cameras[index].authored_priority {
+                writes.cameras.priorities.remove(&handle.id);
             } else {
                 writes
-                    .secondary_camera_enabled
-                    .insert(handle.id.clone(), enabled);
+                    .cameras
+                    .priorities
+                    .insert(handle.id.clone(), priority);
             }
             Ok(())
         });

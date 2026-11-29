@@ -49,6 +49,7 @@ pub use spatial_host::{validate_kinematic_component_scene, QueryObservation, Que
 mod animator;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
+mod runtime_camera;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch};
 mod component_topology;
 mod lua_component;
@@ -414,7 +415,6 @@ impl Runtime {
         }
         let overrides = &world.visual_overrides;
         if !overrides.is_empty() {
-            let gameplay_camera = scene.gameplay_camera.as_deref().map(str::to_owned);
             for (index, object) in scene.objects.iter_mut().enumerate() {
                 if let Some(&enabled) = overrides.object_enabled.get(&index) {
                     object.enabled = enabled;
@@ -446,21 +446,17 @@ impl Runtime {
                                 }
                             }
                         }
-                        rot_scene::component_scene::Component::Camera { view }
-                            if gameplay_camera.as_deref() == Some(component.id.as_str()) =>
-                        {
-                            if let Some(fov) = overrides.camera_fov {
-                                if let rot_scene::component_scene::CameraView::Transform(
+                        rot_scene::component_scene::Component::Camera {
+                            view:
+                                rot_scene::component_scene::CameraView::Transform(
                                     rot_scene::component_scene::TransformLens::Perspective(
                                         perspective,
                                     ),
-                                ) = view
-                                {
-                                    perspective.vertical_fov_degrees = fov;
-                                }
-                            }
-                            if let Some(enabled) = overrides.camera_enabled {
-                                component.enabled = enabled;
+                                ),
+                            ..
+                        } => {
+                            if let Some(&fov) = overrides.camera_fovs.get(&component.id) {
+                                perspective.vertical_fov_degrees = fov;
                             }
                         }
                         _ => {}
@@ -2229,6 +2225,7 @@ mod input_tests {
             id: "lens".into(),
             enabled: true,
             kind: Component::Camera {
+                priority: 0,
                 view: CameraView::transform_perspective(45.),
             },
         });
@@ -2324,6 +2321,7 @@ mod input_tests {
         // A valid world pose can still invalidate an offset Follow anchor.
         let camera = authored.objects[1].components.last_mut().unwrap();
         camera.kind = Component::Camera {
+            priority: 0,
             view: CameraView::Orbit(rot_scene::PlayerView {
                 anchor: rot_scene::PlayerAnchor::Follow {
                     target_id: "b".into(),

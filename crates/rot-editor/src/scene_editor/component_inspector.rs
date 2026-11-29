@@ -96,6 +96,7 @@ impl AddComponent {
                     snap_to_ground: 0.2,
                 },
                 Self::Camera => Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(45.0),
                 },
                 Self::Script { source, owner } => Component::Script {
@@ -726,7 +727,8 @@ pub(super) fn components(
                     light_aim = Some(component.id.clone());
                 }
             }
-            Component::Camera { view } => {
+            Component::Camera { view, priority } => {
+                submit |= camera_priority_field(ui, priority);
                 if matches!(view, CameraView::Transform(_)) {
                     submit |= transform_camera_fields(ui, view);
                     return;
@@ -2289,6 +2291,15 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
         .body_returned
         .unwrap_or(false);
     toggle || advanced
+}
+
+pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bool {
+    ui_kit::property_row_with_label(ui, Text::CameraPriority.plain(), |ui, label| {
+        component_field::number(ui, priority, Text::CameraPriority, 1.0, i32::MIN..=i32::MAX)
+            .labelled_by(label)
+            .on_hover_text(Text::CameraPriorityHint.plain())
+            .changed()
+    })
 }
 
 pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) -> bool {

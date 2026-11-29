@@ -40,6 +40,7 @@ pub struct ComponentPreview {
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    active_camera: Option<rot_scene::ActiveCamera>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
 
@@ -54,6 +55,10 @@ impl ComponentPreview {
 
     pub fn transform_camera(&self) -> Option<rot_scene::component_scene::TransformCameraPose> {
         self.transform_camera
+    }
+
+    pub fn active_camera(&self) -> Option<&rot_scene::ActiveCamera> {
+        self.active_camera.as_ref()
     }
 
     pub fn static_hud(&self) -> Option<(&rot_scene::hud::Hud, &rot_scene::hud::ResolvedHud)> {
@@ -477,7 +482,8 @@ pub fn project_editor_with_world(
     scene.sky = component_scene.sky;
     scene.fog = component_scene.fog;
     scene.post_process = component_scene.post_process;
-    let transform_camera = match component_scene.effective_camera(&hierarchy) {
+    let selection = component_scene.camera_selection(&hierarchy);
+    let transform_camera = match selection.map(|camera| (camera.owner, camera.view)) {
         Some((index, CameraView::Transform(lens))) => {
             Some(component_scene.transform_camera_pose(index, &hierarchy, &world, lens)?)
         }
@@ -647,6 +653,8 @@ pub fn project_editor_with_world(
             unpickable,
             light_budget_exceeded,
             transform_camera,
+            active_camera: selection
+                .map(|camera| rot_scene::ActiveCamera::from_selection(component_scene, camera)),
         },
         world,
     ))
@@ -733,6 +741,7 @@ mod tests {
                 id: "lens".into(),
                 enabled: true,
                 kind: Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(45.),
                 },
             }],

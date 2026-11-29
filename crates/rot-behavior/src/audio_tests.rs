@@ -222,6 +222,7 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
         id: "camera".into(),
         enabled: true,
         kind: Component::Camera {
+            priority: 0,
             view: CameraView::transform_perspective(45.),
         },
     });

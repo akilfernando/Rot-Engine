@@ -22,6 +22,7 @@ return {
         hazard = assert(host.find_with_tag("hazard"))
         local total_coins = #host.find_all_with_tag("coin")
         bonus_anchor = assert(host.find_with_tag("bonus-coin-anchor"))
+        local goal_camera = assert(assert(host.find("goal-camera")):component("Camera"))
         local template = assert(properties.coin)
         host.on("coin", function(_, listener)
             replace_bonus(listener, template)
@@ -36,6 +37,7 @@ return {
         host.on("finish", function(_, listener)
             if not reached_goal then
                 reached_goal = true
+                listener.set_active_camera(goal_camera, { blend = 1 })
                 listener.log(string.format("Goal reached with %d / %d coins", coins, total_coins))
             end
         end)

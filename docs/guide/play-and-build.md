@@ -15,6 +15,17 @@ to try these steps.
    **Maximize on Play** to give it the dock area during Play. Click
    **Stop** to restore the previous editing view and layout.
 
+To choose between shots, select a Camera and edit **Priority** in the
+Inspector. Game uses the enabled camera with the highest priority. Choose
+**Prefer on Tie** to favor a camera when priorities match. Other ties follow
+Hierarchy order. **Active Camera** shows the selected shot and why it won.
+Priorities are saved with the scene and included in builds.
+
+To change shots during Play, get a Camera with `object:component("Camera")`
+and pass it to `host.set_active_camera(camera, { blend = 1 })` for a
+one-second blend. Pass `0` for an instant cut. Canopy Crossing uses this
+when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#camera).
+
 ## Test the scene
 
 1. Click **Play** in the toolbar. Use **Pause** to halt the simulation

@@ -277,7 +277,7 @@ impl ComponentWorkspace {
                 components.push(ComponentInstance {
                     id: format!("{id}-camera"),
                     enabled: true,
-                    kind: Component::Camera { view },
+                    kind: Component::Camera { view, priority: 0 },
                 });
             }
             objects.push(ObjectNode {
@@ -349,7 +349,7 @@ mod tests {
             .iter()
             .flat_map(|object| {
                 object.components.iter().filter_map(move |component| {
-                    let Component::Camera { view } = &component.kind else {
+                    let Component::Camera { view, .. } = &component.kind else {
                         return None;
                     };
                     Some((object, component, view))

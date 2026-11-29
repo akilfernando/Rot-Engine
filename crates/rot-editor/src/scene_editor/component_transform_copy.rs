@@ -311,7 +311,10 @@ impl ComponentWorkspace {
                     }
                     Component::Camera {
                         view: CameraView::Transform(_),
-                    } if scene.gameplay_camera.as_ref() == Some(&component.id)
+                        ..
+                    } if preview
+                        .active_camera()
+                        .is_some_and(|camera| camera.component_id == component.id)
                         && preview.transform_camera().is_some()
                         && !world.w_axis.truncate().as_vec3().is_finite() =>
                     {

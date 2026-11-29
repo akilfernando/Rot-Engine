@@ -1363,6 +1363,7 @@ mod tests {
                 id: "lens".into(),
                 enabled: true,
                 kind: Component::Camera {
+                    priority: 0,
                     view: CameraView::transform_perspective(45.),
                 },
             }],

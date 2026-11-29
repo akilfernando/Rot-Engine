@@ -1160,6 +1160,7 @@ impl ComponentSession {
                     match &mut component.kind {
                         Component::Camera {
                             view: CameraView::Orbit(view),
+                            ..
                         } => {
                             if let PlayerAnchor::Follow { target_id, .. } = &mut view.anchor {
                                 remap(target_id);
@@ -2395,6 +2396,7 @@ mod tests {
             component(
                 "rig-camera",
                 Component::Camera {
+                    priority: 0,
                     view: CameraView::Orbit(PlayerView {
                         anchor: PlayerAnchor::Follow {
                             target_id: "marker".into(),
@@ -2473,7 +2475,7 @@ mod tests {
             panic!("copied animator")
         };
         assert_eq!(binding.targets["Rig/Wheel"], ids["wheel"]);
-        assert!(matches!(&camera.kind, Component::Camera { view }
+        assert!(matches!(&camera.kind, Component::Camera { view, .. }
             if view.followed_target() == Some(ids["marker"].as_str())));
         assert_eq!(
             session.scene().gameplay_camera.as_deref(),
@@ -2541,6 +2543,7 @@ mod tests {
                 enabled: true,
                 kind: Component::Camera {
                     view: view.clone().into(),
+                    priority: 0,
                 },
             }],
         };

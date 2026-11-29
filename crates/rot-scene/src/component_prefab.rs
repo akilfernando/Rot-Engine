@@ -727,6 +727,7 @@ impl PrefabSource {
                     }
                     Component::Camera {
                         view: super::CameraView::Orbit(view),
+                        ..
                     } => {
                         if let PlayerAnchor::Follow { target_id, .. } = &mut view.anchor {
                             *target_id = scene_id(target_id)?;
@@ -968,7 +969,7 @@ impl PrefabSource {
             .collect();
         for component in scene.objects.iter().flat_map(|object| &object.components) {
             match &component.kind {
-                Component::Camera { view }
+                Component::Camera { view, .. }
                     if view
                         .followed_target()
                         .is_some_and(|target| !ids.contains(target)) =>
@@ -1128,6 +1129,7 @@ mod tests {
         let mut changed = source.scene().clone();
         changed.objects[0].components[0].kind = Component::Camera {
             view: super::super::CameraView::transform_perspective(45.),
+            priority: 0,
         };
         let changed = PrefabSource::from_document(changed).unwrap();
         assert!(session

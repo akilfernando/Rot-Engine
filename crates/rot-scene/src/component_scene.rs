@@ -419,6 +419,24 @@ impl CameraView {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraSelectionReason {
+    OnlyEnabled,
+    HighestPriority,
+    PreferredTie,
+    HierarchyTie,
+}
+
+#[derive(Clone, Copy)]
+pub struct CameraSelection<'a> {
+    pub owner: usize,
+    pub component: &'a ComponentInstance,
+    pub view: &'a CameraView,
+    pub priority: i32,
+    pub reason: CameraSelectionReason,
+}
+
 impl ComponentScene {
     /// Return the designated Camera's owner index, component and authored settings.
     pub fn designated_camera(&self) -> Option<(usize, &ComponentInstance, &CameraView)> {
@@ -428,7 +446,7 @@ impl ComponentScene {
                 .components
                 .iter()
                 .find_map(|component| match &component.kind {
-                    Component::Camera { view } if component.id == id => {
+                    Component::Camera { view, .. } if component.id == id => {
                         Some((index, component, view))
                     }
                     _ => None,
@@ -437,9 +455,65 @@ impl ComponentScene {
     }
 
     pub fn effective_camera(&self, hierarchy: &ObjectHierarchy) -> Option<(usize, &CameraView)> {
-        let (index, component, view) = self.designated_camera()?;
-        (component.enabled && hierarchy.effectively_enabled.get(index) == Some(&true))
-            .then_some((index, view))
+        self.camera_selection(hierarchy)
+            .map(|camera| (camera.owner, camera.view))
+    }
+
+    pub fn camera_selection(&self, hierarchy: &ObjectHierarchy) -> Option<CameraSelection<'_>> {
+        let mut selected: Option<CameraSelection<'_>> = None;
+        let mut enabled = 0;
+        let mut tied = false;
+        for (owner, object) in self.objects.iter().enumerate() {
+            if !hierarchy.effectively_enabled[owner] {
+                continue;
+            }
+            for component in &object.components {
+                let Component::Camera { view, priority } = &component.kind else {
+                    continue;
+                };
+                if !component.enabled {
+                    continue;
+                }
+                enabled += 1;
+                let preferred = self.gameplay_camera.as_deref() == Some(component.id.as_str());
+                if let Some(current) = selected {
+                    match priority.cmp(&current.priority) {
+                        std::cmp::Ordering::Less => continue,
+                        std::cmp::Ordering::Greater => tied = false,
+                        std::cmp::Ordering::Equal => {
+                            tied = true;
+                            let current_preferred = self.gameplay_camera.as_deref()
+                                == Some(current.component.id.as_str());
+                            if !preferred
+                                && (current_preferred || !hierarchy.precedes(owner, current.owner))
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
+                selected = Some(CameraSelection {
+                    owner,
+                    component,
+                    view,
+                    priority: *priority,
+                    reason: CameraSelectionReason::HighestPriority,
+                });
+            }
+        }
+        selected.map(|mut camera| {
+            camera.reason = if enabled == 1 {
+                CameraSelectionReason::OnlyEnabled
+            } else if tied && self.gameplay_camera.as_deref() == Some(camera.component.id.as_str())
+            {
+                CameraSelectionReason::PreferredTie
+            } else if tied {
+                CameraSelectionReason::HierarchyTie
+            } else {
+                CameraSelectionReason::HighestPriority
+            };
+            camera
+        })
     }
 
     pub fn validate(&self) -> Result<ObjectHierarchy, SceneError> {
@@ -613,7 +687,7 @@ impl ComponentScene {
                             )));
                         }
                     }
-                    Component::Camera { view } => {
+                    Component::Camera { view, .. } => {
                         view.validate_settings()?;
                         if view
                             .followed_target()
@@ -1019,6 +1093,7 @@ impl ComponentScene {
                     id: camera.clone(),
                     enabled: true,
                     kind: Component::Camera {
+                        priority: 0,
                         view: view.clone().into(),
                     },
                 }],
@@ -1846,6 +1921,8 @@ pub struct ComponentInstance {
 pub enum Component {
     Camera {
         view: CameraView,
+        #[serde(default, skip_serializing_if = "camera_priority_is_default")]
+        priority: i32,
     },
     Animator {
         binding: AnimationBinding,
@@ -2090,6 +2167,21 @@ pub struct ObjectHierarchy {
 }
 
 impl ObjectHierarchy {
+    // Parents precede their descendants. Siblings follow authored order.
+    fn precedes(&self, first: usize, second: usize) -> bool {
+        if first == second {
+            return false;
+        }
+        let path = |index| {
+            std::iter::successors(Some(index), |&index| self.parents[index]).collect::<Vec<_>>()
+        };
+        path(first)
+            .iter()
+            .rev()
+            .cmp(path(second).iter().rev())
+            .is_lt()
+    }
+
     pub fn build(objects: &[ObjectNode]) -> Result<Self, SceneError> {
         let mut indices = HashMap::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
@@ -2153,6 +2245,10 @@ impl ObjectHierarchy {
     }
 }
 
+fn camera_priority_is_default(priority: &i32) -> bool {
+    *priority == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2170,6 +2266,71 @@ mod tests {
             transform: Transform::default(),
             components: Vec::new(),
         }
+    }
+
+    #[test]
+    fn camera_priority_defaults_to_zero_and_uses_visible_hierarchy_order_for_ties() {
+        use serde_json::json;
+        let mut scene = ComponentScene::from_legacy(
+            &crate::Session::new(crate::Scene::empty("camera-order")).unwrap(),
+        )
+        .unwrap();
+        let camera = |id: &str, priority| {
+            let mut value = json!({
+                "id": id, "enabled": true, "type": "camera",
+                "view": {"type": "transform_perspective", "vertical_fov_degrees": 45.0}
+            });
+            if let Some(priority) = priority {
+                value["priority"] = json!(priority);
+            }
+            serde_json::from_value::<ComponentInstance>(value).unwrap()
+        };
+        let mut left = object("left".into(), None, true);
+        let mut right = object("right".into(), None, true);
+        let mut child = object("child".into(), Some("left".into()), true);
+        right.components.push(camera("right-lens", None::<i32>));
+        child.components = vec![camera("child-first", Some(0)), camera("child-second", None)];
+        scene.objects = vec![left.clone(), right, child];
+        let selection = |scene: &ComponentScene| {
+            scene
+                .camera_selection(&scene.validate().unwrap())
+                .map(|camera| (camera.component.id.clone(), camera.priority, camera.reason))
+        };
+        assert_eq!(
+            selection(&scene),
+            Some(("child-first".into(), 0, CameraSelectionReason::HierarchyTie))
+        );
+        scene.gameplay_camera = Some("right-lens".into());
+        assert_eq!(
+            selection(&scene),
+            Some(("right-lens".into(), 0, CameraSelectionReason::PreferredTie))
+        );
+        scene.objects[2].components[1] = camera("child-second", Some(12));
+        assert_eq!(
+            selection(&scene),
+            Some((
+                "child-second".into(),
+                12,
+                CameraSelectionReason::HighestPriority
+            ))
+        );
+        assert!(serde_json::to_value(&scene.objects[1].components[0])
+            .unwrap()
+            .get("priority")
+            .is_none());
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        let reopened = ComponentScene::read_json(bytes.as_slice()).unwrap();
+        assert_eq!(selection(&reopened), selection(&scene));
+
+        left.enabled = false;
+        scene.objects[0] = left;
+        assert_eq!(
+            selection(&scene),
+            Some(("right-lens".into(), 0, CameraSelectionReason::OnlyEnabled))
+        );
+        scene.objects[1].components[0].enabled = false;
+        assert!(selection(&scene).is_none());
     }
 
     #[test]
@@ -2441,7 +2602,13 @@ mod tests {
         );
         let camera = &migrated.objects.last().unwrap().components[0];
         assert_eq!(migrated.gameplay_camera.as_ref(), Some(&camera.id));
-        assert_eq!(camera.kind, Component::Camera { view: view.into() });
+        assert_eq!(
+            camera.kind,
+            Component::Camera {
+                view: view.into(),
+                priority: 0
+            }
+        );
         let mut json = Vec::new();
         migrated.write_json(&mut json).unwrap();
         assert_eq!(
