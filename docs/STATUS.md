@@ -18,7 +18,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-05](briefs/R-05.md), [U-05](briefs/U-05.md),
+package in each lane: [R-05](briefs/R-05.md), [U-06](briefs/U-06.md),
 [P4-12a](briefs/P4-12a.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -36,6 +36,9 @@ The Inspector edits collider friction and bounciness in Play, and Lua
 collision callbacks receive a world-space point, normal and impulse.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
+Game previews the player camera at the chosen aspect ratio. Play can maximize
+Game, and Stop restores the previous view. Switch to Scene during Play to
+inspect the running world with the editor camera.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts.
 Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
@@ -76,7 +79,6 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Known problems
 
-- The Game tab shows the same view as Scene ([U-05](briefs/U-05.md)).
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - The editor creator guide is out of date ([R-05](briefs/R-05.md)).
 - Sound works on Linux only.
