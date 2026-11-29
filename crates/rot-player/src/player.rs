@@ -1322,6 +1322,18 @@ mod tests {
     use rot_scene::input::ActionKind;
     use rot_scene::{Scene, Session};
 
+    fn canopy_physics(example: &std::path::Path) -> rot_scene::physics_settings::PhysicsSettings {
+        #[derive(serde::Deserialize)]
+        struct ProjectPhysics {
+            physics: rot_scene::physics_settings::PhysicsSettings,
+        }
+
+        let file = std::fs::File::open(example.join(".rot-project.json")).unwrap();
+        serde_json::from_reader::<_, ProjectPhysics>(file)
+            .unwrap()
+            .physics
+    }
+
     fn canopy_runtime() -> (rot_app::Runtime<PlayerApp>, usize, tempfile::TempDir) {
         canopy_runtime_with_footstep_markers(true)
     }
@@ -1458,6 +1470,7 @@ mod tests {
             dt,
         )
         .unwrap();
+        app.set_physics_settings(canopy_physics(&example));
         app.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
         app.set_sounds(assets.sound_snapshots());
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
@@ -1858,6 +1871,7 @@ mod tests {
         use std::{fs, path::Path};
 
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+        let physics = canopy_physics(&example);
         let mut title =
             ComponentScene::read_json(fs::File::open(example.join("title.scene.json")).unwrap())
                 .unwrap();
@@ -1913,7 +1927,7 @@ mod tests {
             serde_json::to_vec(&json!({
                 "format": "rot-application", "version": 5, "title": "Amber Summit",
                 "scene": "scene.json", "meshes": {}, "texture_roles": {},
-                "tick_nanos": dt.as_nanos() as u64
+                "tick_nanos": dt.as_nanos() as u64, "physics": &physics
             }))
             .unwrap(),
         )
@@ -1939,6 +1953,7 @@ mod tests {
             dt,
         )
         .unwrap();
+        app.set_physics_settings(physics.clone());
         app.set_catalog(ResourceRoot::new(&root).unwrap(), catalog);
         app.set_save_store(store);
         let mut run = rot_app::Runtime::new(app, dt).unwrap();
@@ -1962,6 +1977,7 @@ mod tests {
             .unwrap();
         run.step().unwrap();
         assert_eq!(run.app().scene_id(), "amber-summit");
+        assert_eq!(run.app().physics_settings, physics);
         assert_eq!(jump(run.app()), "key:j");
     }
 

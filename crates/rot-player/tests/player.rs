@@ -764,10 +764,8 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
     use rot_scene::input::InputKey;
     let root =
         ResourceRoot::new(std::env::var_os("ROT_CANOPY_BUILD").expect("ROT_CANOPY_BUILD")).unwrap();
-    let startup = CreationManifest::load(&root)
-        .unwrap()
-        .load_runtime_scene(&root)
-        .unwrap();
+    let startup_manifest = CreationManifest::load(&root).unwrap();
+    let startup = startup_manifest.load_runtime_scene(&root).unwrap();
     let catalog = SceneCatalog::load(&root, &startup.scene().id)
         .unwrap()
         .unwrap();
@@ -777,6 +775,18 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         .find(|s| s.file == "level-1.scene.json")
         .unwrap();
     let (resources, manifest, scene) = level.load_destination(&root).unwrap();
+    assert!(
+        !manifest.physics.is_default(),
+        "Canopy must export its collision settings"
+    );
+    assert_eq!(manifest.physics, startup_manifest.physics);
+    let next_level = catalog
+        .scenes
+        .iter()
+        .find(|s| s.file == "level-2.scene.json")
+        .unwrap();
+    let (_, next_manifest, _) = next_level.load_destination(&root).unwrap();
+    assert_eq!(manifest.physics, next_manifest.physics);
     let dt = manifest.tick_duration();
     let mut app = PlayerApp::from_component_scene(
         manifest.title.clone(),
@@ -791,6 +801,7 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         rot_behavior::decode_clips(&manifest.load_animations(&resources).unwrap()).unwrap(),
     );
     app.set_input_settings(manifest.input);
+    app.set_physics_settings(manifest.physics);
     app.set_catalog(root, catalog);
     let mut game = Runtime::new(app, dt).unwrap();
     game.reset().unwrap();
