@@ -175,7 +175,7 @@ impl NativeActionInput {
                 )
             } else {
                 self.events(
-                    merged.into_iter(),
+                    merged,
                     &modifiers,
                     input.pointer.hover_pos(),
                     content,

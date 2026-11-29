@@ -1984,7 +1984,7 @@ mod tests {
         fn frame(
             ctx: &egui::Context,
             editor: &mut InputUi,
-            session: &Session,
+            session: &impl ActionDocument,
             events: Vec<egui::Event>,
             discard: bool,
         ) -> (Vec<egui::epaint::ClippedShape>, usize, usize, egui::Id) {
@@ -2125,6 +2125,43 @@ mod tests {
         assert_eq!(editor.drafts(), retained);
         assert_eq!(editor.generation(), before);
         assert_eq!(session.snapshot_bytes().unwrap(), original);
+
+        // A component-scene Button can capture a mouse source through the
+        // same focused editor. A secondary click replaces the selected key.
+        let scene = rot_scene::component_scene::ComponentScene::from_legacy(&session).unwrap();
+        let component = ComponentSession::new(scene).unwrap();
+        let mut editor = InputUi::default();
+        editor.begin(
+            &component,
+            None,
+            ActionKind::Button {
+                keys: vec![InputKey::Space],
+                mouse_buttons: vec![],
+            },
+            Intent::Set,
+            false,
+        );
+        let (shapes, _, _, _) = frame(&ctx, &mut editor, &component, vec![], false);
+        let capture = point(&shapes, "Capture");
+        frame(&ctx, &mut editor, &component, pointer(capture, true), false);
+        frame(&ctx, &mut editor, &component, pointer(capture, false), true);
+        let (shapes, _, _, _) = frame(&ctx, &mut editor, &component, vec![], false);
+        assert!(editor.capturing());
+        let prompt = point(&shapes, Text::InputCaptureKeyOrMouse.plain());
+        let mut click = pointer(prompt, true);
+        if let egui::Event::PointerButton { button, .. } = &mut click[1] {
+            *button = egui::PointerButton::Secondary;
+        }
+        let (_, edits, _, _) = frame(&ctx, &mut editor, &component, click, true);
+        assert_eq!(edits, 0);
+        assert!(!editor.capturing());
+        assert_eq!(
+            editor.draft.as_ref().unwrap().kind,
+            ActionKind::Button {
+                keys: vec![],
+                mouse_buttons: vec![MouseButton::Right]
+            }
+        );
     }
 
     #[test]
