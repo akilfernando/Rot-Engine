@@ -908,6 +908,30 @@ mod tests {
                 (id.to_owned(), file)
             })
             .collect();
+        scene.script_modules = assets
+            .infos()
+            .filter(|info| {
+                info.kind == rot_assets::AssetKind::Script
+                    && info.source.starts_with("Assets/")
+                    && info.source.ends_with(".lua")
+            })
+            .map(|info| {
+                let (_, text) = assets.verify_script(&info.id).unwrap();
+                (
+                    info.source.clone(),
+                    ScriptFile {
+                        asset_id: info.id.clone(),
+                        path: info.source.clone(),
+                        text: text.to_string(),
+                    },
+                )
+            })
+            .collect();
+        let route_coins = scene
+            .objects
+            .iter()
+            .filter(|object| object.id.starts_with("coin-"))
+            .count();
         scene.bake_script_assets(sources).unwrap();
 
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
@@ -989,10 +1013,20 @@ mod tests {
             .skin_matrices()
             .is_empty());
         let scene = game.updated_component_scene().unwrap();
-        assert!(scene
+        let remaining_coins = scene
             .objects
             .iter()
-            .any(|object| object.id.starts_with("coin-") && !object.enabled));
+            .filter(|object| object.id.starts_with("coin-"));
+        assert_eq!(route_coins - remaining_coins.clone().count(), 4);
+        assert!(remaining_coins.clone().all(|object| object.enabled));
+        assert_eq!(
+            scene
+                .objects
+                .iter()
+                .filter(|object| object.name == "Bonus Coin" && object.enabled)
+                .count(),
+            1
+        );
         assert!(sounded);
     }
 
