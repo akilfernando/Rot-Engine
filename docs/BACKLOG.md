@@ -86,7 +86,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-13](briefs/P4-13.md) | Locomotion blend tree and animation events | M | open |
+| [P4-13](briefs/P4-13.md) | Locomotion blend tree and animation events | M | in progress — Codex, 2026-11-30 |
 | [P4-14](briefs/P4-14.md) | Collision layers and matrix | M | open |
 | [P4-EXIT](briefs/P4-EXIT.md) | Sample game complete, reviewed, played by the user | M | open |
 
