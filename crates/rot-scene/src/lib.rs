@@ -85,19 +85,17 @@ impl Default for Transform {
 }
 
 impl Transform {
+    /// Check the translation bounds independently when the other channels are already validated.
+    #[inline]
+    pub fn has_valid_translation(&self) -> bool {
+        self.translation.iter().all(|x| x.abs() <= 10_000.0)
+    }
+
+    #[inline]
     pub fn validate(&self) -> Result<(), SceneError> {
-        if !self
-            .translation
-            .iter()
-            .all(|x| x.is_finite() && x.abs() <= 10_000.0)
-            || !self
-                .rotation
-                .iter()
-                .all(|x| x.is_finite() && x.abs() <= 10_000.0)
-            || !self
-                .scale
-                .iter()
-                .all(|x| x.is_finite() && *x >= 0.001 && *x <= 1_000.0)
+        if !self.has_valid_translation()
+            || !self.rotation.iter().all(|x| x.abs() <= 10_000.0)
+            || !self.scale.iter().all(|x| (0.001..=1_000.0).contains(x))
         {
             return Err(SceneError::Invalid("transform requires finite translation ±10000, rotation ±10000 radians and scale 0.001..1000".into()));
         }

@@ -317,7 +317,15 @@ impl ComponentEngineCache {
         let batch_runner: Function = lua
             .load(
                 r#"
-                return function(state, count, cbs, props, hosts, trs, dt)
+                return function(state, count, cbs, props, hosts, trs, dt, shared_props_without_host)
+                    if shared_props_without_host then
+                        local p = props[1]
+                        for k = 1, count do
+                            state[1] = k
+                            cbs[k](trs[k], p, dt)
+                        end
+                        return
+                    end
                     for k = 1, count do
                         state[1] = k
                         cbs[k](trs[k], props[k], dt, hosts[k])
@@ -719,6 +727,7 @@ pub(super) struct BatchState {
     pub(super) slot_index_vec: Arc<Vec<usize>>,
     pub(super) owner_index_vec: Vec<usize>,
     pub(super) resync_poses: Cell<bool>,
+    shared_props_without_host: Cell<bool>,
 }
 
 impl BatchState {
@@ -772,7 +781,19 @@ impl BatchState {
             slot_index_vec.push(slot_idx);
             owner_index_vec.push(owner_idx);
         }
+        let first = instances[active_indices[0]]
+            .as_ref()
+            .expect("active module");
+        let shared_props_without_host = active_indices.iter().all(|&slot| {
+            let module = instances[slot].as_ref().expect("active module");
+            let callback = module.update.as_ref().expect("active callback").info();
+            module.props == first.props
+                && callback.what == "Lua"
+                && !callback.is_vararg
+                && callback.num_params <= 3
+        });
         Ok(Some(Self {
+            shared_props_without_host: Cell::new(shared_props_without_host),
             state,
             count,
             cbs,
@@ -822,6 +843,7 @@ impl BatchState {
             &self.hosts,
             &self.trs,
             dt,
+            self.shared_props_without_host.get(),
         ))
     }
 
@@ -832,6 +854,7 @@ impl BatchState {
             .position(|&idx| idx == slot_index)
         {
             self.props.raw_set((pos + 1) as i64, props.clone())?;
+            self.shared_props_without_host.set(false);
         }
         Ok(())
     }
@@ -892,13 +915,21 @@ impl BatchState {
                 Some(s) => &s[owner_idx],
                 None => &committed[owner_idx],
             };
-            if !same_transform(current, &pose) {
-                if let Err(err) = pose.validate() {
-                    return Some(Diagnostic::plain(
-                        DiagnosticCode::InvalidOutput,
-                        Phase::Output,
-                        &err.to_string(),
-                    ));
+            // Most movers only translate. The other six channels already passed
+            // validation in the committed or staged pose.
+            let same_basis = current.rotation.map(f32::to_bits) == pose.rotation.map(f32::to_bits)
+                && current.scale.map(f32::to_bits) == pose.scale.map(f32::to_bits);
+            if !same_basis
+                || current.translation.map(f32::to_bits) != pose.translation.map(f32::to_bits)
+            {
+                if !same_basis || !pose.has_valid_translation() {
+                    if let Err(err) = pose.validate() {
+                        return Some(Diagnostic::plain(
+                            DiagnosticCode::InvalidOutput,
+                            Phase::Output,
+                            &err.to_string(),
+                        ));
+                    }
                 }
                 match staged.as_mut() {
                     Some(s) => s[owner_idx] = pose,

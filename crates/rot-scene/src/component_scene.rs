@@ -1160,14 +1160,21 @@ impl ComponentScene {
         out_rotations.resize(local.len(), DQuat::IDENTITY);
         for &index in &hierarchy.order {
             let pose = &local[index];
-            let local_rot = if pose.rotation == [0.0; 3] {
+            let translation = glam::DVec3::from(pose.translation.map(f64::from));
+            let unrotated = pose.rotation == [0.0; 3];
+            let translation_only = unrotated && pose.scale == [1.0; 3];
+            if translation_only && hierarchy.parents[index].is_none() && translation.is_finite() {
+                out_world[index] = DMat4::from_translation(translation);
+                out_rotations[index] = DQuat::IDENTITY;
+                continue;
+            }
+            let local_rot = if unrotated {
                 DQuat::IDENTITY
             } else {
                 let [x, y, z] = pose.rotation.map(f64::from);
                 DQuat::from_euler(EulerRot::ZYX, z, y, x)
             };
-            let translation = glam::DVec3::from(pose.translation.map(f64::from));
-            let affine = if pose.rotation == [0.0; 3] && pose.scale == [1.0; 3] {
+            let affine = if translation_only {
                 DMat4::from_translation(translation)
             } else {
                 DMat4::from_scale_rotation_translation(

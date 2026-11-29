@@ -292,8 +292,8 @@ engines.
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
 | Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
-| 10,000 script updates per frame | 2 ms | Logic 1.62 ms p50. Transform writing 1.90 ms p50 and 2.01 ms p95 on a quiet machine: thin headroom, and the benchmark still sets its own VM limits (2026-11-29; `R-04`) |
-| 1,000 active rigid bodies | 4 ms per step | 0.77 ms p50, 1.84 ms p95 for the full step (2026-11-29) |
+| 10,000 script updates per frame | 2 ms | Shipping limits, five release runs on one performance core. Median p50/p95: logic 1.532/1.603 ms, transform writes 1.738/1.850 ms. Transform p50 range 1.722–1.798 ms (2026-11-29, `R-04`) |
+| 1,000 active rigid bodies | 4 ms per step | Full step 0.705 ms p50, 1.689 ms p95 in the same five runs (2026-11-29) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Not built (`P4-10b`) |
 | 500 game UI elements | 0.5 ms CPU | Not built (`P4-09a`) |
 

@@ -18,7 +18,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-04](briefs/R-04.md), [U-04](briefs/U-04.md),
+package in each lane: [R-05](briefs/R-05.md), [U-04](briefs/U-04.md),
 [P4-11](briefs/P4-11.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -42,7 +42,7 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- `python3 scripts/check.py --full`: passed. 731 tests, 22 ignored.
+- `python3 scripts/check.py --full`: passed. 732 tests, 22 ignored.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - `python3 scripts/mcp_smoke.py`: the AI route works end to end, with the
   viewport in its dock tab.
@@ -53,9 +53,10 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
   with all ten coins. The moved Linux player also rendered 181 frames.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
-- Release benchmarks on a quiet machine: 1,000 rigid bodies 0.77 ms a step;
-  10,000 scripts 1.62 ms for logic and 1.90 ms when writing transforms
-  (budget 2 ms); editor panels 0.49 to 1.35 ms at 5,000 objects.
+- Release benchmarks, five runs on the same performance core with shipping
+  limits: 10,000 logic scripts 1.53 ms p50, transform writes 1.74 ms p50
+  and 1.85 ms p95, and 1,000 rigid bodies 0.71 ms p50 for the full step.
+  The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
 - The editor shell in both themes at 1280×800, 1920×1080 and 960×1080.
   App-scoped Tab input reached the menus, toolbar, panels and status bar.
 
@@ -65,7 +66,6 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
   The Inspector still has an Apply button ([U-04](briefs/U-04.md)).
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - The editor creator guide is out of date ([R-05](briefs/R-05.md)).
-- The 10,000-script budget has thin headroom ([R-04](briefs/R-04.md)).
 - Sound works on Linux only.
 - An editor serves one AI adapter at a time.
 

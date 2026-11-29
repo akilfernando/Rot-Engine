@@ -650,12 +650,7 @@ fn build_10k_script_scene(mutate_transforms: bool) -> ComponentScene {
 
 fn measure_10k_workload(mutate_transforms: bool) -> (f64, f64) {
     let scene = build_10k_script_scene(mutate_transforms);
-    let mut engine = Engine::new(Limits {
-        tick_instructions: 100_000_000,
-        memory_bytes: 128 * 1024 * 1024,
-        ..Limits::default()
-    })
-    .unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
     for _ in 0..10 {
         engine.step(&mut runtime).unwrap();
@@ -665,6 +660,16 @@ fn measure_10k_workload(mutate_transforms: bool) -> (f64, f64) {
         let start = Instant::now();
         engine.step(&mut runtime).unwrap();
         samples_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    assert_eq!(runtime.tick(), 70);
+    let expected_x = if mutate_transforms {
+        (runtime.tick() as f64 * Limits::default().fixed_dt) as f32
+    } else {
+        0.0
+    };
+    for id in ["o00000", "o09999"] {
+        let [x, y, z] = runtime.object_translation(id).unwrap();
+        assert!((x - expected_x).abs() < 1e-5 && y == 0.0 && z == 0.0);
     }
     samples_ms.sort_by(f64::total_cmp);
     let p50 = samples_ms[samples_ms.len() / 2];
@@ -705,6 +710,10 @@ fn batch_transform_validation_rejects_bad_vectors_and_allows_valid_replacement()
         "transform.translation = { [3]=3, [1]=1, [2]=2, x=1 }",
         "transform.translation[1] = 'oops'",
         "transform.translation[1] = 1/0",
+        "transform.translation[1] = 0/0",
+        "transform.translation[1] = 10001",
+        "transform.rotation[2] = 1/0",
+        "transform.scale[3] = 0",
         "transform.translation = { 1, 2 }",
     ] {
         let mut s = empty_component_scene("batch-xform-bad");
@@ -740,6 +749,48 @@ fn bench_10k_script_updates_per_frame() {
         xform_p50 <= 2.0,
         "10k transform scripts exceeded 2.0 ms p50 budget: {xform_p50:.3} ms"
     );
+}
+
+#[test]
+fn live_patch_breaks_shared_batch_arguments_for_only_the_edited_slot() {
+    use rot_scene::PropertyValue;
+
+    let mut scene = empty_component_scene("shared-batch-args");
+    for owner in ["a", "b"] {
+        scene.objects.push(simple_object(owner, None));
+        attach_file_script(
+            &mut scene,
+            owner,
+            &format!("script-{owner}"),
+            "move",
+            "Scripts/move.lua",
+            "return { on_update = function(t, p) t.translation[1] = p.x or 1 end }",
+            BTreeMap::new(),
+        );
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let mut edited = scene.clone();
+    let Component::Script { binding, .. } = &mut edited.objects[1].components[0].kind else {
+        panic!("expected script");
+    };
+    binding
+        .properties
+        .insert("x".into(), PropertyValue::Number(3.0));
+    let patch = LiveComponentPatch::from_scene_diff(&scene, &edited).unwrap();
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("a"), Some([1.0, 0.0, 0.0]));
+    assert_eq!(runtime.object_translation("b"), Some([3.0, 0.0, 0.0]));
+
+    // A variadic script can read the host even with only three named parameters.
+    scene.script_files.get_mut("move").unwrap().text =
+        "return { on_update = function(t, p, dt, ...) local host = ...; host.log('updated') end }"
+            .into();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.script_logs().len(), 2);
 }
 
 #[test]
