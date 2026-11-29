@@ -1,5 +1,5 @@
 //! Bounded owned inspection of an executing Lua call. No interpreter values leave the owner.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Condvar, Mutex, MutexGuard,
@@ -234,6 +234,8 @@ pub struct DebugSession {
     run: DebugRunId,
     shared: Arc<Shared>,
     context: Option<Context>,
+    /// Project module chunk name to the stable asset ID and verified source hash.
+    modules: HashMap<String, (String, String)>,
     suppressed: bool,
     tick: u64,
     attempted_tick: u64,
@@ -280,6 +282,7 @@ impl DebugSession {
                 run,
                 shared: shared.clone(),
                 context: None,
+                modules: HashMap::new(),
                 suppressed: true,
                 tick: 0,
                 attempted_tick: 0,
@@ -292,6 +295,23 @@ impl DebugSession {
             DebugHandle { shared },
         ))
     }
+    pub(crate) fn load_modules(
+        &mut self,
+        files: &std::collections::BTreeMap<String, rot_scene::component_scene::ScriptFile>,
+    ) {
+        self.modules.clear();
+        for file in files.values() {
+            self.reload_module(file);
+        }
+    }
+
+    pub(crate) fn reload_module(&mut self, file: &rot_scene::component_scene::ScriptFile) {
+        self.modules.insert(
+            file.path.clone(),
+            (file.asset_id.clone(), super::source_hash(&file.text)),
+        );
+    }
+
     pub(crate) fn uses_cancellation(&self, cancel: &Arc<AtomicBool>) -> bool {
         Arc::ptr_eq(&self.shared.cancel, cancel)
     }
@@ -365,31 +385,41 @@ impl DebugSession {
             DebugEvent::Line => {
                 let context = self.context.as_ref().expect("active evaluation context");
                 let line = debug.current_line().and_then(|n| u32::try_from(n).ok());
-                let own_source = debug
-                    .source()
-                    .source
-                    .as_deref()
-                    .and_then(|s| s.strip_prefix("@rot/"))
-                    == Some(context.source_id.as_str());
-                let breakpoint = own_source
-                    && self.shared.lock().breakpoints.iter().any(|p| {
-                        p.source_id == context.source_id
-                            && p.source_hash == context.source_hash
-                            && Some(p.line) == line
-                            && p.binding_id
-                                .as_ref()
-                                .is_none_or(|id| id == &context.binding_id)
-                    });
+                let frame = debug.source();
+                let Some(chunk) = frame.source.as_deref() else {
+                    return Ok(());
+                };
+                let (source_id, source_hash, frame_source) =
+                    if chunk.strip_prefix("@rot/") == Some(context.source_id.as_str()) {
+                        (&context.source_id, &context.source_hash, &context.source_id)
+                    } else if let Some((path, (asset_id, hash))) = chunk
+                        .strip_prefix('@')
+                        .and_then(|path| self.modules.get_key_value(path))
+                    {
+                        (asset_id, hash, path)
+                    } else {
+                        return Ok(());
+                    };
+                let breakpoint = self.shared.lock().breakpoints.iter().any(|p| {
+                    &p.source_id == source_id
+                        && &p.source_hash == source_hash
+                        && Some(p.line) == line
+                        && p.binding_id
+                            .as_ref()
+                            .is_none_or(|id| id == &context.binding_id)
+                });
                 let next = self.next.as_ref().is_some_and(|target| {
                     self.depth < target.depth || (self.depth == target.depth && !target.replaced)
                 });
-                if own_source && (breakpoint || next) {
+                if breakpoint || next {
                     let reason = if breakpoint {
                         StopReason::Breakpoint
                     } else {
                         StopReason::Next
                     };
-                    let context = context.clone();
+                    let mut context = context.clone();
+                    context.source_id.clone_from(frame_source);
+                    context.source_hash.clone_from(source_hash);
                     self.pause(lua, &context, line, reason)?;
                 }
             }

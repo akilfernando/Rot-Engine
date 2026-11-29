@@ -6038,6 +6038,17 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn script_debugger_steps_a_live_project_and_console_opens_error_source() {
+        exercise_debugger_source(false);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn script_debugger_steps_a_required_module_and_console_opens_its_source() {
+        exercise_debugger_source(true);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn exercise_debugger_source(required_module: bool) {
         use serde_json::json;
         use std::{
             fs,
@@ -6065,7 +6076,15 @@ mod tests {
         )
         .unwrap();
         let mut assets = rot_assets::AssetStore::open(root).unwrap();
-        assets.import("turn", script).unwrap();
+        let attached = if required_module {
+            let wrapper = "Assets/Caller.lua";
+            fs::write(root.join(wrapper), "return require('Turn & Test')").unwrap();
+            assets.import("library", script).unwrap();
+            wrapper
+        } else {
+            script
+        };
+        assets.import("turn", attached).unwrap();
         let hash = assets.asset_info("turn").unwrap().hash.clone().unwrap();
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let owner_id = scene.objects[0].id.clone();
@@ -6085,10 +6104,27 @@ mod tests {
                 movement: Default::default(),
             },
         });
+        if required_module {
+            // A file can be both an attachment and a shared module in the same scene.
+            let mut other = scene.objects[0].components.last().unwrap().clone();
+            other.id = "disabled-library".into();
+            other.enabled = false;
+            let Component::Script { binding, .. } = &mut other.kind else {
+                unreachable!()
+            };
+            binding.enabled = false;
+            binding.source_id = "library".into();
+            scene.objects[0].components.push(other);
+        }
         let scene_path = root.join("test.scene.json");
         fs::write(
             root.join(".rot-editor-debugger.json"),
-            br#"[{"source":"turn","line":5,"enabled":true}]"#,
+            serde_json::to_vec(&json!([{
+                "source": if required_module { "library" } else { "turn" },
+                "line": 5,
+                "enabled": true
+            }]))
+            .unwrap(),
         )
         .unwrap();
         let mut editor = ComponentWorkspace::new(scene_path, ComponentSession::new(scene).unwrap());

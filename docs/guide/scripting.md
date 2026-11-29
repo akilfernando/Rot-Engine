@@ -55,7 +55,8 @@ with an empty Console. Uncheck it to compare messages across runs.
    **Shift+F5** to stop Play. Change these keys under **Keyboard Shortcuts**.
 
 Use the check box to temporarily disable a breakpoint and **Remove** to
-delete it. Rot saves breakpoints with the project’s editor settings.
+delete it. Rot saves breakpoints with the project’s editor settings. You can also
+choose a shared Lua module and step through its code while a caller runs.
 Restart **Play** after adding the first enabled breakpoint to a running
 session. Breakpoints engage after the run finishes initializing.
 

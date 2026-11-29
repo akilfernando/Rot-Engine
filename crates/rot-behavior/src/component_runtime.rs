@@ -1719,10 +1719,15 @@ impl Engine {
         {
             let mut state = self.project_modules.borrow_mut();
             state.invalidate(&affected);
-            state.files.insert(path, file);
+            state.files.insert(path.clone(), file);
         }
         match self.replace_component_sources(runtime, &sources) {
-            Ok(_) => Ok(true),
+            Ok(_) => {
+                if let Some(debugger) = self.debugger.borrow_mut().as_mut() {
+                    debugger.reload_module(&self.project_modules.borrow().files[&path]);
+                }
+                Ok(true)
+            }
             Err(error) => {
                 *self.project_modules.borrow_mut() = previous;
                 Err(error)
@@ -1997,6 +2002,8 @@ impl Engine {
         let result = self.initialize_component(scene, revision);
         if result.is_err() {
             self.project_modules = previous;
+        } else if let Some(debugger) = self.debugger.borrow_mut().as_mut() {
+            debugger.load_modules(&scene.script_modules);
         }
         result
     }

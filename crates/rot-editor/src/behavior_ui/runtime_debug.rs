@@ -196,8 +196,14 @@ impl RuntimeUi {
                 .project_sources
                 .iter()
                 .chain(self.transition_project_sources.iter())
-                .filter(|(id, source)| source.asset_id == point.source_id && !id.contains('/'))
-                .map(|(id, _)| id);
+                .filter(|(_, source)| source.asset_id == point.source_id)
+                .map(|(id, source)| {
+                    if id.contains('/') {
+                        &source.asset_id
+                    } else {
+                        id
+                    }
+                });
             let mut matched_asset = false;
             for id in project_ids {
                 matched_asset = true;
