@@ -1191,7 +1191,10 @@ impl Node<'_> {
             ));
         }
         let (z, y, x) = orientation.normalize().to_euler(EulerRot::ZYX);
-        let stored_scale = scale.map(|n| n as f32);
+        let mut stored_scale = scale.map(|n| n as f32);
+        if becomes_group {
+            normalize_group_scale(&mut stored_scale);
+        }
         if becomes_group
             && (stored_scale[0] != stored_scale[1] || stored_scale[0] != stored_scale[2])
         {
@@ -1273,6 +1276,22 @@ fn matrix_trs(
         scale
     };
     Ok((scale, rotation.normalize(), translation.to_array()))
+}
+
+// FBX-to-glTF exports of rigid bones can differ by a few parts in 100,000
+// between axes, including on constant sampled animation keys. Group storage
+// needs exactly uniform scale. Keep genuinely nonuniform scaling visible to
+// the caller's validation, and leave leaf scales untouched.
+fn normalize_group_scale(scale: &mut [f32]) {
+    let [x, y, z] = *scale else { return };
+    if (x == y && y == z) || !scale.iter().all(|v| (0.001..=1000.).contains(v)) {
+        return;
+    }
+    let min = x.min(y).min(z);
+    let max = x.max(y).max(z);
+    if min > 0. && max - min <= 2e-5 * min {
+        scale.fill((x + y + z) / 3.);
+    }
 }
 
 fn matrix_close(expected: DMat4, stored: DMat4) -> bool {
@@ -2668,7 +2687,7 @@ impl Decoder<'_> {
             ));
         }
         let expected_stride = if is_cubic { 3 } else { 1 };
-        let values: Vec<Vec<f32>> = if property == ClipProperty::Rotation {
+        let mut values: Vec<Vec<f32>> = if property == ClipProperty::Rotation {
             let raw = self.vectors::<4>(sampler.output, "VEC4")?;
             if raw.len() != times.len() * expected_stride {
                 return Err(fail("each sampler needs exactly one output per key time"));
@@ -2696,11 +2715,14 @@ impl Decoder<'_> {
                 .collect()
         };
         let group = self.group_paths.contains(node);
-        for value in &values {
+        for value in &mut values {
             let valid = match property {
                 ClipProperty::Translation => value.iter().all(|n| n.abs() <= 10_000.),
                 ClipProperty::Rotation => true,
                 ClipProperty::Scale => {
+                    if group {
+                        normalize_group_scale(value);
+                    }
                     value.iter().all(|n| (0.001..=1000.).contains(n))
                         && (!group || (value[0] == value[1] && value[0] == value[2]))
                 }
@@ -3295,6 +3317,19 @@ pub(super) fn decode_accepted(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn imported_bone_scale_only_collapses_float_noise_in_range() {
+        let mut bone = [1.000017, 1.0000005, 1.0000014];
+        normalize_group_scale(&mut bone);
+        assert_eq!(bone, [bone[0]; 3]);
+        assert!((bone[0] - 1.).abs() < 0.00002);
+        for original in [[1., 1.001, 1.], [0.00099999, 0.001, 0.001]] {
+            let mut scale = original;
+            normalize_group_scale(&mut scale);
+            assert_eq!(scale, original);
+        }
+    }
 
     #[test]
     fn gltf_rejects_oversized_buffer_declarations_before_reading_references() {
