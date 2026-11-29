@@ -6069,8 +6069,11 @@ mod tests {
                 )
                 .unwrap();
         }
+        // Legacy scene files are capped at MAX_FILE_BYTES (1 MiB), so this
+        // legacy-session oracle keeps its own 16 KiB per-source size.
+        const LEGACY_TEST_SOURCE_BYTES: usize = 16 * 1024;
         for n in 0..50 {
-            let text = format!("{}{n:03}", "\u{0001}".repeat(MAX_SOURCE_BYTES - 3));
+            let text = format!("{}{n:03}", "\u{0001}".repeat(LEGACY_TEST_SOURCE_BYTES - 3));
             session
                 .set_source(session.scene().revision, "source-1", Some(source(&text)))
                 .unwrap();
@@ -6093,7 +6096,7 @@ mod tests {
             session.scene().revision
         );
         let mut invalid = latest.clone();
-        invalid.text.push('x');
+        invalid.text = "x".repeat(MAX_SOURCE_BYTES + 1);
         assert!(session
             .set_source(session.scene().revision, "source-1", Some(invalid))
             .is_err());

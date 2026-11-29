@@ -53,9 +53,9 @@ The 256 MiB figure is not a lifetime/peak bound: staged candidates, decoder buff
 
 `decode_wav` accepts RIFF WAV with signed 16-bit PCM, mono or stereo,
 sample rates from 8,000 to 48,000 Hz, and a nonempty duration of at most
-10 seconds. Encoded bytes are limited to 2 MiB. Decode returns immutable
+10 minutes. Encoded bytes are limited to 128 MiB. Decode returns immutable
 stereo `f32` frames at the original rate. Mono duplicates its channel.
-Accepted sound identities share a 64 MiB decoded-frame budget in each
+Accepted sound identities share a 512 MiB decoded-frame budget in each
 catalog. Transient decode storage and expired snapshots held by other
 owners have separate lifetimes.
 

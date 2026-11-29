@@ -124,7 +124,10 @@ fn cue_admission_refuses_overflow_unknown_and_unassigned_names() {
     let (scene, mut authoring) = fixture("return {update=function(o) return {transform=o} end}");
     let mut engine = Engine::new(Limits::default()).unwrap();
     for (update, expected) in [
-        ("for n=1,17 do h.play_sound('confirm') end", "exceeds16"),
+        (
+            "for n=1,65 do h.play_sound('confirm') end",
+            "exceeds 64 sound cue requests",
+        ),
         ("h.play_sound('unlisted')", "unknown sound cue"),
         ("h.play_sound('empty')", "no assigned audio asset"),
         ("h.play_sound(12)", "requires a property name"),

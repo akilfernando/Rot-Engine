@@ -499,7 +499,7 @@ Use **Play** or **Step** to run the script. The optional
 starts. `on_update(transform, properties, dt, host)` runs each simulation
 tick. Edit the supplied local Transform table in place. Each attached
 component has its own Lua locals for the run, even when several use the
-same file. A Lua file can be up to 16 KiB.
+same file. A Lua file can be up to 1 MiB.
 
 Save edits during Play to replace the component's Lua instance. The
 replacement's `on_start` can read the current pose and initialize its
@@ -577,8 +577,8 @@ in the command palette. Choose **Add Button** for an on/off action or **Add Axis
 for a 1D axis with negative and positive keys. Give each action a stable ID
 such as `fire` or `move`, capture the keys, then choose **Apply**. Tab moves
 between controls and Escape cancels capture or the edit. Each Apply shares
-one Undo. You can bind up to four logical keys per action and author up to
-32 actions. Escape and Tab are reserved.
+one Undo. You can bind up to 16 logical keys per action and author up to
+256 actions. Escape and Tab are reserved.
 
 F11 switches the Linux player between windowed and fullscreen. Input
 Actions marks any existing F11 bindings. To replace one, choose **Edit**,

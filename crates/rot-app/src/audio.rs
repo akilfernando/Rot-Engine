@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 #[cfg(target_os = "linux")]
 mod linux;
 
-pub const MAX_ACTIVE_VOICES: usize = 16;
+pub const MAX_ACTIVE_VOICES: usize = 64;
 pub type Sounds = BTreeMap<String, Arc<AudioClip>>;
 pub type PlaybackGuard = Arc<dyn Fn() -> bool + Send + Sync>;
 

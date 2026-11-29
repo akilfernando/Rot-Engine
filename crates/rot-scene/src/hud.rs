@@ -14,8 +14,8 @@ use crate::{
 mod resolution;
 pub use resolution::*;
 
-pub const MAX_HUD_LABELS: usize = 32;
-pub const MAX_HUD_PANELS: usize = 4;
+pub const MAX_HUD_LABELS: usize = 1_024;
+pub const MAX_HUD_PANELS: usize = 64;
 pub const MAX_HUD_PANEL_NAME_BYTES: usize = 128;
 pub const MAX_HUD_METADATA_BYTES: usize = 16 * 1024;
 pub const LEGACY_HUD_PANEL_ID: &str = "hud-default";
@@ -519,12 +519,14 @@ impl Hud {
 
     pub fn validate(&self) -> Result<(), SceneError> {
         if self.panels.len() > MAX_HUD_PANELS {
-            return Err(SceneError::Invalid("HUD exceeds 4 panels".into()));
+            return Err(SceneError::Invalid(format!(
+                "HUD exceeds {MAX_HUD_PANELS} panels (MAX_HUD_PANELS)"
+            )));
         }
         if self.elements().count() > MAX_HUD_LABELS {
-            return Err(SceneError::Invalid(
-                "HUD exceeds 32 aggregate elements".into(),
-            ));
+            return Err(SceneError::Invalid(format!(
+                "HUD exceeds {MAX_HUD_LABELS} aggregate elements (MAX_HUD_LABELS)"
+            )));
         }
         let mut panels = HashSet::new();
         let mut rows = HashSet::new();
@@ -705,7 +707,8 @@ mod tests {
             assert!(panel.validate().is_err());
         }
         panel.width = 64.0;
-        panel.elements = (0..MAX_HUD_LABELS)
+        // 32 rows of 1 KiB sit exactly on the authored-text budget.
+        panel.elements = (0..MAX_HUD_AUTHORED_TEXT_BYTES / 1024)
             .map(|index| {
                 row(
                     &format!("row-{index}"),
@@ -820,7 +823,7 @@ mod tests {
         hud.validate().unwrap();
         hud.panels[1].id = hud.panels[0].id.clone();
         assert!(hud.validate().is_err());
-        hud.panels = (0..5)
+        hud.panels = (0..=MAX_HUD_PANELS)
             .map(|index| HudPanel {
                 id: format!("panel-{index}"),
                 ..HudPanel::default()
@@ -855,5 +858,65 @@ mod tests {
             .collect();
         assert!(hud.metadata_payload_bytes().unwrap() > MAX_HUD_METADATA_BYTES);
         assert!(hud.validate().is_err());
+    }
+
+    #[test]
+    fn hud_with_forty_labels_validates_and_counts_name_their_limits() {
+        let labels = |count: usize| {
+            (0..count)
+                .map(|index| {
+                    row(
+                        &format!("l{index}"),
+                        HudSource::Static {
+                            text: "Score".into(),
+                        },
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let hud = Hud {
+            panels: vec![HudPanel {
+                id: "p".into(),
+                elements: labels(40),
+                ..HudPanel::default()
+            }],
+            ..Hud::default()
+        };
+        hud.validate().unwrap();
+        let too_many_panels = Hud {
+            panels: (0..=MAX_HUD_PANELS)
+                .map(|index| HudPanel {
+                    id: format!("p{index}"),
+                    ..HudPanel::default()
+                })
+                .collect(),
+            ..Hud::default()
+        };
+        assert!(too_many_panels
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("MAX_HUD_PANELS"));
+        let too_many_labels = Hud {
+            panels: (0..2)
+                .map(|panel| HudPanel {
+                    id: format!("p{panel}"),
+                    elements: labels(MAX_HUD_LABELS / 2 + 1)
+                        .into_iter()
+                        .map(|mut label| {
+                            label.id = format!("{panel}-{}", label.id);
+                            label
+                        })
+                        .collect(),
+                    ..HudPanel::default()
+                })
+                .collect(),
+            ..Hud::default()
+        };
+        assert!(too_many_labels
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("MAX_HUD_LABELS"));
     }
 }

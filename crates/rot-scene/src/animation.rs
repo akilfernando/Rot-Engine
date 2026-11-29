@@ -5,12 +5,12 @@ use glam::{DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-pub const MAX_ANIMATIONS: usize = 16;
-pub const MAX_ANIMATION_TARGETS: usize = 64;
+pub const MAX_ANIMATIONS: usize = 16_384;
+pub const MAX_ANIMATION_TARGETS: usize = 1_024;
 pub const MAX_CLIP_BYTES: usize = 4 * 1024 * 1024;
-pub const MAX_ANIMATOR_STATES: usize = 32;
-pub const MAX_ANIMATOR_PARAMS: usize = 32;
-pub const MAX_ANIMATOR_TRANSITIONS: usize = 64;
+pub const MAX_ANIMATOR_STATES: usize = 256;
+pub const MAX_ANIMATOR_PARAMS: usize = 256;
+pub const MAX_ANIMATOR_TRANSITIONS: usize = 2_048;
 pub const MAX_TRANSITION_CONDITIONS: usize = 8;
 pub const MAX_TRANSITION_DURATION_SECS: f32 = 10.0;
 pub const MAX_ANIMATOR_NAME_LEN: usize = 64;
@@ -82,7 +82,7 @@ impl AnimationBinding {
         validate_id(&self.clip)?;
         if self.targets.is_empty() || self.targets.len() > MAX_ANIMATION_TARGETS {
             return Err(invalid(format!(
-                "animation binding requires 1..{MAX_ANIMATION_TARGETS} targets"
+                "animation binding requires 1..={MAX_ANIMATION_TARGETS} targets (MAX_ANIMATION_TARGETS)"
             )));
         }
         for (path, id) in &self.targets {
@@ -610,7 +610,7 @@ impl AnimatorStateMachine {
     pub fn validate(&self, owner: &str) -> Result<(), SceneError> {
         if self.states.is_empty() || self.states.len() > MAX_ANIMATOR_STATES {
             return Err(invalid(format!(
-                "Animator state machine on {owner} requires 1..={MAX_ANIMATOR_STATES} states"
+                "Animator state machine on {owner} requires 1..={MAX_ANIMATOR_STATES} states (MAX_ANIMATOR_STATES)"
             )));
         }
         let mut state_names = BTreeSet::new();
@@ -638,7 +638,7 @@ impl AnimatorStateMachine {
         }
         if self.parameters.len() > MAX_ANIMATOR_PARAMS {
             return Err(invalid(format!(
-                "Animator state machine on {owner} exceeds {MAX_ANIMATOR_PARAMS} parameters"
+                "Animator state machine on {owner} exceeds {MAX_ANIMATOR_PARAMS} parameters (MAX_ANIMATOR_PARAMS)"
             )));
         }
         for (name, param) in &self.parameters {
@@ -653,7 +653,7 @@ impl AnimatorStateMachine {
         }
         if self.transitions.len() > MAX_ANIMATOR_TRANSITIONS {
             return Err(invalid(format!(
-                "Animator state machine on {owner} exceeds {MAX_ANIMATOR_TRANSITIONS} transitions"
+                "Animator state machine on {owner} exceeds {MAX_ANIMATOR_TRANSITIONS} transitions (MAX_ANIMATOR_TRANSITIONS)"
             )));
         }
         for (index, transition) in self.transitions.iter().enumerate() {
@@ -751,7 +751,7 @@ impl Scene {
     pub(crate) fn validate_animations(&self) -> Result<(), SceneError> {
         if self.animations.len() > MAX_ANIMATIONS {
             return Err(invalid(format!(
-                "scene exceeds {MAX_ANIMATIONS} animation bindings"
+                "scene exceeds {MAX_ANIMATIONS} animation bindings (MAX_ANIMATIONS)"
             )));
         }
         let mut driven = BTreeSet::new();
@@ -905,6 +905,135 @@ mod tests {
         assert_eq!(restored.scene().animations["root"], binding);
         restored.set_animation(3, "root", None).unwrap();
         assert!(restored.scene().animations.is_empty());
+    }
+
+    fn group() -> Group {
+        Group {
+            name: None,
+            transform: Transform::default(),
+        }
+    }
+
+    #[test]
+    fn a_scene_with_100_animators_and_a_200_target_binding_validates() {
+        let mut scene = Scene::empty("many");
+        for index in 0..100 {
+            let owner = format!("rig-{index}");
+            let target = format!("arm-{index}");
+            scene.objects.push(Object::cube(target.clone(), None));
+            scene.hierarchy.groups.insert(owner.clone(), group());
+            scene
+                .hierarchy
+                .parents
+                .insert(target.clone(), owner.clone());
+            scene.animations.insert(
+                owner,
+                AnimationBinding {
+                    clip: "walk".into(),
+                    looping: true,
+                    targets: BTreeMap::from([(format!("Rig/{index}"), target)]),
+                },
+            );
+        }
+        Session::new(scene).unwrap();
+
+        let mut scene = Scene::empty("wide");
+        scene.hierarchy.groups.insert("rig".into(), group());
+        let mut targets = BTreeMap::new();
+        for index in 0..200 {
+            let target = format!("bone-{index}");
+            scene.objects.push(Object::cube(target.clone(), None));
+            scene.hierarchy.parents.insert(target.clone(), "rig".into());
+            targets.insert(format!("Rig/Bone{index}"), target);
+        }
+        scene.animations.insert(
+            "rig".into(),
+            AnimationBinding {
+                clip: "walk".into(),
+                looping: true,
+                targets,
+            },
+        );
+        Session::new(scene).unwrap();
+    }
+
+    #[test]
+    fn animation_limits_refuse_input_above_them_and_name_the_limit() {
+        let wide = AnimationBinding {
+            clip: "walk".into(),
+            looping: true,
+            targets: (0..=MAX_ANIMATION_TARGETS)
+                .map(|index| (format!("Rig/{index}"), format!("t-{index}")))
+                .collect(),
+        };
+        let error = wide.validate_settings().unwrap_err().to_string();
+        assert!(error.contains("MAX_ANIMATION_TARGETS"), "{error}");
+
+        let mut scene = Scene::empty("too-many");
+        for index in 0..=MAX_ANIMATIONS {
+            scene.animations.insert(
+                format!("rig-{index}"),
+                AnimationBinding {
+                    clip: "walk".into(),
+                    looping: true,
+                    targets: BTreeMap::from([("Rig".into(), "arm".into())]),
+                },
+            );
+        }
+        let error = scene.validate_animations().unwrap_err().to_string();
+        assert!(error.contains("MAX_ANIMATIONS"), "{error}");
+    }
+
+    #[test]
+    fn state_machine_limits_accept_the_new_maximum_and_refuse_above_it() {
+        let machine = |states: usize, parameters: usize, transitions: usize| AnimatorStateMachine {
+            entry_state: "s0".into(),
+            parameters: (0..parameters)
+                .map(|index| (format!("p{index}"), AnimatorParam::Bool { default: false }))
+                .collect(),
+            states: (0..states)
+                .map(|index| AnimatorState {
+                    name: format!("s{index}"),
+                    clip: "clip".into(),
+                    looping: true,
+                    speed: 1.0,
+                })
+                .collect(),
+            transitions: (0..transitions)
+                .map(|_| AnimatorTransition {
+                    from: Some("s0".into()),
+                    to: "s1".into(),
+                    duration: 0.0,
+                    has_exit_time: true,
+                    exit_time: 1.0,
+                    conditions: Vec::new(),
+                })
+                .collect(),
+        };
+        machine(
+            MAX_ANIMATOR_STATES,
+            MAX_ANIMATOR_PARAMS,
+            MAX_ANIMATOR_TRANSITIONS,
+        )
+        .validate("rig")
+        .unwrap();
+        for (over, name) in [
+            (
+                machine(MAX_ANIMATOR_STATES + 1, 0, 0),
+                "MAX_ANIMATOR_STATES",
+            ),
+            (
+                machine(2, MAX_ANIMATOR_PARAMS + 1, 0),
+                "MAX_ANIMATOR_PARAMS",
+            ),
+            (
+                machine(2, 0, MAX_ANIMATOR_TRANSITIONS + 1),
+                "MAX_ANIMATOR_TRANSITIONS",
+            ),
+        ] {
+            let error = over.validate("rig").unwrap_err().to_string();
+            assert!(error.contains(name), "{error}");
+        }
     }
 
     #[test]

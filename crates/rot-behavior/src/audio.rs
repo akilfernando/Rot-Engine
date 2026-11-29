@@ -10,7 +10,7 @@ use rot_scene::{
 };
 use serde::Serialize;
 
-pub const MAX_AUDIO_REQUESTS_PER_STEP: usize = 16;
+pub const MAX_AUDIO_REQUESTS_PER_STEP: usize = 64;
 
 /// An authored cue requested by one binding during a successful fixed Step.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -293,9 +293,9 @@ fn request_sound(
     };
     let mut requests = requests.borrow_mut();
     if requests.len() >= MAX_AUDIO_REQUESTS_PER_STEP {
-        return Err(mlua::Error::runtime(
-            "fixed Step exceeds16 sound cue requests",
-        ));
+        return Err(mlua::Error::runtime(format!(
+            "fixed Step exceeds {MAX_AUDIO_REQUESTS_PER_STEP} sound cue requests (MAX_AUDIO_REQUESTS_PER_STEP)"
+        )));
     }
     requests.push(AudioCue {
         binding_id: binding_id.to_owned(),

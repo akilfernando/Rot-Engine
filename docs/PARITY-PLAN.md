@@ -66,9 +66,9 @@ small projects need. **4** parity for the common jobs.
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural sky with image-based lighting | HDRI skies, reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | It is off by default (a new scene is SDR); per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
-| Scripting | 2 | Lua files with live reload, lifecycle and physics callbacks, coroutines, events, spawn, find, component handles, Console logs | `require`, random numbers, a clock; files over 16 KiB; properties are typed by hand; no debugger panel; no reference | R-02, R-03, P4-12a, P4-12b, U-06 |
+| Scripting | 2 | Lua files with live reload, lifecycle and physics callbacks, coroutines, events, spawn, find, component handles, Console logs | `require`, random numbers, a clock; properties are typed by hand; no debugger panel; no reference | R-03, P4-12a, P4-12b, U-06 |
 | Physics | 2 | Rigid bodies, box and sphere colliders, sensors, five joint types, character controller, ray and shape casts, collision and trigger callbacks | Capsule and mesh colliders, friction and bounciness, layers, contact points, collider display | P4-11, P4-14 |
-| Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua | No skinned model has been used in a project yet; blend trees, events, layers, root motion, IK, retargeting, timeline; 64 animated nodes and 16 Animators per scene | R-02, P4-S1, P4-13, 5B |
+| Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua | No skinned model has been used in a project yet; blend trees, events, layers, root motion, IK, retargeting, timeline | P4-S1, P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
 | Input | 1 | Keyboard and the left mouse button, as named button and axis actions | Mouse movement, other buttons, scroll, modifier keys, gamepad, cursor lock, rebinding in a game | P4-08a, P4-08b |
 | Game UI | 1 | Up to four anchored panels of text and buttons | Images, bars, free layout, focus and gamepad menus; new-style scripts cannot change HUD text | P4-09a, P4-09c |
@@ -338,7 +338,7 @@ its management to be put right. Each is open to veto.
    and collision layers (`P4-11` to `P4-14`), because its exit sample cannot
    be built without them.
 4. Decisions A13 to A16.
-5. The new limits in [R-02](briefs/R-02.md).
+5. The new limits (`R-02`, done).
 6. The contents listed for Phases 5A, 5B and 6. Shader authoring, a user
    requirement with no package before, is placed in 5B.
 7. The level given to each area in section 2.

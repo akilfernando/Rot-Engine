@@ -10,8 +10,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{validate_id, validate_name, SceneError};
 
-pub const MAX_ACTIONS: usize = 32;
-pub const MAX_KEYS_PER_ACTION: usize = 4;
+pub const MAX_ACTIONS: usize = 256;
+pub const MAX_KEYS_PER_ACTION: usize = 16;
 
 /// Authored definitions in stable ID order. Validate at every ingestion boundary.
 pub type ActionMap = BTreeMap<String, ActionDefinition>;
@@ -165,7 +165,7 @@ logical_keys! {
 pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
     if actions.len() > MAX_ACTIONS {
         return Err(SceneError::Invalid(format!(
-            "action map permits at most {MAX_ACTIONS} actions"
+            "action map permits at most {MAX_ACTIONS} actions (MAX_ACTIONS)"
         )));
     }
     for (id, action) in actions {
@@ -185,7 +185,7 @@ pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
             }
             if keys.len() > MAX_KEYS_PER_ACTION {
                 return Err(SceneError::Invalid(format!(
-                    "action '{id}' permits at most {MAX_KEYS_PER_ACTION} total keys"
+                    "action '{id}' permits at most {MAX_KEYS_PER_ACTION} total keys (MAX_KEYS_PER_ACTION)"
                 )));
             }
         }
@@ -255,7 +255,7 @@ impl ActionFrame {
         validate_action_map(actions)?;
         if self.0.len() > MAX_ACTIONS {
             return Err(SceneError::Invalid(format!(
-                "input frame permits at most {MAX_ACTIONS} actions"
+                "input frame permits at most {MAX_ACTIONS} actions (MAX_ACTIONS)"
             )));
         }
         for (id, value) in &self.0 {
@@ -686,13 +686,14 @@ mod tests {
             button(vec![InputKey::A, InputKey::A]),
             button(vec![InputKey::Escape]),
             button(vec![InputKey::Tab]),
-            button(vec![
-                InputKey::A,
-                InputKey::B,
-                InputKey::C,
-                InputKey::D,
-                InputKey::E,
-            ]),
+            button(
+                InputKey::ALL
+                    .iter()
+                    .copied()
+                    .filter(|key| !matches!(key, InputKey::Escape | InputKey::Tab))
+                    .take(MAX_KEYS_PER_ACTION + 1)
+                    .collect(),
+            ),
             ActionDefinition {
                 label: None,
                 kind: ActionKind::Axis1d {
@@ -709,12 +710,36 @@ mod tests {
             assert!(validate_action_map(&invalid).is_err());
             assert!(KeyEventAccumulator::new(invalid).is_err());
         }
+        let at_limit = button(
+            InputKey::ALL
+                .iter()
+                .copied()
+                .filter(|key| !matches!(key, InputKey::Escape | InputKey::Tab))
+                .take(MAX_KEYS_PER_ACTION)
+                .collect(),
+        );
+        assert!(validate_action_map(&BTreeMap::from([("at-limit".into(), at_limit)])).is_ok());
         let mut capacity: ActionMap = (0..MAX_ACTIONS)
             .map(|index| (format!("a{index}"), ActionDefinition::default()))
             .collect();
         assert!(validate_action_map(&capacity).is_ok());
         capacity.insert("overflow".into(), ActionDefinition::default());
-        assert!(validate_action_map(&capacity).is_err());
+        let error = validate_action_map(&capacity).unwrap_err().to_string();
+        assert!(error.contains("MAX_ACTIONS"), "{error}");
+        let hundred: ActionMap = (0..100)
+            .map(|index| (format!("action-{index}"), ActionDefinition::default()))
+            .collect();
+        assert!(validate_action_map(&hundred).is_ok());
+        let keys = InputKey::ALL
+            .iter()
+            .copied()
+            .filter(|key| !matches!(key, InputKey::Escape | InputKey::Tab))
+            .take(MAX_KEYS_PER_ACTION + 1)
+            .collect();
+        let error = validate_action_map(&BTreeMap::from([("keys".into(), button(keys))]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("MAX_KEYS_PER_ACTION"), "{error}");
         assert!(validate_action_map(&BTreeMap::from([(
             "bad id".into(),
             ActionDefinition::default()

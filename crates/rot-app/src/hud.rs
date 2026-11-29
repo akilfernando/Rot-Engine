@@ -1417,6 +1417,44 @@ mod tests {
     }
 
     #[test]
+    fn forty_labels_and_several_panels_all_draw() {
+        let mut harness = InteractionHarness::new();
+        harness.viewport = Rect::from_min_size(egui::pos2(30.0, 40.0), Vec2::new(800.0, 2400.0));
+        for index in 1..40 {
+            harness.hud.panels[0]
+                .elements
+                .push(rot_scene::hud::HudLabel {
+                    id: format!("label-{index}"),
+                    source: HudSource::Static {
+                        text: format!("Reading {index}"),
+                    },
+                    enabled_when: None,
+                });
+            harness.resolved.panels[0].labels.push(ResolvedHudLabel {
+                id: format!("label-{index}"),
+                text: format!("Reading {index}"),
+                diagnostic: None,
+                available: true,
+            });
+        }
+        harness.frame(Vec::new());
+        assert_eq!(harness.report.label_indices.len(), 40);
+        assert_eq!(harness.report.label_rects.len(), 40);
+        for index in 0..7 {
+            harness.add_panel(
+                &format!("extra-{index}"),
+                HudAnchor::TopRight,
+                HudSource::Static {
+                    text: "Extra".into(),
+                },
+            );
+        }
+        harness.frame(Vec::new());
+        assert_eq!(harness.report.panels.len(), 8);
+        assert_eq!(harness.report.label_indices.len(), 47);
+    }
+
+    #[test]
     fn upper_panels_occlude_controls_and_overlap_background_gestures_survive_hiding() {
         let mut harness = InteractionHarness::new();
         let inside = harness.report.label_rects[0].center();

@@ -12,8 +12,8 @@ use std::{
 };
 
 pub const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
-pub const MAX_LUA_SOURCE_BYTES: usize = 16 * 1024;
-const MAX_LUA_RESOLVED_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_LUA_SOURCE_BYTES: usize = 1024 * 1024;
+const MAX_LUA_RESOLVED_BYTES: usize = 64 * 1024 * 1024;
 /// Wavefront OBJ admission limits.
 pub const MAX_TRIANGLES: usize = 262_144;
 pub const MAX_VERTICES: usize = MAX_TRIANGLES * 3;
@@ -276,6 +276,14 @@ impl AssetKind {
             Err(error(
                 "source must use a supported .obj, .png, .wav or .lua extension",
             ))
+        }
+    }
+    fn source_limit_name(self) -> &'static str {
+        match self {
+            Self::Mesh => "MAX_SOURCE_BYTES",
+            Self::Texture => "MAX_TEXTURE_SOURCE_BYTES",
+            Self::Sound => "MAX_SOUND_SOURCE_BYTES",
+            Self::Script => "MAX_LUA_SOURCE_BYTES",
         }
     }
     fn source_limit(self) -> usize {
@@ -1173,7 +1181,9 @@ impl AssetStore {
                     .sum::<usize>()
                     + text.len();
                 if total > MAX_LUA_RESOLVED_BYTES {
-                    return Err(error("resolved Lua sources exceed 16 MiB project limit"));
+                    return Err(error(
+                        "resolved Lua sources exceed 64 MiB project limit (MAX_LUA_RESOLVED_BYTES)",
+                    ));
                 }
             }
             Payload::Sound(sound) => {
@@ -1737,7 +1747,12 @@ fn registry_bytes(root: &Path) -> Result<Option<Vec<u8>>, AssetError> {
 }
 fn read_source_bytes(root: &Path, source: &str, kind: AssetKind) -> Result<Vec<u8>, AssetError> {
     let path = confined(root, source, false)?;
-    read_bounded(&path, kind.source_limit()).map_err(|e| error(format!("source {source:?}: {e}")))
+    read_bounded(&path, kind.source_limit()).map_err(|e| {
+        error(format!(
+            "source {source:?}: {e} ({})",
+            kind.source_limit_name()
+        ))
+    })
 }
 /// Shared bounded regular-file ingestion for project shader hosts as well as
 /// asset sources. This rejects special files before opening; it is not a

@@ -2014,13 +2014,12 @@ mod tests {
         assert!(ui.restore_drafts(Some(invalid), &session).is_err());
         invalid = draft.clone();
         invalid.kind = ActionKind::Button {
-            keys: vec![
-                InputKey::A,
-                InputKey::B,
-                InputKey::C,
-                InputKey::D,
-                InputKey::E,
-            ],
+            keys: InputKey::ALL
+                .iter()
+                .copied()
+                .filter(|key| !matches!(key, InputKey::Escape | InputKey::Tab))
+                .take(rot_scene::input::MAX_KEYS_PER_ACTION + 1)
+                .collect(),
             primary_mouse: false,
         };
         assert!(ui.restore_drafts(Some(invalid), &session).is_err());

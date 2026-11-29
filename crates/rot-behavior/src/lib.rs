@@ -85,11 +85,11 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             fixed_dt: 1.0 / 60.0,
-            binding_instructions: 20_000,
-            tick_instructions: 10_000_000,
+            binding_instructions: 2_000_000,
+            tick_instructions: 50_000_000,
             hook_interval: 1_000,
-            memory_bytes: 32 * 1024 * 1024,
-            cached_sources: 256,
+            memory_bytes: 256 * 1024 * 1024,
+            cached_sources: 4_096,
         }
     }
 }
@@ -106,7 +106,7 @@ impl Limits {
             || u64::from(self.hook_interval) > self.binding_instructions.min(self.tick_instructions)
             || !(64 * 1024..=256 * 1024 * 1024).contains(&self.memory_bytes)
             || self.cached_sources == 0
-            || self.cached_sources > 256
+            || self.cached_sources > 4_096
         {
             return Err(Diagnostic::plain(
                 DiagnosticCode::InvalidLimits,

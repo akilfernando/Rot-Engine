@@ -28,6 +28,10 @@ const MANIFEST_FILE: &str = "manifest.json";
 const MAX_LAUNCH_ARGS: usize = 32;
 const MAX_LAUNCH_BYTES: usize = 16 * 1024;
 const MAX_ARGUMENT_BYTES: usize = 4096;
+/// Generated per-source property declarations stay small; this is not the
+/// script size limit (`MAX_SOURCE_BYTES`).
+#[cfg(test)]
+const MAX_STUB_BYTES: usize = 16 * 1024;
 
 #[cfg(test)]
 fn known_lua_api(language: &str, api: u32) -> bool {
@@ -1114,10 +1118,10 @@ fn source_types(source_id: &str, authoring: &Authoring) -> Result<String, FilesE
             },
             types.into_iter().collect::<Vec<_>>().join("|")
         ));
-        if output.len() > MAX_SOURCE_BYTES {
+        if output.len() > MAX_STUB_BYTES {
             return Err(error(
                 ErrorKind::TooLarge,
-                "One source's complete property declarations exceed16KiB; existing tooling is preserved. Reduce/split property sets before regeneration.",
+                "One source's complete property declarations exceed 16 KiB (MAX_STUB_BYTES); existing tooling is preserved. Reduce/split property sets before regeneration.",
             ));
         }
     }

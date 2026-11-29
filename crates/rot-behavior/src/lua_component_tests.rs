@@ -934,3 +934,72 @@ fn live_component_patch_diff_returns_none_for_structural_or_sound_edits() {
     let patch = LiveComponentPatch::from_scene_diff(&base, &tweaked).unwrap();
     assert!(!patch.is_empty());
 }
+
+#[test]
+fn a_200_kib_lua_file_loads_and_runs_and_oversize_names_its_limit() {
+    let mut code = String::from("local fns = {}\n");
+    for index in 0..4_000 {
+        code.push_str(&format!(
+            "fns[{index}] = function(x) return x + {index} end\n"
+        ));
+    }
+    while code.len() < 200 * 1024 {
+        code.push_str("-- padding padding padding padding padding padding padding padding\n");
+    }
+    code.push_str(
+        "return { on_update = function(transform, props, dt, host)\n\
+         local pose = transform\n\
+         pose.translation[1] = pose.translation[1] + 1\n\
+         return pose end }\n",
+    );
+    assert!(code.len() >= 200 * 1024 && code.len() < rot_scene::MAX_SOURCE_BYTES);
+    let mut scene = empty_component_scene("big-script");
+    scene.objects.push(simple_object("mover", None));
+    attach_file_script(
+        &mut scene,
+        "mover",
+        "big-script",
+        "big-src",
+        "Scripts/big.lua",
+        &code,
+        BTreeMap::new(),
+    );
+    scene.validate().unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("mover"), Some([2.0, 0.0, 0.0]));
+
+    scene.script_files.get_mut("big-src").unwrap().text =
+        "x".repeat(rot_scene::MAX_SOURCE_BYTES + 1);
+    let error = scene.validate().unwrap_err().to_string();
+    assert!(error.contains("MAX_SOURCE_BYTES"), "{error}");
+}
+
+#[test]
+fn an_infinite_loop_still_stops_with_a_readable_error_and_reports_its_time() {
+    let mut scene = empty_component_scene("spin");
+    scene.objects.push(simple_object("bad", None));
+    attach_file_script(
+        &mut scene,
+        "bad",
+        "bad-script",
+        "bad-src",
+        "Scripts/bad.lua",
+        "return { on_update = function() while true do end end }",
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let started = Instant::now();
+    let error = engine.step(&mut runtime).unwrap_err();
+    let elapsed = started.elapsed();
+    println!("infinite loop stopped after {elapsed:?} (debug build)");
+    assert_eq!(error.code, DiagnosticCode::InstructionLimit);
+    assert!(
+        error.message.contains("instruction budget"),
+        "{}",
+        error.message
+    );
+}

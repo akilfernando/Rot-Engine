@@ -2,9 +2,9 @@
 use super::{error, AssetError};
 use std::{io::Cursor, sync::Arc};
 
-pub const MAX_SOUND_SOURCE_BYTES: usize = 2 * 1024 * 1024;
-pub const MAX_SOUND_RESOLVED_BYTES: usize = 64 * 1024 * 1024;
-pub const MAX_SOUND_SECONDS: u32 = 10;
+pub const MAX_SOUND_SOURCE_BYTES: usize = 128 * 1024 * 1024;
+pub const MAX_SOUND_RESOLVED_BYTES: usize = 512 * 1024 * 1024;
+pub const MAX_SOUND_SECONDS: u32 = 600;
 pub(super) const SOUND_CACHE_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +27,7 @@ impl AudioClip {
 /// Decode a short uncompressed, signed 16-bit mono or stereo PCM WAV.
 pub fn decode_wav(bytes: &[u8]) -> Result<AudioClip, AssetError> {
     if bytes.len() > MAX_SOUND_SOURCE_BYTES {
-        return Err(error("WAV source exceeds 2 MiB"));
+        return Err(error("WAV source exceeds 128 MiB (MAX_SOUND_SOURCE_BYTES)"));
     }
     let declared_size = bytes
         .get(4..8)
@@ -48,7 +48,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<AudioClip, AssetError> {
     let duration = wav.duration();
     if duration == 0 || duration > spec.sample_rate * MAX_SOUND_SECONDS {
         return Err(error(
-            "WAV requires at least one frame and a duration of at most 10 seconds",
+            "WAV requires at least one frame and a duration of at most 600 seconds (MAX_SOUND_SECONDS)",
         ));
     }
     let data_start = wav.into_inner().position();
@@ -125,7 +125,13 @@ mod tests {
         assert!(decode_wav(&wav(1, 8_000, [])).is_err());
         assert!(decode_wav(&wav(1, 96_000, [0])).is_err());
         assert!(decode_wav(&wav(3, 16_000, [0; 3])).is_err());
-        assert!(decode_wav(&wav(1, 8_000, std::iter::repeat_n(0, 80_001))).is_err());
+        let too_long = decode_wav(&wav(
+            1,
+            8_000,
+            std::iter::repeat_n(0, 8_000 * MAX_SOUND_SECONDS as usize + 1),
+        ))
+        .unwrap_err();
+        assert!(too_long.to_string().contains("MAX_SOUND_SECONDS"));
         let mut truncated = mono.clone();
         truncated.truncate(truncated.len() - 2);
         let length = (truncated.len() as u32 - 8).to_le_bytes();
@@ -135,6 +141,26 @@ mod tests {
             .to_string()
             .contains("truncated"));
         assert!(decode_wav(&vec![0; MAX_SOUND_SOURCE_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn a_three_minute_wav_decodes() {
+        let clip = decode_wav(&wav(1, 8_000, std::iter::repeat_n(0, 8_000 * 180))).unwrap();
+        assert_eq!(clip.frames.len(), 8_000 * 180);
+        assert_eq!(clip.duration_seconds(), 180.0);
+
+        // The same file goes through the project importer (2.88 MB, above the
+        // old 2 MiB source limit).
+        let project = tempfile::tempdir().unwrap();
+        fs::write(
+            project.path().join("long.wav"),
+            wav(1, 8_000, std::iter::repeat_n(0, 8_000 * 180)),
+        )
+        .unwrap();
+        let mut store = AssetStore::open(project.path()).unwrap();
+        let info = store.import("long", "long.wav").unwrap();
+        assert_eq!(info.kind, AssetKind::Sound);
+        assert_eq!(store.sound_snapshots()["long"].duration_seconds(), 180.0);
     }
 
     #[test]

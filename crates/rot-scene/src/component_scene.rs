@@ -105,10 +105,9 @@ impl ScriptFile {
             })
             || self.text.len() > MAX_SOURCE_BYTES
         {
-            return Err(SceneError::Invalid(
-                "baked Lua files need project-relative provenance and at most 16 KiB of UTF-8 text"
-                    .into(),
-            ));
+            return Err(SceneError::Invalid(format!(
+                "baked Lua files need project-relative provenance and at most {MAX_SOURCE_BYTES} bytes (MAX_SOURCE_BYTES) of UTF-8 text"
+            )));
         }
         Ok(())
     }

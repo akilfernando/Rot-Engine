@@ -16,7 +16,7 @@ pub(super) const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
 // Match the hierarchy depth limit for complex skeletons and nested assemblies.
 const MAX_GROUP_LEVELS: usize = 64;
 const MIN_DIELECTRIC_ROUGHNESS: f32 = 0.08;
-pub const MAX_MODEL_CLIPS: usize = 8;
+pub const MAX_MODEL_CLIPS: usize = 256;
 const MAX_CLIP_TRACKS: usize = 768;
 const MAX_TRACK_KEYS: usize = 1024;
 const MAX_CLIP_KEYS: usize = 65_536;

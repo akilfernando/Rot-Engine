@@ -4082,7 +4082,7 @@ mod tests {
             return {{ update = function(transform, props, dt, host)
                 local button = host.button("slide")
                 if not button.released then
-                    local count = dt == 0 and {trial_count} or (button.held and 7 or 6)
+                    local count = dt == 0 and {trial_count} or (button.held and 55 or 54)
                     for i = 1, count do host.play_sound("confirm") end
                 end
                 return transform
@@ -4116,23 +4116,23 @@ mod tests {
         let mut engine = Engine::new(Limits::default()).unwrap();
         scene
             .sources
-            .insert("numbered-cue".into(), numbered_source(7));
+            .insert("numbered-cue".into(), numbered_source(55));
         let error = engine.reset_component(&scene, 0).unwrap_err();
         assert_eq!(error.binding_id.as_deref(), Some("z-numbered"));
-        assert!(error.message.contains("exceeds16 sound cue requests"));
+        assert!(error.message.contains("exceeds 64 sound cue requests"));
         scene
             .sources
-            .insert("numbered-cue".into(), numbered_source(6));
+            .insert("numbered-cue".into(), numbered_source(54));
         let mut runtime = engine.reset_component(&scene, 0).unwrap();
         assert!(runtime.audio_batch().is_none());
         engine.step(&mut runtime).unwrap();
         let committed = runtime.audio_batch().unwrap().clone();
         assert_eq!(committed.tick, 1);
-        assert_eq!(committed.cues.len(), 16);
+        assert_eq!(committed.cues.len(), 64);
         for (range, binding, asset, gain) in [
             (0..5, "left-script", "near", 0.25),
             (5..10, "right-script", "far", 0.75),
-            (10..16, "z-numbered", "other", 0.5),
+            (10..64, "z-numbered", "other", 0.5),
         ] {
             assert!(committed.cues[range]
                 .iter()
@@ -4155,7 +4155,7 @@ mod tests {
             .step_with_input(&mut runtime, &input(true, false))
             .unwrap_err();
         assert_eq!(error.binding_id.as_deref(), Some("z-numbered"));
-        assert!(error.message.contains("exceeds16 sound cue requests"));
+        assert!(error.message.contains("exceeds 64 sound cue requests"));
         assert_eq!(runtime.tick(), 1);
         assert_eq!(runtime.object_translation("left"), Some([1.0, 0.0, 0.0]));
         assert_eq!(runtime.audio_batch(), Some(&committed));
@@ -4170,17 +4170,17 @@ mod tests {
             ))
         };
         let error = engine
-            .reload_component_file(&mut runtime, GATE_FILE_ID, replacement(9))
+            .reload_component_file(&mut runtime, GATE_FILE_ID, replacement(33))
             .unwrap_err();
         assert_eq!(error.binding_id.as_deref(), Some("right-script"));
-        assert!(error.message.contains("exceeds16 sound cue requests"));
+        assert!(error.message.contains("exceeds 64 sound cue requests"));
         assert_eq!(runtime.audio_batch(), Some(&committed));
         assert!(engine
-            .reload_component_file(&mut runtime, GATE_FILE_ID, replacement(8))
+            .reload_component_file(&mut runtime, GATE_FILE_ID, replacement(32))
             .unwrap());
         assert_eq!(runtime.audio_batch(), Some(&committed));
         engine.step(&mut runtime).unwrap();
-        assert_eq!(runtime.audio_batch().unwrap().cues.len(), 6);
+        assert_eq!(runtime.audio_batch().unwrap().cues.len(), 54);
         engine
             .step_with_input(&mut runtime, &input(false, true))
             .unwrap();

@@ -8,9 +8,9 @@ use serde::{ser::SerializeStruct, Deserialize, Deserializer, Serialize, Serializ
 
 use crate::{validate_id, validate_name, Scene, SceneError};
 
-pub const MAX_SOURCES: usize = 256;
+pub const MAX_SOURCES: usize = 4_096;
 pub const MAX_BINDINGS: usize = 256;
-pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
+pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 pub const MAX_PROPERTIES: usize = 64;
 pub const MAX_PROPERTY_TEXT_BYTES: usize = 1024;
 pub const AUTHORING_PAGE_LIMIT: usize = 16;
@@ -473,9 +473,9 @@ impl Authoring {
         crate::input::validate_action_map(&self.actions)?;
         self.hud.validate()?;
         if self.sources.len() > MAX_SOURCES || self.bindings.len() > MAX_BINDINGS {
-            return Err(SceneError::Invalid(
-                "authoring exceeds256 sources or bindings".into(),
-            ));
+            return Err(SceneError::Invalid(format!(
+                "authoring exceeds {MAX_SOURCES} sources (MAX_SOURCES) or {MAX_BINDINGS} bindings (MAX_BINDINGS)"
+            )));
         }
         for (id, source) in &self.sources {
             validate_id(id)?;
