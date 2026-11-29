@@ -74,7 +74,7 @@ undocumented.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-05](briefs/R-05.md) | Creator guide matches the editor | M | open |
+| [R-05](briefs/R-05.md) | Creator guide matches the editor | M | in progress — Codex, 2026-11-29 |
 
 ### UX lane
 
@@ -83,7 +83,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-05](briefs/U-05.md) | Game view with aspect and Maximize on Play | M | open |
+| [U-05](briefs/U-05.md) | Game view with aspect and Maximize on Play | M | in progress — Codex, 2026-11-29 |
 | [U-06](briefs/U-06.md) | Console opens source; Script Debugger panel | M | open |
 | [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | open |
 
