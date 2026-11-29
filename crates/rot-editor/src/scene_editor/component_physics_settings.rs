@@ -380,13 +380,13 @@ impl ComponentWorkspace {
 }
 
 fn collision_matrix(ui: &mut egui::Ui, settings: &PhysicsSettings) -> Option<(u8, u8, bool)> {
-    use ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S, SPACE_XL};
+    use ui_kit::tokens::{CONTROL_HEIGHT, SPACE_L, SPACE_S, SPACE_XL};
     let named: Vec<_> = (0..LAYER_COUNT as u8)
         .filter_map(|layer| settings.name(layer).map(|name| (layer, name)))
         .collect();
     let mut change = None;
-    let column_width = 4.0 * SPACE_XL;
-    let label_width = column_width + SPACE_XL;
+    let column_width = 4.0 * SPACE_L;
+    let label_width = 4.0 * SPACE_XL;
     egui::ScrollArea::horizontal()
         .id_salt("collision-matrix")
         .show(ui, |ui| {
