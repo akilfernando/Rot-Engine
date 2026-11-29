@@ -44,6 +44,7 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 - **Player** owns a capsule Character Controller. `player.lua` reads the
   movement actions, applies gravity and turns the skinned **Runner Rig**.
   The rig's Animator selects Idle, Run or Jump from `speed` and `grounded`.
+  A Particle System emits a dust puff when the Player lands.
 - **Follow Camera** orbits the player using the mouse. Its sphere cast shortens
   the camera's distance when a blocker is behind the player.
 - **Goal Camera** overlooks the summit. The first finish event asks Lua to
@@ -56,9 +57,9 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 - **Trail Music** loops a streamed FLAC on the Music bus. Press **M** to
   lower it while leaving the effects at their current level. The pause menu
   freezes Music and SFX. Its buttons still play **Menu Click** on the UI bus.
-- Ten coin sensors disable their own objects on contact and play a chime.
-  The Kill Plane's `game.lua` keeps score and requests a respawn. The
-  Summit Flag sensor reports the finish.
+- Each route coin spawns a short golden particle burst, plays a chime and
+  removes itself. The Kill Plane's `game.lua` keeps score and requests a
+  respawn. A looping sparkle marks each flag, whose sensor reports the finish.
 
 ## Asset credits
 

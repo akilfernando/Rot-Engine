@@ -680,6 +680,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -784,6 +788,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -888,6 +896,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -992,6 +1004,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -1096,6 +1112,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -1200,6 +1220,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -1304,6 +1328,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -1408,6 +1436,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -1512,6 +1544,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -1616,6 +1652,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
@@ -7098,6 +7138,177 @@
               1
             ],
             "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "player-landing-dust",
+        "name": "Landing Dust",
+        "enabled": true,
+        "parent": "player",
+        "transform": {
+          "translation": [
+            0.0,
+            0.055,
+            0.0
+          ],
+          "rotation": [
+            -1.5707963,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "player-dust",
+            "enabled": true,
+            "type": "particle_system",
+            "play_on_start": false,
+            "max_particles": 96,
+            "start_lifetime": [
+              0.28,
+              0.49
+            ],
+            "start_speed": [
+              0.85,
+              1.7
+            ],
+            "start_size": [
+              0.21,
+              0.36
+            ],
+            "start_color": [
+              0.74,
+              0.58,
+              0.39,
+              0.72
+            ],
+            "gravity_modifier": 0.25,
+            "simulation_space": "world",
+            "emission_rate": 0.0,
+            "shape": {
+              "type": "cone",
+              "angle_degrees": 64.0,
+              "radius": 0.19
+            },
+            "color_over_lifetime": [
+              {
+                "time": 0.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 1.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              }
+            ],
+            "size_over_lifetime": [
+              0.48,
+              1.65
+            ]
+          }
+        ]
+      },
+      {
+        "id": "flag-sparkles",
+        "name": "Flag Sparkles",
+        "enabled": true,
+        "parent": "goal",
+        "transform": {
+          "translation": [
+            0.0,
+            0.85,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "goal-sparkles",
+            "enabled": true,
+            "type": "particle_system",
+            "max_particles": 40,
+            "start_lifetime": [
+              0.65,
+              1.2
+            ],
+            "start_speed": [
+              0.17,
+              0.4
+            ],
+            "start_size": [
+              0.1,
+              0.18
+            ],
+            "start_color": [
+              1.0,
+              0.83,
+              0.34,
+              0.85
+            ],
+            "simulation_space": "world",
+            "emission_rate": 12.0,
+            "shape": {
+              "type": "sphere",
+              "radius": 0.54
+            },
+            "color_over_lifetime": [
+              {
+                "time": 0.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              },
+              {
+                "time": 0.22,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 1.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              }
+            ],
+            "size_over_lifetime": [
+              0.82,
+              0.45
+            ],
+            "blend": "additive"
           }
         ]
       }

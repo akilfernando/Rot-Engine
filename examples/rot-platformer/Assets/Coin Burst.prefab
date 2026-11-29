@@ -1,0 +1,122 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "coin-burst",
+    "objects": [
+      {
+        "tags": [
+          "coin-burst"
+        ],
+        "id": "coin-burst",
+        "name": "Coin Burst",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-burst-particles",
+            "enabled": true,
+            "type": "particle_system",
+            "duration": 0.12,
+            "looping": false,
+            "max_particles": 24,
+            "start_lifetime": [
+              0.38,
+              0.62
+            ],
+            "start_speed": [
+              1.25,
+              2.1
+            ],
+            "start_size": [
+              0.13,
+              0.24
+            ],
+            "start_color": [
+              1.0,
+              0.72,
+              0.2,
+              1.0
+            ],
+            "gravity_modifier": 0.13,
+            "simulation_space": "world",
+            "emission_rate": 0.0,
+            "bursts": [
+              {
+                "time": 0.0,
+                "count": 24
+              }
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.12
+            },
+            "color_over_lifetime": [
+              {
+                "time": 0.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 0.42,
+                "color": [
+                  1.0,
+                  0.82,
+                  0.48,
+                  0.94
+                ]
+              },
+              {
+                "time": 1.0,
+                "color": [
+                  1.0,
+                  0.6,
+                  0.2,
+                  0.0
+                ]
+              }
+            ],
+            "size_over_lifetime": [
+              0.8,
+              0.3
+            ],
+            "blend": "additive"
+          },
+          {
+            "id": "coin-burst-cleanup",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-burst",
+              "source_id": "coin-burst-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ]
+  }
+}

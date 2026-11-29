@@ -5,6 +5,7 @@ local bonus = false
 return {
     properties = {
         collect = "sound",
+        burst = "prefab",
     },
 
     on_start = function(transform, properties, host)
@@ -21,6 +22,11 @@ return {
             return
         end
         collected = true
+        if properties.burst then
+            local pose = host.self.world_transform
+            pose.translation[2] = pose.translation[2] + 0.27
+            host.spawn(properties.burst, pose)
+        end
         host.destroy(host.self)
         host.emit("coin")
         host.play_sound("collect")

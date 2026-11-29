@@ -1340,28 +1340,32 @@ mod tests {
             .count();
         scene.bake_script_assets(sources).unwrap();
         use rot_scene::component_scene::{PrefabSource, RuntimePrefab};
-        let prefab = PrefabSource::open(example.join("Assets/Coin.prefab")).unwrap();
-        let mut runtime_prefab = prefab.scene().clone();
-        let prefab_files = runtime_prefab
-            .script_asset_ids()
-            .into_iter()
-            .map(|id| {
-                let (info, text) = assets.verify_script(id).unwrap();
-                (
-                    id.to_owned(),
-                    ScriptFile {
-                        asset_id: id.to_owned(),
-                        path: info.source.clone(),
-                        text: text.to_string(),
-                    },
-                )
-            })
-            .collect();
-        runtime_prefab.bake_script_assets(prefab_files).unwrap();
-        scene.runtime_prefabs.insert(
-            "coin-prefab".into(),
-            RuntimePrefab::new("coin-prefab", runtime_prefab).unwrap(),
-        );
+        for (id, path) in [
+            ("coin-prefab", "Assets/Coin.prefab"),
+            ("coin-burst-prefab", "Assets/Coin Burst.prefab"),
+        ] {
+            let prefab = PrefabSource::open(example.join(path)).unwrap();
+            let mut runtime_prefab = prefab.scene().clone();
+            let prefab_files = runtime_prefab
+                .script_asset_ids()
+                .into_iter()
+                .map(|id| {
+                    let (info, text) = assets.verify_script(id).unwrap();
+                    (
+                        id.to_owned(),
+                        ScriptFile {
+                            asset_id: id.to_owned(),
+                            path: info.source.clone(),
+                            text: text.to_string(),
+                        },
+                    )
+                })
+                .collect();
+            runtime_prefab.bake_script_assets(prefab_files).unwrap();
+            scene
+                .runtime_prefabs
+                .insert(id.into(), RuntimePrefab::new(id, runtime_prefab).unwrap());
+        }
 
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let mut app = PlayerApp::from_component_scene(
@@ -1440,7 +1444,7 @@ mod tests {
     #[test]
     fn platformer_replays_a_jump_onto_the_second_platform() {
         let (mut runtime, route_coins, _assets) = canopy_runtime();
-        use rot_scene::component_audio::SourceAction;
+        use rot_scene::{component_audio::SourceAction, particles::ParticleBlend};
         let startup = runtime.app().audio_batch().unwrap();
         let sources = &startup.commands;
         assert!(sources
@@ -1545,6 +1549,9 @@ mod tests {
         let mut footsteps = false;
         let mut jump_sound = false;
         let mut took_off = false;
+        let mut coin_burst = false;
+        let mut landing_dust = false;
+        let mut flag_sparkles = false;
         for tick in 1..=600 {
             if let Some((_, key, pressed)) = recording.next_if(|event| event.0 == tick) {
                 runtime
@@ -1566,6 +1573,16 @@ mod tests {
                 }
             }
             let game = runtime.app().runtime.as_ref().unwrap();
+            if let Some(frame) = game.draw_frame().particles() {
+                for system in &frame.systems {
+                    coin_burst |= system.count == 24 && system.blend == ParticleBlend::Additive;
+                    landing_dust |=
+                        tick > 233 && system.count == 14 && system.blend == ParticleBlend::Alpha;
+                    flag_sparkles |= tick > 360
+                        && system.center[2] < -18.0
+                        && system.blend == ParticleBlend::Additive;
+                }
+            }
             if matches!(tick, 2 | 5) {
                 let music = &game.audio_mixer().settings.buses[1];
                 assert_eq!(music.id, "music");
@@ -1600,6 +1617,29 @@ mod tests {
         let animator = &game.animator_snapshots()[0];
         assert!(footsteps && jump_sound);
         assert!(took_off);
+        assert!(
+            coin_burst,
+            "a collected coin publishes its detached particle burst"
+        );
+        assert!(
+            landing_dust,
+            "the jump to Fern Ledge publishes landing dust"
+        );
+        assert!(
+            flag_sparkles,
+            "the summit flag keeps emitting after its initial loop"
+        );
+        assert!(
+            game.draw_frame()
+                .particles()
+                .unwrap()
+                .systems
+                .iter()
+                .all(|system| {
+                    system.blend == ParticleBlend::Additive && system.center[2] < -18.0
+                }),
+            "resting on the ledge leaves only the flag effect"
+        );
         assert_eq!(animator.current_state, "Idle");
         assert_eq!(
             animator.params["grounded"],
@@ -1630,6 +1670,10 @@ mod tests {
                 rot_scene::game_ui::UiElement::Image { value, .. }
                     if value.texture.as_deref() == Some("hud-hearts"))));
         let scene = game.updated_component_scene().unwrap();
+        assert!(scene
+            .objects
+            .iter()
+            .all(|object| !object.tags.iter().any(|tag| tag == "coin-burst")));
         let remaining_coins = scene
             .objects
             .iter()

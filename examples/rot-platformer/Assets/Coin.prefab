@@ -60,6 +60,10 @@
                     "asset_id": "coin-chime",
                     "gain": 0.7
                   }
+                },
+                "burst": {
+                  "type": "prefab_ref",
+                  "value": "coin-burst-prefab"
                 }
               }
             },
