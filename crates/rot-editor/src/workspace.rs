@@ -1930,8 +1930,10 @@ impl Workspace {
             &mut self.prefs.allow_ai_connections,
             Text::AllowAiAppsToConnect.plain(),
         )
-        .on_hover_text(Text::NativeWhenOffThisEditor.plain());
-        ui.weak(Text::WorkspaceTrustedAppsAndDiagnostics.plain());
+        .on_hover_ui(|ui| {
+            ui.label(Text::NativeWhenOffThisEditor.plain());
+            ui.label(Text::WorkspaceTrustedAppsAndDiagnostics.plain());
+        });
     }
     /// Show the full Preferences window (all six pages).
     pub fn settings_ui(&mut self, ctx: &egui::Context) {

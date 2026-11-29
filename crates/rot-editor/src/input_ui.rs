@@ -675,12 +675,11 @@ impl InputUi {
         let (capture_owned, candidate) = self.capture_event(ui, editable);
         let mut edit = None;
         let mut form_drawn = false;
-        egui::CollapsingHeader::new(Text::InputActions.plain())
+        egui::CollapsingHeader::new(Text::InputUiInputActions.plain())
             .id_salt("input_actions")
             .default_open(true)
             .open(self.pending().then_some(true))
             .show(ui, |ui| {
-                ui.weak(Text::InputUiSharedKeysTriggerEvery.plain());
                 if !self.pending() {
                     ui.add_enabled_ui(editable, |ui| {
                         ui.horizontal_wrapped(|ui| {
@@ -712,7 +711,7 @@ impl InputUi {
                         });
                         {
                             if session.action_map().is_empty() {
-                                ui.weak(Text::InputUiAddAButtonOr.plain());
+                                ui.weak(Text::NoInputActions.plain());
                             }
                             for (id, action) in session.action_map() {
                                 ui.separator();
@@ -783,7 +782,9 @@ impl InputUi {
                 if !form_drawn && !self.message.is_empty() {
                     ui.colored_label(ui.visuals().error_fg_color, &self.message);
                 }
-            });
+            })
+            .header_response
+            .on_hover_text(Text::InputUiSharedKeysTriggerEvery.plain());
         if !form_drawn {
             self.cancel_capture();
         }

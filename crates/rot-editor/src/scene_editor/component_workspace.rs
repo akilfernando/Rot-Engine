@@ -3159,7 +3159,6 @@ impl ComponentWorkspace {
                     .on_hover_text(reason);
             }
         });
-        ui.weak(Text::StartupBehaviorHint.plain());
         let mut choose = false;
         let mut reset = false;
         ui.horizontal_wrapped(|ui| {
@@ -3168,6 +3167,7 @@ impl ComponentWorkspace {
                     can_set && observation.is_ok(),
                     egui::Button::new(Text::StartupUseSaved.plain()),
                 )
+                .on_hover_text(Text::StartupBehaviorHint.plain())
                 .on_disabled_hover_text(Text::StartupSaveFirst.plain())
                 .clicked();
             reset = ui

@@ -87,6 +87,7 @@ impl SceneEditor {
             .default_width(380.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
+                ui.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
                 let busy = dialog.running.is_some();
                 if dialog.apps.is_empty() {
                     ui.label(Text::AppsUiNoAiAppsFound.plain());
