@@ -424,8 +424,11 @@ impl ComponentWorkspace {
         }
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewport = None;
+        // No margin, but keep the theme's surface behind every pane: an
+        // unfilled frame shows the window clear colour instead.
+        let surface = ui.visuals().panel_fill;
         egui::CentralPanel::default()
-            .frame(egui::Frame::new())
+            .frame(egui::Frame::new().fill(surface))
             .show(ui, |ui| {
                 tree.ui(
                     &mut Dock {
