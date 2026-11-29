@@ -1333,6 +1333,7 @@ fn packaged_component_hierarchy_runs_with_authored_parents_and_shear() {
     scene.objects[1].transform.rotation[2] = std::f32::consts::FRAC_PI_4;
     scene.objects[1].parent = Some("nested".into());
     scene.objects.push(ObjectNode {
+        tags: Vec::new(),
         id: "nested".into(),
         name: "Nested".into(),
         enabled: true,

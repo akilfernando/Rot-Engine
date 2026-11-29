@@ -323,7 +323,13 @@ mod collider_inspector;
 use collider_inspector::{attached_body_type, collider_fields, collider_warning};
 pub(super) use collider_inspector::{collider_material_fields, ColliderKind};
 
+use super::component_workspace::component_declared_properties::{
+    self, Metadata, References, Reveal,
+};
+
 pub(super) struct ComponentControls<'a> {
+    pub property_metadata: &'a BTreeMap<String, Metadata>,
+    pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
     pub reveal: Option<&'a str>,
@@ -351,6 +357,7 @@ pub(super) struct ComponentEdits {
     pub(super) collider_fit: Option<String>,
     pub(super) mesh_reveal: Option<String>,
     pub(super) light_aim: Option<String>,
+    pub(super) script_reveal: Option<Reveal>,
     pub(super) script_property: Option<super::component_workspace::component_property::Request>,
     pub(super) sound_cue: Option<super::component_workspace::component_sound::Request>,
     pub(super) sensor_binding: Option<super::component_workspace::component_sensor::Request>,
@@ -366,6 +373,8 @@ pub(super) fn components(
     controls: ComponentControls<'_>,
 ) -> ComponentEdits {
     let ComponentControls {
+        property_metadata,
+        references,
         actions,
         scene_objects,
         allow_new_material,
@@ -386,6 +395,7 @@ pub(super) fn components(
     use super::component_workspace::component_sound::Request as SoundCueRequest;
     let mut sound_cue = None;
     let mut script_property = None;
+    let mut script_reveal = None;
     let mut sensor_binding = None;
     let mut material_request = None;
     let mut collider_request = None;
@@ -879,90 +889,117 @@ pub(super) fn components(
                             });
                         }
                     }
-                    use super::component_workspace::component_property::{Kind, Request};
-                    for kind in [Kind::Number, Kind::Bool, Kind::Vec3] {
-                        ui.strong(kind.label().plain());
-                        for (name, value) in &binding.properties {
-                            if !kind.matches(value) {
-                                continue;
-                            }
-                            let value = match value {
-                                rot_scene::PropertyValue::Number(value) => value.to_string(),
-                                rot_scene::PropertyValue::Bool(value) => value.to_string(),
-                                rot_scene::PropertyValue::Vec3([x, y, z]) => {
-                                    format!("[{x}, {y}, {z}]")
+                    let metadata = property_metadata.get(id).map(|metadata| metadata.as_ref());
+                    let declared = metadata
+                        .and_then(|metadata| metadata.as_ref().ok())
+                        .and_then(Option::as_ref);
+                    if let Some(Err(error)) = metadata {
+                        ui.add(egui::Label::new(&error.message).truncate())
+                            .on_hover_text(&error.message);
+                    }
+                    let edits = component_declared_properties::controls(
+                        ui,
+                        declared,
+                        &mut binding.properties,
+                        references,
+                        allow_script_properties,
+                    );
+                    submit |= edits.changed;
+                    if let Some(reveal) = edits.reveal {
+                        script_reveal = Some(reveal);
+                    }
+                    if let Some(name) = edits.sound {
+                        sound_cue = Some(SoundCueRequest {
+                            component: component.id.clone(),
+                            name: Some(name),
+                        });
+                    }
+                    if declared.is_none() {
+                        use super::component_workspace::component_property::{Kind, Request};
+                        for kind in [Kind::Number, Kind::Bool, Kind::Vec3] {
+                            ui.strong(kind.label().plain());
+                            for (name, value) in &binding.properties {
+                                if !kind.matches(value) {
+                                    continue;
                                 }
-                                _ => unreachable!(),
+                                let value = match value {
+                                    rot_scene::PropertyValue::Number(value) => value.to_string(),
+                                    rot_scene::PropertyValue::Bool(value) => value.to_string(),
+                                    rot_scene::PropertyValue::Vec3([x, y, z]) => {
+                                        format!("[{x}, {y}, {z}]")
+                                    }
+                                    _ => unreachable!(),
+                                };
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.monospace(format!("properties[{name:?}] = {value}"));
+                                    if ui
+                                        .add_enabled(
+                                            allow_script_properties,
+                                            egui::Button::new(kind.action(true).plain()),
+                                        )
+                                        .clicked()
+                                    {
+                                        script_property = Some(Request {
+                                            component: component.id.clone(),
+                                            name: Some(name.clone()),
+                                            kind,
+                                        });
+                                    }
+                                });
+                            }
+                            if ui
+                                .add_enabled(
+                                    allow_script_properties
+                                        && binding.properties.len() < rot_scene::MAX_PROPERTIES,
+                                    egui::Button::new(kind.action(false).plain()),
+                                )
+                                .clicked()
+                            {
+                                script_property = Some(Request {
+                                    component: component.id.clone(),
+                                    name: None,
+                                    kind,
+                                });
+                            }
+                        }
+                        ui.strong("Sound Cues");
+                        for (name, property) in &binding.properties {
+                            let rot_scene::PropertyValue::SoundRef(cue) = property else {
+                                continue;
                             };
                             ui.horizontal_wrapped(|ui| {
-                                ui.monospace(format!("properties[{name:?}] = {value}"));
+                                ui.monospace(format!("host.play_sound({name:?})"));
+                                if let Some(wav) = cue.asset_id.as_ref() {
+                                    let file = assets
+                                        .and_then(|store| store.asset_info(wav))
+                                        .map_or(wav.as_str(), |info| script_filename(&info.source));
+                                    ui.label(file);
+                                }
                                 if ui
-                                    .add_enabled(
-                                        allow_script_properties,
-                                        egui::Button::new(kind.action(true).plain()),
-                                    )
+                                    .add_enabled(allow_sound_cues, egui::Button::new("Edit Cue"))
+                                    .on_hover_text(name)
                                     .clicked()
                                 {
-                                    script_property = Some(Request {
+                                    sound_cue = Some(SoundCueRequest {
                                         component: component.id.clone(),
                                         name: Some(name.clone()),
-                                        kind,
                                     });
                                 }
                             });
                         }
                         if ui
                             .add_enabled(
-                                allow_script_properties
+                                allow_sound_cues
                                     && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                                egui::Button::new(kind.action(false).plain()),
+                                egui::Button::new("Add Sound Cue"),
                             )
                             .clicked()
                         {
-                            script_property = Some(Request {
+                            sound_cue = Some(SoundCueRequest {
                                 component: component.id.clone(),
                                 name: None,
-                                kind,
                             });
                         }
-                    }
-                    ui.strong("Sound Cues");
-                    for (name, property) in &binding.properties {
-                        let rot_scene::PropertyValue::SoundRef(cue) = property else {
-                            continue;
-                        };
-                        ui.horizontal_wrapped(|ui| {
-                            ui.monospace(format!("host.play_sound({name:?})"));
-                            if let Some(wav) = cue.asset_id.as_ref() {
-                                let file = assets
-                                    .and_then(|store| store.asset_info(wav))
-                                    .map_or(wav.as_str(), |info| script_filename(&info.source));
-                                ui.label(file);
-                            }
-                            if ui
-                                .add_enabled(allow_sound_cues, egui::Button::new("Edit Cue"))
-                                .on_hover_text(name)
-                                .clicked()
-                            {
-                                sound_cue = Some(SoundCueRequest {
-                                    component: component.id.clone(),
-                                    name: Some(name.clone()),
-                                });
-                            }
-                        });
-                    }
-                    if ui
-                        .add_enabled(
-                            allow_sound_cues
-                                && binding.properties.len() < rot_scene::MAX_PROPERTIES,
-                            egui::Button::new("Add Sound Cue"),
-                        )
-                        .clicked()
-                    {
-                        sound_cue = Some(SoundCueRequest {
-                            component: component.id.clone(),
-                            name: None,
-                        });
                     }
                     if let Some(error) = diagnostic
                         .filter(|error| error.binding_id.as_deref() == Some(component.id.as_str()))
@@ -998,6 +1035,7 @@ pub(super) fn components(
         mesh_reveal,
         light_aim,
         script_property,
+        script_reveal,
         sound_cue,
         sensor_binding,
     }
@@ -2909,6 +2947,7 @@ mod tests {
     fn tabbing_transform_and_lens_keeps_the_authored_floats() {
         let ctx = egui::Context::default();
         let mut draft = ObjectNode {
+            tags: Vec::new(),
             id: "camera".into(),
             name: "Camera".into(),
             parent: None,

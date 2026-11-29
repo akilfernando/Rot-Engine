@@ -29,7 +29,10 @@ pub use session::{
 };
 #[path = "component_prefab.rs"]
 mod prefab;
-pub use prefab::{PrefabFields, PrefabInstance, PrefabPart, PrefabProperty, PrefabSource};
+pub use prefab::{
+    PrefabFields, PrefabInstance, PrefabPart, PrefabProperty, PrefabSource, RuntimePrefab,
+    RuntimePrefabInstance,
+};
 
 pub const FORMAT_VERSION: u32 = 23;
 
@@ -40,6 +43,9 @@ pub struct ComponentScene {
     pub objects: Vec<ObjectNode>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub prefabs: BTreeMap<String, PrefabInstance>,
+    /// Prefab hierarchies baked by the project snapshot for runtime spawning.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub runtime_prefabs: BTreeMap<String, RuntimePrefab>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, OpaqueMaterial>,
     #[serde(default, skip_serializing_if = "DisplayProfile::is_legacy")]
@@ -501,6 +507,10 @@ impl ComponentScene {
             .map(|(index, object)| (object.id.as_str(), index))
             .collect();
         prefab::validate_instances(self, &object_indices)?;
+        for (id, prefab) in &self.runtime_prefabs {
+            validate_id(id)?;
+            prefab.validate()?;
+        }
         let mut ids = HashSet::new();
         let mut driven = HashSet::new();
         let mut baked_movements = HashMap::new();
@@ -569,18 +579,13 @@ impl ComponentScene {
                         if file_backed
                             && (!matches!(binding.target, BindingTarget::Object(_))
                                 || binding.properties.values().any(|property| {
-                                    !matches!(
-                                        property,
-                                        crate::PropertyValue::Number(_) | crate::PropertyValue::Bool(_) | crate::PropertyValue::Vec3(_)
-                                    )
-                                        && !matches!(property, crate::PropertyValue::SoundRef(sound) if sound.asset_id.is_some())
-                                        && !matches!(property, crate::PropertyValue::SensorRef(_) if *movement == ScriptMovement::KinematicSphere)
+                                    matches!(property, PropertyValue::SensorRef(_) if *movement != ScriptMovement::KinematicSphere)
                                 })
                                 || !binding.state_defaults.is_empty()
                                 || !binding.commands.is_empty())
                         {
                             return Err(SceneError::Invalid(format!(
-                                "file-backed script {} supports number, Boolean, and Vector3 properties, assigned sound cues and Kinematic Sphere sensor bindings",
+                                "file-backed script {} requires an object target, with sensor properties available in Kinematic Sphere mode",
                                 component.id
                             )));
                         }
@@ -899,6 +904,7 @@ impl ComponentScene {
                 });
             }
             objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: object.id.clone(),
                 name: object.name.clone().unwrap_or_else(|| object.id.clone()),
                 enabled: true,
@@ -909,6 +915,7 @@ impl ComponentScene {
         }
         for (id, group) in &scene.hierarchy.groups {
             objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.clone(),
                 name: group.name.clone().unwrap_or_else(|| id.clone()),
                 enabled: true,
@@ -921,6 +928,7 @@ impl ComponentScene {
             Lighting::Legacy => None,
             Lighting::Authored { ambient, lights } => {
                 objects.extend(lights.iter().map(|(id, light)| ObjectNode {
+                    tags: Vec::new(),
                     id: id.clone(),
                     name: light.display_name(id).into(),
                     enabled: true,
@@ -947,6 +955,7 @@ impl ComponentScene {
             let id = available_object_id(&objects, "application");
             let index = objects.len();
             objects.push(ObjectNode {
+                tags: Vec::new(),
                 id,
                 name: "Application".into(),
                 enabled: true,
@@ -1000,6 +1009,7 @@ impl ComponentScene {
             let id = available_object_id(&objects, "gameplay_camera");
             let camera = component_id(&id, "camera");
             objects.push(ObjectNode {
+                tags: Vec::new(),
                 id,
                 name: "Gameplay Camera".into(),
                 enabled: true,
@@ -1019,6 +1029,7 @@ impl ComponentScene {
             id: scene.id.clone(),
             objects,
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials: scene.materials.clone(),
             display: scene.display,
             background: None,
@@ -1077,6 +1088,11 @@ impl ComponentScene {
                 }
             }
         }
+        for prefab in self.runtime_prefabs.values() {
+            let nested = prefab.scene().sound_asset_references();
+            refs.uses_sound |= nested.uses_sound;
+            refs.assets.extend(nested.assets);
+        }
         refs
     }
 
@@ -1126,6 +1142,11 @@ impl ComponentScene {
                 }
             }
         }
+        clips.extend(
+            self.runtime_prefabs
+                .values()
+                .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
+        );
         clips
     }
 
@@ -2008,6 +2029,8 @@ pub enum Geometry {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectNode {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     pub id: String,
     pub name: String,
     pub enabled: bool,
@@ -2072,6 +2095,16 @@ impl ObjectHierarchy {
         for (index, object) in objects.iter().enumerate() {
             validate_id(&object.id)?;
             validate_name(Some(&object.name))?;
+            let mut tags = HashSet::new();
+            for tag in &object.tags {
+                validate_name(Some(tag))?;
+                if !tags.insert(tag) {
+                    return Err(SceneError::Invalid(format!(
+                        "duplicate tag {tag:?} on {}",
+                        object.id
+                    )));
+                }
+            }
             object.transform.validate()?;
             if indices.insert(object.id.as_str(), index).is_some() {
                 return Err(SceneError::Invalid(format!(
@@ -2129,6 +2162,7 @@ mod tests {
 
     fn object(id: String, parent: Option<String>, enabled: bool) -> ObjectNode {
         ObjectNode {
+            tags: Vec::new(),
             name: id.clone(),
             id,
             enabled,
@@ -2600,6 +2634,7 @@ mod tests {
             id: "demo".into(),
             objects: vec![cube, object("root".into(), None, true)],
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
@@ -2669,6 +2704,7 @@ mod tests {
             id: "deep".into(),
             objects,
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
@@ -3019,6 +3055,7 @@ mod tests {
                 .unwrap();
         scene.objects = vec![
             ObjectNode {
+                tags: Vec::new(),
                 id: "armature-root".into(),
                 name: "Root".into(),
                 parent: None,
@@ -3027,6 +3064,7 @@ mod tests {
                 components: vec![],
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "bone-1".into(),
                 name: "Bone1".into(),
                 parent: Some("armature-root".into()),
@@ -3038,6 +3076,7 @@ mod tests {
                 components: vec![],
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "body".into(),
                 name: "Body".into(),
                 parent: None,

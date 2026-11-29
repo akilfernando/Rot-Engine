@@ -11,11 +11,13 @@ Start with **Cube** in a **Basic 3D** project.
 
    ```lua
    return {
+       properties = { speed = 1 },
+
        on_start = function(transform, properties, host)
-           host.log("Turning at " .. (properties.speed or 1))
+           host.log("Turning at " .. properties.speed)
        end,
        on_update = function(transform, properties, dt)
-           local speed = properties.speed or 1
+           local speed = properties.speed
            transform.rotation[2] = transform.rotation[2] + speed * dt
        end,
    }
@@ -23,9 +25,25 @@ Start with **Cube** in a **Basic 3D** project.
 
 3. Select **Cube** in **Hierarchy**. Click **Add Component → Script**
    and choose **Turn.lua**. Check **Source** in the **Script** section.
-4. Click **Add Number Property**. Name it `speed` and set **Value** to
-   `2`. Press Enter to add it. Each attachment can use a different
-   value with the same script.
+4. Set `speed` to `2` in the **Script** section and press Enter. Each
+   attachment can override the script's default independently.
+
+## Wire objects, assets and prefabs
+
+Add a field such as `target = "object"` or `projectile = "prefab"` inside
+`properties`. Drag an object from **Hierarchy** or a prefab from **Assets**
+onto the field. You can also open the field's picker and search for the
+target. Click an assigned field to reveal its target. Undo restores the
+previous value. Use **File → Save** to keep the assignment through rename,
+asset moves, and reopening the scene.
+
+Use `props.target` as an Object handle or pass `props.projectile` to
+`host.spawn(props.projectile, transform)` from a callback. Build carries the
+prefab and its required resources into the game. If you remove a property
+from the script, expand **Unused** to review or remove its saved value.
+
+Add tags in the Inspector header under **Tags**. Find tagged objects from
+Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
 ## Test and revise
 

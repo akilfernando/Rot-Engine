@@ -100,7 +100,8 @@ pub(super) fn handle(
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/LUA-API.md")})
         } else {
-            json!({"name":name,"components":rot_scene::component_catalog::catalog()})
+            json!({"name":name,"components":rot_scene::component_catalog::catalog(),
+                "object_fields":{"tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"}}})
         };
         return json!({"ok":true,"result":result});
     }

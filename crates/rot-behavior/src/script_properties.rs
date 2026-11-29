@@ -1,0 +1,260 @@
+//! Properties are evaluated by Lua. Source tokens only recover the order of
+//! named fields in a literal, which Lua's table iteration does not preserve.
+
+use std::collections::BTreeMap;
+
+use mlua::{Lua, Table, Value};
+use rot_scene::component_scene::ScriptFile;
+use rot_scene::{PropertyValue, SoundRef};
+
+use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Phase};
+
+pub(super) type Defaults = BTreeMap<String, PropertyValue>;
+
+pub(super) fn defaults(module: &Table) -> mlua::Result<Option<Defaults>> {
+    let table: Option<Table> = module.raw_get("properties")?;
+    table
+        .map(|table| {
+            let mut defaults = BTreeMap::new();
+            for field in table.pairs::<mlua::LuaString, Value>() {
+                let (name, value) = field?;
+                let name = name.to_str()?.to_owned();
+                rot_scene::validate_id(&name).map_err(mlua::Error::external)?;
+                let value = match value {
+                    Value::Number(value) => PropertyValue::Number(value),
+                    Value::Integer(value) => PropertyValue::Number(value as f64),
+                    Value::Boolean(value) => PropertyValue::Bool(value),
+                    Value::String(value) => match value.to_str()?.as_ref() {
+                        "object" => PropertyValue::ObjectRef(None),
+                        "asset" => PropertyValue::AssetRef(None),
+                        "prefab" => PropertyValue::PrefabRef(None),
+                        "sound" => PropertyValue::SoundRef(SoundRef {
+                            asset_id: None,
+                            gain: 1.0,
+                            playback: Default::default(),
+                        }),
+                        value => PropertyValue::Text(value.into()),
+                    },
+                    Value::Table(table) => {
+                        let mut vector = [0.0; 3];
+                        let mut count = 0;
+                        for pair in table.pairs::<Value, Value>() {
+                            let (Value::Integer(index @ 1..=3), value) = pair? else {
+                                return Err(invalid(&name));
+                            };
+                            vector[(index - 1) as usize] = match value {
+                                Value::Integer(value) => value as f64,
+                                Value::Number(value) => value,
+                                _ => return Err(invalid(&name)),
+                            };
+                            count += 1;
+                        }
+                        if count != 3 {
+                            return Err(invalid(&name));
+                        }
+                        PropertyValue::Vec3(vector)
+                    }
+                    _ => return Err(invalid(&name)),
+                };
+                value.validate().map_err(mlua::Error::external)?;
+                defaults.insert(name, value);
+                if defaults.len() > rot_scene::MAX_PROPERTIES {
+                    return Err(mlua::Error::runtime("script property limit exceeded"));
+                }
+            }
+            Ok(defaults)
+        })
+        .transpose()
+}
+
+fn invalid(name: &str) -> mlua::Error {
+    mlua::Error::runtime(format!(
+        "script property {name:?} needs a number, Boolean, string or three-number vector"
+    ))
+}
+
+/// Discover properties using the same sandbox and require rules as Play.
+/// Use a separate VM so evaluation cannot change a running game's state.
+pub fn inspect_script_properties(
+    file: &ScriptFile,
+    modules: BTreeMap<String, ScriptFile>,
+) -> Result<Option<Vec<(String, PropertyValue)>>, Diagnostic> {
+    // Start the budget before evaluating the untrusted project file.
+    let mut engine = Engine::new(Limits::default())?;
+    engine.project_modules.borrow_mut().files = modules;
+    engine.begin()?;
+    let main = engine.compile_lua(&file.asset_id, &file.text)?;
+    let evaluate = || -> mlua::Result<Option<Defaults>> {
+        let environment = engine.component_cache.new_environment(&engine.lua)?;
+        crate::lua_modules::install_require(
+            &engine.lua,
+            &environment,
+            &file.path,
+            &engine.project_modules,
+            &engine.component_cache,
+        )?;
+        main.set_environment(environment)?;
+        let module = main.call::<Table>(())?;
+        defaults(&module)
+    };
+    evaluate()
+        .map(|defaults| defaults.map(|values| ordered(&engine.lua, &file.text, values)))
+        .map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))
+}
+
+fn ordered(lua: &Lua, source: &str, mut values: Defaults) -> Vec<(String, PropertyValue)> {
+    let tokens = tokens(source);
+    let mut fields = Vec::with_capacity(values.len());
+    for (index, token) in tokens.iter().enumerate() {
+        let opening = match *token {
+            "properties" if tokens.get(index + 1..index + 3) == Some(&["=", "{"]) => index + 3,
+            "[" if tokens
+                .get(index + 1)
+                .is_some_and(|token| literal(lua, token).as_deref() == Some("properties"))
+                && tokens.get(index + 2..index + 5) == Some(&["]", "=", "{"]) =>
+            {
+                index + 5
+            }
+            _ => continue,
+        };
+        // Expressions inside a field can contain table literals, argument lists
+        // and bracketed expressions. Only keys at the outer field level count.
+        let mut nested = 0;
+        let mut new_field = true;
+        for (offset, &token) in tokens[opening..].iter().enumerate() {
+            let rest = &tokens[opening + offset..];
+            if new_field {
+                let name = if rest.get(1) == Some(&"=") {
+                    Some(token.to_owned())
+                } else if token == "[" && rest.get(2..4) == Some(&["]", "="]) {
+                    literal(lua, rest[1])
+                } else {
+                    None
+                };
+                if let Some(name) = name {
+                    if let Some(value) = values.remove(&name) {
+                        fields.push((name, value));
+                    }
+                }
+            }
+            new_field = false;
+            match token {
+                "}" if nested == 0 => break,
+                "{" | "(" | "[" | "function" => nested += 1,
+                "}" | ")" | "]" | "end" if nested > 0 => nested -= 1,
+                "," | ";" if nested == 0 => new_field = true,
+                _ => {}
+            }
+        }
+    }
+    // Programmatically constructed fields have no source declaration order.
+    fields.extend(values);
+    fields
+}
+
+fn literal(lua: &Lua, token: &str) -> Option<String> {
+    if !token.starts_with(['"', '\'', '[']) || token.len() == 1 {
+        return None;
+    }
+    lua.load(format!("return {token}"))
+        .set_mode(crate::ChunkMode::Text)
+        .eval()
+        .ok()
+}
+
+fn long_string_len(text: &str) -> Option<usize> {
+    let opening = text.strip_prefix('[')?;
+    let equals = opening.bytes().take_while(|&byte| byte == b'=').count();
+    let content = opening[equals..].strip_prefix('[')?;
+    let closing = format!("]{}]", "=".repeat(equals));
+    Some(
+        content
+            .find(&closing)
+            .map_or(text.len(), |end| equals + 2 + end + closing.len()),
+    )
+}
+
+fn tokens(mut remaining: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    loop {
+        remaining = remaining.trim_start();
+        let Some(first) = remaining.chars().next() else {
+            return tokens;
+        };
+        if let Some(comment) = remaining.strip_prefix("--") {
+            let len = long_string_len(comment)
+                .unwrap_or_else(|| comment.find('\n').unwrap_or(comment.len()));
+            remaining = &comment[len..];
+            continue;
+        }
+        let len = if first == '\'' || first == '"' {
+            let mut escaped = false;
+            let end = remaining[1..].char_indices().find(|&(_, ch)| {
+                if escaped {
+                    escaped = false;
+                    false
+                } else if ch == '\\' {
+                    escaped = true;
+                    false
+                } else {
+                    ch == first
+                }
+            });
+            end.map_or(remaining.len(), |(index, _)| index + 2)
+        } else if let Some(len) = long_string_len(remaining) {
+            len
+        } else if first == '_' || first.is_ascii_alphanumeric() {
+            remaining
+                .bytes()
+                .take_while(|&byte| byte == b'_' || byte.is_ascii_alphanumeric())
+                .count()
+        } else {
+            first.len_utf8()
+        };
+        let (token, rest) = remaining.split_at(len);
+        tokens.push(token);
+        remaining = rest;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_executed_but_static_fields_keep_source_order() {
+        let file = ScriptFile {
+            asset_id: "test".into(),
+            path: "Assets/example.lua".into(),
+            text: r#"
+                -- properties = { boolean = false }
+                local module = { ["properties"] = {
+                    label = [=[Player, }, { trailing]=],
+                    offset = {0, math.max(1, 2), 0},
+                    ["target"] = "object"; boolean = true,
+                } }
+                module.properties.b = "asset"
+                module.properties.a = 5 + 1
+                return module
+            "#
+            .into(),
+        };
+        let fields = inspect_script_properties(&file, BTreeMap::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            fields,
+            [
+                (
+                    "label".into(),
+                    PropertyValue::Text("Player, }, { trailing".into())
+                ),
+                ("offset".into(), PropertyValue::Vec3([0.0, 2.0, 0.0])),
+                ("target".into(), PropertyValue::ObjectRef(None)),
+                ("boolean".into(), PropertyValue::Bool(true)),
+                ("a".into(), PropertyValue::Number(6.0)),
+                ("b".into(), PropertyValue::AssetRef(None)),
+            ]
+        );
+    }
+}

@@ -829,6 +829,7 @@ mod tests {
             },
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "stand".into(),
             name: "Stand".into(),
             enabled: true,
@@ -1151,6 +1152,7 @@ mod tests {
             },
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "wrapper".into(),
             name: "Wrapper".into(),
             enabled: true,

@@ -225,6 +225,7 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
         },
     });
     authored.objects.push(ObjectNode {
+        tags: Vec::new(),
         id: "rig".into(),
         name: "Rig".into(),
         parent: None,

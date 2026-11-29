@@ -141,6 +141,9 @@ struct RebuiltPopulation {
     visual_overrides: Arc<RuntimeVisualOverrides>,
     remap: Option<Vec<Option<usize>>>,
     kinematic_owner: Option<super::KinematicOwner>,
+    spawned_animations: Vec<ResolvedComponentAnimation>,
+    spawned_animator_states: Vec<RuntimeAnimatorState>,
+    spawned_scripts: Option<SpawnedScripts>,
 }
 
 impl RebuiltPopulation {
@@ -209,6 +212,27 @@ impl RebuiltPopulation {
                         .collect(),
                 ));
             }
+        }
+        if !self.spawned_animations.is_empty() {
+            Arc::make_mut(&mut world.animations).extend(self.spawned_animations);
+            world.animator_states.extend(self.spawned_animator_states);
+            animation_starts.resize(world.animations.len(), None);
+        }
+        if world
+            .animations
+            .iter()
+            .any(ResolvedComponentAnimation::has_state_machine)
+        {
+            let authored = Arc::make_mut(&mut world.authored_transforms);
+            authored.extend(
+                self.scene.objects[authored.len()..]
+                    .iter()
+                    .map(|object| object.transform.clone()),
+            );
+        }
+        if let Some(spawned) = self.spawned_scripts {
+            spawned.install(world, modules);
+            rebuild_batch = true;
         }
         if rebuild_batch {
             modules.batch =
@@ -293,6 +317,7 @@ impl ComponentWorld {
     #[allow(clippy::too_many_arguments)]
     fn rebuild_population(
         &self,
+        engine: &mut Engine,
         edits: TopologyEdits,
         scene_with_enabled: Option<ComponentScene>,
         local: &[Transform],
@@ -321,7 +346,7 @@ impl ComponentWorld {
                 session,
             )
             .map_err(|(binding, message)| topology_diagnostic(authoring, &binding, &message))?;
-        let (scene, local, origins) = match (population, scene_with_enabled) {
+        let (scene, mut local, origins) = match (population, scene_with_enabled) {
             (
                 Some(Population {
                     scene,
@@ -368,6 +393,25 @@ impl ComponentWorld {
                 }
             });
         }
+        let first_added = origins
+            .first()
+            .map_or(scene.objects.len(), |(range, _)| range.start);
+        let added = first_added..scene.objects.len();
+        let (spawned_animations, spawned_animator_states, new_animated) =
+            engine.resolve_animators(&scene, &hierarchy, &object_indices, added.clone())?;
+        animated_objects.extend(new_animated);
+        let spawned_scripts = SpawnedScripts::prepare(
+            engine,
+            self,
+            &scene,
+            &hierarchy,
+            &object_indices,
+            &animated_objects,
+            session,
+            slots,
+            authoring,
+            added,
+        )?;
         let kinematic =
             kinematic_owner_component(&scene, &hierarchy, &object_indices, &animated_objects)
                 .map_err(|error| topology_diagnostic(authoring, origin, &error))?;
@@ -388,6 +432,13 @@ impl ComponentWorld {
                 .iter()
                 .filter(|slot| slot.has_object_input)
                 .filter_map(|slot| object_indices.get(&slot.owner_id).copied())
+                .chain(spawned_scripts.iter().flat_map(|spawned| {
+                    spawned
+                        .entries
+                        .iter()
+                        .filter(|(_, slot, _)| slot.has_object_input)
+                        .map(|(_, slot, _)| slot.owner_index)
+                }))
                 .collect();
             let mut driven = vec![false; scene.objects.len()];
             for &index in &hierarchy.order {
@@ -432,7 +483,9 @@ impl ComponentWorld {
             &hierarchy,
             Arc::clone(&object_indices),
             protections,
-            Arc::clone(slots),
+            spawned_scripts
+                .as_ref()
+                .map_or_else(|| Arc::clone(slots), |spawned| Arc::clone(&spawned.slots)),
         ));
         let mut visual_overrides = overrides.clone();
         if let Some(remap) = &remap {
@@ -444,6 +497,19 @@ impl ComponentWorld {
         }
         prune_visual_overrides(&mut visual_overrides, &lookup);
 
+        if !spawned_animations.is_empty() {
+            let authored: Vec<_> = scene
+                .objects
+                .iter()
+                .map(|object| object.transform.clone())
+                .collect();
+            sample_initial_animations(
+                &spawned_animations,
+                &spawned_animator_states,
+                &authored,
+                &mut local,
+            )?;
+        }
         let mut world = Vec::new();
         let mut rotations = Vec::new();
         scene
@@ -481,9 +547,16 @@ impl ComponentWorld {
             visual_overrides: Arc::new(visual_overrides),
             remap,
             kinematic_owner: kinematic,
+            spawned_animations,
+            spawned_animator_states,
+            spawned_scripts,
         }))
     }
 }
+
+#[path = "component_population.rs"]
+mod component_population;
+use component_population::{sample_initial_animations, start_spawned_modules, SpawnedScripts};
 
 #[path = "component_lifecycle.rs"]
 mod component_lifecycle;
@@ -772,9 +845,10 @@ pub struct LiveComponentPatch {
     pub transforms: BTreeMap<String, Transform>,
     pub object_enabled: BTreeMap<String, bool>,
     pub object_names: BTreeMap<String, String>,
+    pub object_tags: BTreeMap<String, Vec<String>>,
     pub components: Vec<(String, ComponentInstance)>,
     pub animator_params: Vec<LiveAnimatorParamPatch>,
-    pub materials: Option<BTreeMap<String, OpaqueMaterial>>,
+    pub materials: BTreeMap<String, Option<OpaqueMaterial>>,
     pub display: Option<LiveDisplayPatch>,
     pub gameplay_camera: Option<Option<String>>,
     pub gravity: Option<Option<[f32; 3]>>,
@@ -785,9 +859,10 @@ impl LiveComponentPatch {
         self.transforms.is_empty()
             && self.object_enabled.is_empty()
             && self.object_names.is_empty()
+            && self.object_tags.is_empty()
             && self.components.is_empty()
             && self.animator_params.is_empty()
-            && self.materials.is_none()
+            && self.materials.is_empty()
             && self.display.is_none()
             && self.gameplay_camera.is_none()
             && self.gravity.is_none()
@@ -797,6 +872,7 @@ impl LiveComponentPatch {
         self.transforms.extend(newer.transforms);
         self.object_enabled.extend(newer.object_enabled);
         self.object_names.extend(newer.object_names);
+        self.object_tags.extend(newer.object_tags);
         for (object_id, component) in newer.components {
             if let Some((_, existing)) = self
                 .components
@@ -809,9 +885,7 @@ impl LiveComponentPatch {
             }
         }
         self.animator_params.extend(newer.animator_params);
-        if let Some(materials) = newer.materials {
-            self.materials = Some(materials);
-        }
+        self.materials.extend(newer.materials);
         if let Some(display) = newer.display {
             self.display = Some(display);
         }
@@ -832,13 +906,21 @@ impl LiveComponentPatch {
             || before.sources != after.sources
             || before.script_files != after.script_files
             || before.script_modules != after.script_modules
+            || before.runtime_prefabs != after.runtime_prefabs
             || before.objects.len() != after.objects.len()
         {
             return None;
         }
         let mut patch = Self::default();
-        if before.materials != after.materials {
-            patch.materials = Some(after.materials.clone());
+        for (id, material) in &after.materials {
+            if before.materials.get(id) != Some(material) {
+                patch.materials.insert(id.clone(), Some(material.clone()));
+            }
+        }
+        for id in before.materials.keys() {
+            if !after.materials.contains_key(id) {
+                patch.materials.insert(id.clone(), None);
+            }
         }
         if before.display != after.display
             || before.background != after.background
@@ -882,6 +964,9 @@ impl LiveComponentPatch {
                     .object_names
                     .insert(next.id.clone(), next.name.clone());
             }
+            if prev.tags != next.tags {
+                patch.object_tags.insert(next.id.clone(), next.tags.clone());
+            }
             for (c_prev, c_next) in prev.components.iter().zip(next.components.iter()) {
                 if c_prev.id != c_next.id
                     || std::mem::discriminant(&c_prev.kind) != std::mem::discriminant(&c_next.kind)
@@ -911,6 +996,14 @@ impl LiveComponentPatch {
                             || mv_prev != mv_next
                             || sound_assets_differ(&b_prev.properties, &b_next.properties)
                         {
+                            return None;
+                        }
+                        if b_next.properties.iter().any(|(name, value)| {
+                            matches!(
+                                value,
+                                PropertyValue::PrefabRef(Some(_)) | PropertyValue::SoundRef(_)
+                            ) && b_prev.properties.get(name) != Some(value)
+                        }) {
                             return None;
                         }
                         if b_prev.properties != b_next.properties {
@@ -1053,8 +1146,9 @@ impl Engine {
 
         let needs_scene = !patch.object_enabled.is_empty()
             || !patch.object_names.is_empty()
+            || !patch.object_tags.is_empty()
             || !patch.components.is_empty()
-            || patch.materials.is_some()
+            || !patch.materials.is_empty()
             || patch.display.is_some()
             || patch.gameplay_camera.is_some()
             || patch.gravity.is_some();
@@ -1102,8 +1196,17 @@ impl Engine {
                     next_scene.objects[index].name.clone_from(name);
                 }
             }
-            if let Some(materials) = &patch.materials {
-                next_scene.materials.clone_from(materials);
+            for (id, tags) in &patch.object_tags {
+                if let Some(&index) = world.object_indices.get(id) {
+                    next_scene.objects[index].tags.clone_from(tags);
+                }
+            }
+            for (id, material) in &patch.materials {
+                if let Some(material) = material {
+                    next_scene.materials.insert(id.clone(), material.clone());
+                } else {
+                    next_scene.materials.remove(id);
+                }
             }
             if let Some(display) = &patch.display {
                 next_scene.display = display.display;
@@ -1228,11 +1331,13 @@ impl Engine {
                         let table = if let (Some(slot_idx), Some(mods)) = (slot_index, &modules) {
                             mods.instances[slot_idx]
                                 .as_ref()
-                                .map(|_| {
+                                .map(|module| {
                                     lua_component::build_props_table(
                                         &self.lua,
                                         &self.component_cache,
                                         &binding.properties,
+                                        module.defaults.as_ref(),
+                                        &mods.lookup.session,
                                     )
                                     .map_err(|error| {
                                         self.error(error, Phase::Commit, DiagnosticCode::Runtime)
@@ -1574,6 +1679,7 @@ impl Engine {
             if !script_prop_updates.is_empty()
                 || !patch.object_enabled.is_empty()
                 || !patch.object_names.is_empty()
+                || !patch.object_tags.is_empty()
                 || !patch.components.is_empty()
                 || patch.gameplay_camera.is_some()
             {
@@ -1861,14 +1967,14 @@ impl Engine {
                     ));
                 }
                 let kinematic = slot.movement == ScriptMovement::KinematicSphere;
-                let mut module = self.load_replacement_module(
+                let mut module = self.load_component_instance(
                     source_id,
                     &source.text,
-                    index,
-                    &slot.component_id,
                     &binding.properties,
                     kinematic,
-                )?;
+                    &modules.lookup.session,
+                )?.ok_or_else(|| diag(DiagnosticCode::InvalidOutput, Phase::Module,
+                    "A live Lua component must define a lifecycle, update, or physics event callback"))?;
                 let original = &world.local_transforms[slot.owner_index];
                 let implicit = if slot.active {
                     module.lifecycle(self, original, Lifecycle::Enable)?
@@ -1908,6 +2014,7 @@ impl Engine {
         let rebuilt = if !edits.is_empty() || scene_with_enabled.is_some() {
             world
                 .rebuild_population(
+                    self,
                     edits,
                     scene_with_enabled,
                     staged_transforms
@@ -1968,6 +2075,9 @@ impl Engine {
         }
         let modules_ref = &mut *modules;
         let hosts = Rc::make_mut(&mut modules_ref.host_per_slot);
+        modules_ref
+            .pending_spawn_start
+            .retain(|index| !affected_indices.contains(index));
         for (index, module) in replacements {
             hosts[index] = Some(module.host.clone());
             modules_ref.instances[index] = Some(module);
@@ -2060,95 +2170,8 @@ impl Engine {
             )?,
         );
 
-        let mut animations = Vec::new();
-        let mut animator_states = Vec::new();
-        let mut animated_objects = HashSet::new();
-        for (owner_index, object) in scene.objects.iter().enumerate() {
-            if !hierarchy.effectively_enabled[owner_index] {
-                continue;
-            }
-            for component in &object.components {
-                let Component::Animator {
-                    binding,
-                    start_playback,
-                    playback_speed,
-                    state_machine,
-                } = &component.kind
-                else {
-                    continue;
-                };
-                if !component.enabled {
-                    continue;
-                }
-                start_playback
-                    .validate_action(&scene.actions, &object.id)
-                    .map_err(|error| {
-                        diag(
-                            DiagnosticCode::InvalidAuthoring,
-                            Phase::Setup,
-                            &error.to_string(),
-                        )
-                    })?;
-                let button = match start_playback {
-                    AnimatorStart::OnPlay {} => None,
-                    AnimatorStart::OnButtonPress { action_id } => Some(action_id.clone()),
-                };
-                let mode = if let Some(sm) = state_machine {
-                    let resolved_sm = animator::resolve_state_machine(
-                        &object.id,
-                        sm,
-                        binding,
-                        &self.clips,
-                        &object_indices,
-                    )
-                    .map_err(|message| {
-                        diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message)
-                    })?;
-                    for &target_index in &resolved_sm.touched_objects {
-                        animated_objects.insert(target_index);
-                    }
-                    ResolvedAnimatorMode::StateMachine(Box::new(resolved_sm))
-                } else {
-                    let clip = self.clips.get(&binding.clip).ok_or_else(|| {
-                        diag(
-                            DiagnosticCode::InvalidAuthoring,
-                            Phase::Setup,
-                            &format!(
-                                "animation on {} uses clip {}, which has no accepted content; Refresh its model or remove the animation",
-                                object.id, binding.clip
-                            ),
-                        )
-                    })?;
-                    let resolved_tracks = clip
-                        .resolve_indexed_tracks(binding, &object_indices)
-                        .map_err(|error| {
-                            diag(
-                                DiagnosticCode::InvalidAuthoring,
-                                Phase::Setup,
-                                &error.to_string(),
-                            )
-                        })?;
-                    for &(_, target_index) in &resolved_tracks {
-                        animated_objects.insert(target_index);
-                    }
-                    ResolvedAnimatorMode::SingleClip {
-                        clip: Arc::clone(clip),
-                        resolved_tracks,
-                        looping: binding.looping,
-                    }
-                };
-                let resolved = ResolvedComponentAnimation {
-                    object_id: object.id.clone(),
-                    component_id: component.id.clone(),
-                    button,
-                    mode,
-                };
-                let state =
-                    RuntimeAnimatorState::from_resolved(&resolved, f64::from(*playback_speed));
-                animations.push(resolved);
-                animator_states.push(state);
-            }
-        }
+        let (animations, mut animator_states, animated_objects) =
+            self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
         let animations = Arc::new(animations);
 
         let mut scripts = Vec::new();
@@ -2229,29 +2252,12 @@ impl Engine {
             Arc::default()
         };
         let mut pose_scratch = BlendedPoseScratch::default();
-        for (animation, state) in animations.iter().zip(&animator_states) {
-            match &animation.mode {
-                ResolvedAnimatorMode::SingleClip {
-                    clip,
-                    resolved_tracks,
-                    looping,
-                } => clip.apply_indexed(resolved_tracks, *looping, 0.0, &mut local_transforms),
-                ResolvedAnimatorMode::StateMachine(sm) => animator::sample_state_machine(
-                    sm,
-                    state,
-                    &authored_transforms,
-                    &mut pose_scratch,
-                    &mut local_transforms,
-                ),
-            }
-            .map_err(|error| {
-                diag(
-                    DiagnosticCode::InvalidOutput,
-                    Phase::Setup,
-                    &error.to_string(),
-                )
-            })?;
-        }
+        sample_initial_animations(
+            &animations,
+            &animator_states,
+            &authored_transforms,
+            &mut local_transforms,
+        )?;
         let mut local_transforms = Arc::new(local_transforms);
         let mut world_matrices = Vec::with_capacity(local_transforms.len());
         let mut world_rotations = Vec::with_capacity(local_transforms.len());
@@ -2491,7 +2497,6 @@ impl Engine {
                 }
                 let mut module = None;
                 let output = self.evaluate_component_binding(
-                    index,
                     slot,
                     &authoring,
                     &scene.script_files,
@@ -2502,7 +2507,7 @@ impl Engine {
                     queries.as_deref(),
                     audio_cues.as_ref().map(audio::CueTrial::requests),
                     &state,
-                    Some(&mut module),
+                    Some((&mut module, lookup.as_ref().map(|lookup| &lookup.session))),
                 )?;
                 if let Some(module) = module {
                     callback
@@ -2756,6 +2761,7 @@ impl Engine {
                     .clone();
                 let mut modules = module_set.borrow_mut();
                 if let Some(rebuilt) = world.rebuild_population(
+                    self,
                     topology,
                     scene_with_enabled,
                     &world.local_transforms,
@@ -2766,6 +2772,10 @@ impl Engine {
                     revision,
                 )? {
                     self.check_cancelled()?;
+                    if let Some(spawned) = &rebuilt.spawned_scripts {
+                        runtime.state = spawned.prepare_state(self, &runtime.state)?;
+                        runtime.authoring = Arc::clone(&spawned.authoring);
+                    }
                     runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
                     runtime.draw_frame =
                         rebuilt.install(world, &mut modules, self, &mut runtime.animation_starts);
@@ -3060,9 +3070,9 @@ impl Engine {
         let debugger_armed = self.debugger_armed.get();
         let use_batch = !debugger_armed
             && !world.lifecycle_pending
-            && modules
-                .as_ref()
-                .is_some_and(|modules| modules.batch.is_some());
+            && modules.as_ref().is_some_and(|modules| {
+                modules.batch.is_some() && modules.pending_spawn_start.is_empty()
+            });
         let callback_animator_states = staged_animator_states
             .as_ref()
             .map_or_else(Arc::default, |states| Arc::new(states.clone()));
@@ -3104,6 +3114,20 @@ impl Engine {
                 },
             )
         });
+        if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
+            if !modules.pending_spawn_start.is_empty() {
+                start_spawned_modules(
+                    self,
+                    modules,
+                    callback,
+                    &world.scripts,
+                    &world.local_transforms,
+                    &mut staged_transforms,
+                    &runtime.authoring,
+                    next,
+                )?;
+            }
+        }
         let contact_events = if !world.scripts.is_empty() {
             world
                 .physics
@@ -3424,7 +3448,6 @@ impl Engine {
                     );
                 } else {
                     let output = self.evaluate_component_binding(
-                        index,
                         slot,
                         &runtime.authoring,
                         &world.scene.script_files,
@@ -3614,6 +3637,7 @@ impl Engine {
                     .expect("topology requires Lua modules")
                     .lookup;
                 world.rebuild_population(
+                    self,
                     topology,
                     scene_with_enabled,
                     staged_transforms
@@ -3660,6 +3684,13 @@ impl Engine {
                     .transpose()
                     .map_err(invalid_commit)?;
 
+            if let Some(spawned) = rebuilt
+                .as_ref()
+                .and_then(|population| population.spawned_scripts.as_ref())
+            {
+                let state = staged_state.as_ref().unwrap_or(&runtime.state);
+                staged_state = Some(spawned.prepare_state(self, state)?);
+            }
             if let Some(state) = &staged_state {
                 state.validate_total()?;
             }
@@ -3749,6 +3780,9 @@ impl Engine {
             }
             if let Some(next_states) = staged_animator_states.take() {
                 world_mut.animator_states = next_states;
+            }
+            if let Some(spawned) = &rebuilt.spawned_scripts {
+                runtime.authoring = Arc::clone(&spawned.authoring);
             }
             runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
             runtime.draw_frame = rebuilt.install(
@@ -3912,7 +3946,6 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     fn evaluate_component_binding(
         &mut self,
-        slot_index: usize,
         slot: &ComponentScriptSlot,
         authoring: &Authoring,
         files: &BTreeMap<String, ScriptFile>,
@@ -3923,12 +3956,14 @@ impl Engine {
         spatial: Option<&super::spatial_host::QueryInvocation>,
         audio: Option<&RefCell<Vec<super::AudioCue>>>,
         state: &RuntimeState,
-        probe: Option<&mut Option<Module>>,
+        probe: Option<(&mut Option<Module>, Option<&Rc<ObjectSession>>)>,
     ) -> Result<BindingOutput, Diagnostic> {
         let binding = &authoring.bindings[&slot.component_id];
         let source = authoring.sources.get(&binding.source_id);
         let file = files.get(&binding.source_id);
         let result = (|| {
+            let (probe, session) =
+                probe.map_or((None, None), |(probe, session)| (Some(probe), session));
             let source = source.ok_or_else(|| {
                 diag(
                     DiagnosticCode::MissingSource,
@@ -4022,7 +4057,7 @@ impl Engine {
                     source_id: &binding.source_id,
                     active: slot.active,
                     target: &mut detected,
-                    slot_index,
+                    session: session.expect("persistent module session"),
                     kinematic: slot.movement == ScriptMovement::KinematicSphere,
                 })
             });
@@ -4103,6 +4138,7 @@ mod tests {
             id: id.into(),
             objects: Vec::new(),
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
@@ -4146,6 +4182,7 @@ mod tests {
         );
         for (id, speed) in [("left", 1.0), ("right", 2.0)] {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: id.into(),
                 enabled: true,
@@ -4312,6 +4349,7 @@ mod tests {
             (parent, "Offset Parent", 100.0),
         ] {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: name.into(),
                 enabled: true,
@@ -4365,6 +4403,7 @@ mod tests {
         components: Vec<ComponentInstance>,
     ) {
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -5726,6 +5765,7 @@ mod tests {
             ),
         );
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "parent".into(),
             name: "Parent".into(),
             enabled: true,
@@ -5760,6 +5800,7 @@ mod tests {
             ],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "child".into(),
             name: "Child".into(),
             enabled: true,
@@ -5835,6 +5876,7 @@ mod tests {
             script_source("return {update = function(obj) return obj end}", 1),
         );
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "active".into(),
             name: "Active".into(),
             enabled: true,
@@ -5883,6 +5925,7 @@ mod tests {
             ],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "active_child".into(),
             name: "ActiveChild".into(),
             enabled: true,
@@ -5891,6 +5934,7 @@ mod tests {
             components: vec![],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "off_parent".into(),
             name: "OffParent".into(),
             enabled: false,
@@ -5899,6 +5943,7 @@ mod tests {
             components: vec![],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "off_child".into(),
             name: "OffChild".into(),
             enabled: true,
@@ -5934,6 +5979,7 @@ mod tests {
             ),
         );
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "combo".into(),
             name: "Combo".into(),
             enabled: true,
@@ -6073,6 +6119,7 @@ mod tests {
             ),
         );
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -6094,6 +6141,7 @@ mod tests {
             }],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "arm".into(),
             name: "Arm".into(),
             enabled: true,
@@ -6110,6 +6158,7 @@ mod tests {
             }],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "mover".into(),
             name: "Mover".into(),
             enabled: true,
@@ -6145,6 +6194,7 @@ mod tests {
         });
         for index in 0..397 {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: format!("prop-{index}"),
                 name: format!("Prop {index}"),
                 enabled: true,
@@ -6209,6 +6259,7 @@ mod tests {
         let mut scene = base_scene("dense_static");
         scene.objects = (0..5_000)
             .map(|index| ObjectNode {
+                tags: Vec::new(),
                 id: format!("node-{index}"),
                 name: format!("Node {index}"),
                 enabled: true,
@@ -6291,6 +6342,7 @@ mod tests {
             ),
         );
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "mover".into(),
             name: "Mover".into(),
             enabled: true,
@@ -6342,6 +6394,7 @@ mod tests {
             .script_files
             .insert(GATE_FILE_ID.into(), file_script(script_text));
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "mover".into(),
             name: "KinematicMover".into(),
             enabled: true,
@@ -6388,6 +6441,7 @@ mod tests {
             ],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "wall".into(),
             name: "BlockerWall".into(),
             enabled: true,
@@ -6411,6 +6465,7 @@ mod tests {
             }],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "zone".into(),
             name: "CheckpointZone".into(),
             enabled: true,
@@ -6434,6 +6489,7 @@ mod tests {
             }],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "marker".into(),
             name: "MarkerTemplate".into(),
             enabled: false,

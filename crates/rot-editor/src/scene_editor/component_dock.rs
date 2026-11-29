@@ -487,6 +487,9 @@ impl ComponentWorkspace {
         if std::mem::take(&mut self.asset_browser.open) {
             self.show_pane(Pane::Assets, false);
         }
+        if self.hierarchy_search_reveal.is_some() {
+            self.show_pane(Pane::Hierarchy, false);
+        }
         let mut tree = self.dock.take().unwrap_or_else(default_tree);
         for tile in std::mem::take(&mut self.closing_tabs) {
             tree.set_visible(tile, false);
@@ -1500,6 +1503,9 @@ impl ComponentWorkspace {
                                 )
                             });
                         });
+                        ui.add_enabled_ui(!blocked, |ui| {
+                            super::component_declared_properties::tags(ui, draft);
+                        });
                         ui.separator();
                         transform_before = Some(draft.transform.clone());
                         transform_edit = component_inspector::transform(ui, draft);
@@ -1579,6 +1585,14 @@ impl ComponentWorkspace {
                                 .animation_preview
                                 .as_ref()
                                 .map(component_animation_preview::AnimationPreview::controls);
+                            let property_metadata = self.selected_script_metadata();
+                            let references = super::component_declared_properties::References {
+                                revision: self.session.revision(),
+                                objects: &self.session.scene().objects,
+                                assets: self.assets.as_ref(),
+                                prefabs: &self.prefab_files,
+                                materials: &self.material_files,
+                            };
                             let edits = component_inspector::components(
                                 ui,
                                 self.draft.as_mut().expect("selected draft"),
@@ -1587,6 +1601,8 @@ impl ComponentWorkspace {
                                 &self.session.scene().materials,
                                 &self.material_files,
                                 component_inspector::ComponentControls {
+                                    property_metadata: &property_metadata,
+                                    references: &references,
                                     actions: &self.session.scene().actions,
                                     scene_objects: &self.session.scene().objects,
                                     allow_new_material: allow_new,
@@ -1642,6 +1658,10 @@ impl ComponentWorkspace {
                                 && (submit || self.inspector_changed())
                             {
                                 self.commit_inspector(ui, None);
+                            }
+                            if let Some(target) = edits.script_reveal {
+                                self.reveal_script_reference(target);
+                                ui.ctx().request_repaint();
                             }
                             if let Some(id) = edits.mesh_reveal {
                                 self.reveal_mesh_in_assets(&id);
@@ -2137,6 +2157,7 @@ mod tests {
     fn clicks_near_the_scene_tab_edges_pick_the_right_object() {
         let mut rig = Rig::new();
         let tile = |id: &str, x: f32, z: f32| ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,

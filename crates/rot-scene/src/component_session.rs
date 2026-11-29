@@ -1287,6 +1287,7 @@ impl ComponentSession {
             SceneChange::Replace { index, object }
         });
         let group = ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: name.into(),
             parent: parent.map(str::to_owned),
@@ -2360,6 +2361,7 @@ mod tests {
             ("stage", None),
         ] {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: id.into(),
                 enabled: true,
@@ -2506,6 +2508,7 @@ mod tests {
         use crate::component_scene::{Component, ComponentInstance};
         use crate::{PlayerAnchor, PlayerView};
         let root = ObjectNode {
+            tags: Vec::new(),
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -2527,6 +2530,7 @@ mod tests {
             vertical_fov_degrees: 45.,
         };
         let camera = ObjectNode {
+            tags: Vec::new(),
             id: "camera-owner".into(),
             name: "Camera".into(),
             parent: Some(root.id.clone()),
@@ -2603,6 +2607,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(id, parent, translation, rotation, scale)| ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -2700,6 +2705,7 @@ mod tests {
         .into_iter()
         .enumerate()
         .map(|(index, (id, parent))| ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -2754,6 +2760,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(id, parent)| ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -2792,6 +2799,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
         let parent = ObjectNode {
+            tags: Vec::new(),
             id: "root".into(),
             name: "Root".into(),
             enabled: true,
@@ -2843,6 +2851,7 @@ mod tests {
         let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mut session = ComponentSession::new(scene.clone()).unwrap();
         let root = ObjectNode {
+            tags: Vec::new(),
             id: "root".into(),
             name: "Root".into(),
             enabled: true,
@@ -2904,6 +2913,7 @@ mod tests {
         let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mut session = ComponentSession::new(scene).unwrap();
         let parent = ObjectNode {
+            tags: Vec::new(),
             id: "root".into(),
             name: "Root".into(),
             enabled: true,

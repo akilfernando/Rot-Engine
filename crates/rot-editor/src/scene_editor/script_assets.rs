@@ -2,6 +2,8 @@ use rot_assets::AssetStore;
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use std::collections::BTreeMap;
 
+use super::script_prefab_assets::ScriptPrefabs;
+
 const _: () = assert!(rot_assets::MAX_LUA_SOURCE_BYTES == rot_scene::MAX_SOURCE_BYTES);
 
 pub(super) fn source(id: &str, path: &str, text: String) -> ScriptFile {
@@ -108,12 +110,13 @@ impl ProjectSource {
 
 pub(crate) type ProjectSources = BTreeMap<String, ProjectSource>;
 
-pub(crate) fn resolved(
+pub(super) fn resolved(
     scene: &ComponentScene,
     assets: Option<&AssetStore>,
     verify: bool,
+    prefabs: &ScriptPrefabs,
 ) -> Result<Option<ComponentScene>, String> {
-    resolve(scene, assets, verify, None)
+    resolve(scene, assets, verify, prefabs, None)
 }
 
 pub(crate) fn resolved_for_play(
@@ -121,7 +124,9 @@ pub(crate) fn resolved_for_play(
     assets: Option<&AssetStore>,
 ) -> Result<(Option<ComponentScene>, ProjectSources), String> {
     let mut provenance = BTreeMap::new();
-    let scene = resolve(scene, assets, true, Some(&mut provenance))?;
+    let prefabs = ScriptPrefabs::capture(scene, assets)?;
+    prefabs.verify()?;
+    let scene = resolve(scene, assets, true, &prefabs, Some(&mut provenance))?;
     Ok((scene, provenance))
 }
 
@@ -129,6 +134,7 @@ fn resolve(
     scene: &ComponentScene,
     assets: Option<&AssetStore>,
     verify: bool,
+    prefabs: &ScriptPrefabs,
     mut provenance: Option<&mut ProjectSources>,
 ) -> Result<Option<ComponentScene>, String> {
     let ids = scene.script_asset_ids();
@@ -140,7 +146,7 @@ fn resolve(
         };
     };
     let module_ids: Vec<_> = module_ids(store).collect();
-    if ids.is_empty() && module_ids.is_empty() {
+    if ids.is_empty() && module_ids.is_empty() && prefabs.is_empty() {
         return Ok(None);
     }
     if verify {
@@ -156,7 +162,9 @@ fn resolve(
                 };
                 for (name, value) in properties {
                     if let rot_scene::PropertyValue::SoundRef(cue) = value {
-                        let asset = cue.asset_id.as_deref().unwrap_or("");
+                        let Some(asset) = cue.asset_id.as_deref() else {
+                            continue;
+                        };
                         if store
                             .asset_info(asset)
                             .is_none_or(|info| info.status != rot_assets::AssetStatus::Ready)
@@ -219,6 +227,18 @@ fn resolve(
             );
         }
     }
+    let all_files = resolved
+        .script_modules
+        .values()
+        .map(|file| (file.asset_id.clone(), file.clone()))
+        .chain(
+            resolved
+                .script_files
+                .values()
+                .map(|file| (file.asset_id.clone(), file.clone())),
+        )
+        .collect();
+    prefabs.bake(&mut resolved, &all_files)?;
     if let Some(provenance) = provenance {
         for (asset_id, variants) in keys {
             let info = store.asset_info(&asset_id).expect("resolved Lua asset");
@@ -380,6 +400,7 @@ mod tests {
         }))
         .unwrap();
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "cube".into(),
             name: "Cube".into(),
             parent: None,
@@ -413,7 +434,9 @@ mod tests {
                 },
             ],
         });
-        let resolved = resolved(&scene, Some(&assets), true).unwrap().unwrap();
+        let resolved = resolved(&scene, Some(&assets), true, &ScriptPrefabs::default())
+            .unwrap()
+            .unwrap();
         let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
         let mut runtime = engine.reset_component(&resolved, 0).unwrap();
         for (value, pressed) in [(1, true), (-1, false), (1, false)] {
@@ -533,7 +556,9 @@ mod tests {
             });
         }
         let original = scene.clone();
-        let baked = resolved(&scene, Some(&assets), true).unwrap().unwrap();
+        let baked = resolved(&scene, Some(&assets), true, &ScriptPrefabs::default())
+            .unwrap()
+            .unwrap();
         assert!(baked.sources.is_empty());
         assert!(!baked.script_files.contains_key("file-lua-1"));
         assert!(baked.script_files.contains_key("file-lua-2"));

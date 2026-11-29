@@ -558,6 +558,15 @@ Call `scene_components_inspect` with exact `object_id` and `component_id` to
 read the Script's typed `binding.properties` and Lua syntax. Use the current
 scene guards with `scene_components_edit`. An example `edits` entry is
 `{"operation":"set_script_number","object_id":"cart","component_id":"cart-script","name":"speed","value":2.5}`.
+
+Use `set_script_text` for a string or `set_script_reference` with
+`object_id`, `component_id`, `name`, `reference_kind` (`object`, `asset`,
+`prefab`, or `sound`), and the stable target ID in `value`. Pass `null`
+to clear the override. Asset, prefab, and sound assignments also need
+`expected_asset_revision` from Assets. Component detail exposes declared
+defaults and effective values in `script_properties`. Use `set_tags`
+with `object_id` and the complete `tags` array.
+
 Use `value: null` to remove the number. A number-only change requires no asset
 revision pin. The operation retains all other properties, including cues and
 sensor bindings. Property names are unique within a Script component.

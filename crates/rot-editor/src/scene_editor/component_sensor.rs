@@ -345,6 +345,7 @@ impl ComponentWorkspace {
             .fresh_object_ids(requested_sensor_id, "collider")
             .map_err(|error| ("invalid_arguments", error.to_string()))?;
         let sensor = ObjectNode {
+            tags: Vec::new(),
             id: object_id.clone(),
             name: "Box Sensor".into(),
             enabled: true,

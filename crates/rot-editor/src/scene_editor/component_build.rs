@@ -203,6 +203,8 @@ impl From<String> for BuildFailure {
     }
 }
 
+use super::script_prefab_assets::ScriptPrefabs;
+
 struct BuildRequest {
     player: PlayerWindow,
     bytes: Vec<u8>,
@@ -210,6 +212,7 @@ struct BuildRequest {
     scene: RuntimeScene,
     dependencies: DrawDependencies,
     assets: Option<rot_assets::ExportSnapshot>,
+    script_prefabs: ScriptPrefabs,
     transition: Option<(StartupTransition, Box<BuildRequest>)>,
 }
 
@@ -249,7 +252,9 @@ impl BuildRequest {
             .into_iter()
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        let resolved = super::script_assets::resolved(&authored, store, false)
+        let script_prefabs = ScriptPrefabs::capture(&authored, store)
+            .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+        let resolved = super::script_assets::resolved(&authored, store, false, &script_prefabs)
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
         let (runtime, lua_scene) = match resolved {
             Some(resolved) => (resolved, Some(authored)),
@@ -282,6 +287,7 @@ impl BuildRequest {
                     .map(str::to_owned),
             )
             .chain(animations)
+            .chain(script_prefabs.scripts().map(str::to_owned))
             .collect::<std::collections::BTreeSet<_>>();
         let assets = if ids.is_empty() {
             None
@@ -300,6 +306,7 @@ impl BuildRequest {
             scene,
             dependencies,
             assets,
+            script_prefabs,
             transition: None,
         })
     }
@@ -587,6 +594,10 @@ impl BuildRequest {
                         .detail(format!("Lua source {}: {error}", source.path))
                 })?;
             }
+            self.script_prefabs
+                .verify()
+                .and_then(|()| self.script_prefabs.bake(&mut authored, &lua_sources))
+                .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
             super::script_assets::bake_verified_files(&mut authored, lua_sources)
                 .map_err(|error| error.to_string())?;
             let file = fs::File::create(scene_path).map_err(|error| error.to_string())?;
@@ -1916,6 +1927,7 @@ mod tests {
         authored("active").save_new(&active_file).unwrap();
         let mut startup = authored("title");
         startup.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "title-object".into(),
             name: "Title Object".into(),
             enabled: true,
@@ -1958,6 +1970,7 @@ f 1 2 3
             .put_object(
                 0,
                 ObjectNode {
+                    tags: Vec::new(),
                     id: "draft".into(),
                     name: "Draft".into(),
                     enabled: true,
@@ -2210,6 +2223,231 @@ f 1 2 3
     }
 
     #[test]
+    fn prefab_only_script_and_mesh_survive_asset_move_build_and_play_check() {
+        use rot_scene::component_scene::{
+            Component, ComponentInstance, Geometry, ObjectNode, PrefabSource, ScriptMovement,
+            ScriptSourceKind,
+        };
+        use rot_scene::{BehaviorBinding, BindingTarget, PropertyValue};
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let assets_dir = root.join("Assets");
+        fs::create_dir_all(assets_dir.join("Moved")).unwrap();
+        for (file, id, body) in [
+            (
+                "Spawner.lua",
+                "a-spawner",
+                r#"return {
+                properties = { prefab = "prefab", target = "object" },
+                on_start = function(pose, props, host)
+                    assert(props.target.name == "Renamed")
+                    host.spawn(props.prefab, pose, props.target)
+                end,
+            }"#,
+            ),
+            (
+                "Prefab Child.lua",
+                "z-prefab-child",
+                r#"return {
+                properties = { root = "object" },
+                on_start = function(_, props, host)
+                    assert(props.root.id == host.self.parent.id)
+                    assert(props.root.parent.name == "Renamed")
+                    host.log("prefab only script ran")
+                end,
+            }"#,
+            ),
+            (
+                "Shape.obj",
+                "prefab-mesh",
+                "v 0 0 0
+v 1 0 0
+v 0 1 0
+f 1 2 3
+",
+            ),
+        ] {
+            fs::write(assets_dir.join(file), body).unwrap();
+            fs::write(
+                assets_dir.join(format!("{file}.rotmeta")),
+                format!(r#"{{"id":"{id}"}}"#),
+            )
+            .unwrap();
+        }
+        let empty = || {
+            ComponentScene::from_legacy(&Session::new(Scene::empty("prefab-build")).unwrap())
+                .unwrap()
+        };
+        let object = |id: &str, parent: Option<&str>, components| ObjectNode {
+            tags: Vec::new(),
+            id: id.to_owned(),
+            name: id.to_owned(),
+            parent: parent.map(str::to_owned),
+            transform: Transform::default(),
+            enabled: true,
+            components,
+        };
+        let script = |owner: &str, id: &str, source: &str, properties| ComponentInstance {
+            id: id.to_owned(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(owner.into()),
+                    source_id: source.to_owned(),
+                    enabled: true,
+                    properties,
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: ScriptMovement::Ordinary,
+            },
+        };
+        let mut source_scene = empty();
+        source_scene.objects.push(object("root", None, Vec::new()));
+        source_scene.objects.push(object(
+            "child",
+            Some("root"),
+            vec![
+                script(
+                    "child",
+                    "child-script",
+                    "z-prefab-child",
+                    BTreeMap::from([(
+                        "root".into(),
+                        PropertyValue::ObjectRef(Some("root".into())),
+                    )]),
+                ),
+                ComponentInstance {
+                    id: "mesh".into(),
+                    enabled: true,
+                    kind: Component::MeshRenderer {
+                        geometry: Geometry::Imported {
+                            asset: "prefab-mesh".into(),
+                        },
+                        tint: [1.0; 4],
+                        material: None,
+                    },
+                },
+            ],
+        ));
+        let source = PrefabSource::from_selection(&source_scene, "root").unwrap();
+        rot_assets::publish_project_prefab(
+            root,
+            "Assets/Pair.prefab",
+            "pair",
+            None,
+            Some(&source.bytes().unwrap()),
+        )
+        .unwrap();
+
+        let mut scene = empty();
+        scene.objects.push(object("target", None, Vec::new()));
+        scene.objects.push(object(
+            "spawner",
+            None,
+            vec![script(
+                "spawner",
+                "spawner-script",
+                "a-spawner",
+                BTreeMap::from([
+                    (
+                        "prefab".into(),
+                        PropertyValue::PrefabRef(Some("pair".into())),
+                    ),
+                    (
+                        "target".into(),
+                        PropertyValue::ObjectRef(Some("target".into())),
+                    ),
+                    (
+                        "retired".into(),
+                        PropertyValue::PrefabRef(Some("removed-prefab".into())),
+                    ),
+                ]),
+            )],
+        ));
+        let path = root.join("level.scene.json");
+        scene.save_new(&path).unwrap();
+        let mut session = ComponentSession::open(&path).unwrap();
+        let mut target = session.scene().objects[0].clone();
+        target.name = "Renamed".into();
+        session.put_object(0, target).unwrap();
+        session.save(&path).unwrap();
+        drop(session);
+        fs::rename(
+            assets_dir.join("Pair.prefab"),
+            assets_dir.join("Moved/Pair.prefab"),
+        )
+        .unwrap();
+        fs::rename(
+            assets_dir.join("Pair.prefab.rotmeta"),
+            assets_dir.join("Moved/Pair.prefab.rotmeta"),
+        )
+        .unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        let (store, issues) = AssetStore::open_project(root).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+
+        let execute = |scene: &ComponentScene| {
+            assert_eq!(scene.runtime_prefabs.keys().collect::<Vec<_>>(), ["pair"]);
+            let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+            let mut runtime = engine.reset_component(scene, 0).unwrap();
+            engine.step(&mut runtime).unwrap();
+            assert!(runtime
+                .script_logs()
+                .iter()
+                .any(|log| log.message == "prefab only script ran"));
+        };
+        let (preview, _) =
+            super::super::script_assets::resolved_for_play(session.scene(), Some(&store)).unwrap();
+        execute(&preview.unwrap());
+        let super::super::play_checks::CheckResources {
+            assets: check_assets,
+            prefabs: check_prefabs,
+            ..
+        } = super::super::play_checks::component_check_assets(session.scene(), Some(&store))
+            .unwrap();
+        check_prefabs.verify().unwrap();
+        let check_assets = check_assets.unwrap();
+        let mut files = BTreeMap::new();
+        check_assets
+            .resource_identity_with_scripts(|id, text| {
+                let path = check_assets.script_path(id).unwrap();
+                files.insert(
+                    id.to_owned(),
+                    super::super::script_assets::source(id, path, text),
+                );
+            })
+            .unwrap();
+        let checked = super::super::play_checks::component_check_runtime(
+            session.saved_pin().unwrap(),
+            files,
+            &check_prefabs,
+        )
+        .unwrap();
+        execute(checked.scene());
+
+        let executable = root.join("player");
+        fs::write(&executable, b"test player").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let destination = root.join("game");
+        BuildRequest::capture(&session, Some(&store))
+            .unwrap()
+            .publish(&destination, &executable, &AtomicBool::new(false))
+            .unwrap();
+        let moved = root.join("relocated-game");
+        fs::rename(destination, &moved).unwrap();
+        let resources = rot_app::ResourceRoot::new(&moved).unwrap();
+        let manifest = CreationManifest::load(&resources).unwrap();
+        assert!(manifest
+            .load_meshes(&resources)
+            .unwrap()
+            .contains_key("prefab-mesh"));
+        execute(manifest.load_runtime_scene(&resources).unwrap().scene());
+    }
+
+    #[test]
     fn builds_large_component_scene_from_verified_saved_bytes() {
         use rot_scene::component_scene::PrefabSource;
 
@@ -2338,6 +2576,7 @@ f 1 2 3
         scene.objects[1].components =
             vec![mesh("hidden-child-mesh", true), light("hidden-child-light")];
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "lamp".into(),
             name: "Lamp".into(),
             enabled: true,
@@ -2468,6 +2707,7 @@ f 1 2 3
         let parent_translation = authored.objects[0].transform.translation;
         let parent = authored.objects[0].id.clone();
         authored.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "lamp".into(),
             name: "Lamp".into(),
             enabled: true,
@@ -2655,6 +2895,7 @@ f 1 2 3
         authored.objects[0].parent = Some("root".into());
         authored.objects.extend([
             ObjectNode {
+                tags: Vec::new(),
                 id: "nested".into(),
                 name: "Nested".into(),
                 enabled: true,
@@ -2666,6 +2907,7 @@ f 1 2 3
                 components: Vec::new(),
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "root".into(),
                 name: "Root".into(),
                 enabled: true,

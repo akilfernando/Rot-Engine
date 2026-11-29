@@ -250,6 +250,9 @@ impl ComponentWorkspace {
                         "parent_id":object.parent, "transform":object.transform,
                         "component_count":object.components.len(),
                     });
+                    if !object.tags.is_empty() {
+                        result["tags"] = json!(object.tags);
+                    }
                     if let Some(root) = linked.get(object.id.as_str()) {
                         result["prefab_root_id"] = json!(root);
                     }
@@ -1541,13 +1544,30 @@ impl ComponentWorkspace {
                     "This component exceeds the detail response limit.".into(),
                 ));
             }
-            let mut response = json!({"object_id":id,"component":component});
+            let mut response = json!({"object_id":id,"tags":object.tags,"component":component});
             if let Some(instance) = instance {
                 response["prefab_instance"] = instance;
             }
             if super::component_sound::sound_script(component).is_some() {
-                if let Component::Script { movement, .. } = &component.kind {
+                if let Component::Script {
+                    binding, movement, ..
+                } = &component.kind
+                {
                     response["movement"] = json!(movement);
+                    if let Some(metadata) = self.property_metadata(&binding.source_id) {
+                        match metadata.as_ref() {
+                            Ok(Some(fields)) => {
+                                response["script_properties"] = json!(fields.iter().map(|(name, default)| {
+                                    let saved = binding.properties.get(name).filter(|value| value.same_kind(default));
+                                    json!({"name":name,"default":default,"value":saved.unwrap_or(default),"overridden":saved.is_some()})
+                                }).collect::<Vec<_>>());
+                            }
+                            Err(error) => {
+                                response["script_properties_error"] = json!(error.message)
+                            }
+                            Ok(None) => {}
+                        }
+                    }
                 }
                 if matches!(
                     &component.kind,
@@ -1567,6 +1587,8 @@ impl ComponentWorkspace {
                 response["vector3_property_guidance"] = json!(
                     r#"Read three axes as properties["offset"][1], [2], [3] in Lua. Use scene_components_edit operation set_script_vec3 with exact object_id, component_id, name and value:[x,y,z]. Use value:null to remove. [0,0,0] is an explicit value."#
                 );
+                response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value. Use null to reset to the declaration.");
+                response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab or sound) and a stable ID in value. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
                 response["sound_cue_guidance"] = json!(
@@ -1747,13 +1769,92 @@ impl ComponentWorkspace {
             summary
         }).collect();
         let mut response = json!({
-            "object_id":id, "components":components, "component_count":object.components.len(),
+            "object_id":id, "tags":object.tags, "components":components, "component_count":object.components.len(),
             "next_offset":(rest.len() > components.len()).then(|| (offset + components.len()).to_string())
         });
         if let Some(instance) = instance {
             response["prefab_instance"] = instance;
         }
         Ok(response)
+    }
+
+    fn apply_script_property(
+        &self,
+        object: &mut ObjectNode,
+        edit: ScriptPropertyEdit<'_>,
+        asset_revision: Option<u64>,
+    ) -> Result<(), CommandError> {
+        rot_scene::validate_id(edit.name)
+            .map_err(|error| ("invalid_arguments", error.to_string()))?;
+        let Some(Component::Script {
+            binding,
+            source_kind: Some(ScriptSourceKind::Asset),
+            ..
+        }) = object
+            .components
+            .iter_mut()
+            .find(|component| component.id == edit.component)
+            .map(|component| &mut component.kind)
+        else {
+            return Err(component_not_found());
+        };
+        let metadata = self.property_metadata(&binding.source_id);
+        let declared = match metadata.as_deref() {
+            Some(Ok(Some(fields))) => fields
+                .iter()
+                .find(|(name, _)| name == edit.name)
+                .map(|(_, value)| value),
+            _ => None,
+        };
+        let prior = binding.properties.get(edit.name);
+        if declared
+            .or(prior)
+            .is_some_and(|prior| !edit.kind.same_kind(prior))
+        {
+            return Err((
+                "invalid_arguments",
+                "The property has a different type.".into(),
+            ));
+        }
+        let Some(mut value) = edit.value else {
+            binding.properties.remove(edit.name);
+            return Ok(());
+        };
+        if let Some(reference) = edit.reference {
+            let id = value.reference_id().expect("reference ID").to_owned();
+            if !matches!(reference, ReferenceKind::Object) {
+                self.require_component_asset_revision(asset_revision)?;
+            }
+            let references = References {
+                revision: self.session.revision(),
+                objects: &self.session.scene().objects,
+                assets: self.assets.as_ref(),
+                prefabs: &self.prefab_files,
+                materials: &self.material_files,
+            };
+            if references.label(reference, &id).is_none() {
+                return Err((
+                    "reference_unavailable",
+                    format!("Reference target {id:?} is unavailable."),
+                ));
+            }
+            value = reference.value(Some(id), prior);
+        }
+        value
+            .validate()
+            .map_err(|error| ("invalid_arguments", error.to_string()))?;
+        if declared == Some(&value) {
+            binding.properties.remove(edit.name);
+        } else {
+            if prior.is_none() && binding.properties.len() == rot_scene::MAX_PROPERTIES {
+                return Err((
+                    "invalid_arguments",
+                    "The script has reached its property limit.".into(),
+                ));
+            }
+            binding.properties.insert(edit.name.to_owned(), value);
+        }
+        Ok(())
     }
 
     fn component_edits(
@@ -1802,11 +1903,15 @@ impl ComponentWorkspace {
                 }
             };
             let fields = &edit["component"];
-            action.apply(
-                &mut changed[index],
-                fields.get("movement").is_some(),
-                fields.get("playback_speed").is_some(),
-            )?;
+            if let Some(property) = action.script_property()? {
+                self.apply_script_property(&mut changed[index], property, asset_revision)?;
+            } else {
+                action.apply(
+                    &mut changed[index],
+                    fields.get("movement").is_some(),
+                    fields.get("playback_speed").is_some(),
+                )?;
+            }
         }
         let parents = std::cell::LazyCell::new(|| {
             super::component_sensor::parent_ids(&self.session.scene().objects)
@@ -1931,6 +2036,9 @@ fn single_renderer_geometry(
     Ok((component_id, geometry))
 }
 
+use super::component_declared_properties::{ReferenceKind, References};
+use rot_scene::PropertyValue;
+
 type CommandError = (&'static str, String);
 
 fn assets_unavailable() -> CommandError {
@@ -1998,6 +2106,23 @@ enum ComponentEdit {
         name: String,
         value: Value,
     },
+    SetScriptText {
+        object_id: String,
+        component_id: String,
+        name: String,
+        value: Value,
+    },
+    SetScriptReference {
+        object_id: String,
+        component_id: String,
+        name: String,
+        reference_kind: ReferenceKind,
+        value: Value,
+    },
+    SetTags {
+        object_id: String,
+        tags: Vec<String>,
+    },
     SetEnabled {
         object_id: String,
         component_id: String,
@@ -2009,7 +2134,96 @@ enum ComponentEdit {
     },
 }
 
+struct ScriptPropertyEdit<'a> {
+    component: &'a str,
+    name: &'a str,
+    kind: PropertyValue,
+    value: Option<PropertyValue>,
+    reference: Option<ReferenceKind>,
+}
+
 impl ComponentEdit {
+    fn script_property(&self) -> Result<Option<ScriptPropertyEdit<'_>>, CommandError> {
+        let (component, name, raw, kind, reference) = match self {
+            Self::SetScriptNumber {
+                component_id,
+                name,
+                value,
+                ..
+            } => (component_id, name, value, PropertyValue::Number(0.0), None),
+            Self::SetScriptBool {
+                component_id,
+                name,
+                value,
+                ..
+            } => (component_id, name, value, PropertyValue::Bool(false), None),
+            Self::SetScriptVec3 {
+                component_id,
+                name,
+                value,
+                ..
+            } => (
+                component_id,
+                name,
+                value,
+                PropertyValue::Vec3([0.0; 3]),
+                None,
+            ),
+            Self::SetScriptText {
+                component_id,
+                name,
+                value,
+                ..
+            } => (
+                component_id,
+                name,
+                value,
+                PropertyValue::Text(String::new()),
+                None,
+            ),
+            Self::SetScriptReference {
+                component_id,
+                name,
+                value,
+                reference_kind,
+                ..
+            } => (
+                component_id,
+                name,
+                value,
+                reference_kind.value(None, None),
+                Some(*reference_kind),
+            ),
+            _ => return Ok(None),
+        };
+        let value = if raw.is_null() {
+            None
+        } else {
+            let value = if let Some(reference) = reference {
+                raw.as_str()
+                    .map(|id| reference.value(Some(id.into()), None))
+            } else {
+                match kind {
+                    PropertyValue::Number(_) => raw.as_f64().map(PropertyValue::Number),
+                    PropertyValue::Bool(_) => raw.as_bool().map(PropertyValue::Bool),
+                    PropertyValue::Text(_) => raw.as_str().map(|s| PropertyValue::Text(s.into())),
+                    PropertyValue::Vec3(_) => serde_json::from_value(raw.clone())
+                        .ok()
+                        .map(PropertyValue::Vec3),
+                    _ => unreachable!("known property edit"),
+                }
+            };
+            Some(value.ok_or_else(invalid_component_arguments)?)
+        };
+        Ok(Some(ScriptPropertyEdit {
+            component,
+            name,
+            kind,
+            value,
+            reference,
+        }))
+    }
+
     fn apply(
         self,
         object: &mut ObjectNode,
@@ -2022,6 +2236,9 @@ impl ComponentEdit {
             | Self::SetScriptNumber { object_id, .. }
             | Self::SetScriptBool { object_id, .. }
             | Self::SetScriptVec3 { object_id, .. }
+            | Self::SetScriptText { object_id, .. }
+            | Self::SetScriptReference { object_id, .. }
+            | Self::SetTags { object_id, .. }
             | Self::SetEnabled { object_id, .. }
             | Self::Remove { object_id, .. } => object_id,
         };
@@ -2085,71 +2302,14 @@ impl ComponentEdit {
                 }
                 object.components[index] = component;
             }
-            Self::SetScriptNumber {
-                component_id,
-                name,
-                value,
-                ..
-            } => {
-                let number = match value {
-                    Value::Null => None,
-                    Value::Number(number) => {
-                        Some(number.as_f64().ok_or_else(invalid_component_arguments)?)
-                    }
-                    _ => return Err(invalid_component_arguments()),
-                };
-                super::component_property::edit(
-                    object,
-                    &component_id,
-                    &name,
-                    super::component_property::Kind::Number,
-                    number.map(rot_scene::PropertyValue::Number),
-                )
-                .map_err(|message| ("invalid_arguments", message))?;
+            Self::SetScriptNumber { .. }
+            | Self::SetScriptBool { .. }
+            | Self::SetScriptVec3 { .. }
+            | Self::SetScriptText { .. }
+            | Self::SetScriptReference { .. } => {
+                unreachable!("script property handled with project metadata")
             }
-            Self::SetScriptBool {
-                component_id,
-                name,
-                value,
-                ..
-            } => {
-                let value = match value {
-                    Value::Null => None,
-                    Value::Bool(value) => Some(rot_scene::PropertyValue::Bool(value)),
-                    _ => return Err(invalid_component_arguments()),
-                };
-                super::component_property::edit(
-                    object,
-                    &component_id,
-                    &name,
-                    super::component_property::Kind::Bool,
-                    value,
-                )
-                .map_err(|message| ("invalid_arguments", message))?;
-            }
-            Self::SetScriptVec3 {
-                component_id,
-                name,
-                value,
-                ..
-            } => {
-                let value = if value.is_null() {
-                    None
-                } else {
-                    Some(
-                        serde_json::from_value::<[f64; 3]>(value)
-                            .map_err(|_| invalid_component_arguments())?,
-                    )
-                };
-                super::component_property::edit(
-                    object,
-                    &component_id,
-                    &name,
-                    super::component_property::Kind::Vec3,
-                    value.map(rot_scene::PropertyValue::Vec3),
-                )
-                .map_err(|message| ("invalid_arguments", message))?;
-            }
+            Self::SetTags { tags, .. } => object.tags = tags,
             Self::SetEnabled {
                 component_id,
                 enabled,
@@ -2705,6 +2865,7 @@ mod tests {
         .into_iter()
         .enumerate()
         .map(|(index, (id, parent))| ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             parent: parent.map(str::to_owned),
@@ -3343,6 +3504,7 @@ mod tests {
         let path = dir.path().join("scene.json");
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "hero".into(),
             name: "Hero".into(),
             enabled: true,
@@ -3479,6 +3641,7 @@ mod tests {
         let path = dir.path().join("scene.json");
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,
@@ -3487,6 +3650,7 @@ mod tests {
             components: vec![],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "hero".into(),
             name: "Hero".into(),
             enabled: true,
@@ -3545,6 +3709,7 @@ mod tests {
         let path = dir.path().join("scene.json");
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,
@@ -3553,6 +3718,7 @@ mod tests {
             components: vec![],
         });
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,

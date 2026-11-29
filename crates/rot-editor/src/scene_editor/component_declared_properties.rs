@@ -1,0 +1,605 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use eframe::egui;
+use rot_assets::{AssetKind, AssetStatus, AssetStore, MaterialFile, PrefabFile};
+use rot_scene::component_scene::{Component, ObjectNode, ScriptSourceKind};
+use rot_scene::PropertyValue;
+use serde::Deserialize;
+
+use super::{asset_panel::AssetDrag, ComponentWorkspace, HierarchyDrag};
+use crate::scene_editor::{combo_focus, component_field, script_assets, toolbar_icons::Icon};
+use crate::{editor_theme, strings::Text, ui_kit};
+
+type Fields = Vec<(String, PropertyValue)>;
+pub(in crate::scene_editor) type Metadata = Arc<Result<Option<Fields>, rot_behavior::Diagnostic>>;
+
+#[derive(Default)]
+pub(in crate::scene_editor) struct Cache {
+    revision: Option<u64>,
+    entries: BTreeMap<String, Metadata>,
+}
+
+impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn property_metadata(&self, asset: &str) -> Option<Metadata> {
+        let store = self.assets.as_ref()?;
+        let (info, text) = store.ready_script(asset)?;
+        let mut cache = self.script_declarations.borrow_mut();
+        if cache.revision != Some(store.revision()) {
+            cache.revision = Some(store.revision());
+            cache.entries.clear();
+        }
+        Some(
+            cache
+                .entries
+                .entry(asset.to_owned())
+                .or_insert_with(|| {
+                    let file = script_assets::source(asset, &info.source, text.to_string());
+                    let modules = script_assets::module_ids(store)
+                        .filter_map(|id| {
+                            let (info, text) = store.ready_script(id)?;
+                            Some((
+                                info.source.clone(),
+                                script_assets::source(id, &info.source, text.to_string()),
+                            ))
+                        })
+                        .collect();
+                    Arc::new(rot_behavior::inspect_script_properties(&file, modules))
+                })
+                .clone(),
+        )
+    }
+
+    pub(in crate::scene_editor) fn selected_script_metadata(&self) -> BTreeMap<String, Metadata> {
+        self.draft
+            .iter()
+            .flat_map(|draft| &draft.components)
+            .filter_map(|component| {
+                let Component::Script {
+                    binding,
+                    source_kind: Some(ScriptSourceKind::Asset),
+                    ..
+                } = &component.kind
+                else {
+                    return None;
+                };
+                Some((
+                    binding.source_id.clone(),
+                    self.property_metadata(&binding.source_id)?,
+                ))
+            })
+            .collect()
+    }
+
+    pub(in crate::scene_editor) fn reveal_script_reference(&mut self, target: Reveal) {
+        match target {
+            Reveal::Asset(id) => {
+                if !self.asset_browser.reveal(&id) {
+                    self.error = Some(Text::ScriptAssetUnavailable.plain().into());
+                }
+            }
+            Reveal::Object(id) => {
+                if self
+                    .session
+                    .scene()
+                    .objects
+                    .iter()
+                    .any(|object| object.id == id)
+                {
+                    self.hierarchy_search = Default::default();
+                    self.hierarchy_search_reveal = Some(id.clone());
+                    self.select(Some(id));
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::scene_editor) enum ReferenceKind {
+    Object,
+    Asset,
+    Prefab,
+    Sound,
+}
+
+impl ReferenceKind {
+    pub(in crate::scene_editor) fn value(
+        self,
+        id: Option<String>,
+        existing: Option<&PropertyValue>,
+    ) -> PropertyValue {
+        match self {
+            Self::Object => PropertyValue::ObjectRef(id),
+            Self::Asset => PropertyValue::AssetRef(id),
+            Self::Prefab => PropertyValue::PrefabRef(id),
+            Self::Sound => {
+                let (gain, playback) = match existing {
+                    Some(PropertyValue::SoundRef(cue)) => (cue.gain, cue.playback),
+                    _ => (1.0, Default::default()),
+                };
+                PropertyValue::SoundRef(rot_scene::SoundRef {
+                    asset_id: id,
+                    gain,
+                    playback,
+                })
+            }
+        }
+    }
+
+    fn from_value(value: &PropertyValue) -> Option<(Self, Option<&str>)> {
+        match value {
+            PropertyValue::ObjectRef(id) => Some((Self::Object, id.as_deref())),
+            PropertyValue::AssetRef(id) => Some((Self::Asset, id.as_deref())),
+            PropertyValue::PrefabRef(id) => Some((Self::Prefab, id.as_deref())),
+            PropertyValue::SoundRef(cue) => Some((Self::Sound, cue.asset_id.as_deref())),
+            _ => None,
+        }
+    }
+
+    fn any_general_asset(self) -> bool {
+        matches!(self, Self::Asset)
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Object | Self::Prefab => Icon::Object,
+            Self::Asset | Self::Sound => Icon::Mesh,
+        }
+    }
+
+    fn empty(self) -> Text {
+        match self {
+            Self::Object => Text::ScriptNoneObject,
+            Self::Asset => Text::ScriptNoneAsset,
+            Self::Prefab => Text::ScriptNonePrefab,
+            Self::Sound => Text::ScriptNoneSound,
+        }
+    }
+}
+
+pub(in crate::scene_editor) enum Reveal {
+    Object(String),
+    Asset(String),
+}
+
+pub(in crate::scene_editor) struct References<'a> {
+    pub(in crate::scene_editor) revision: u64,
+    pub(in crate::scene_editor) objects: &'a [ObjectNode],
+    pub(in crate::scene_editor) assets: Option<&'a AssetStore>,
+    pub(in crate::scene_editor) prefabs: &'a BTreeMap<String, PrefabFile>,
+    pub(in crate::scene_editor) materials: &'a BTreeMap<String, MaterialFile>,
+}
+
+impl<'a> References<'a> {
+    pub(in crate::scene_editor) fn label(&self, kind: ReferenceKind, id: &str) -> Option<&'a str> {
+        match kind {
+            ReferenceKind::Object => self
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .map(|object| object.name.as_str()),
+            ReferenceKind::Prefab => self.prefabs.get(id).map(|file| file.source.as_str()),
+            ReferenceKind::Asset | ReferenceKind::Sound => {
+                let store = self.assets?;
+                if let Some(info) = store.asset_info(id).filter(|info| {
+                    info.status == AssetStatus::Ready
+                        && (kind.any_general_asset() || info.kind == AssetKind::Sound)
+                }) {
+                    return Some(&info.source);
+                }
+                if kind.any_general_asset() {
+                    self.materials
+                        .get(id)
+                        .map(|file| file.source.as_str())
+                        .or_else(|| self.prefabs.get(id).map(|file| file.source.as_str()))
+                        .or_else(|| store.model(id).map(|info| info.source.as_str()))
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    fn choices(&self, kind: ReferenceKind) -> Vec<(&'a str, &'a str)> {
+        let mut rows = match kind {
+            ReferenceKind::Object => self
+                .objects
+                .iter()
+                .map(|object| (object.id.as_str(), object.name.as_str()))
+                .collect(),
+            ReferenceKind::Prefab => self
+                .prefabs
+                .values()
+                .map(|file| (file.id.as_str(), file.source.as_str()))
+                .collect(),
+            ReferenceKind::Asset | ReferenceKind::Sound => {
+                let mut rows = Vec::new();
+                if let Some(store) = self.assets {
+                    rows.extend(
+                        store
+                            .infos()
+                            .filter(|info| {
+                                info.status == AssetStatus::Ready
+                                    && (kind.any_general_asset() || info.kind == AssetKind::Sound)
+                            })
+                            .map(|info| (info.id.as_str(), info.source.as_str())),
+                    );
+                    if kind.any_general_asset() {
+                        rows.extend(
+                            self.materials
+                                .values()
+                                .map(|file| (file.id.as_str(), file.source.as_str())),
+                        );
+                        rows.extend(
+                            self.prefabs
+                                .values()
+                                .map(|file| (file.id.as_str(), file.source.as_str())),
+                        );
+                        rows.extend(
+                            store
+                                .models()
+                                .map(|model| (model.id.as_str(), model.source.as_str())),
+                        );
+                    }
+                }
+                rows
+            }
+        };
+        rows.sort_unstable_by_key(|&(id, label)| (label, id));
+        rows
+    }
+}
+
+pub(in crate::scene_editor) struct Edits {
+    pub(in crate::scene_editor) changed: bool,
+    pub(in crate::scene_editor) reveal: Option<Reveal>,
+    pub(in crate::scene_editor) sound: Option<String>,
+}
+
+pub(in crate::scene_editor) fn controls(
+    ui: &mut egui::Ui,
+    fields: Option<&Fields>,
+    properties: &mut BTreeMap<String, PropertyValue>,
+    references: &References<'_>,
+    allow_edits: bool,
+) -> Edits {
+    let mut edits = Edits {
+        changed: false,
+        reveal: None,
+        sound: None,
+    };
+    ui.add_enabled_ui(allow_edits, |ui| {
+        if let Some(fields) = fields {
+            for (name, default) in fields {
+                let stored = properties
+                    .get(name)
+                    .filter(|value| value.same_kind(default));
+                let value = stored.unwrap_or(default).clone();
+                let mut edited = value.clone();
+                ui.push_id(("declared-property", name), |ui| {
+                    field(ui, name, &mut edited, references, &mut edits);
+                });
+                if edited != value {
+                    if &edited == default {
+                        properties.remove(name);
+                    } else {
+                        properties.insert(name.clone(), edited);
+                    }
+                    edits.changed = true;
+                }
+            }
+            let unused: Vec<_> = properties
+                .iter()
+                .filter(|(name, value)| {
+                    !matches!(value, PropertyValue::SensorRef(_))
+                        && !fields
+                            .iter()
+                            .any(|(field, default)| field == *name && value.same_kind(default))
+                })
+                .map(|(name, value)| (name.clone(), unused_value(value)))
+                .collect();
+            if !unused.is_empty() {
+                egui::CollapsingHeader::new(Text::ScriptUnused.plain()).show(ui, |ui| {
+                    for (name, value) in unused {
+                        ui.push_id(("unused-property", &name), |ui| {
+                            ui_kit::property_row(ui, &name, |ui| {
+                                if ui.button(Text::Remove.plain()).clicked() {
+                                    properties.remove(&name);
+                                    edits.changed = true;
+                                }
+                                ui.add(egui::Label::new(&value).truncate())
+                                    .on_hover_text(&value);
+                            });
+                        });
+                    }
+                });
+            }
+        } else {
+            for (name, value) in properties.iter_mut().filter(|(_, value)| {
+                matches!(
+                    value,
+                    PropertyValue::Text(_)
+                        | PropertyValue::ObjectRef(_)
+                        | PropertyValue::AssetRef(_)
+                        | PropertyValue::PrefabRef(_)
+                )
+            }) {
+                let before = value.clone();
+                ui.push_id(("typed-property", name), |ui| {
+                    field(ui, name, value, references, &mut edits);
+                });
+                edits.changed |= *value != before;
+            }
+        }
+    });
+    if edits.changed {
+        component_field::note(ui, Text::ScriptPropertyValue);
+    }
+    edits
+}
+
+fn unused_value(value: &PropertyValue) -> String {
+    match value {
+        PropertyValue::Number(value) => value.to_string(),
+        PropertyValue::Bool(value) => value.to_string(),
+        PropertyValue::Text(value) => value.clone(),
+        PropertyValue::Vec3([x, y, z]) => format!("({x}, {y}, {z})"),
+        PropertyValue::SensorRef(id) => id.clone(),
+        _ => {
+            let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
+            id.unwrap_or_else(|| kind.empty().plain()).to_owned()
+        }
+    }
+}
+
+fn field(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &mut PropertyValue,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    match value {
+        PropertyValue::Number(number) => {
+            ui_kit::property_row_with_label(ui, name, |ui, label| {
+                component_field::number(ui, number, Text::Value, 0.1, -f64::MAX..=f64::MAX)
+                    .labelled_by(label);
+            });
+        }
+        PropertyValue::Bool(value) => {
+            ui_kit::property_row_with_label(ui, name, |ui, label| {
+                ui.checkbox(value, "").labelled_by(label);
+            });
+        }
+        PropertyValue::Text(value) => {
+            ui_kit::property_row_with_label(ui, name, |ui, label| {
+                let width = ui.available_width();
+                component_field::text(ui, value, |edit| {
+                    edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
+                        .desired_width(width)
+                })
+                .labelled_by(label);
+            });
+        }
+        PropertyValue::Vec3(values) => {
+            ui_kit::vector_row(ui, name, |ui, axis, _| {
+                let label = ui.label(["X", "Y", "Z"][axis]);
+                component_field::number(
+                    ui,
+                    &mut values[axis],
+                    Text::Value,
+                    0.1,
+                    -f64::MAX..=f64::MAX,
+                )
+                .labelled_by(label.id);
+            });
+        }
+        PropertyValue::ObjectRef(_)
+        | PropertyValue::AssetRef(_)
+        | PropertyValue::PrefabRef(_)
+        | PropertyValue::SoundRef(_) => {
+            let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
+            let (chosen, reveal, sound) = ui_kit::property_row_with_label(ui, name, |ui, label| {
+                reference_field(ui, (name, label), kind, id, references)
+            });
+            if let Some(id) = chosen {
+                *value = kind.value(id, Some(value));
+            }
+            if let Some(reveal) = reveal {
+                edits.reveal = Some(reveal);
+            }
+            if sound {
+                edits.sound = Some(name.to_owned());
+            }
+        }
+        PropertyValue::SensorRef(_) => {}
+    }
+}
+
+fn reference_field(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    kind: ReferenceKind,
+    current: Option<&str>,
+    references: &References<'_>,
+) -> (Option<Option<String>>, Option<Reveal>, bool) {
+    let display = current.and_then(|id| references.label(kind, id));
+    let title = display
+        .map(|name| leaf(kind, name))
+        .map(str::to_owned)
+        .or_else(|| current.map(|id| format!("{} ({id})", Text::AssetMissing.plain())))
+        .unwrap_or_else(|| kind.empty().plain().into());
+    let icon_size = ui_kit::tokens::ICON;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_size, icon_size), egui::Sense::hover());
+    kind.icon().paint(
+        ui.painter(),
+        rect.center(),
+        egui::Stroke::new(1.0, editor_theme::colors(ui).secondary),
+    );
+    let picker_width = ui_kit::tokens::CONTROL_HEIGHT;
+    let reserved = picker_width + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+    let width = (ui.available_width() - reserved).max(24.0);
+    let target = ui
+        .add(
+            egui::Button::new(title)
+                .truncate()
+                .min_size(egui::vec2(width, picker_width)),
+        )
+        .labelled_by(label);
+    if let Some(display) = display {
+        let reveal = Text::ScriptRevealReference
+            .plain()
+            .replace("{name}", leaf(kind, display));
+        target.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, target.enabled(), &reveal)
+        });
+    }
+    let target = if let Some(display) = display {
+        target.on_hover_text(display)
+    } else {
+        target
+    };
+    let reveal = if target.clicked() && display.is_some() {
+        current.map(|id| match kind {
+            ReferenceKind::Object => Reveal::Object(id.into()),
+            _ => Reveal::Asset(id.into()),
+        })
+    } else {
+        None
+    };
+
+    let mut chosen = drop_reference(ui, &target, kind, references).map(Some);
+    let mut edit_sound = false;
+    let combo_focus = combo_focus::ComboFocus::capture(ui, "reference-picker");
+    let picker = egui::ComboBox::from_id_salt("reference-picker")
+        .width(picker_width)
+        .selected_text("")
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(current.is_none(), kind.empty().plain())
+                .clicked()
+            {
+                chosen = Some(None);
+                ui.close();
+            }
+            if matches!(kind, ReferenceKind::Sound)
+                && current.is_some()
+                && ui.button(Text::ScriptEditCue.plain()).clicked()
+            {
+                edit_sound = true;
+                ui.close();
+            }
+            let id = ui.scope_id().with("reference-search");
+            let mut filter = ui
+                .data(|data| data.get_temp::<String>(id))
+                .unwrap_or_default();
+            let width = ui.available_width();
+            ui.add(
+                egui::TextEdit::singleline(&mut filter)
+                    .hint_text(Text::ScriptSearchReferences.plain())
+                    .desired_width(width),
+            );
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    let filter = filter.to_lowercase();
+                    for (id, label) in references.choices(kind) {
+                        if (label.to_lowercase().contains(&filter) || id.contains(&filter))
+                            && ui
+                                .selectable_label(current == Some(id), label)
+                                .on_hover_text(id)
+                                .clicked()
+                        {
+                            chosen = Some(Some(id.to_owned()));
+                            ui.close();
+                        }
+                    }
+                });
+            ui.data_mut(|data| data.insert_temp(id, filter));
+        })
+        .response;
+    combo_focus.restore(ui, &picker, chosen.is_some() || edit_sound);
+    let picker_label = Text::ScriptPickReference.plain().replace("{name}", name);
+    picker.on_hover_text(&picker_label).widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), &picker_label)
+    });
+    (chosen, reveal, edit_sound)
+}
+
+fn leaf(kind: ReferenceKind, label: &str) -> &str {
+    if matches!(kind, ReferenceKind::Object) {
+        label
+    } else {
+        label.rsplit('/').next().unwrap_or(label)
+    }
+}
+
+fn drop_reference(
+    ui: &egui::Ui,
+    target: &egui::Response,
+    kind: ReferenceKind,
+    references: &References<'_>,
+) -> Option<String> {
+    if !target.enabled() {
+        return None;
+    }
+    if matches!(kind, ReferenceKind::Object) {
+        let hovered = target.dnd_hover_payload::<HierarchyDrag>()?;
+        if hovered.revision != references.revision
+            || references.label(kind, &hovered.object_id).is_none()
+        {
+            return None;
+        }
+        ui.painter().rect_stroke(
+            target.rect,
+            3.0,
+            egui::Stroke::new(1.0, editor_theme::colors(ui).accent),
+            egui::StrokeKind::Inside,
+        );
+        return target
+            .dnd_release_payload::<HierarchyDrag>()
+            .map(|drag| drag.object_id.clone());
+    }
+    let hovered = target.dnd_hover_payload::<AssetDrag>()?;
+    let id = hovered.reference_id(references.assets, kind)?;
+    references.label(kind, id)?;
+    AssetDrag::released(ui, target).map(|_| id.to_owned())
+}
+
+pub(in crate::scene_editor) fn tags(ui: &mut egui::Ui, object: &mut ObjectNode) {
+    ui_kit::property_row(ui, Text::ObjectTags.plain(), |ui| {
+        let mut added = String::new();
+        let width = ui.available_width();
+        component_field::text(ui, &mut added, |edit| {
+            edit.hint_text(Text::ObjectAddTag.plain())
+                .char_limit(128)
+                .desired_width(width)
+        });
+        let added = added.trim();
+        if !added.is_empty() && !object.tags.iter().any(|tag| tag == added) {
+            object.tags.push(added.to_owned());
+            component_field::note(ui, Text::ObjectTags);
+        }
+    });
+    if !object.tags.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            let mut remove = None;
+            for (index, tag) in object.tags.iter().enumerate() {
+                let action = Text::ObjectRemoveTag.plain().replace("{tag}", tag);
+                if ui
+                    .button(format!("{tag} ×"))
+                    .on_hover_text(action)
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            }
+            if let Some(index) = remove {
+                object.tags.remove(index);
+                component_field::note(ui, Text::ObjectTags);
+            }
+        });
+    }
+}

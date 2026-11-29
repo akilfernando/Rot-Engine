@@ -397,8 +397,20 @@ pub fn run_component(
     clips: &crate::Clips,
     cancel: Arc<AtomicBool>,
 ) -> Report {
+    run_component_with_meshes(scene, case, identity, clips, Arc::default(), cancel)
+}
+
+/// Run a component check with the same accepted collision meshes as Play.
+pub fn run_component_with_meshes(
+    scene: &rot_scene::component_scene::ComponentScene,
+    case: &PlayCheck,
+    identity: CheckIdentity,
+    clips: &crate::Clips,
+    meshes: crate::CollisionMeshes,
+    cancel: Arc<AtomicBool>,
+) -> Report {
     run_with_source(
-        CheckSource::Component(scene, clips),
+        CheckSource::Component(scene, clips, meshes),
         case,
         Ok(identity),
         cancel,
@@ -410,6 +422,7 @@ enum CheckSource<'a> {
     Component(
         &'a rot_scene::component_scene::ComponentScene,
         &'a crate::Clips,
+        crate::CollisionMeshes,
     ),
 }
 
@@ -462,7 +475,7 @@ fn run_with_source(
     }
     let actions = match &source {
         CheckSource::Behavior(session, _) => &session.authoring().actions,
-        CheckSource::Component(scene, _) => &scene.actions,
+        CheckSource::Component(scene, _, _) => &scene.actions,
     };
     for (index, frame) in case.frames.iter().enumerate() {
         if let Err(error) = frame.validate_only_against(actions) {
@@ -488,7 +501,7 @@ fn run_with_source(
         return report.finish(status, message);
     }
     let (scene, runtime) = match source {
-        CheckSource::Component(component_scene, clips) => {
+        CheckSource::Component(component_scene, clips, meshes) => {
             let limits = Limits {
                 fixed_dt: Duration::from_nanos(current.tick_nanos).as_secs_f64(),
                 ..Limits::default()
@@ -498,6 +511,7 @@ fn run_with_source(
                 Err(failure) => return report.script_error(failure),
             };
             engine.set_clips(clips.clone());
+            engine.set_collision_meshes(meshes);
             let mut runtime = match engine.reset_component(component_scene, 0) {
                 Ok(runtime) => runtime,
                 Err(failure) => return report.script_error(failure),

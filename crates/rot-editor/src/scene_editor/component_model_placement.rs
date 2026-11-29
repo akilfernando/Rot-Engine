@@ -122,6 +122,7 @@ impl ComponentWorkspace {
             })
             .transpose()?;
         objects.push(ObjectNode {
+            tags: Vec::new(),
             id: root.clone(),
             name: name.to_owned(),
             enabled: true,
@@ -280,6 +281,7 @@ impl ComponentWorkspace {
                 });
             }
             objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.clone(),
                 name: node.name.clone(),
                 enabled: true,

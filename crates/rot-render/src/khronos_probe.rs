@@ -79,6 +79,7 @@ fn build_component_scene(name: &str, model: &rot_assets::ModelInfo, sky: Sky) ->
         intensity: 0.05,
     });
     scene.objects.push(ObjectNode {
+        tags: Vec::new(),
         id: "khronos-sun".into(),
         name: "Sun".into(),
         enabled: true,
@@ -141,6 +142,7 @@ fn build_component_scene(name: &str, model: &rot_assets::ModelInfo, sky: Sky) ->
             });
         }
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id,
             name: node.name.clone(),
             enabled: true,

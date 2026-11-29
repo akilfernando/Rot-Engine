@@ -12,7 +12,7 @@ fs2 = "0.4"
 glam = "0.30"
 rot-assets = { path = "../rot-assets" }
 rot-support = { path = "../rot-support" }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10.9"
 tempfile = "3"

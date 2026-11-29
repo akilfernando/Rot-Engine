@@ -46,6 +46,9 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"set_script_number"},"object_id":id,"component_id":id,"name":id,"value":{"type":["number","null"]}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_bool"},"object_id":id,"component_id":id,"name":id,"value":{"type":["boolean","null"]}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_vec3"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3}}),vec!["operation","object_id","component_id","name","value"]),
+        object_schema(json!({"operation":{"const":"set_script_text"},"object_id":id,"component_id":id,"name":id,"value":{"type":["string","null"],"maxLength":1024}}),vec!["operation","object_id","component_id","name","value"]),
+        object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","sound"]},"value":{"anyOf":[id,{"type":"null"}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
+        object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
         object_schema(json!({"operation":{"const":"set_enabled"},"object_id":id,"component_id":id,"enabled":{"type":"boolean"}}),vec!["operation","object_id","component_id","enabled"])
     ]});
     [
@@ -155,7 +158,7 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                 }
                                 Some(
                                     operation @ ("set_script_number" | "set_script_bool"
-                                    | "set_script_vec3"),
+                                    | "set_script_vec3" | "set_script_text"),
                                 ) => {
                                     exact_keys(
                                         op,
@@ -172,6 +175,12 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                         && (edit["value"].is_null()
                                             || match operation {
                                                 "set_script_bool" => edit["value"].is_boolean(),
+                                                "set_script_text" => {
+                                                    edit["value"].as_str().is_some_and(|text| {
+                                                        text.len()
+                                                            <= rot_scene::MAX_PROPERTY_TEXT_BYTES
+                                                    })
+                                                }
                                                 "set_script_vec3" => {
                                                     edit["value"].as_array().is_some_and(|axes| {
                                                         axes.len() == 3
@@ -185,6 +194,38 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                                     .as_f64()
                                                     .is_some_and(f64::is_finite),
                                             })
+                                }
+                                Some("set_script_reference") => {
+                                    exact_keys(
+                                        op,
+                                        &[
+                                            "operation",
+                                            "object_id",
+                                            "component_id",
+                                            "name",
+                                            "reference_kind",
+                                            "value",
+                                        ],
+                                        &[],
+                                    ) && id(&edit["component_id"])
+                                        && id(&edit["name"])
+                                        && matches!(
+                                            edit["reference_kind"].as_str(),
+                                            Some("object" | "asset" | "prefab" | "sound")
+                                        )
+                                        && (edit["value"].is_null() || id(&edit["value"]))
+                                }
+                                Some("set_tags") => {
+                                    exact_keys(op, &["operation", "object_id", "tags"], &[])
+                                        && edit["tags"].as_array().is_some_and(|tags| {
+                                            tags.iter().all(|tag| {
+                                                tag.as_str().is_some_and(|tag| {
+                                                    !tag.trim().is_empty()
+                                                        && tag.len() <= 128
+                                                        && !tag.chars().any(char::is_control)
+                                                })
+                                            })
+                                        })
                                 }
                                 Some("set_enabled") => {
                                     exact_keys(

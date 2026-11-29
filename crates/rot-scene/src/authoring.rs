@@ -177,10 +177,23 @@ pub enum PropertyValue {
     Vec3([f64; 3]),
     ObjectRef(Option<String>),
     AssetRef(Option<String>),
+    PrefabRef(Option<String>),
     SoundRef(SoundRef),
     SensorRef(String),
 }
 impl PropertyValue {
+    pub fn reference_id(&self) -> Option<&str> {
+        match self {
+            Self::ObjectRef(id) | Self::AssetRef(id) | Self::PrefabRef(id) => id.as_deref(),
+            Self::SoundRef(sound) => sound.asset_id.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn same_kind(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
     pub fn validate(&self) -> Result<(), SceneError> {
         match self {
             Self::Number(n) if !n.is_finite() => {
@@ -194,9 +207,10 @@ impl PropertyValue {
                     "property text exceeds1024 UTF-8 bytes".into(),
                 ))
             }
-            Self::ObjectRef(Some(id)) | Self::AssetRef(Some(id)) | Self::SensorRef(id) => {
-                validate_id(id)?
-            }
+            Self::ObjectRef(Some(id))
+            | Self::AssetRef(Some(id))
+            | Self::PrefabRef(Some(id))
+            | Self::SensorRef(id) => validate_id(id)?,
             Self::SoundRef(sound) => {
                 if !(0.0..=1.0).contains(&sound.gain) {
                     return Err(SceneError::Invalid(
@@ -566,6 +580,7 @@ impl Authoring {
                 matches!(
                     v,
                     PropertyValue::AssetRef(Some(_))
+                        | PropertyValue::PrefabRef(Some(_))
                         | PropertyValue::SoundRef(SoundRef {
                             asset_id: Some(_),
                             ..

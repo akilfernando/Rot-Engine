@@ -112,6 +112,7 @@ pub(super) trait FieldNumber:
 {
 }
 impl FieldNumber for f32 {}
+impl FieldNumber for f64 {}
 impl FieldNumber for i32 {}
 
 pub(super) fn number<N: FieldNumber>(

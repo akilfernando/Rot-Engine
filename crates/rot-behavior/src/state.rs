@@ -89,6 +89,20 @@ impl RuntimeState {
         Ok(Arc::new(state))
     }
 
+    pub(crate) fn for_population(&self, authoring: &Authoring) -> Result<Arc<Self>, Diagnostic> {
+        let mut next = Self::defaults(authoring)?;
+        let state = Arc::make_mut(&mut next);
+        for (id, entry) in &mut state.owners {
+            if let Some(previous) = self.owners.get(id) {
+                state.encoded_bytes =
+                    state.encoded_bytes - entry.encoded_bytes + previous.encoded_bytes;
+                *entry = Arc::clone(previous);
+            }
+        }
+        state.validate_total()?;
+        Ok(next)
+    }
+
     pub(crate) fn validate_total(&self) -> Result<(), Diagnostic> {
         if self.encoded_bytes > MAX_RUNTIME_STATE_BYTES {
             return Err(output_error("runtime state exceeds 1 MiB encoded payload"));

@@ -26,6 +26,7 @@ pub fn scene(objects: usize) -> Result<ComponentScene, String> {
     let mut scene = ComponentScene::from_legacy(&base).map_err(|error| error.to_string())?;
     scene.objects = (0..objects)
         .map(|index| ObjectNode {
+            tags: Vec::new(),
             id: format!("object-{index}"),
             name: format!("Object {index}"),
             enabled: true,

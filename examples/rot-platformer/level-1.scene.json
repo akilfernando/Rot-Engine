@@ -331,6 +331,9 @@
             },
             "source_kind": "asset"
           }
+        ],
+        "tags": [
+          "player"
         ]
       },
       {
@@ -433,10 +436,18 @@
               "object_id": "kill-plane",
               "source_id": "game-lua",
               "enabled": true,
-              "properties": {}
+              "properties": {
+                "coin": {
+                  "type": "prefab_ref",
+                  "value": "coin-prefab"
+                }
+              }
             },
             "source_kind": "asset"
           }
+        ],
+        "tags": [
+          "hazard"
         ]
       },
       {
@@ -508,59 +519,30 @@
         ]
       },
       {
-        "id": "bonus-coin-template",
-        "name": "Bonus Coin",
-        "enabled": false,
+        "id": "bonus-coin-anchor",
+        "name": "Bonus Coin Anchor",
+        "enabled": true,
         "parent": null,
         "transform": {
           "translation": [
             0.0,
-            0.39,
-            0.55
+            0.0,
+            0.0
           ],
           "rotation": [
             0.0,
-            -0.19,
+            0.0,
             0.0
           ],
           "scale": [
-            1.33,
-            1.33,
-            1.33
+            1.0,
+            1.0,
+            1.0
           ]
         },
-        "components": [
-          {
-            "id": "bonus-coin-template-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              0.72,
-              0.95,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "bonus-coin-template-sensor",
-            "enabled": true,
-            "type": "collider",
-            "role": "sensor",
-            "offset": [
-              0.0,
-              0.2,
-              0.0
-            ],
-            "shape": {
-              "type": "sphere",
-              "radius": 0.3
-            }
-          }
+        "components": [],
+        "tags": [
+          "bonus-coin-anchor"
         ]
       },
       {
@@ -587,23 +569,7 @@
         },
         "components": [
           {
-            "id": "coin-01-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-01-sensor",
+            "id": "prefab-7a3ce5ef5243aa72300b990c3dd7fde8b232ee6a15088eba59488906ec2bb1f0",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -618,7 +584,7 @@
             }
           },
           {
-            "id": "coin-01-script",
+            "id": "prefab-39f8f5d2ca73435ab865c7eea1c9d7cf150efc9b3ee09d695e90e36e00e65e55",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -636,6 +602,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-304dd1e9f0a67a3bf4c167ce2aa7bcfc85b0741d3c106479ab862e11b649c8da",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-01",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-b6c34d2e768df3f4a5305bf1ef8fa7578a33f535ae59f813416d3f99cdee5996",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-79a1640f107f5ebab99e03819b718562eccbf1be897dc60099764842dbdade60"
           }
         ]
       },
@@ -663,23 +673,7 @@
         },
         "components": [
           {
-            "id": "coin-02-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-02-sensor",
+            "id": "prefab-5d416485fd32237f02ecdc069d882ef4f401474183b199556584a678f5c75aa7",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -694,7 +688,7 @@
             }
           },
           {
-            "id": "coin-02-script",
+            "id": "prefab-0b09503dc850cdfeb7ee3e66f7bd5a864ab03c0c312f53ff3f427992c5758856",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -712,6 +706,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-03f825a6455e177a58032bf7fb4418927e7ed520e1243f751e0bfa4d4b1506b3",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-02",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-64eea782a00cca983eba47163d7b792b6f6a9b1b27e441802422f3c268222047",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-53d43489d6167915d968a3280abb8a885d54a643b80b5a5dfe259a6a778dbb04"
           }
         ]
       },
@@ -739,23 +777,7 @@
         },
         "components": [
           {
-            "id": "coin-03-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-03-sensor",
+            "id": "prefab-7011ee95c13098fecbb565bb28086e254533026ee7cd1e20d9739f36e9888b41",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -770,7 +792,7 @@
             }
           },
           {
-            "id": "coin-03-script",
+            "id": "prefab-4327e58e76900f58465bba7a70411c9e120708d605d138ebcfacdff5818f3f34",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -788,6 +810,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-37fe5ad6d7a3828a3d1467111cbf13e9817e4dc3faa3e79763571faa6675474c",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-03",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-6e2c7fb97a0e3a278efc4823032fe3841a77bae31cff502e5d7ae24b98ff87aa",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-37bbffa62045c32a9843e0f9a255d24125b6301012927b7f800effc415ce49cc"
           }
         ]
       },
@@ -815,23 +881,7 @@
         },
         "components": [
           {
-            "id": "coin-04-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-04-sensor",
+            "id": "prefab-e79f831226fc7dc54cca93101728ad03a9910396cbd5db6e640d3d6b6b7c8f29",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -846,7 +896,7 @@
             }
           },
           {
-            "id": "coin-04-script",
+            "id": "prefab-c1f8344b7a68d0d22d7ca09472bda185259996d5a1381f0e98af00b49116fac6",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -864,6 +914,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-5c94ea200288e85be1c9b4b7496abe4ed40acea17d43013f4eaeda7bf3c90933",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-04",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-2338af366e43444e3d4e8c81b0f6e8e13a3bd1186bff847274712af1d999e5bc",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-04def7bb73bfd33616ce4564fac17e10379e7df37efdc0677a924e7aa00ac9a1"
           }
         ]
       },
@@ -891,23 +985,7 @@
         },
         "components": [
           {
-            "id": "coin-05-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-05-sensor",
+            "id": "prefab-faddd1c07b327c2d5e57f705349ebe2a95d484103c41078b026e04b368572b83",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -922,7 +1000,7 @@
             }
           },
           {
-            "id": "coin-05-script",
+            "id": "prefab-14e80524420d7057df9972b9cc21e990a07480b360b183889c28583a238876c4",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -940,6 +1018,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-74a851627bd3b79b163bb6a68580f37f6f32ff701f64c3b1173ae8e79c779750",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-05",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-7ec9f3167aed129d72c45a54094df51d27b05297ed3b2fe58563b4a64736c75d",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-1f9a501183c4cd31e2da7ea55fec7062193589582631572a12682afb47ffa621"
           }
         ]
       },
@@ -967,23 +1089,7 @@
         },
         "components": [
           {
-            "id": "coin-06-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-06-sensor",
+            "id": "prefab-df2b8e2d74a2ec9d0f65531df03f815ff4c3f64cecc02ad70714a8ed55bb4e43",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -998,7 +1104,7 @@
             }
           },
           {
-            "id": "coin-06-script",
+            "id": "prefab-f6ef40b0593836c0f8e41da113c9fbc0837cee19c72c5c54160b296070e7f23f",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -1016,6 +1122,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-7f13deaf59c6e72ba17d8d73202eb769ffbb4bb5b1bab3f3c7e602ecadffcf6e",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-06",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-96139104c457d93df7e0c0ab455e9b56455b6a73909659c24b672b90c84513c6",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-a422b884e5e99a2771d6e2eeef89727499d5bc8af0dd65bb046fb12f2e95c548"
           }
         ]
       },
@@ -1043,23 +1193,7 @@
         },
         "components": [
           {
-            "id": "coin-07-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-07-sensor",
+            "id": "prefab-807284021936fc34953a2f3015fefd6817a2fe5cc883cec8144546d6f8e56081",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -1074,7 +1208,7 @@
             }
           },
           {
-            "id": "coin-07-script",
+            "id": "prefab-28640dcb87e300f3417cff3080aaedeb51b9f452d446419b624aacbc6ad702b9",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -1092,6 +1226,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-8803655a257363042b9c83a60af33deb321e8d7dae84b4fbfdbe92f77f6373f1",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-07",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-5b95309259607a22f36433b9cefde56531c0c7eafce0fa5fe47ca4f3537a03a7",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-8dbba7e5a45e23bb5ed60c8cf9d1df6047e185f9e39e93441c87fe84a615fca1"
           }
         ]
       },
@@ -1119,23 +1297,7 @@
         },
         "components": [
           {
-            "id": "coin-08-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-08-sensor",
+            "id": "prefab-1ac8762f514b7b250d611a7f205845f8e86a982983316e4f5571f26702b4ea1a",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -1150,7 +1312,7 @@
             }
           },
           {
-            "id": "coin-08-script",
+            "id": "prefab-a1f58efa45ff4396a1b2643adb2452d74bcfb04ebc2019c2084888e223431e19",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -1168,6 +1330,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-8bdc58b976d1b86496c9028239859dd0db2afa3d640d80cf814c893b21029bbb",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-08",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-136d2fa2979697a029b58daa31fe9cc43356d9b0a364f837125c764a2c9a822f",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-26d4f243cdd915bcadf7f495df275ca931435a4945cb19fbcebb1bb157e44ac6"
           }
         ]
       },
@@ -1195,23 +1401,7 @@
         },
         "components": [
           {
-            "id": "coin-09-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-09-sensor",
+            "id": "prefab-3b9d7606aa3dc1f8b9128641f508839a59b32d4e137847a5fb444ccaa9387a15",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -1226,7 +1416,7 @@
             }
           },
           {
-            "id": "coin-09-script",
+            "id": "prefab-63b4b12bb4d5934333f307ac6702c6ae30ce2ffc74cc675e820e4e6e285cc5b2",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -1244,6 +1434,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-00ae9eedeb61f8c99cb2e059a1e15b50d0539a478271cf6e2cdfaaac0cc0db5f",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-09",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-6f161e3ff9f4fab844afabce36a844da31a10769d6cd46a671ddc75761f5b4bf",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-0680a19388f8efd2ee0722102d1a96b7f8a543e590bac372f857895f6081d3f5"
           }
         ]
       },
@@ -1271,23 +1505,7 @@
         },
         "components": [
           {
-            "id": "coin-10-mesh",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "imported",
-              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ],
-            "material": "gold-coin"
-          },
-          {
-            "id": "coin-10-sensor",
+            "id": "prefab-40c5b015d9eb547faa31800d92fa56295a9f52333eccb0d977f0e042bd781ad5",
             "enabled": true,
             "type": "collider",
             "role": "sensor",
@@ -1302,7 +1520,7 @@
             }
           },
           {
-            "id": "coin-10-script",
+            "id": "prefab-c2766f7689066155d34f96bb25b4a6293049621137362091ba413dcd65beee86",
             "enabled": true,
             "type": "script",
             "binding": {
@@ -1320,6 +1538,50 @@
               }
             },
             "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "prefab-4f6be07c2740575d057722ff871534dd888396c43d297d9e0b0f501de2b4dac6",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin-10",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-c79e98b149fb669518948bcb31731112155e183fcd525debcffde842b7620444",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "prefab-0f7cb23d457a006cc344e57cd2d51bfa2dc908e15d36229949df3c3f74de33e7"
           }
         ]
       },
@@ -5061,22 +5323,6 @@
           "roughness": 1.0
         }
       },
-      "gold-coin": {
-        "name": "colormap",
-        "tint": [
-          1.0,
-          1.0,
-          1.0
-        ],
-        "double_sided": true,
-        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
-        "filter": "linear",
-        "address": "repeat",
-        "response": {
-          "type": "dielectric",
-          "roughness": 1.0
-        }
-      },
       "grass": {
         "name": "colormap",
         "tint": [
@@ -5172,6 +5418,166 @@
           "type": "dielectric",
           "roughness": 1.0
         }
+      },
+      "prefab-04def7bb73bfd33616ce4564fac17e10379e7df37efdc0677a924e7aa00ac9a1": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-0680a19388f8efd2ee0722102d1a96b7f8a543e590bac372f857895f6081d3f5": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-0f7cb23d457a006cc344e57cd2d51bfa2dc908e15d36229949df3c3f74de33e7": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-1f9a501183c4cd31e2da7ea55fec7062193589582631572a12682afb47ffa621": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-26d4f243cdd915bcadf7f495df275ca931435a4945cb19fbcebb1bb157e44ac6": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-37bbffa62045c32a9843e0f9a255d24125b6301012927b7f800effc415ce49cc": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-53d43489d6167915d968a3280abb8a885d54a643b80b5a5dfe259a6a778dbb04": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-79a1640f107f5ebab99e03819b718562eccbf1be897dc60099764842dbdade60": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-8dbba7e5a45e23bb5ed60c8cf9d1df6047e185f9e39e93441c87fe84a615fca1": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      },
+      "prefab-a422b884e5e99a2771d6e2eeef89727499d5bc8af0dd65bb046fb12f2e95c548": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
       }
     },
     "background": [
@@ -5226,6 +5632,238 @@
         }
       }
     },
-    "gameplay_camera": "game-camera"
+    "gameplay_camera": "game-camera",
+    "prefabs": {
+      "coin-01": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-01",
+            "components": {
+              "coin-script": "prefab-39f8f5d2ca73435ab865c7eea1c9d7cf150efc9b3ee09d695e90e36e00e65e55",
+              "coin-sensor": "prefab-7a3ce5ef5243aa72300b990c3dd7fde8b232ee6a15088eba59488906ec2bb1f0"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-304dd1e9f0a67a3bf4c167ce2aa7bcfc85b0741d3c106479ab862e11b649c8da",
+            "components": {
+              "coin-renderer": "prefab-b6c34d2e768df3f4a5305bf1ef8fa7578a33f535ae59f813416d3f99cdee5996"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-79a1640f107f5ebab99e03819b718562eccbf1be897dc60099764842dbdade60"
+        }
+      },
+      "coin-02": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-02",
+            "components": {
+              "coin-script": "prefab-0b09503dc850cdfeb7ee3e66f7bd5a864ab03c0c312f53ff3f427992c5758856",
+              "coin-sensor": "prefab-5d416485fd32237f02ecdc069d882ef4f401474183b199556584a678f5c75aa7"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-03f825a6455e177a58032bf7fb4418927e7ed520e1243f751e0bfa4d4b1506b3",
+            "components": {
+              "coin-renderer": "prefab-64eea782a00cca983eba47163d7b792b6f6a9b1b27e441802422f3c268222047"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-53d43489d6167915d968a3280abb8a885d54a643b80b5a5dfe259a6a778dbb04"
+        }
+      },
+      "coin-03": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-03",
+            "components": {
+              "coin-script": "prefab-4327e58e76900f58465bba7a70411c9e120708d605d138ebcfacdff5818f3f34",
+              "coin-sensor": "prefab-7011ee95c13098fecbb565bb28086e254533026ee7cd1e20d9739f36e9888b41"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-37fe5ad6d7a3828a3d1467111cbf13e9817e4dc3faa3e79763571faa6675474c",
+            "components": {
+              "coin-renderer": "prefab-6e2c7fb97a0e3a278efc4823032fe3841a77bae31cff502e5d7ae24b98ff87aa"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-37bbffa62045c32a9843e0f9a255d24125b6301012927b7f800effc415ce49cc"
+        }
+      },
+      "coin-04": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-04",
+            "components": {
+              "coin-script": "prefab-c1f8344b7a68d0d22d7ca09472bda185259996d5a1381f0e98af00b49116fac6",
+              "coin-sensor": "prefab-e79f831226fc7dc54cca93101728ad03a9910396cbd5db6e640d3d6b6b7c8f29"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-5c94ea200288e85be1c9b4b7496abe4ed40acea17d43013f4eaeda7bf3c90933",
+            "components": {
+              "coin-renderer": "prefab-2338af366e43444e3d4e8c81b0f6e8e13a3bd1186bff847274712af1d999e5bc"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-04def7bb73bfd33616ce4564fac17e10379e7df37efdc0677a924e7aa00ac9a1"
+        }
+      },
+      "coin-05": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-05",
+            "components": {
+              "coin-script": "prefab-14e80524420d7057df9972b9cc21e990a07480b360b183889c28583a238876c4",
+              "coin-sensor": "prefab-faddd1c07b327c2d5e57f705349ebe2a95d484103c41078b026e04b368572b83"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-74a851627bd3b79b163bb6a68580f37f6f32ff701f64c3b1173ae8e79c779750",
+            "components": {
+              "coin-renderer": "prefab-7ec9f3167aed129d72c45a54094df51d27b05297ed3b2fe58563b4a64736c75d"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-1f9a501183c4cd31e2da7ea55fec7062193589582631572a12682afb47ffa621"
+        }
+      },
+      "coin-06": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-06",
+            "components": {
+              "coin-script": "prefab-f6ef40b0593836c0f8e41da113c9fbc0837cee19c72c5c54160b296070e7f23f",
+              "coin-sensor": "prefab-df2b8e2d74a2ec9d0f65531df03f815ff4c3f64cecc02ad70714a8ed55bb4e43"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-7f13deaf59c6e72ba17d8d73202eb769ffbb4bb5b1bab3f3c7e602ecadffcf6e",
+            "components": {
+              "coin-renderer": "prefab-96139104c457d93df7e0c0ab455e9b56455b6a73909659c24b672b90c84513c6"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-a422b884e5e99a2771d6e2eeef89727499d5bc8af0dd65bb046fb12f2e95c548"
+        }
+      },
+      "coin-07": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-07",
+            "components": {
+              "coin-script": "prefab-28640dcb87e300f3417cff3080aaedeb51b9f452d446419b624aacbc6ad702b9",
+              "coin-sensor": "prefab-807284021936fc34953a2f3015fefd6817a2fe5cc883cec8144546d6f8e56081"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-8803655a257363042b9c83a60af33deb321e8d7dae84b4fbfdbe92f77f6373f1",
+            "components": {
+              "coin-renderer": "prefab-5b95309259607a22f36433b9cefde56531c0c7eafce0fa5fe47ca4f3537a03a7"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-8dbba7e5a45e23bb5ed60c8cf9d1df6047e185f9e39e93441c87fe84a615fca1"
+        }
+      },
+      "coin-08": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-08",
+            "components": {
+              "coin-script": "prefab-a1f58efa45ff4396a1b2643adb2452d74bcfb04ebc2019c2084888e223431e19",
+              "coin-sensor": "prefab-1ac8762f514b7b250d611a7f205845f8e86a982983316e4f5571f26702b4ea1a"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-8bdc58b976d1b86496c9028239859dd0db2afa3d640d80cf814c893b21029bbb",
+            "components": {
+              "coin-renderer": "prefab-136d2fa2979697a029b58daa31fe9cc43356d9b0a364f837125c764a2c9a822f"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-26d4f243cdd915bcadf7f495df275ca931435a4945cb19fbcebb1bb157e44ac6"
+        }
+      },
+      "coin-09": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-09",
+            "components": {
+              "coin-script": "prefab-63b4b12bb4d5934333f307ac6702c6ae30ce2ffc74cc675e820e4e6e285cc5b2",
+              "coin-sensor": "prefab-3b9d7606aa3dc1f8b9128641f508839a59b32d4e137847a5fb444ccaa9387a15"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-00ae9eedeb61f8c99cb2e059a1e15b50d0539a478271cf6e2cdfaaac0cc0db5f",
+            "components": {
+              "coin-renderer": "prefab-6f161e3ff9f4fab844afabce36a844da31a10769d6cd46a671ddc75761f5b4bf"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-0680a19388f8efd2ee0722102d1a96b7f8a543e590bac372f857895f6081d3f5"
+        }
+      },
+      "coin-10": {
+        "asset": "coin-prefab",
+        "source_hash": "19fe11aa5689deb29f6e27f75f5b2d58a96b79b7610a0b8b15d355344617400f",
+        "source_root": "coin",
+        "parts": {
+          "coin": {
+            "object": "coin-10",
+            "components": {
+              "coin-script": "prefab-c2766f7689066155d34f96bb25b4a6293049621137362091ba413dcd65beee86",
+              "coin-sensor": "prefab-40c5b015d9eb547faa31800d92fa56295a9f52333eccb0d977f0e042bd781ad5"
+            }
+          },
+          "coin-visual": {
+            "object": "prefab-4f6be07c2740575d057722ff871534dd888396c43d297d9e0b0f501de2b4dac6",
+            "components": {
+              "coin-renderer": "prefab-c79e98b149fb669518948bcb31731112155e183fcd525debcffde842b7620444"
+            }
+          }
+        },
+        "materials": {
+          "gold-coin": "prefab-0f7cb23d457a006cc344e57cd2d51bfa2dc908e15d36229949df3c3f74de33e7"
+        }
+      }
+    }
   }
 }

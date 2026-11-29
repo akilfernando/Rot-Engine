@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrefabSource {
-    scene: ComponentScene,
+    scene: Arc<ComponentScene>,
     root: String,
 }
 
@@ -63,6 +64,10 @@ pub struct PrefabPart {
     pub tint_overrides: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub material_overrides: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub script_overrides: BTreeMap<String, BTreeMap<String, Option<PropertyValue>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_override: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,6 +121,11 @@ impl PrefabInstance {
             }
         }
         allowed.transform = new.transform.clone();
+        if old.tags != new.tags {
+            allowed.tags.clone_from(&new.tags);
+            part.tag_override = Some(new.tags.clone());
+            changed = true;
+        }
         for (source, id) in &part.components {
             let old_component = allowed
                 .components
@@ -123,15 +133,35 @@ impl PrefabInstance {
                 .find(|component| &component.id == id);
             let new_component = new.components.iter().find(|component| &component.id == id);
             if let (Some(old_component), Some(new_component)) = (old_component, new_component) {
-                if let (
-                    Component::MeshRenderer { tint: before, .. },
-                    Component::MeshRenderer { tint: after, .. },
-                ) = (&mut old_component.kind, &new_component.kind)
-                {
-                    if before != after {
+                match (&mut old_component.kind, &new_component.kind) {
+                    (
+                        Component::MeshRenderer { tint: before, .. },
+                        Component::MeshRenderer { tint: after, .. },
+                    ) if before != after => {
                         changed |= part.tint_overrides.insert(source.clone());
                         *before = *after;
                     }
+                    (
+                        Component::Script {
+                            binding: before, ..
+                        },
+                        Component::Script { binding: after, .. },
+                    ) if before.properties != after.properties => {
+                        let overrides = part.script_overrides.entry(source.clone()).or_default();
+                        for (name, value) in &after.properties {
+                            if before.properties.get(name) != Some(value) {
+                                overrides.insert(name.clone(), Some(value.clone()));
+                            }
+                        }
+                        for name in before.properties.keys() {
+                            if !after.properties.contains_key(name) {
+                                overrides.insert(name.clone(), None);
+                            }
+                        }
+                        before.properties.clone_from(&after.properties);
+                        changed = true;
+                    }
+                    _ => {}
                 }
             }
         }
@@ -263,6 +293,47 @@ pub(super) fn validate_instances(
                     return Err(invalid(format!("Invalid prefab material override on {}.", part.object)));
                 }
             }
+            for (source, overrides) in &part.script_overrides {
+                let properties = part
+                    .components
+                    .get(source)
+                    .and_then(|id| {
+                        object
+                            .components
+                            .iter()
+                            .find_map(|component| match &component.kind {
+                                Component::Script { binding, .. } if component.id == *id => {
+                                    Some(&binding.properties)
+                                }
+                                _ => None,
+                            })
+                    })
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "Invalid prefab script override on {}.",
+                            part.object
+                        ))
+                    })?;
+                for (name, value) in overrides {
+                    validate_id(name)?;
+                    if properties.get(name) != value.as_ref() {
+                        return Err(invalid(format!(
+                            "Invalid prefab script property {name:?} on {}.",
+                            part.object
+                        )));
+                    }
+                }
+            }
+            if part
+                .tag_override
+                .as_ref()
+                .is_some_and(|tags| tags != &object.tags)
+            {
+                return Err(invalid(format!(
+                    "Invalid prefab tag override on {}.",
+                    part.object
+                )));
+            }
             for id in part.components.keys() {
                 validate_id(id)?;
             }
@@ -305,6 +376,103 @@ pub(super) fn validate_instances(
     Ok(())
 }
 
+/// Accepted prefab document carried in Play and portable builds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RuntimePrefab(Arc<ComponentScene>);
+
+pub struct RuntimePrefabInstance {
+    pub objects: Vec<ObjectNode>,
+    pub materials: BTreeMap<String, OpaqueMaterial>,
+    pub sources: BTreeMap<String, BehaviorSource>,
+    pub script_files: BTreeMap<String, super::ScriptFile>,
+}
+
+impl RuntimePrefab {
+    pub fn new(asset: &str, mut scene: ComponentScene) -> Result<Self, SceneError> {
+        let keys: BTreeMap<_, _> = std::mem::take(&mut scene.script_files)
+            .into_iter()
+            .map(|(id, file)| {
+                let key = instance_id(asset, "runtime-file", &id);
+                scene.script_files.insert(key.clone(), file);
+                (id, key)
+            })
+            .collect();
+        for component in scene
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let Component::Script {
+                binding,
+                source_kind: None,
+                ..
+            } = &mut component.kind
+            {
+                if let Some(key) = keys.get(&binding.source_id) {
+                    binding.source_id.clone_from(key);
+                }
+            }
+        }
+        let source = PrefabSource::from_document(scene)?;
+        Ok(Self(source.scene))
+    }
+
+    pub fn scene(&self) -> &ComponentScene {
+        &self.0
+    }
+
+    pub(super) fn validate(&self) -> Result<(), SceneError> {
+        PrefabSource::from_shared_document(Arc::clone(&self.0)).map(|_| ())
+    }
+
+    pub fn instantiate(
+        &self,
+        asset: &str,
+        root_id: &str,
+        pose: Transform,
+        parent: Option<String>,
+    ) -> Result<RuntimePrefabInstance, SceneError> {
+        let root = self
+            .0
+            .objects
+            .iter()
+            .find(|object| object.parent.is_none())
+            .ok_or_else(|| invalid("Missing prefab root"))?;
+        let source = PrefabSource {
+            scene: Arc::clone(&self.0),
+            root: root.id.clone(),
+        };
+        let mut instance = source.new_instance(root_id, asset.into(), String::new(), false);
+        instance.materials = self
+            .0
+            .materials
+            .keys()
+            .map(|id| (id.clone(), instance_id(asset, "runtime-material", id)))
+            .collect();
+        instance.sources = self
+            .0
+            .sources
+            .keys()
+            .map(|id| (id.clone(), instance_id(asset, "runtime-source", id)))
+            .collect();
+        let mut instance =
+            source.materialize(root_id, instance, &HashMap::new(), Some((pose, parent)))?;
+        let root_index = instance
+            .objects
+            .iter()
+            .position(|object| object.id == root_id)
+            .expect("materialized prefab root");
+        instance.objects.swap(0, root_index);
+        Ok(RuntimePrefabInstance {
+            objects: instance.objects,
+            materials: instance.materials,
+            sources: instance.sources,
+            script_files: self.0.script_files.clone(),
+        })
+    }
+}
+
 impl PrefabSource {
     pub(super) fn new_instance(
         &self,
@@ -328,6 +496,8 @@ impl PrefabSource {
                         transform_overrides: BTreeSet::new(),
                         tint_overrides: BTreeSet::new(),
                         material_overrides: BTreeMap::new(),
+                        script_overrides: BTreeMap::new(),
+                        tag_override: None,
                     },
                 );
             }
@@ -340,6 +510,8 @@ impl PrefabSource {
                     transform_overrides: BTreeSet::new(),
                     tint_overrides: BTreeSet::new(),
                     material_overrides: BTreeMap::new(),
+                    script_overrides: BTreeMap::new(),
+                    tag_override: None,
                 },
             );
         }
@@ -373,7 +545,9 @@ impl PrefabSource {
             !object_ids.contains(id.as_str())
                 && (!part.transform_overrides.is_empty()
                     || !part.tint_overrides.is_empty()
-                    || !part.material_overrides.is_empty())
+                    || !part.material_overrides.is_empty()
+                    || !part.script_overrides.is_empty()
+                    || part.tag_override.is_some())
         }) {
             return Err(invalid(
                 "A removed prefab part still has instance overrides.",
@@ -392,6 +566,8 @@ impl PrefabSource {
                     transform_overrides: BTreeSet::new(),
                     tint_overrides: BTreeSet::new(),
                     material_overrides: BTreeMap::new(),
+                    script_overrides: BTreeMap::new(),
+                    tag_override: None,
                 });
             let live: HashSet<_> = object
                 .components
@@ -414,6 +590,15 @@ impl PrefabSource {
             }) {
                 return Err(invalid(
                     "A removed or changed prefab renderer still has a material override.",
+                ));
+            }
+            if part.script_overrides.keys().any(|id| {
+                !object.components.iter().any(|component| {
+                    &component.id == id && matches!(component.kind, Component::Script { .. })
+                })
+            }) {
+                return Err(invalid(
+                    "A removed or changed prefab Script still has property overrides.",
                 ));
             }
             part.components.retain(|id, _| live.contains(id.as_str()));
@@ -454,6 +639,9 @@ impl PrefabSource {
             let old = current.get(part.object.as_str()).copied();
             let mut object = source.clone();
             object.id = part.object.clone();
+            if let Some(tags) = &part.tag_override {
+                object.tags.clone_from(tags);
+            }
             object.parent = object.parent.as_deref().map(scene_id).transpose()?;
             if source.id == self.root {
                 if let Some((transform, parent)) = &placement {
@@ -501,7 +689,9 @@ impl PrefabSource {
                         source_kind,
                         ..
                     } => {
-                        if source_kind.is_none() {
+                        if source_kind.is_none()
+                            && !self.scene.script_files.contains_key(&binding.source_id)
+                        {
                             binding.source_id = instance
                                 .sources
                                 .get(&binding.source_id)
@@ -525,6 +715,15 @@ impl PrefabSource {
                                 *id = scene_id(id)?;
                             }
                         }
+                        if let Some(overrides) = part.script_overrides.get(&source_id) {
+                            for (name, value) in overrides {
+                                if let Some(value) = value {
+                                    binding.properties.insert(name.clone(), value.clone());
+                                } else {
+                                    binding.properties.remove(name);
+                                }
+                            }
+                        }
                     }
                     Component::Camera {
                         view: super::CameraView::Orbit(view),
@@ -537,6 +736,12 @@ impl PrefabSource {
                         for id in binding.targets.values_mut() {
                             *id = scene_id(id)?;
                         }
+                    }
+                    Component::Joint {
+                        connected_body: Some(id),
+                        ..
+                    } => {
+                        *id = scene_id(id)?;
                     }
                     Component::Skin { joints, .. } => {
                         for id in joints {
@@ -577,8 +782,8 @@ impl PrefabSource {
         materials: &BTreeMap<String, OpaqueMaterial>,
     ) -> Result<Self, SceneError> {
         let mut edited = self.clone();
-        let object = edited
-            .scene
+        let scene = Arc::make_mut(&mut edited.scene);
+        let object = scene
             .objects
             .iter_mut()
             .find(|object| object.id == source_id)
@@ -632,14 +837,14 @@ impl PrefabSource {
                 };
                 let next = (1..)
                     .map(|index| format!("finish-{index}"))
-                    .find(|id| !edited.scene.materials.contains_key(id))
+                    .find(|id| !scene.materials.contains_key(id))
                     .expect("bounded prefab materials");
                 *material = Some(next.clone());
-                edited.scene.materials.insert(next, local.clone());
+                scene.materials.insert(next, local.clone());
             }
             _ => return Err(invalid("Incompatible prefab property.")),
         }
-        Self::from_document(edited.scene)
+        Self::from_shared_document(edited.scene)
     }
 
     /// Extract a selected subtree, keeping its source-local IDs. Placement
@@ -702,6 +907,7 @@ impl PrefabSource {
             id: root.to_owned(),
             objects,
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials,
             display: Default::default(),
             background: None,
@@ -720,7 +926,11 @@ impl PrefabSource {
     }
 
     fn from_document(scene: ComponentScene) -> Result<Self, SceneError> {
-        if !scene.prefabs.is_empty() {
+        Self::from_shared_document(Arc::new(scene))
+    }
+
+    fn from_shared_document(scene: Arc<ComponentScene>) -> Result<Self, SceneError> {
+        if !scene.prefabs.is_empty() || !scene.runtime_prefabs.is_empty() {
             return Err(invalid("Nested prefabs are unavailable."));
         }
         if scene.display != Default::default()
@@ -1190,6 +1400,102 @@ mod tests {
             ComponentSession::open(saved).unwrap().scene(),
             session.scene()
         );
+    }
+
+    #[test]
+    fn linked_script_reference_and_tags_survive_source_refresh_and_reopen() {
+        use super::super::{ComponentInstance, ScriptMovement, ScriptSourceKind};
+        use crate::BehaviorBinding;
+
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.objects[0].tags.push("source-tag".into());
+        scene.objects[0].components.push(ComponentInstance {
+            id: "script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("left".into()),
+                    source_id: "targeting".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        let source = PrefabSource::from_selection(&scene, "left").unwrap();
+        let mut session = ComponentSession::new(scene).unwrap();
+        session
+            .place_prefab(
+                0,
+                "shared".into(),
+                source.content_hash().unwrap(),
+                &source,
+                "instance",
+                Transform::default(),
+                None,
+            )
+            .unwrap();
+        let find = |scene: &ComponentScene| {
+            scene
+                .objects
+                .iter()
+                .find(|object| object.id == "instance")
+                .unwrap()
+                .clone()
+        };
+        let before = session.scene().clone();
+        let mut edited = find(&before);
+        edited.tags = vec!["instance-tag".into()];
+        let Component::Script { binding, .. } = &mut edited.components[1].kind else {
+            panic!("a Script at index 1")
+        };
+        binding.properties.insert(
+            "target".into(),
+            PropertyValue::ObjectRef(Some("right".into())),
+        );
+        session.put_object(1, edited.clone()).unwrap();
+        session.undo(2).unwrap();
+        assert_eq!(session.scene(), &before);
+        session.redo(3).unwrap();
+        assert_eq!(find(session.scene()), edited);
+
+        let mut changed = source.scene().clone();
+        changed.objects[0].tags.push("new-source-tag".into());
+        let Component::Script { binding, .. } = &mut changed.objects[0].components[1].kind else {
+            unreachable!()
+        };
+        binding
+            .properties
+            .insert("label".into(), PropertyValue::Text("new source".into()));
+        let changed = PrefabSource::from_document(changed).unwrap();
+        session
+            .refresh_prefab(4, "shared", &changed.content_hash().unwrap(), &changed)
+            .unwrap();
+        let refreshed = find(session.scene());
+        assert_eq!(refreshed.tags, edited.tags);
+        let Component::Script { binding, .. } = &refreshed.components[1].kind else {
+            unreachable!()
+        };
+        assert_eq!(
+            binding.properties["target"],
+            PropertyValue::ObjectRef(Some("right".into()))
+        );
+        assert_eq!(
+            binding.properties["label"],
+            PropertyValue::Text("new source".into())
+        );
+        assert!(!changed.scene().objects[0].components.iter().any(|component| {
+            matches!(&component.kind, Component::Script { binding, .. } if binding.properties.contains_key("target"))
+        }));
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("level.scene.json");
+        session.save(&path).unwrap();
+        let reopened = ComponentSession::open(&path).unwrap();
+        assert_eq!(find(reopened.scene()), refreshed);
     }
 
     #[test]
