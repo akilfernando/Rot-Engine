@@ -1,0 +1,39 @@
+# Work with assets
+
+Use the project’s `Assets/` folder for your original mesh, texture,
+material and script files. Keep any `.rotmeta` file alongside its asset
+when moving or backing up the project.
+
+## Bring in a model or texture
+
+1. Copy a supported file into `Assets/`. Try a self-contained GLB for
+   a model or a PNG for a texture. For glTF with external files, keep
+   its buffers and textures in their locations relative to the model.
+2. Locate the imported file in the **Assets** panel. Select it to see
+   its import status and settings in the **Inspector**.
+3. For a model, click **Place in Scene** in the Inspector. The model's
+   objects appear in the **Hierarchy**.
+4. For a PNG used as a color texture, check for **Base color (sRGB)**
+   in **Import Settings**. You can use that texture in a material.
+5. If import fails, select the file and read **Error Details**. Repair or
+   replace the source at the same path, then use **Asset Actions →
+   Reimport** to retry.
+
+## Make and assign a material
+
+1. Choose **Assets → Create → Material…**. Enter a name such as
+   **Paint** and click **Create**. Rot saves a `.material.json` file.
+2. Select the new material file and click **Edit Material…** in its
+   Inspector. In **PBR (Standard)**, use **Base color (sRGB)** to pick
+   your PNG. **Metallic** and **Roughness** set the surface response.
+3. Click **Done**. Select **Cube** in **Hierarchy** and choose the new
+   material under **Mesh Renderer → Material**. Inspect the result in
+   **Lit** shading with [Surface HDR](look.md) enabled.
+4. Assign the same file to another renderer to share its appearance.
+   Edits to a shared material affect the renderers that use it.
+5. Select **File → Save** to save the scene's material assignment.
+
+A compatible GLB can bring in its own materials. Look in **Import Warnings**
+when a model's textures or finish differ from the source.
+
+Next, [set the look](look.md).

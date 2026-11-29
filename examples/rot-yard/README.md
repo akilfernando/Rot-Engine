@@ -29,7 +29,7 @@ when the project opens.
 - **Standalone.** From the title scene, choose **File → Build…** and select
   a Linux output folder. Run `application` from that folder and click
   **Start**. Click the Game view, then hold **Space** to slide the
-  gate. The build includes the title and lift scenes. See the [creator workflow](../../docs/CREATOR-WORKFLOW.md#set-up-the-editor-and-linux-player)
+  gate. The build includes the title and lift scenes. See the [getting started guide](../../docs/guide/getting-started.md)
   for setup details.
 
 `Assets/Kenney` contains 15 CC0 models and their color texture from Kenney's

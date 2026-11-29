@@ -20,7 +20,7 @@ The editor Console reports your score and logs when you reach the flag.
 In a standalone game these messages go to the terminal. Choose **File →
 Build…** and select a Linux output folder. Run `application` from that
 folder. The folder contains everything it needs and can be moved as a unit.
-See the [creator workflow](../../docs/CREATOR-WORKFLOW.md#set-up-the-editor-and-linux-player).
+See the [getting started guide](../../docs/guide/getting-started.md).
 
 ## How it works
 

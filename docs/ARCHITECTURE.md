@@ -91,7 +91,7 @@ Controller). Run `git show --stat <hash>` to see the full file list.
 8. **Tests.** One round-trip and validation test in `rot-scene`, one runtime
    test in `rot-behavior`, one editor command test through
    `editor.ai_command("session", "scene_components_edit", &request)`.
-9. **Guide.** A section in `docs/CREATOR-WORKFLOW.md` and, for Lua,
+9. **Guide.** A section in the [creator guide](guide/README.md) and, for Lua,
    `docs/LUA-API.md`.
 
 ### 4.2 Add a Lua function or handle method

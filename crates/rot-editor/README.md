@@ -305,7 +305,7 @@ placement Group. The clip plays under the normal Reset, Play, Pause and Step
 controls and never changes authored transforms. With the placement Group
 selected, the Inspector's **Animation** section changes the clip, toggles
 **Loop** or removes the binding, each as one Undo step. See the
-[creator guide](../../docs/CREATOR-WORKFLOW.md#animate-an-imported-model).
+[creator guide](../../docs/guide/animation.md).
 Tab traversal does not currently reach the Objects and Inspector panels
 (recorded 2026-11-17), so these controls need the pointer.
 
@@ -625,14 +625,14 @@ See the [adapter's save workflow](../rot-mcp/README.md#working-with-the-scene) f
 **File → Build…** packages a saved v23 scene and its runtime assets. It finds
 `rot-player` next to `rot-editor` and ships it as `application`. Choose a
 Linux folder or `.tar.gz` archive. Folder builds also offer **Build and Run**.
-See the [creator workflow](../../docs/CREATOR-WORKFLOW.md) for setup and
+See the [creator guide](../../docs/guide/README.md) for setup and
 running a relocated build.
 
 ## Color and native MCP viewport workflow
 
 The Inspector's **Color** fields edit the active object's tint through shared scene history. Enter applies, Escape cancels and Tab traverses fields/actions. Invalid Enter preserves both text and focus for repair. Alpha is retained in the document; the current viewport uses opaque surfaces. Color drafts participate in guarded saving and recovery, so another agent cannot overwrite unfinished human color text.
 
-Native MCP now supports actual viewport thumbnails, guarded camera/selection changes and the same authored color operation. See the [native MCP guide](../rot-mcp/README.md#working-with-the-scene). Saved headings follow the document filename without changing stable scene identity. **Use current view** in Export explicitly freezes initial application framing; it does not turn every working camera movement into scene data. See the [creator export guide](../../docs/CREATOR-WORKFLOW.md).
+Native MCP now supports actual viewport thumbnails, guarded camera/selection changes and the same authored color operation. See the [native MCP guide](../rot-mcp/README.md#working-with-the-scene). Saved headings follow the document filename without changing stable scene identity. **Use current view** in Export explicitly freezes initial application framing; it does not turn every working camera movement into scene data. See the [creator export guide](../../docs/guide/README.md).
 
 ### Author a player view
 

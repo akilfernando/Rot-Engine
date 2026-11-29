@@ -1,6 +1,6 @@
 # Immutable creator engineering evaluation
 
-Verified2026-11-05. **The approved bounded creator goal reaches its engineering handoff. M9 public-alpha acceptance remains open.** [Requirement audit](CREATOR-readiness.md), [detailed source/native evidence](CREATOR-export.md), [creator workflow](../CREATOR-WORKFLOW.md).
+Verified2026-11-05. **The approved bounded creator goal reaches its engineering handoff. M9 public-alpha acceptance remains open.** [Requirement audit](CREATOR-readiness.md), [detailed source/native evidence](CREATOR-export.md), [creator workflow](../guide/README.md).
 
 ## Review
 
