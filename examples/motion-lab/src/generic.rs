@@ -16,7 +16,7 @@ use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::hud::{resolve_hud, HudCache, ResolvedHud};
 use rot_scene::input::{
-    ActionFrame, ActionKind, ActionMap, ActionValue, InputKey, KeyEventAccumulator, PhysicalInput,
+    ActionFrame, ActionMap, ActionValue, InputKey, KeyEventAccumulator, PhysicalInput,
 };
 use rot_scene::{Authoring, ComponentDrawPlan, PropertyValue, Session};
 mod commands;
@@ -592,35 +592,12 @@ impl GenericMotionLab {
         } else {
             "Run, then choose Control runtime"
         });
-        let keys = |values: &[InputKey]| {
-            if values.is_empty() {
-                "Unbound".to_owned()
-            } else {
-                values
-                    .iter()
-                    .map(|key| key.logical_name())
-                    .collect::<Vec<_>>()
-                    .join(" / ")
-            }
-        };
         egui::ScrollArea::vertical()
             .id_salt("authored-action-help")
             .max_height(240.0)
             .show(ui, |ui| {
                 for (id, definition) in actions {
-                    let hint = match &definition.kind {
-                        ActionKind::Button {
-                            keys: bound,
-                            primary_mouse,
-                        } => match (bound.is_empty(), primary_mouse) {
-                            (true, true) => "Primary Mouse".into(),
-                            (false, true) => format!("{} / Primary Mouse", keys(bound)),
-                            (_, false) => keys(bound),
-                        },
-                        ActionKind::Axis1d { negative, positive } => {
-                            format!("− {}   + {}", keys(negative), keys(positive))
-                        }
-                    };
+                    let hint = rot_app::action_source_hint(&definition.kind);
                     ui.strong(definition.label.as_deref().unwrap_or(id));
                     ui.label(hint);
                     if let Some((_, frame, _)) = &self.last_input {
@@ -1143,6 +1120,7 @@ mod tests {
     use rot_app::creation::{STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME};
     use rot_scene::component_scene::ComponentScene;
     use rot_scene::input::ActionDefinition;
+    use rot_scene::input::ActionKind;
 
     #[test]
     fn native_start_keeps_source_until_ready_and_presents_target_tick_zero() {
@@ -1158,7 +1136,7 @@ mod tests {
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Enter],
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             },
         );

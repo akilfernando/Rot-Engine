@@ -47,16 +47,16 @@ fn optional(name: &str) -> &'static [&'static str] {
     }
 }
 fn input_frame_schema() -> Value {
-    json!({"type":"object","maxProperties":32,
+    json!({"type":"object","maxProperties":rot_scene::input::MAX_ACTIONS,
         "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"},
         "additionalProperties":{"oneOf":[
             super::object_schema(json!({"type":{"const":"button"},"held":{"type":"boolean"},"pressed":{"type":"boolean"},"released":{"type":"boolean"}}), vec!["type","held","pressed","released"]),
-            super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"integer","enum":[-1,0,1]}}), vec!["type","value"])
-        ]},"description":"Sparse stable action-ID map, at most32 entries. Omitted actions are neutral. Button edges may both be true for a short tap. The editor validates IDs and value kinds against the immutable accepted map before enqueue and again at tick admission."})
+            super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Mouse axes accept fractional deltas."}}), vec!["type","value"])
+        ]},"description":"Sparse stable action-ID map, at most 256 entries. Omitted actions are neutral. Button edges may both be true for a short tap. The editor validates IDs and value kinds against the immutable accepted map before enqueue and again at tick admission."})
 }
 fn valid_input_frame(value: &Value) -> bool {
     value.as_object().is_some_and(|frame| {
-        frame.len() <= 32
+        frame.len() <= rot_scene::input::MAX_ACTIONS
             && frame.iter().all(|(id, value)| {
                 !id.is_empty()
                     && id.len() <= 128
@@ -76,9 +76,7 @@ fn valid_input_frame(value: &Value) -> bool {
                             }
                             Some("axis1d") => {
                                 super::exact_keys(value, &["type", "value"], &[])
-                                    && value["value"]
-                                        .as_i64()
-                                        .is_some_and(|value| (-1..=1).contains(&value))
+                                    && value["value"].as_f64().is_some_and(f64::is_finite)
                             }
                             _ => false,
                         }
@@ -290,6 +288,7 @@ mod tests {
         supplied["expected_map_identity"] = "ab".repeat(32).into();
         supplied["expected_input_epoch"] = "18446744073709551615".into();
         let mut server = super::super::tests::ready();
+        supplied["input_frame"]["move"]["value"] = json!(-1.375);
         for args in [&neutral, &supplied] {
             assert!(valid("behavior_runtime_step", args));
             let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"behavior_runtime_step","arguments":args}});
@@ -312,11 +311,10 @@ mod tests {
         for frame in [
             Value::Null,
             json!({"fire":{"type":"button","held":true,"pressed":false,"released":false,"extra":null}}),
-            json!({"move":{"type":"axis1d","value":2}}),
-            json!({"move":{"type":"axis1d","value":1.0}}),
+            json!({"move":{"type":"axis1d","value":"1.0"}}),
             json!({"move":{"type":"unknown","value":0}}),
             Value::Object(
-                (0..33)
+                (0..=rot_scene::input::MAX_ACTIONS)
                     .map(|index| (format!("a-{index}"), json!({"type":"axis1d","value":0})))
                     .collect(),
             ),
@@ -348,7 +346,7 @@ mod tests {
         );
         assert_eq!(
             step["inputSchema"]["properties"]["input_frame"]["maxProperties"],
-            32
+            rot_scene::input::MAX_ACTIONS
         );
         let advertised = super::super::listed();
         let brief = advertised["tools"]

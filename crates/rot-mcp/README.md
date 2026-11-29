@@ -545,12 +545,14 @@ If a run reports `stale`, use **Capture Current Identity** and **Save Check**
 in the editor to repin it. Capture keeps the input frames and expectations.
 
 
-A v23 Button may bind the primary pointer button with
-`"kind":{"type":"button","keys":["space"],"primary_mouse":true}` in
-`behavior_action_set`. Read the exact action definition to inspect it.
-Omit `primary_mouse` or use `false` for keyboard-only behavior. Guard the
-edit with the current scene session and revision. The Game view must own
-native input; guarded Steps still use ordinary logical Button frames.
+Use `behavior_action_set` with the current scene session and revision. A Button
+can use `"kind":{"type":"button","keys":["left_shift"],"mouse_buttons":["right"]}`.
+An Axis can use
+`"kind":{"type":"axis1d","negative":[],"positive":[],"mouse":"x","sensitivity":0.01}`.
+Mouse buttons are `left`, `right` and `middle`. Mouse axes are `x`, `y` and
+`scroll`. The editor reads legacy scenes containing `primary_mouse` and saves
+the equivalent Left Mouse binding. Guarded Steps accept fractional values
+for a mouse axis, and keyboard-only axes still take `-1`, `0` or `1`.
 
 ### Number properties on file-backed Object Lua
 

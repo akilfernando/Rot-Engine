@@ -119,7 +119,10 @@ seed.
 | --- | --- |
 | `host.self` | The current script's owner as an Object handle. |
 | `host.button(id)` | Returns `{held, pressed, released}` booleans from the current input frame. Requires an existing Button action ID. |
-| `host.axis(id)` | Returns `-1`, `0` or `1` for an existing 1D Axis action. |
+| `host.axis(id)` | Returns a number for an existing 1D Axis action. Keys contribute `-1`, `0` or `1`. A mouse source adds its accumulated movement or scroll times the action's sensitivity. Mouse deltas are consumed once per tick. |
+| `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
+| `host.set_cursor_locked(locked)` | Requests a cursor grab while the Game view owns input. Mouse X and Y use raw motion while grabbed. Escape releases input and the native grab. |
+| `host.set_cursor_visible(visible)` | Shows or hides the cursor while Game owns input. The host restores visibility when you release input. |
 | `host.find(id_or_name)` | Finds an exact object ID first, then the first exact, case-sensitive name in scene order. Returns an Object or `nil`. Input IDs and lookup strings are limited to 128 UTF-8 bytes. |
 | `host.find_all(name)` | Returns all exact, case-sensitive object name matches in scene order as a 1-based array. |
 | `host.find_with_tag(tag)` | Returns the first exact tag match in scene order or `nil`. |

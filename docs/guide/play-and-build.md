@@ -26,6 +26,24 @@ to try these steps.
 3. Click **Stop** to return to editing. Temporary Play Values are
    discarded.
 
+## Add keyboard and mouse controls
+
+Open **Edit → Project Settings… → Input Actions**. Add a **Button** for
+keys or any of the three mouse buttons. Left and right Shift, Ctrl and Alt
+are separate key choices. Add an **Axis** for directional keys, **Mouse X**,
+**Mouse Y** or the **Scroll Wheel**. Sensitivity scales the mouse value. A
+negative sensitivity reverses the direction.
+
+Read actions in Lua with `host.button(id)` and `host.axis(id)`. Mouse axes
+sum movement between fixed ticks. **Play Checks** can save and replay those
+fractional values in their input frames.
+
+In Play, click the **Game** image or use **Window → Focus Game Controls**.
+A script can grab and hide the cursor while Game has input. Press **Esc**
+to release it. In a built game, choose **Control runtime** to take control.
+See the [Lua input API](../LUA-API.md#input-objects-and-audio) for cursor and
+pointer functions.
+
 ## Package the game on Linux
 
 1. Choose **File → Save**, then **File → Build…**.

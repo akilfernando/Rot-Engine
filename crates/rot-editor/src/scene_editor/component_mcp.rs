@@ -206,7 +206,9 @@ impl ComponentWorkspace {
                 "guidance": {
                     "action_limit": rot_scene::input::MAX_ACTIONS,
                     "keys_per_action": rot_scene::input::MAX_KEYS_PER_ACTION,
-                    "keys": "Use lowercase letters, 0–9, arrow_up, arrow_down, arrow_left, arrow_right, space, enter, navigation keys, or f1–f12. Escape and Tab are reserved. F11 toggles fullscreen in the Linux player.",
+                    "keys": "Use lowercase letters, 0–9, arrow_up, arrow_down, arrow_left, arrow_right, space, enter, navigation keys, f1–f12, left_shift, right_shift, left_ctrl, right_ctrl, left_alt, or right_alt. Escape and Tab are reserved. F11 toggles fullscreen in the Linux player.",
+                    "mouse_buttons": ["left", "right", "middle"],
+                    "mouse_axes": ["x", "y", "scroll"],
                     "file_lua_api": 2,
                 },
             }));

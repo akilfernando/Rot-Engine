@@ -872,6 +872,8 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::ArrowLeft],
                     positive: vec![InputKey::ArrowRight],
+                    mouse: None,
+                    sensitivity: 1.0,
                 },
             }),
         )
@@ -884,7 +886,7 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::H],
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             }),
         )
@@ -943,7 +945,7 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
     let expected_tick = runtime.tick();
     let supplied = ActionFrame(BTreeMap::from([(
         "travel".into(),
-        ActionValue::Axis1d { value: -1 },
+        ActionValue::Axis1d { value: -1.0 },
     )]));
     assert!(rot_motion_lab::generic::step_with_input(
         &mut runtime,
@@ -972,6 +974,8 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
     definition.kind = ActionKind::Axis1d {
         negative: vec![InputKey::A],
         positive: vec![InputKey::D],
+        mouse: None,
+        sensitivity: 1.0,
     };
     remapped.set_action(4, "travel", Some(definition)).unwrap();
     let remapped_bytes = remapped.snapshot_bytes().unwrap();

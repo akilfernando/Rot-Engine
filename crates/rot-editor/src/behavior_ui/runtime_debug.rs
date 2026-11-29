@@ -931,7 +931,7 @@ mod tests {
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::A],
-                    primary_mouse: true,
+                    mouse_buttons: vec![rot_scene::input::MouseButton::Left],
                 },
             },
         );
@@ -1042,7 +1042,7 @@ mod tests {
                     label: None,
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::A],
-                        primary_mouse: false,
+                        mouse_buttons: vec![],
                     },
                 }),
             )

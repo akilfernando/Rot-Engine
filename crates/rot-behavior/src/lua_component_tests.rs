@@ -88,6 +88,141 @@ fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
 }
 
 #[test]
+fn cursor_requests_commit_atomically_and_mouse_position_is_a_tick_snapshot() {
+    use rot_scene::input::{ActionFrame, CursorSettings, MousePosition};
+
+    let mut scene = empty_component_scene("mouse");
+    scene.objects.push(simple_object("subject", None));
+    attach_file_script(
+        &mut scene,
+        "subject",
+        "mouse-script",
+        "mouse-source",
+        "Assets/mouse.lua",
+        r#"return {
+            on_start = function(_, _, h)
+                assert(h.mouse_position() == nil)
+                h.set_cursor_locked(true)
+            end,
+            on_update = function(t, _, _, h)
+                if h.frame() == 1 then
+                    local x, y, u, v = h.mouse_position()
+                    assert(x == 160 and y == 30 and u == 0.5 and v == 0.125)
+                    t.translation[1] = u + v
+                    h.set_cursor_visible(false)
+                else
+                    h.set_cursor_locked(false)
+                    h.set_cursor_visible(true)
+                    error("discard cursor writes")
+                end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(
+        runtime.cursor_settings(),
+        CursorSettings {
+            locked: true,
+            visible: true
+        }
+    );
+    engine
+        .step_with_pointer_input(
+            &mut runtime,
+            &ActionFrame::default(),
+            Some(MousePosition {
+                pixels: [160.0, 30.0],
+                normalized: [0.5, 0.125],
+            }),
+        )
+        .unwrap();
+    assert_eq!(runtime.object_translation("subject").unwrap()[0], 0.625);
+    assert_eq!(
+        runtime.cursor_settings(),
+        CursorSettings {
+            locked: true,
+            visible: false
+        }
+    );
+    assert!(engine.step(&mut runtime).is_err());
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(
+        runtime.cursor_settings(),
+        CursorSettings {
+            locked: true,
+            visible: false
+        }
+    );
+}
+
+#[test]
+fn saved_play_check_reopens_and_replays_fractional_mouse_axes() {
+    use crate::play_check::{
+        self, CheckIdentity, Comparison, Expectation, PlayCheck, Selection, Status,
+    };
+    use rot_scene::input::{ActionFrame, ActionValue};
+    use rot_scene::StateValue;
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let mut scene = empty_component_scene("mouse-replay");
+    scene.objects.push(simple_object("subject", None));
+    scene.actions = serde_json::from_value(serde_json::json!({
+        "look": {"kind":{"type":"axis1d","negative":[],"positive":[],"mouse":"x"}}
+    }))
+    .unwrap();
+    attach_file_script(
+        &mut scene, "subject", "look-script", "look-source", "Assets/look.lua",
+        "return {on_update=function(t, _, _, h) t.translation[1]=t.translation[1]+h.axis('look') end}",
+        BTreeMap::new(),
+    );
+    let identity =
+        CheckIdentity::for_saved_scene("a".repeat(64), &scene.actions, "b".repeat(64), 16_666_667)
+            .unwrap();
+    let case = PlayCheck {
+        format: play_check::FORMAT.into(),
+        version: play_check::VERSION,
+        name: "Mouse orbit".into(),
+        identity: identity.clone(),
+        frames: vec![
+            ActionFrame(BTreeMap::from([(
+                "look".into(),
+                ActionValue::Axis1d { value: 2.75 },
+            )])),
+            ActionFrame::default(),
+            ActionFrame(BTreeMap::from([(
+                "look".into(),
+                ActionValue::Axis1d { value: -0.375 },
+            )])),
+        ],
+        expectations: vec![Expectation {
+            select: Selection::Translation {
+                object_id: "subject".into(),
+            },
+            comparison: Comparison::Equals {
+                expected: StateValue::Vec3([2.375, 0.0, 0.0]),
+                tolerance: None,
+            },
+        }],
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("case.json");
+    std::fs::write(&path, case.encode().unwrap()).unwrap();
+    let reopened = PlayCheck::decode(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(reopened.frames, case.frames);
+    let report = play_check::run_component(
+        &scene,
+        &reopened,
+        identity,
+        &Default::default(),
+        Arc::new(AtomicBool::new(false)),
+    );
+    assert_eq!(report.status, Status::Passed, "{report:?}");
+    assert_eq!(report.completed_tick, 3);
+}
+
+#[test]
 fn declared_defaults_references_tags_and_prefab_lifecycle_follow_committed_world() {
     use rot_scene::component_scene::RuntimePrefab;
 

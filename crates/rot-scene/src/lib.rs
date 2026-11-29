@@ -1712,7 +1712,7 @@ impl Document {
         }
     }
     fn validate(&self) -> Result<(), SceneError> {
-        if input::has_primary_mouse(&self.authoring.actions)
+        if input::has_mouse_actions(&self.authoring.actions)
             || self
                 .undo
                 .iter()
@@ -1720,10 +1720,10 @@ impl Document {
                 .flat_map(|change| &change.actions)
                 .flat_map(|delta| [&delta.before, &delta.after])
                 .flatten()
-                .any(|action| action.kind.uses_primary_mouse())
+                .any(|action| action.kind.uses_mouse())
         {
             return Err(SceneError::Invalid(
-                "Primary Mouse actions require a v23 scene.".into(),
+                "Mouse actions require a component scene.".into(),
             ));
         }
         self.authoring.hud.validate_legacy_anchors()?;
@@ -2871,10 +2871,10 @@ impl Session {
         validate_id(id)?;
         if action
             .as_ref()
-            .is_some_and(|action| action.kind.uses_primary_mouse())
+            .is_some_and(|action| action.kind.uses_mouse())
         {
             return Err(SceneError::Invalid(
-                "Primary Mouse actions require a v23 scene.".into(),
+                "Mouse actions require a component scene.".into(),
             ));
         }
         let before = self.action(id).cloned();
@@ -5961,6 +5961,8 @@ mod tests {
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::ArrowLeft],
                 positive: vec![InputKey::ArrowRight],
+                mouse: None,
+                sensitivity: 1.0,
             },
         };
         let mut session = Session::new(Scene::demo()).unwrap();
@@ -6028,7 +6030,7 @@ mod tests {
         let mut invalid = action;
         invalid.kind = ActionKind::Button {
             keys: vec![InputKey::Escape],
-            primary_mouse: false,
+            mouse_buttons: vec![],
         };
         let before = session.document.clone();
         assert!(session

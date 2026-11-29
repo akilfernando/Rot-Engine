@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::{Error, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{validate_id, validate_name, SceneError};
 
@@ -16,7 +17,7 @@ pub const MAX_KEYS_PER_ACTION: usize = 16;
 /// Authored definitions in stable ID order. Validate at every ingestion boundary.
 pub type ActionMap = BTreeMap<String, ActionDefinition>;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -24,44 +25,180 @@ pub struct ActionDefinition {
     pub kind: ActionKind,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+/// Keep persisted identity hashes stable for a Left Mouse binding saved before
+/// the button list was introduced. Normal serialization always writes the list.
+pub fn action_identity_wire(definition: &ActionDefinition) -> impl Serialize + '_ {
+    ActionIdentity(definition)
+}
+
+struct ActionIdentity<'a>(&'a ActionDefinition);
+
+impl Serialize for ActionIdentity<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let ActionKind::Button {
+            keys,
+            mouse_buttons,
+        } = &self.0.kind
+        else {
+            return self.0.serialize(serializer);
+        };
+        if mouse_buttons.as_slice() != [MouseButton::Left] {
+            return self.0.serialize(serializer);
+        }
+        #[derive(Serialize)]
+        struct LegacyButton<'a> {
+            #[serde(rename = "type")]
+            kind: &'static str,
+            keys: &'a [InputKey],
+            primary_mouse: bool,
+        }
+        #[derive(Serialize)]
+        struct LegacyDefinition<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            label: Option<&'a str>,
+            kind: LegacyButton<'a>,
+        }
+        LegacyDefinition {
+            label: self.0.label.as_deref(),
+            kind: LegacyButton {
+                kind: "button",
+                keys,
+                primary_mouse: true,
+            },
+        }
+        .serialize(serializer)
+    }
+}
+
+pub fn action_map_identity_wire(actions: &ActionMap) -> impl Serialize + '_ {
+    struct Map<'a>(&'a ActionMap);
+    impl Serialize for Map<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(self.0.len()))?;
+            for (id, definition) in self.0 {
+                map.serialize_entry(id, &action_identity_wire(definition))?;
+            }
+            map.end()
+        }
+    }
+    Map(actions)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseAxis {
+    X,
+    Y,
+    Scroll,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", from = "StoredActionKind")]
 pub enum ActionKind {
     Button {
         keys: Vec<InputKey>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        mouse_buttons: Vec<MouseButton>,
+    },
+    Axis1d {
+        negative: Vec<InputKey>,
+        positive: Vec<InputKey>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mouse: Option<MouseAxis>,
+        #[serde(skip_serializing_if = "is_default_sensitivity")]
+        sensitivity: f32,
+    },
+}
+
+const fn default_sensitivity() -> f32 {
+    1.0
+}
+fn is_default_sensitivity(value: &f32) -> bool {
+    *value == default_sensitivity()
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum StoredActionKind {
+    Button {
+        keys: Vec<InputKey>,
+        #[serde(default)]
+        mouse_buttons: Vec<MouseButton>,
+        #[serde(default)]
         primary_mouse: bool,
     },
     Axis1d {
         negative: Vec<InputKey>,
         positive: Vec<InputKey>,
+        #[serde(default)]
+        mouse: Option<MouseAxis>,
+        #[serde(default = "default_sensitivity")]
+        sensitivity: f32,
     },
+}
+
+impl From<StoredActionKind> for ActionKind {
+    fn from(kind: StoredActionKind) -> Self {
+        match kind {
+            StoredActionKind::Button {
+                keys,
+                mut mouse_buttons,
+                primary_mouse,
+            } => {
+                if primary_mouse && !mouse_buttons.contains(&MouseButton::Left) {
+                    mouse_buttons.push(MouseButton::Left);
+                }
+                Self::Button {
+                    keys,
+                    mouse_buttons,
+                }
+            }
+            StoredActionKind::Axis1d {
+                negative,
+                positive,
+                mouse,
+                sensitivity,
+            } => Self::Axis1d {
+                negative,
+                positive,
+                mouse,
+                sensitivity,
+            },
+        }
+    }
 }
 
 impl Default for ActionKind {
     fn default() -> Self {
         Self::Button {
             keys: Vec::new(),
-            primary_mouse: false,
+            mouse_buttons: Vec::new(),
         }
     }
 }
 
 impl ActionKind {
-    pub fn uses_primary_mouse(&self) -> bool {
-        matches!(
-            self,
-            Self::Button {
-                primary_mouse: true,
-                ..
-            }
-        )
+    pub fn uses_mouse(&self) -> bool {
+        match self {
+            Self::Button { mouse_buttons, .. } => !mouse_buttons.is_empty(),
+            Self::Axis1d { mouse, .. } => mouse.is_some(),
+        }
     }
 
     fn keys(&self) -> impl Iterator<Item = InputKey> + '_ {
         let (first, second) = match self {
             Self::Button { keys, .. } => (keys.as_slice(), &[][..]),
-            Self::Axis1d { negative, positive } => (negative.as_slice(), positive.as_slice()),
+            Self::Axis1d {
+                negative, positive, ..
+            } => (negative.as_slice(), positive.as_slice()),
         };
         first.iter().chain(second).copied()
     }
@@ -69,7 +206,7 @@ impl ActionKind {
     fn neutral(&self) -> ActionValue {
         match self {
             Self::Button { .. } => ActionValue::Button(ButtonState::default()),
-            Self::Axis1d { .. } => ActionValue::Axis1d { value: 0 },
+            Self::Axis1d { .. } => ActionValue::Axis1d { value: 0.0 },
         }
     }
 }
@@ -156,6 +293,12 @@ logical_keys! {
     F10 => ("f10", "F10"),
     F11 => ("f11", "F11"),
     F12 => ("f12", "F12"),
+    LeftShift => ("left_shift", "Left Shift"),
+    RightShift => ("right_shift", "Right Shift"),
+    LeftCtrl => ("left_ctrl", "Left Ctrl"),
+    RightCtrl => ("right_ctrl", "Right Ctrl"),
+    LeftAlt => ("left_alt", "Left Alt"),
+    RightAlt => ("right_alt", "Right Alt"),
     Escape => ("escape", "Escape"),
     Tab => ("tab", "Tab"),
 }
@@ -171,6 +314,22 @@ pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
     for (id, action) in actions {
         validate_id(id)?;
         validate_name(action.label.as_deref())?;
+        match &action.kind {
+            ActionKind::Button { mouse_buttons, .. } => {
+                let mut seen = BTreeSet::new();
+                if mouse_buttons.iter().any(|button| !seen.insert(button)) {
+                    return Err(SceneError::Invalid(format!(
+                        "action '{id}' repeats a mouse button"
+                    )));
+                }
+            }
+            ActionKind::Axis1d { sensitivity, .. } if !sensitivity.is_finite() => {
+                return Err(SceneError::Invalid(format!(
+                    "action '{id}' sensitivity must be finite"
+                )));
+            }
+            ActionKind::Axis1d { .. } => {}
+        }
         let mut keys = BTreeSet::new();
         for key in action.kind.keys() {
             if matches!(key, InputKey::Escape | InputKey::Tab) {
@@ -203,16 +362,27 @@ pub struct ButtonState {
     pub released: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ActionValue {
     Button(ButtonState),
-    Axis1d { value: i8 },
+    Axis1d {
+        #[serde(serialize_with = "serialize_axis_value")]
+        value: f64,
+    },
+}
+
+fn serialize_axis_value<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+    if matches!(*value, -1.0 | 0.0 | 1.0) {
+        serializer.serialize_i8(*value as i8)
+    } else {
+        serializer.serialize_f64(*value)
+    }
 }
 
 /// Sparse supplied input. Object keys are action IDs, not additional fields;
 /// only validation against a map can produce an executable frame.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct ActionFrame(pub BTreeMap<String, ActionValue>);
 
@@ -222,11 +392,16 @@ impl<'de> Deserialize<'de> for ActionFrame {
         impl<'de> Visitor<'de> for FrameVisitor {
             type Value = ActionFrame;
             fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("an input frame with at most32 unique stable action IDs")
+                write!(
+                    formatter,
+                    "an input frame with at most {MAX_ACTIONS} unique stable action IDs"
+                )
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 if map.size_hint().is_some_and(|count| count > MAX_ACTIONS) {
-                    return Err(A::Error::custom("input frame exceeds32 actions"));
+                    return Err(A::Error::custom(format_args!(
+                        "input frame exceeds {MAX_ACTIONS} actions"
+                    )));
                 }
                 let mut values = BTreeMap::new();
                 while let Some(id) = map.next_key::<String>()? {
@@ -237,7 +412,9 @@ impl<'de> Deserialize<'de> for ActionFrame {
                         )));
                     }
                     if values.len() == MAX_ACTIONS {
-                        return Err(A::Error::custom("input frame exceeds32 actions"));
+                        return Err(A::Error::custom(format_args!(
+                            "input frame exceeds {MAX_ACTIONS} actions"
+                        )));
                     }
                     values.insert(id, map.next_value()?);
                 }
@@ -265,8 +442,13 @@ impl ActionFrame {
             })?;
             match (&definition.kind, value) {
                 (ActionKind::Button { .. }, ActionValue::Button(_)) => {}
-                (ActionKind::Axis1d { .. }, ActionValue::Axis1d { value }) => {
-                    if !(-1..=1).contains(value) {
+                (ActionKind::Axis1d { mouse, .. }, ActionValue::Axis1d { value }) => {
+                    if !value.is_finite() {
+                        return Err(SceneError::Invalid(format!(
+                            "action '{id}' axis value must be finite"
+                        )));
+                    }
+                    if mouse.is_none() && !matches!(*value, -1.0 | 0.0 | 1.0) {
                         return Err(SceneError::Invalid(format!(
                             "action '{id}' axis value must be -1, 0 or 1"
                         )));
@@ -290,6 +472,7 @@ impl ActionFrame {
     ) -> Result<ValidatedActionFrame, SceneError> {
         self.validate_only_against(actions)?;
         Ok(ValidatedActionFrame {
+            mouse_position: None,
             values: actions
                 .iter()
                 .map(|(id, definition)| {
@@ -308,10 +491,12 @@ impl ActionFrame {
 
 /// Complete immutable input for one admitted tick. There is deliberately no
 /// Deserialize or public unchecked constructor; runtime boundaries must validate.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct ValidatedActionFrame {
     values: BTreeMap<String, ActionValue>,
+    #[serde(skip)]
+    mouse_position: Option<MousePosition>,
 }
 
 impl ValidatedActionFrame {
@@ -323,6 +508,15 @@ impl ValidatedActionFrame {
     /// boundary, without cloning IDs. This does not carry map/run authority.
     pub fn into_frame(self) -> ActionFrame {
         ActionFrame(self.values)
+    }
+
+    pub fn with_mouse_position(mut self, position: Option<MousePosition>) -> Self {
+        self.mouse_position = position;
+        self
+    }
+
+    pub fn mouse_position(&self) -> Option<MousePosition> {
+        self.mouse_position
     }
 
     pub fn get(&self, id: &str) -> Option<&ActionValue> {
@@ -348,31 +542,73 @@ struct ButtonEdges {
     released: bool,
 }
 
-/// Pure bounded event accumulator. Hosts must cancel on ownership/focus loss,
-/// pause/reset/stop or map invalidation, and admit fresh events after resuming.
-/// Replacing a map requires a newly validated accumulator, not live remapping.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// A position inside the focused Game content. Pixel coordinates are relative
+/// to its top-left corner, as are the normalized coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MousePosition {
+    pub pixels: [f32; 2],
+    pub normalized: [f32; 2],
+}
+
+/// Cursor presentation requested by the simulation. The native host applies it
+/// only while its Game content owns input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorSettings {
+    pub locked: bool,
+    pub visible: bool,
+}
+
+impl Default for CursorSettings {
+    fn default() -> Self {
+        Self {
+            locked: false,
+            visible: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum PhysicalInput {
     Key(InputKey),
-    PrimaryMouse,
+    Mouse(MouseButton),
 }
 
-pub fn has_primary_mouse(actions: &ActionMap) -> bool {
-    actions
-        .values()
-        .any(|action| action.kind.uses_primary_mouse())
+pub fn has_mouse_actions(actions: &ActionMap) -> bool {
+    actions.values().any(|action| action.kind.uses_mouse())
 }
 
+fn button_inputs<'a>(
+    keys: &'a [InputKey],
+    mouse_buttons: &'a [MouseButton],
+) -> impl Iterator<Item = PhysicalInput> + Clone + 'a {
+    keys.iter()
+        .copied()
+        .map(PhysicalInput::Key)
+        .chain(mouse_buttons.iter().copied().map(PhysicalInput::Mouse))
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct NativeInputFrame {
+    pub transitions: Vec<(PhysicalInput, bool)>,
+    pub motion: [f64; 2],
+    pub scroll: f64,
+    pub position: Option<MousePosition>,
+}
+
+/// Pure bounded event accumulator. Hosts must cancel on ownership/focus loss,
+/// pause/reset/stop or map invalidation, and admit fresh events after resuming.
+/// Replacing a map requires a newly validated accumulator.
 #[derive(Debug)]
 pub struct KeyEventAccumulator {
     actions: ActionMap,
-    held: BTreeSet<InputKey>,
-    primary_mouse: bool,
-    suppress_primary_mouse: bool,
-    suppress_until_release: BTreeSet<InputKey>,
+    held: BTreeSet<PhysicalInput>,
+    suppress_until_release: BTreeSet<PhysicalInput>,
     // Exactly the Button IDs from the immutable actions map, in the same
-    // BTreeMap order. Both traversals below assert this private invariant.
+    // BTreeMap order.
     edges: BTreeMap<String, ButtonEdges>,
+    mouse: [f64; 2],
+    scroll: f64,
+    position: Option<MousePosition>,
 }
 
 impl KeyEventAccumulator {
@@ -386,10 +622,11 @@ impl KeyEventAccumulator {
         Ok(Self {
             actions,
             held: BTreeSet::new(),
-            primary_mouse: false,
-            suppress_primary_mouse: false,
             suppress_until_release: BTreeSet::new(),
             edges,
+            mouse: [0.0; 2],
+            scroll: 0.0,
+            position: None,
         })
     }
 
@@ -397,116 +634,96 @@ impl KeyEventAccumulator {
         &self.actions
     }
 
-    /// Install a new scene's validated map and suppress edges from keys held
-    /// across the boundary, until those keys are physically released.
+    /// Install a new scene's validated map and suppress controls held across
+    /// the boundary until they are physically released.
     pub fn switch_scene(&mut self, mut next: Self) {
         next.suppress_until_release
             .append(&mut self.suppress_until_release);
         next.suppress_until_release.append(&mut self.held);
-        next.suppress_primary_mouse |= self.primary_mouse || self.suppress_primary_mouse;
         *self = next;
     }
 
-    /// Admit one logical key transition. Unbound keys and repeated press/release
-    /// events are ignored; autorepeat cannot create another pressed edge while
-    /// held. Hosts must discard backend repeat events, especially after cancel:
-    /// a repeated down is not fresh physical admission to a new ownership epoch.
     pub fn key_event(&mut self, key: InputKey, pressed: bool) {
         self.physical_event(PhysicalInput::Key(key), pressed);
     }
 
     pub fn physical_event(&mut self, input: PhysicalInput, pressed: bool) {
-        let key = match input {
-            PhysicalInput::Key(key) => key,
-            PhysicalInput::PrimaryMouse => {
-                self.primary_event(pressed);
-                return;
-            }
-        };
-        if self.suppress_until_release.contains(&key) {
+        if self.suppress_until_release.contains(&input) {
             if !pressed {
-                self.suppress_until_release.remove(&key);
+                self.suppress_until_release.remove(&input);
             }
             return;
         }
-        if self.held.contains(&key) == pressed
-            || !self
-                .actions
-                .values()
-                .any(|action| action.kind.keys().any(|bound| bound == key))
-        {
+        if self.held.contains(&input) == pressed {
             return;
         }
-        let mut edge_entries = self.edges.iter_mut();
-        for (id, keys, primary_mouse) in
-            self.actions
-                .iter()
-                .filter_map(|(id, action)| match &action.kind {
-                    ActionKind::Button {
-                        keys,
-                        primary_mouse,
-                    } => Some((id, keys, *primary_mouse)),
-                    ActionKind::Axis1d { .. } => None,
-                })
-        {
-            let (edge_id, edges) = edge_entries.next().expect("every Button has an edge entry");
-            assert_eq!(id, edge_id, "Button/edge maps preserve identical ID order");
-            if !keys.contains(&key) || primary_mouse && self.primary_mouse {
-                continue;
-            }
-            let before = keys.iter().any(|bound| self.held.contains(bound));
-            let after = keys.iter().any(|bound| {
-                if *bound == key {
-                    pressed
-                } else {
-                    self.held.contains(bound)
-                }
+        // Track even unbound mouse buttons across scenes, so a held click cannot
+        // trigger a button that becomes bound in the destination.
+        let bound = matches!(input, PhysicalInput::Mouse(_))
+            || self.actions.values().any(|action| {
+                action
+                    .kind
+                    .keys()
+                    .any(|key| input == PhysicalInput::Key(key))
             });
-            edges.pressed |= !before && after;
-            edges.released |= before && !after;
-        }
-        assert!(
-            edge_entries.next().is_none(),
-            "only Buttons have edge entries"
-        );
-        if pressed {
-            self.held.insert(key);
-        } else {
-            self.held.remove(&key);
-        }
-    }
-
-    fn primary_event(&mut self, pressed: bool) {
-        if self.suppress_primary_mouse {
-            if !pressed {
-                self.suppress_primary_mouse = false;
-            }
+        if !bound {
             return;
         }
-        if self.primary_mouse == pressed {
-            return;
-        }
-        let mut edge_entries = self.edges.values_mut();
-        for action in self.actions.values() {
+        for (action, edges) in self
+            .actions
+            .values()
+            .filter(|action| matches!(action.kind, ActionKind::Button { .. }))
+            .zip(self.edges.values_mut())
+        {
             if let ActionKind::Button {
                 keys,
-                primary_mouse,
+                mouse_buttons,
             } = &action.kind
             {
-                let edges = edge_entries.next().expect("every Button has an edge entry");
-                if *primary_mouse && !keys.iter().any(|key| self.held.contains(key)) {
+                let mut sources = button_inputs(keys, mouse_buttons);
+                if sources.clone().any(|bound| bound == input)
+                    && !sources.any(|bound| bound != input && self.held.contains(&bound))
+                {
                     edges.pressed |= pressed;
                     edges.released |= !pressed;
                 }
             }
         }
-        self.primary_mouse = pressed;
+        if pressed {
+            self.held.insert(input);
+        } else {
+            self.held.remove(&input);
+        }
     }
 
-    /// Admit one immutable snapshot, clearing only pending edges. Held keys
-    /// survive catch-up ticks; any later event belongs to the next snapshot.
+    pub fn native_frame(&mut self, frame: &NativeInputFrame) {
+        for &(input, pressed) in &frame.transitions {
+            self.physical_event(input, pressed);
+        }
+        self.mouse_motion(frame.motion[0], frame.motion[1]);
+        self.mouse_scroll(frame.scroll);
+        self.position = frame.position;
+    }
+
+    pub fn mouse_motion(&mut self, x: f64, y: f64) {
+        add_mouse_delta(&mut self.mouse[0], x);
+        add_mouse_delta(&mut self.mouse[1], y);
+    }
+
+    pub fn mouse_scroll(&mut self, delta: f64) {
+        add_mouse_delta(&mut self.scroll, delta);
+    }
+
+    pub fn mouse_position(&self) -> Option<MousePosition> {
+        self.position
+    }
+
+    /// Admit one immutable snapshot. Held controls survive catch-up ticks.
+    /// Relative motion, wheel movement and button edges are delivered once.
     pub fn take_snapshot(&mut self) -> ValidatedActionFrame {
-        let mut edge_entries = self.edges.iter_mut();
+        let [x, y] = std::mem::take(&mut self.mouse);
+        let scroll = std::mem::take(&mut self.scroll);
+        let mut edge_entries = self.edges.values_mut();
         let values = self
             .actions
             .iter()
@@ -514,61 +731,181 @@ impl KeyEventAccumulator {
                 let value = match &action.kind {
                     ActionKind::Button {
                         keys,
-                        primary_mouse,
+                        mouse_buttons,
                     } => {
-                        let (edge_id, edges) =
-                            edge_entries.next().expect("every Button has an edge entry");
-                        assert_eq!(id, edge_id, "Button/edge maps preserve identical ID order");
-                        let edges = std::mem::take(edges);
+                        let edges = std::mem::take(
+                            edge_entries.next().expect("every Button has an edge entry"),
+                        );
                         ActionValue::Button(ButtonState {
-                            held: *primary_mouse && self.primary_mouse
-                                || keys.iter().any(|key| self.held.contains(key)),
+                            held: button_inputs(keys, mouse_buttons)
+                                .any(|source| self.held.contains(&source)),
                             pressed: edges.pressed,
                             released: edges.released,
                         })
                     }
-                    ActionKind::Axis1d { negative, positive } => {
-                        let negative = negative.iter().any(|key| self.held.contains(key));
-                        let positive = positive.iter().any(|key| self.held.contains(key));
-                        ActionValue::Axis1d {
-                            value: i8::from(positive) - i8::from(negative),
-                        }
+                    ActionKind::Axis1d {
+                        negative,
+                        positive,
+                        mouse,
+                        sensitivity,
+                    } => {
+                        let held = |keys: &[InputKey]| {
+                            keys.iter()
+                                .any(|key| self.held.contains(&PhysicalInput::Key(*key)))
+                        };
+                        let keyboard =
+                            f64::from(i8::from(held(positive)) - i8::from(held(negative)));
+                        let value = match mouse {
+                            Some(MouseAxis::X) => keyboard + x * f64::from(*sensitivity),
+                            Some(MouseAxis::Y) => keyboard + y * f64::from(*sensitivity),
+                            Some(MouseAxis::Scroll) => keyboard + scroll * f64::from(*sensitivity),
+                            None => keyboard,
+                        };
+                        ActionValue::Axis1d { value }
                     }
                 };
                 (id.clone(), value)
             })
             .collect();
-        assert!(
-            edge_entries.next().is_none(),
-            "only Buttons have edge entries"
-        );
-        ValidatedActionFrame { values }
+        debug_assert!(edge_entries.next().is_none());
+        ValidatedActionFrame {
+            values,
+            mouse_position: self.position,
+        }
     }
 
-    /// Drop held state and pending edges without synthesizing release actions.
+    /// Drop held state, position and pending edges without synthesizing releases.
     pub fn cancel(&mut self) {
         self.held.clear();
-        self.primary_mouse = false;
-        self.suppress_primary_mouse = false;
         self.suppress_until_release.clear();
+        self.mouse = [0.0; 2];
+        self.scroll = 0.0;
+        self.position = None;
         for edges in self.edges.values_mut() {
             *edges = ButtonEdges::default();
         }
     }
 }
 
+fn add_mouse_delta(total: &mut f64, delta: f64) {
+    if delta.is_finite() {
+        // Native deltas originate from f32 coordinates. Keep arbitrary
+        // supplied events within the same finite range before scaling.
+        let limit = f64::from(f32::MAX);
+        *total = (*total + delta).clamp(-limit, limit);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
-    fn primary_mouse_and_keys_are_one_button_across_release_and_scene_switch() {
-        let definition = ActionDefinition {
-            kind: ActionKind::Button {
-                keys: vec![InputKey::A],
-                primary_mouse: true,
-            },
-            ..ActionDefinition::default()
-        };
-        let actions = ActionMap::from([("signal".into(), definition)]);
+    fn mouse_motion_is_scaled_and_summed_for_exactly_one_tick() {
+        let mut actions = ActionMap::new();
+        for (id, source, sensitivity) in [
+            ("x", MouseAxis::X, 0.5),
+            ("y", MouseAxis::Y, -2.0),
+            ("scroll", MouseAxis::Scroll, 1.0),
+        ] {
+            actions.insert(
+                id.to_owned(),
+                ActionDefinition {
+                    label: None,
+                    kind: ActionKind::Axis1d {
+                        negative: vec![InputKey::A],
+                        positive: vec![InputKey::D],
+                        mouse: Some(source),
+                        sensitivity,
+                    },
+                },
+            );
+        }
+        let mut input = KeyEventAccumulator::new(actions.clone()).unwrap();
+        input.mouse_motion(3.0, 1.5);
+        input.mouse_motion(-0.5, -1.0);
+        input.mouse_scroll(0.25);
+        input.mouse_scroll(0.5);
+        input.key_event(InputKey::D, true);
+        let frame = input.take_snapshot().into_frame();
+        assert_eq!(frame.0["x"], ActionValue::Axis1d { value: 2.25 });
+        assert_eq!(frame.0["y"], ActionValue::Axis1d { value: 0.0 });
+        assert_eq!(frame.0["scroll"], ActionValue::Axis1d { value: 1.75 });
+        assert!(frame.validate_against(&actions).is_ok());
+        assert!(input
+            .take_snapshot()
+            .iter()
+            .all(|(_, value)| *value == ActionValue::Axis1d { value: 1.0 }));
+        input.mouse_motion(2.5, 0.0);
+        input.cancel();
+        assert!(input
+            .take_snapshot()
+            .iter()
+            .all(|(_, value)| *value == ActionValue::Axis1d { value: 0.0 }));
+    }
+
+    #[test]
+    fn right_mouse_press_survives_one_tick_and_releases_in_order() {
+        let actions = serde_json::from_value(json!({
+            "aim": {"kind":{"type":"button","keys":[],"mouse_buttons":["right"]}}
+        }))
+        .unwrap();
+        let mut input = KeyEventAccumulator::new(actions).unwrap();
+        let sample = |input: &mut KeyEventAccumulator| input.take_snapshot().get("aim").copied();
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Right), true);
+        assert_eq!(
+            sample(&mut input),
+            Some(ActionValue::Button(ButtonState {
+                held: true,
+                pressed: true,
+                released: false
+            }))
+        );
+        assert_eq!(
+            sample(&mut input),
+            Some(ActionValue::Button(ButtonState {
+                held: true,
+                pressed: false,
+                released: false
+            }))
+        );
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), false);
+        assert_eq!(
+            sample(&mut input),
+            Some(ActionValue::Button(ButtonState {
+                held: true,
+                pressed: false,
+                released: false
+            }))
+        );
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Right), false);
+        assert_eq!(
+            sample(&mut input),
+            Some(ActionValue::Button(ButtonState {
+                held: false,
+                pressed: false,
+                released: true
+            }))
+        );
+    }
+
+    #[test]
+    fn legacy_primary_mouse_and_keys_are_one_button_across_release_and_scene_switch() {
+        use crate::component_scene::ComponentScene;
+        let empty = crate::Session::new(crate::Scene::empty("legacy-input")).unwrap();
+        let scene = ComponentScene::from_legacy(&empty).unwrap();
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        let mut document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        document["scene"]["actions"] = json!({
+            "signal":{"kind":{"type":"button","keys":["a"],"primary_mouse":true}}
+        });
+        let bytes = serde_json::to_vec(&document).unwrap();
+        let actions = ComponentScene::read_json(bytes.as_slice()).unwrap().actions;
+        assert_eq!(
+            serde_json::to_value(&actions["signal"]).unwrap(),
+            json!({
+                "kind":{"type":"button","keys":["a"],"mouse_buttons":["left"]}
+            })
+        );
         let mut input = KeyEventAccumulator::new(actions.clone()).unwrap();
         let sample = |input: &mut KeyEventAccumulator| match input.take_snapshot().get("signal") {
             Some(ActionValue::Button(state)) => *state,
@@ -583,7 +920,7 @@ mod tests {
                 released: false
             }
         );
-        input.physical_event(PhysicalInput::PrimaryMouse, true);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), true);
         input.key_event(InputKey::A, false);
         assert_eq!(
             sample(&mut input),
@@ -592,7 +929,7 @@ mod tests {
                 ..ButtonState::default()
             }
         );
-        input.physical_event(PhysicalInput::PrimaryMouse, false);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), false);
         assert_eq!(
             sample(&mut input),
             ButtonState {
@@ -601,12 +938,12 @@ mod tests {
             }
         );
 
-        input.physical_event(PhysicalInput::PrimaryMouse, true);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), true);
         input.switch_scene(KeyEventAccumulator::new(actions).unwrap());
-        input.physical_event(PhysicalInput::PrimaryMouse, false);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), false);
         assert_eq!(sample(&mut input), ButtonState::default());
-        input.physical_event(PhysicalInput::PrimaryMouse, true);
-        input.physical_event(PhysicalInput::PrimaryMouse, false);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), true);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), false);
         assert_eq!(
             sample(&mut input),
             ButtonState {
@@ -615,9 +952,9 @@ mod tests {
                 held: false
             }
         );
-        input.physical_event(PhysicalInput::PrimaryMouse, true);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), true);
         input.cancel();
-        input.physical_event(PhysicalInput::PrimaryMouse, false);
+        input.physical_event(PhysicalInput::Mouse(MouseButton::Left), false);
         assert_eq!(sample(&mut input), ButtonState::default());
     }
 
@@ -629,7 +966,7 @@ mod tests {
             label: None,
             kind: ActionKind::Button {
                 keys,
-                primary_mouse: false,
+                mouse_buttons: vec![],
             },
         }
     }
@@ -645,6 +982,8 @@ mod tests {
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::ArrowLeft],
                         positive: vec![InputKey::ArrowRight],
+                        mouse: None,
+                        sensitivity: 1.0,
                     },
                 },
             ),
@@ -699,6 +1038,8 @@ mod tests {
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::A],
                     positive: vec![InputKey::A],
+                    mouse: None,
+                    sensitivity: 1.0,
                 },
             },
             ActionDefinition {
@@ -777,7 +1118,7 @@ mod tests {
             "duplicate frame IDs must not overwrite"
         );
         let too_many: BTreeMap<_, _> = (0..=MAX_ACTIONS)
-            .map(|n| (format!("a{n}"), ActionValue::Axis1d { value: 0 }))
+            .map(|n| (format!("a{n}"), ActionValue::Axis1d { value: 0.0 }))
             .collect();
         assert!(
             serde_json::from_value::<ActionFrame>(serde_json::to_value(&too_many).unwrap())
@@ -797,7 +1138,10 @@ mod tests {
             frame.get("shared"),
             Some(&ActionValue::Button(ButtonState::default()))
         );
-        assert_eq!(frame.get("move"), Some(&ActionValue::Axis1d { value: -1 }));
+        assert_eq!(
+            frame.get("move"),
+            Some(&ActionValue::Axis1d { value: -1.0 })
+        );
         assert_eq!(
             frame.get("fire"),
             Some(&ActionValue::Button(ButtonState {
@@ -811,6 +1155,7 @@ mod tests {
             json!({"fire":{"type":"axis1d","value":0}}),
             json!({"move":{"type":"axis1d","value":-2}}),
             json!({"move":{"type":"axis1d","value":2}}),
+            json!({"move":{"type":"axis1d","value":0.5}}),
         ] {
             let raw: ActionFrame = serde_json::from_value(invalid).unwrap();
             let error = raw.validate_only_against(&actions).unwrap_err();
@@ -836,7 +1181,6 @@ mod tests {
         for invalid in [
             json!({"move":{"type":"axis1d","value":0,"extra":null}}),
             json!({"fire":{"type":"button","held":false,"pressed":false,"released":false,"extra":true}}),
-            json!({"move":{"type":"axis1d","value":0.5}}),
         ] {
             assert!(serde_json::from_value::<ActionFrame>(invalid).is_err());
         }
@@ -849,7 +1193,7 @@ mod tests {
         );
         assert_eq!(
             ValidatedActionFrame::neutral(&actions).unwrap().get("move"),
-            Some(&ActionValue::Axis1d { value: 0 })
+            Some(&ActionValue::Axis1d { value: 0.0 })
         );
     }
 
@@ -863,6 +1207,8 @@ mod tests {
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::Z],
                     positive: vec![InputKey::C],
+                    mouse: None,
+                    sensitivity: 1.0,
                 },
             },
         );
@@ -941,7 +1287,7 @@ mod tests {
                 }))
             );
         }
-        assert_eq!(tap.get("a-axis"), Some(&ActionValue::Axis1d { value: 0 }));
+        assert_eq!(tap.get("a-axis"), Some(&ActionValue::Axis1d { value: 0.0 }));
         assert_eq!(
             input.take_snapshot(),
             ValidatedActionFrame::neutral(input.map()).unwrap()
@@ -956,7 +1302,9 @@ mod tests {
             input.key_event(InputKey::ArrowRight, right);
             assert_eq!(
                 input.take_snapshot().get("move"),
-                Some(&ActionValue::Axis1d { value: expected })
+                Some(&ActionValue::Axis1d {
+                    value: f64::from(expected)
+                })
             );
         }
         input.key_event(InputKey::A, true);

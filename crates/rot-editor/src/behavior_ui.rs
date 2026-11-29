@@ -4774,6 +4774,7 @@ mod tests {
                 tick: 7,
                 scene: old_scene.clone(),
                 input: None,
+                cursor: Default::default(),
                 script_logs: Arc::from([]),
             }),
             visible: true,
@@ -4810,6 +4811,7 @@ mod tests {
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("obsolete-assets")),
             input: None,
+            cursor: Default::default(),
             script_logs: Arc::from([]),
         });
         assert!(runtime.reset_succeeded.is_none());
@@ -4838,6 +4840,7 @@ mod tests {
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("new-assets")),
             input: None,
+            cursor: Default::default(),
             script_logs: Arc::from([]),
         });
         assert_eq!(runtime.reset_succeeded, Some(second));

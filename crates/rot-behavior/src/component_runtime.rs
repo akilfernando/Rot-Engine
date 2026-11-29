@@ -10,7 +10,9 @@ use rot_scene::component_scene::{
     AnimatorStart, Component, ComponentInstance, ComponentScene, ObjectHierarchy, ScriptFile,
     ScriptMovement,
 };
-use rot_scene::input::{ActionFrame, ActionValue, ValidatedActionFrame};
+use rot_scene::input::{
+    ActionFrame, ActionValue, CursorSettings, MousePosition, ValidatedActionFrame,
+};
 use rot_scene::{
     Ambient, Authoring, BackgroundColor, BehaviorSource, BindingTarget, BlendedPoseScratch,
     ComponentDrawPlan, DisplayProfile, Fog, OpaqueMaterial, PostProcess, PropertyValue,
@@ -2007,6 +2009,7 @@ impl Engine {
         }
         let writes = callback.finish_writes(&world.local_transforms, &mut staged_transforms);
         let edits = callback.take_topology();
+        let cursor = callback.cursor_writes();
         drop(callback);
         let (trial_overrides, _) =
             build_trial_overrides(&world.visual_overrides, writes.as_ref(), &modules.lookup);
@@ -2096,6 +2099,7 @@ impl Engine {
         for (id, (source, _)) in sources {
             authoring.sources.insert(id.clone(), source.clone());
         }
+        cursor.apply(&mut runtime.cursor);
         Ok(true)
     }
 
@@ -2334,6 +2338,7 @@ impl Engine {
         let mut host_per_slot = None;
         let mut reset_writes = None;
         let mut reset_logs = Vec::new();
+        let mut cursor = CursorSettings::default();
         let reset_anim_states = Arc::new(animator_states.clone());
         if !scripts.is_empty() {
             let input = Rc::new(ValidatedActionFrame::neutral(&authoring.actions).map_err(
@@ -2554,6 +2559,7 @@ impl Engine {
                 reset_writes = callback.finish_writes(&local_transforms, &mut start_transforms);
                 topology = callback.take_topology();
                 reset_logs = callback.take_logs();
+                callback.cursor_writes().apply(&mut cursor);
             }
             drop(queries);
             if let Some(trial) = trial_transforms {
@@ -2721,6 +2727,7 @@ impl Engine {
             animation_starts,
             state,
             script_logs: reset_logs,
+            cursor,
             component_world: Some(ComponentWorld {
                 scene: scene_arc.unwrap_or_else(|| Arc::new(scene.clone())),
                 hierarchy,
@@ -2823,20 +2830,24 @@ impl Engine {
         &mut self,
         runtime: &mut Runtime,
         input: &ActionFrame,
+        mouse_position: Option<MousePosition>,
     ) -> Result<(), Diagnostic> {
         let world = runtime
             .component_world
             .as_ref()
             .expect("component world checked by caller");
-        let validated = Rc::new(input.validate_against(&runtime.authoring.actions).map_err(
-            |error| {
-                diag(
-                    DiagnosticCode::InvalidInput,
-                    Phase::Setup,
-                    &error.to_string(),
-                )
-            },
-        )?);
+        let validated = Rc::new(
+            input
+                .validate_against(&runtime.authoring.actions)
+                .map_err(|error| {
+                    diag(
+                        DiagnosticCode::InvalidInput,
+                        Phase::Setup,
+                        &error.to_string(),
+                    )
+                })?
+                .with_mouse_position(mouse_position),
+        );
         let next = runtime.tick.checked_add(1).ok_or_else(|| {
             diag(
                 DiagnosticCode::TickExhausted,
@@ -3520,14 +3531,27 @@ impl Engine {
             }
             result?;
         }
-        let (writes, topology, script_logs, has_external_xform) = if let Some(cb) = callback {
+        let (writes, topology, script_logs, has_external_xform, cursor) = if let Some(cb) = callback
+        {
             let has_external_xform = cb.has_pending_transforms();
             let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
             let topology = cb.take_topology();
             let logs = cb.take_logs();
-            (writes, topology, logs, has_external_xform)
+            (
+                writes,
+                topology,
+                logs,
+                has_external_xform,
+                cb.cursor_writes(),
+            )
         } else {
-            (None, TopologyEdits::default(), Vec::new(), false)
+            (
+                None,
+                TopologyEdits::default(),
+                Vec::new(),
+                false,
+                Default::default(),
+            )
         };
         if let Some(writes) = writes.as_ref().filter(|w| !w.animator_writes.is_empty()) {
             if let Some(anim_states) = staged_animator_states.as_mut() {
@@ -3928,6 +3952,7 @@ impl Engine {
         runtime.commit_revision = commit_revision;
         runtime.last_step_commit_revision = Some(commit_revision);
         runtime.query_observations = observations;
+        cursor.apply(&mut runtime.cursor);
         if let Some(next_state) = staged_state {
             runtime.state = next_state;
         }
@@ -4176,7 +4201,7 @@ mod tests {
                 label: None,
                 kind: ActionKind::Button {
                     keys: Vec::new(),
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             },
         );
@@ -6386,7 +6411,7 @@ mod tests {
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::ArrowRight],
-                    primary_mouse: false,
+                    mouse_buttons: vec![],
                 },
             },
         );

@@ -76,7 +76,8 @@ impl CheckIdentity {
                 "play check requires scene and resource digests and fixed tick of 1ms..=1s".into(),
             );
         }
-        let actions = serde_json::to_vec(actions).map_err(|error| error.to_string())?;
+        let actions = serde_json::to_vec(&rot_scene::input::action_map_identity_wire(actions))
+            .map_err(|error| error.to_string())?;
         Ok(Self {
             scene_sha256,
             action_map_sha256: hash(&actions),
@@ -618,6 +619,23 @@ mod tests {
     }
 
     #[test]
+    fn legacy_left_mouse_binding_preserves_saved_input_identity() {
+        let legacy = br#"{"fire":{"label":"Fire","kind":{"type":"button","keys":["f"],"primary_mouse":true}}}"#;
+        let actions: rot_scene::input::ActionMap = serde_json::from_slice(legacy).unwrap();
+        let identity = CheckIdentity::for_saved_scene(
+            RESOURCE_HASH.into(),
+            &actions,
+            RESOURCE_HASH.into(),
+            TICK,
+        )
+        .unwrap();
+        assert_eq!(identity.action_map_sha256, hash(legacy));
+        assert!(String::from_utf8(serde_json::to_vec(&actions).unwrap())
+            .unwrap()
+            .contains("mouse_buttons"));
+    }
+
+    #[test]
     fn final_reports_distinguish_mismatch_stale_invalid_and_cancellation() {
         let session = Session::new(Scene::empty("play-check")).unwrap();
         let mut case = fixture(&session, vec![ActionFrame::default(); 2]);
@@ -664,7 +682,7 @@ mod tests {
         assert!(!fail.results[1].passed);
         case.frames[1]
             .0
-            .insert("missing-action".into(), ActionValue::Axis1d { value: 1 });
+            .insert("missing-action".into(), ActionValue::Axis1d { value: 1.0 });
         let invalid = run_case(&case);
         assert_eq!(invalid.status, Status::InvalidCase);
         assert_eq!(invalid.completed_tick, 0);
