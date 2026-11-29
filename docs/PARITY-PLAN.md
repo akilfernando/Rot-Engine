@@ -66,7 +66,7 @@ small projects need. **4** parity for the common jobs.
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural sky with image-based lighting | HDRI skies, reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | It is off by default (a new scene is SDR); per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
-| Scripting | 2 | Lua files with live reload, lifecycle and physics callbacks, coroutines, events, spawn, find, component handles, Console logs | `require`, random numbers, a clock; properties are typed by hand; no debugger panel; no reference | R-03, P4-12a, P4-12b, U-06 |
+| Scripting | 2 | Lua files with live reload, lifecycle and physics callbacks, coroutines, events, spawn, find, component handles, Console logs and a [Lua reference](LUA-API.md) | `require`, random numbers, a clock; properties are typed by hand; no debugger panel | P4-12a, P4-12b, U-06 |
 | Physics | 2 | Rigid bodies, box and sphere colliders, sensors, five joint types, character controller, ray and shape casts, collision and trigger callbacks | Capsule and mesh colliders, friction and bounciness, layers, contact points, collider display | P4-11, P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua | No skinned model has been used in a project yet; blend trees, events, layers, root motion, IK, retargeting, timeline | P4-S1, P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
@@ -81,8 +81,8 @@ small projects need. **4** parity for the common jobs.
 | Timeline and cinematics | 0 | | Everything | 5B |
 | Build and platforms | 1 | One-click Linux folder or archive with its own player | Windows (compile check only; about 320 Linux-only or Unix-only gates in the editor), macOS, cooked assets, build settings | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a script debugger with no panel | Profiler, frame debugger, debugger panel | U-06, 5A |
-| AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.5 KB, shared Undo, screenshots, Play control | Discovery of components and the script API; an activity list; one AI app at a time | R-03, U-03 |
-| Documentation | 1 | A creator guide and crate READMEs | The guide predates Phases 3 and 4; no Lua reference for the current API | R-03, R-05, U-02 |
+| AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.6 KB, shared Undo, screenshots, Play control, component and Lua references | An activity list; one AI app at a time | U-03 |
+| Documentation | 1 | A creator guide, crate READMEs and a Lua reference checked against the runtime | The editor guide predates Phases 3 and 4 | R-05 |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
@@ -282,7 +282,7 @@ engines.
 | Enter Play, small scene | 300 ms | 70 ms (`P-01`) |
 | AI edit of one object, round trip | 30 ms at p95 | 3.8 ms p50, 6.6 ms p95 (`P-01`) |
 | AI screenshot | 250 ms | 58 ms median (`P-01`) |
-| MCP tool list | 15 KB | 14,457 bytes (`L-10`) |
+| MCP tool list | 15 KB | 14,559 bytes (`R-03`) |
 | Editor memory, empty project | 300 MB | 284 MB at the hub, 293 MB with a small scene (`P-01`) |
 | Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels (`U-01`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
