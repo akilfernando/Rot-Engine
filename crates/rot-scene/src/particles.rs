@@ -238,6 +238,29 @@ impl ParticleSystem {
     }
 }
 
+/// One immutable render snapshot. Each system owns a contiguous particle range.
+#[derive(Debug, Default)]
+pub struct ParticleFrame {
+    pub particles: Vec<DrawParticle>,
+    pub systems: Vec<DrawParticleSystem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawParticle {
+    pub position: [f32; 3],
+    pub size: f32,
+    pub color: [f32; 4],
+}
+
+#[derive(Clone, Debug)]
+pub struct DrawParticleSystem {
+    pub start: usize,
+    pub count: usize,
+    pub center: [f32; 3],
+    pub texture: Option<std::sync::Arc<str>>,
+    pub blend: ParticleBlend,
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

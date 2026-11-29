@@ -1,0 +1,887 @@
+//! Fixed-step particle simulation. Published frames own compact world-space draws.
+use glam::{DMat4, Mat4, Vec3};
+use rot_scene::{
+    component_scene::{Component, ComponentScene, ObjectHierarchy},
+    particles::{
+        DrawParticle, DrawParticleSystem, ParticleFrame, ParticleShape, ParticleSystem,
+        SimulationSpace,
+    },
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    f32::consts::TAU,
+    sync::{Arc, Weak},
+};
+
+// An additional scene-wide safety ceiling for untrusted scenes with many emitters.
+const MAX_LIVE_PARTICLES: usize = 1_000_000;
+pub(super) const MAX_PARTICLE_COMMANDS: usize = 4_096;
+pub(super) const MAX_EMIT_COUNT: u32 = 1_000_000;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Action {
+    Play,
+    Stop,
+    Emit(u32),
+}
+
+#[derive(Debug)]
+pub(super) struct Command {
+    pub id: String,
+    pub action: Action,
+}
+
+/// Lua 5.4's xoshiro256**, including the setseed mixing rounds in lmathlib.c.
+#[derive(Clone, Debug)]
+struct Random([u64; 4]);
+
+impl Random {
+    fn new(first: u64, second: u64) -> Self {
+        let mut generator = Self([first, 0xff, second, 0]);
+        for _ in 0..16 {
+            generator.next();
+        }
+        generator
+    }
+
+    fn for_id(id: &str) -> Self {
+        let hash = id.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        });
+        Self::new(hash, 0)
+    }
+
+    fn next(&mut self) -> u64 {
+        let [a, b, c, d] = self.0;
+        let result = b.wrapping_mul(5).rotate_left(7).wrapping_mul(9);
+        let c = c ^ a;
+        let d = d ^ b;
+        self.0 = [a ^ d, b ^ c, c ^ (b << 17), d.rotate_left(45)];
+        result
+    }
+
+    fn fraction(&mut self) -> f32 {
+        (self.next() >> 40) as f32 * (1.0 / 16_777_216.0)
+    }
+
+    fn range(&mut self, [min, max]: [f32; 2]) -> f32 {
+        min + (max - min) * self.fraction()
+    }
+
+    fn disk(&mut self) -> (f32, f32, f32) {
+        let (sin, cos) = (TAU * self.fraction()).sin_cos();
+        (cos, sin, self.fraction().sqrt())
+    }
+
+    fn shape(&mut self, shape: ParticleShape) -> (Vec3, Vec3) {
+        match shape {
+            ParticleShape::Cone {
+                angle_degrees,
+                radius,
+            } => {
+                let (x, y, radial) = self.disk();
+                let (sin, cos) = (angle_degrees.to_radians() * radial).sin_cos();
+                (
+                    Vec3::new(x, y, 0.0) * radial * radius,
+                    Vec3::new(x * sin, y * sin, cos),
+                )
+            }
+            ParticleShape::Sphere { radius } => {
+                let (sin, cos) = (TAU * self.fraction()).sin_cos();
+                let z = self.range([-1.0, 1.0]);
+                let radial = (1.0 - z * z).sqrt();
+                let direction = Vec3::new(cos * radial, sin * radial, z);
+                (direction * radius * self.fraction().cbrt(), direction)
+            }
+            ParticleShape::Box { size } => (
+                Vec3::new(
+                    self.range([-0.5, 0.5]),
+                    self.range([-0.5, 0.5]),
+                    self.range([-0.5, 0.5]),
+                ) * Vec3::from_array(size),
+                Vec3::Z,
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Particle {
+    position: Vec3,
+    velocity: Vec3,
+    age: f64,
+    lifetime: f32,
+    size: f32,
+}
+
+#[derive(Clone, Debug)]
+struct Emitter {
+    owner: usize,
+    authored: ParticleSystem,
+    texture: Option<Arc<str>>,
+    particles: Vec<Particle>,
+    random: Random,
+    playing: bool,
+    start_pending: bool,
+    time: f64,
+    rate_remainder: f64,
+    constant_color: Option<[f32; 4]>,
+}
+
+impl Emitter {
+    fn new(id: &str, owner: usize, authored: &ParticleSystem) -> Self {
+        let mut emitter = Self {
+            owner,
+            authored: authored.clone(),
+            texture: None,
+            particles: Vec::new(),
+            random: Random::for_id(id),
+            playing: false,
+            start_pending: false,
+            time: 0.0,
+            rate_remainder: 0.0,
+            constant_color: None,
+        };
+        emitter.refresh_cached_fields();
+        if authored.play_on_start {
+            emitter.play();
+        }
+        emitter
+    }
+
+    fn refresh_cached_fields(&mut self) {
+        self.texture = self.authored.texture.as_deref().map(Arc::from);
+        let keys = &self.authored.color_over_lifetime;
+        self.constant_color = keys.first().and_then(|first| {
+            keys.iter()
+                .all(|key| key.color == first.color)
+                .then(|| multiply_color(self.authored.start_color, first.color))
+        });
+    }
+
+    fn update_authored(&mut self, owner: usize, authored: &ParticleSystem) {
+        self.owner = owner;
+        if &self.authored == authored {
+            return;
+        }
+        if self.authored.simulation_space != authored.simulation_space {
+            self.particles.clear();
+        }
+        self.particles.truncate(authored.max_particles as usize);
+        self.time = self.time.min(f64::from(authored.duration));
+        self.authored.clone_from(authored);
+        self.refresh_cached_fields();
+    }
+
+    fn play(&mut self) {
+        if !self.playing {
+            self.playing = true;
+            self.start_pending = true;
+            self.time = 0.0;
+            self.rate_remainder = 0.0;
+        }
+    }
+
+    fn stop(&mut self) {
+        self.playing = false;
+        self.start_pending = false;
+    }
+
+    /// Count crossed burst boundaries in constant work per authored burst,
+    /// including the zero boundary of each loop. Large scaled steps can span
+    /// many loops and counts saturate before reaching the live budget.
+    fn automatic_count(&mut self, dt: f64) -> u32 {
+        if !self.playing {
+            return 0;
+        }
+        let duration = f64::from(self.authored.duration);
+        let interval = if self.authored.looping {
+            dt
+        } else {
+            dt.min(duration - self.time)
+        };
+        let epsilon = duration * (128.0 * f64::EPSILON);
+        let end = self.time + interval;
+        let (wraps, tail) = if self.authored.looping && end + epsilon >= duration {
+            let wraps = ((end + epsilon) / duration).floor();
+            let phase = end % duration;
+            let tail = if phase + epsilon >= duration || phase <= epsilon {
+                0.0
+            } else {
+                phase
+            };
+            (wraps, tail)
+        } else {
+            (0.0, end)
+        };
+        let start_pending = std::mem::take(&mut self.start_pending);
+        let mut bursts = 0_u32;
+        for burst in &self.authored.bursts {
+            let time = f64::from(burst.time);
+            let initial = start_pending && time == 0.0;
+            let first = interval > 0.0
+                && time > self.time + epsilon
+                && (wraps > 0.0 || time <= tail + epsilon);
+            let repeated = if wraps > 0.0 {
+                ((wraps - 1.0) as u32).saturating_add(u32::from(time <= tail + epsilon))
+            } else {
+                0
+            };
+            let occurrences = repeated.saturating_add(u32::from(initial) + u32::from(first));
+            bursts = bursts.saturating_add(occurrences.saturating_mul(burst.count));
+        }
+        self.time = tail;
+        if !self.authored.looping && self.time + epsilon >= duration {
+            self.stop();
+        }
+
+        if self.authored.emission_rate == 0.0 {
+            return bursts;
+        }
+        let rate = self.rate_remainder + interval * f64::from(self.authored.emission_rate);
+        let whole = (rate + 1e-10).floor();
+        self.rate_remainder = if rate.is_finite() {
+            (rate - whole).max(0.0)
+        } else {
+            0.0
+        };
+        bursts.saturating_add(whole as u32)
+    }
+
+    fn integrate(&mut self, dt: f64, gravity: Vec3, pose: Mat4) {
+        if self.particles.is_empty() || dt == 0.0 {
+            return;
+        }
+        let motion_dt = dt.min(f64::from(f32::MAX)) as f32;
+        let gravity = gravity * self.authored.gravity_modifier;
+        let gravity = match self.authored.simulation_space {
+            SimulationSpace::Local if gravity != Vec3::ZERO => {
+                let determinant = pose.determinant();
+                if determinant.is_finite() && determinant != 0.0 {
+                    let local = pose.inverse().transform_vector3(gravity);
+                    if local.is_finite() {
+                        local
+                    } else {
+                        Vec3::ZERO
+                    }
+                } else {
+                    Vec3::ZERO
+                }
+            }
+            SimulationSpace::Local | SimulationSpace::World => gravity,
+        };
+        let velocity_delta = gravity * motion_dt;
+        self.particles.retain_mut(|particle| {
+            particle.age += dt;
+            let lifetime = f64::from(particle.lifetime);
+            if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
+                return false;
+            }
+            particle.velocity += velocity_delta;
+            particle.position += particle.velocity * motion_dt;
+            particle.position.is_finite()
+        });
+    }
+
+    fn emit(&mut self, count: u32, available: usize, pose: Mat4) -> usize {
+        let count = (count as usize)
+            .min(available)
+            .min(self.authored.max_particles as usize - self.particles.len());
+        let world = self.authored.simulation_space == SimulationSpace::World;
+        if world && !pose.is_finite() {
+            return 0;
+        }
+        let before = self.particles.len();
+        self.particles.reserve(count);
+        for _ in 0..count {
+            let (mut position, mut direction) = self.random.shape(self.authored.shape);
+            if world {
+                position = pose.transform_point3(position);
+                if !position.is_finite() {
+                    continue;
+                }
+                direction = pose.transform_vector3(direction).normalize_or_zero();
+            }
+            self.particles.push(Particle {
+                position,
+                velocity: direction * self.random.range(self.authored.start_speed),
+                age: 0.0,
+                lifetime: self.random.range(self.authored.start_lifetime),
+                size: self.random.range(self.authored.start_size),
+            });
+        }
+        self.particles.len() - before
+    }
+
+    fn extract(&self, pose: Mat4, frame: &mut ParticleFrame) {
+        if self.particles.is_empty() {
+            return;
+        }
+        let local = self.authored.simulation_space == SimulationSpace::Local;
+        let center = pose.w_axis.truncate();
+        if !center.is_finite() || local && !pose.is_finite() {
+            return;
+        }
+        let start = frame.particles.len();
+        let [size_start, size_end] = self.authored.size_over_lifetime;
+        let size_delta = size_end - size_start;
+        frame
+            .particles
+            .extend(self.particles.iter().filter_map(|particle| {
+                let progress = particle.age as f32 / particle.lifetime;
+                let position = if local {
+                    pose.transform_point3(particle.position)
+                } else {
+                    particle.position
+                };
+                if local && !position.is_finite() {
+                    return None;
+                }
+                let color = self.constant_color.unwrap_or_else(|| {
+                    multiply_color(self.authored.start_color, self.color_at(progress))
+                });
+                Some(DrawParticle {
+                    position: position.to_array(),
+                    color,
+                    size: particle.size * (size_start + size_delta * progress),
+                })
+            }));
+        let count = frame.particles.len() - start;
+        if count != 0 {
+            frame.systems.push(DrawParticleSystem {
+                start,
+                count,
+                center: center.to_array(),
+                texture: self.texture.clone(),
+                blend: self.authored.blend,
+            });
+        }
+    }
+
+    fn color_at(&self, progress: f32) -> [f32; 4] {
+        let keys = &self.authored.color_over_lifetime;
+        let upper = keys.partition_point(|key| key.time <= progress);
+        if upper == 0 {
+            return keys[0].color;
+        }
+        if upper == keys.len() {
+            return keys[upper - 1].color;
+        }
+        let low = keys[upper - 1];
+        let high = keys[upper];
+        let fraction = (progress - low.time) / (high.time - low.time);
+        std::array::from_fn(|channel| {
+            low.color[channel] + (high.color[channel] - low.color[channel]) * fraction
+        })
+    }
+}
+
+fn multiply_color(first: [f32; 4], second: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|channel| first[channel] * second[channel])
+}
+
+/// Particle frames are shared across threads. Retain the high-water capacity
+/// of a few frames and reuse only storage no consumer still holds.
+const FRAME_POOL_SIZE: usize = 4;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ParticleRuntime {
+    emitters: BTreeMap<String, Emitter>,
+    playing: Option<Arc<BTreeSet<String>>>,
+    scene: Weak<ComponentScene>,
+    poses: Weak<Vec<DMat4>>,
+    frame: Option<Arc<ParticleFrame>>,
+    frames: Vec<Arc<ParticleFrame>>,
+}
+
+impl ParticleRuntime {
+    pub(super) fn new(scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> Self {
+        let mut runtime = Self::default();
+        runtime.sync(scene, hierarchy);
+        runtime
+    }
+
+    pub(super) fn playing(&self) -> Option<Arc<BTreeSet<String>>> {
+        self.playing.clone()
+    }
+
+    fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
+        if std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene)) {
+            return false;
+        }
+        self.scene = Arc::downgrade(scene);
+        let mut previous = std::mem::take(&mut self.emitters);
+        for (owner, object) in scene.objects.iter().enumerate() {
+            if !hierarchy.effectively_enabled[owner] {
+                continue;
+            }
+            for component in &object.components {
+                if !component.enabled {
+                    continue;
+                }
+                let Component::ParticleSystem(authored) = &component.kind else {
+                    continue;
+                };
+                let emitter = if let Some(mut retained) = previous.remove(&component.id) {
+                    retained.update_authored(owner, authored);
+                    retained
+                } else {
+                    Emitter::new(&component.id, owner, authored)
+                };
+                set_playing(&mut self.playing, &component.id, emitter.playing);
+                self.emitters.insert(component.id.clone(), emitter);
+            }
+        }
+        for removed in previous.keys() {
+            set_playing(&mut self.playing, removed, false);
+        }
+        true
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        scene: &Arc<ComponentScene>,
+        hierarchy: &ObjectHierarchy,
+        poses: &Arc<Vec<DMat4>>,
+        dt: f64,
+        commands: &[Command],
+    ) -> Option<Arc<ParticleFrame>> {
+        let scene_changed = self.sync(scene, hierarchy);
+        if self.emitters.is_empty() {
+            self.frame = None;
+            return None;
+        }
+        let poses_changed = !std::ptr::eq(self.poses.as_ptr(), Arc::as_ptr(poses));
+        if poses_changed {
+            self.poses = Arc::downgrade(poses);
+        }
+        let gravity = Vec3::from_array(scene.gravity.unwrap_or([0.0, -9.81, 0.0]));
+        let mut live = 0;
+        for emitter in self.emitters.values_mut() {
+            if dt > 0.0 {
+                emitter.integrate(dt, gravity, poses[emitter.owner].as_mat4());
+            }
+            live += emitter.particles.len();
+        }
+        let mut emitted = false;
+        for command in commands {
+            let Some(emitter) = self.emitters.get_mut(&command.id) else {
+                continue;
+            };
+            match command.action {
+                Action::Play => emitter.play(),
+                Action::Stop => emitter.stop(),
+                Action::Emit(count) => {
+                    let spawned = emitter.emit(
+                        count,
+                        MAX_LIVE_PARTICLES - live,
+                        poses[emitter.owner].as_mat4(),
+                    );
+                    live += spawned;
+                    emitted |= spawned != 0;
+                }
+            }
+            set_playing(&mut self.playing, &command.id, emitter.playing);
+        }
+        for (id, emitter) in &mut self.emitters {
+            let was_playing = emitter.playing;
+            let count = emitter.automatic_count(dt);
+            if count != 0 {
+                let spawned = emitter.emit(
+                    count,
+                    MAX_LIVE_PARTICLES - live,
+                    poses[emitter.owner].as_mat4(),
+                );
+                live += spawned;
+                emitted |= spawned != 0;
+            }
+            if was_playing != emitter.playing {
+                set_playing(&mut self.playing, id, emitter.playing);
+            }
+        }
+
+        if live == 0 {
+            self.frame = None;
+        } else if emitted || scene_changed || poses_changed || dt > 0.0 {
+            self.frame = None;
+            let available = self
+                .frames
+                .iter_mut()
+                .position(|frame| Arc::get_mut(frame).is_some());
+            let mut transient;
+            let frame = if let Some(index) = available {
+                &mut self.frames[index]
+            } else if self.frames.len() < FRAME_POOL_SIZE {
+                self.frames.push(Arc::new(ParticleFrame::default()));
+                self.frames.last_mut().expect("just inserted a frame")
+            } else {
+                transient = Arc::new(ParticleFrame::default());
+                &mut transient
+            };
+            let buffer = Arc::get_mut(frame).expect("frame is not shared");
+            buffer.particles.clear();
+            buffer.particles.reserve(live);
+            buffer.systems.clear();
+            for emitter in self.emitters.values() {
+                emitter.extract(poses[emitter.owner].as_mat4(), buffer);
+            }
+            if !buffer.particles.is_empty() {
+                self.frame = Some(Arc::clone(frame));
+            }
+        }
+        self.frame.clone()
+    }
+}
+
+fn set_playing(states: &mut Option<Arc<BTreeSet<String>>>, id: &str, playing: bool) {
+    if playing {
+        let states = states.get_or_insert_with(Arc::default);
+        if !states.contains(id) {
+            Arc::make_mut(states).insert(id.to_owned());
+        }
+    } else if let Some(set) = states {
+        if set.contains(id) {
+            Arc::make_mut(set).remove(id);
+            if set.is_empty() {
+                *states = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Engine, Limits, LiveComponentPatch, Runtime};
+    use rot_scene::{
+        component_scene::{ComponentInstance, ObjectNode, RigidBodyType},
+        particles::{Burst, ColorKey},
+        ColliderRole, ColliderShape, Scene, Session, Transform,
+    };
+    use std::time::Instant;
+
+    fn object(id: &str, components: Vec<ComponentInstance>) -> ObjectNode {
+        ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            parent: None,
+            tags: Vec::new(),
+            transform: Transform::default(),
+            components,
+        }
+    }
+
+    fn instance(id: &str, system: ParticleSystem) -> ComponentInstance {
+        ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind: Component::ParticleSystem(system),
+        }
+    }
+
+    fn scene(systems: Vec<ComponentInstance>) -> ComponentScene {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("particle-test")).unwrap())
+                .unwrap();
+        scene.objects.push(object("emitter", systems));
+        scene
+    }
+
+    fn frame(runtime: &Runtime) -> &Arc<ParticleFrame> {
+        runtime
+            .draw_frame()
+            .particles()
+            .expect("particle frame exists")
+    }
+
+    fn burst(count: u32) -> ParticleSystem {
+        ParticleSystem {
+            bursts: vec![Burst { time: 0.0, count }],
+            emission_rate: 0.0,
+            shape: ParticleShape::Box { size: [0.0; 3] },
+            start_speed: [0.0; 2],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn particle_rng_matches_lua_random_and_seed() {
+        let lua = mlua::Lua::new_with(mlua::StdLib::MATH, mlua::LuaOptions::default()).unwrap();
+        let values: mlua::Function = lua.load(
+            "math.randomseed(123, 456); return function() return math.random(0), math.random() end",
+        ).eval().unwrap();
+        let mut random = Random::new(123, 456);
+        for _ in 0..32 {
+            let (bits, fraction): (i64, f64) = values.call(()).unwrap();
+            assert_eq!(bits as u64, random.next());
+            assert_eq!(
+                fraction,
+                (random.next() >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0)
+            );
+        }
+    }
+
+    #[test]
+    fn particle_static_tick_emits_at_rate_and_replays_the_same_seed() {
+        let system = ParticleSystem {
+            duration: 2.0,
+            looping: false,
+            emission_rate: 20.0,
+            ..Default::default()
+        };
+        let scene = scene(vec![instance("sparks", system)]);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut first = engine.reset_component(&scene, 0).unwrap();
+        for _ in 0..120 {
+            engine.step(&mut first).unwrap();
+        }
+        let mut second = engine.reset_component(&scene, 0).unwrap();
+        for _ in 0..120 {
+            engine.step(&mut second).unwrap();
+        }
+        assert_eq!(frame(&first).particles.len(), 40);
+        assert_eq!(frame(&first).particles, frame(&second).particles);
+
+        let held = Arc::clone(frame(&first));
+        let original = held.particles[0];
+        for _ in 0..2 {
+            engine.step(&mut first).unwrap();
+        }
+        let allocations = |runtime: &Runtime| {
+            runtime
+                .component_world
+                .as_ref()
+                .unwrap()
+                .particles
+                .frames
+                .iter()
+                .map(|frame| frame.particles.as_ptr())
+                .collect::<Vec<_>>()
+        };
+        let warmed = allocations(&first);
+        for _ in 0..2 {
+            engine.step(&mut first).unwrap();
+        }
+        assert_eq!(allocations(&first), warmed);
+        assert_eq!(held.particles[0], original);
+    }
+
+    #[test]
+    fn particle_bursts_cross_zero_and_wrap_boundaries_once() {
+        let mut emitter = Emitter::new(
+            "sparks",
+            0,
+            &ParticleSystem {
+                duration: 1.0,
+                emission_rate: 0.0,
+                bursts: vec![
+                    Burst {
+                        time: 0.0,
+                        count: 2,
+                    },
+                    Burst {
+                        time: 0.75,
+                        count: 3,
+                    },
+                    Burst {
+                        time: 1.0,
+                        count: 5,
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        assert_eq!(emitter.automatic_count(0.0), 2);
+        assert_eq!(emitter.automatic_count(0.5), 0);
+        assert_eq!(emitter.automatic_count(0.25), 3);
+        assert_eq!(emitter.automatic_count(0.25), 7);
+        assert_eq!(emitter.automatic_count(2.0), 20);
+        assert_eq!(emitter.automatic_count(1e100), u32::MAX);
+        assert!(emitter.time.is_finite());
+
+        emitter.stop();
+        emitter.authored.looping = false;
+        emitter.play();
+        assert_eq!(emitter.automatic_count(2.0), 10);
+        assert_eq!(emitter.automatic_count(0.1), 0);
+        assert!(!emitter.playing);
+    }
+
+    #[test]
+    fn particle_capacity_lifetime_and_immutable_frames() {
+        let scene = scene(vec![instance(
+            "sparks",
+            ParticleSystem {
+                max_particles: 2,
+                start_lifetime: [0.25; 2],
+                color_over_lifetime: vec![
+                    ColorKey {
+                        time: 0.0,
+                        color: [1.0; 4],
+                    },
+                    ColorKey {
+                        time: 1.0,
+                        color: [0.0; 4],
+                    },
+                ],
+                size_over_lifetime: [1.0, 0.0],
+                ..burst(MAX_EMIT_COUNT)
+            },
+        )]);
+        let mut engine = Engine::new(Limits {
+            fixed_dt: 0.1,
+            ..Limits::default()
+        })
+        .unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let reset = Arc::clone(frame(&runtime));
+        assert_eq!(reset.particles.len(), 2);
+        engine.step(&mut runtime).unwrap();
+        let stepped = frame(&runtime);
+        assert_eq!(stepped.particles.len(), 2);
+        assert!((stepped.particles[0].color[3] - 0.6).abs() < 1e-6);
+        assert!((stepped.particles[0].size - 0.6).abs() < 1e-6);
+        assert_eq!(reset.particles[0].size, 1.0);
+        engine.step(&mut runtime).unwrap();
+        engine.step(&mut runtime).unwrap();
+        assert!(runtime.draw_frame().particles().is_none());
+    }
+
+    #[test]
+    fn particle_local_space_follows_parent_and_world_space_keeps_spawn_pose() {
+        let mut scene = scene(vec![
+            instance("local", burst(1)),
+            instance(
+                "world",
+                ParticleSystem {
+                    simulation_space: SimulationSpace::World,
+                    ..burst(1)
+                },
+            ),
+        ]);
+        scene.objects[0].parent = Some("parent".into());
+        scene.objects.push(object("parent", Vec::new()));
+        scene.objects[1].transform.translation = [3.0, 0.0, 0.0];
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert_eq!(frame(&runtime).particles[0].position, [3.0, 0.0, 0.0]);
+        assert_eq!(frame(&runtime).particles[1].position, [3.0, 0.0, 0.0]);
+        let patch = LiveComponentPatch {
+            transforms: [(
+                "parent".into(),
+                Transform {
+                    translation: [8.0, 0.0, 0.0],
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+        assert_eq!(frame(&runtime).particles[0].position, [8.0, 0.0, 0.0]);
+        assert_eq!(frame(&runtime).particles[1].position, [3.0, 0.0, 0.0]);
+        assert_eq!(frame(&runtime).systems[1].start, 1);
+        assert_eq!(frame(&runtime).systems[1].count, 1);
+        assert_eq!(runtime.tick(), 0);
+
+        let patch = LiveComponentPatch {
+            object_enabled: [("parent".into(), false)].into(),
+            ..Default::default()
+        };
+        assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+        assert!(runtime.draw_frame().particles().is_none());
+    }
+
+    #[test]
+    fn particle_physics_only_tick_advances_and_uses_the_committed_body_pose() {
+        let mut scene = scene(vec![instance(
+            "sparks",
+            ParticleSystem {
+                emission_rate: 60.0,
+                ..burst(1)
+            },
+        )]);
+        scene.objects[0].transform.translation = [0.0, 10.0, 0.0];
+        scene.objects[0].components.extend([
+            ComponentInstance {
+                id: "body".into(),
+                enabled: true,
+                kind: Component::RigidBody {
+                    body_type: RigidBodyType::Dynamic,
+                    mass: 1.0,
+                    linear_damping: 0.0,
+                    angular_damping: 0.0,
+                    gravity_scale: 1.0,
+                    lock_translation: [false; 3],
+                    lock_rotation: [false; 3],
+                    ccd: false,
+                },
+            },
+            ComponentInstance {
+                id: "collider".into(),
+                enabled: true,
+                kind: Component::Collider {
+                    role: ColliderRole::Blocker,
+                    offset: [0.0; 3],
+                    shape: ColliderShape::Sphere { radius: 0.5 },
+                    friction: 0.5,
+                    bounciness: 0.0,
+                },
+            },
+        ]);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert_eq!(frame(&runtime).particles.len(), 1);
+        engine.step(&mut runtime).unwrap();
+        let frame = frame(&runtime);
+        assert_eq!(frame.particles.len(), 2);
+        assert!(frame.systems[0].center[1] < 10.0);
+        assert_eq!(frame.particles[0].position, frame.systems[0].center);
+    }
+
+    #[test]
+    #[ignore = "release benchmark for 100,000 live particles including world-space extraction"]
+    fn bench_100k_particle_step() {
+        let scene = scene(vec![instance(
+            "sparks",
+            ParticleSystem {
+                max_particles: 100_000,
+                start_lifetime: [30.0; 2],
+                start_speed: [2.0, 5.0],
+                color_over_lifetime: vec![
+                    ColorKey {
+                        time: 0.0,
+                        color: [1.0; 4],
+                    },
+                    ColorKey {
+                        time: 1.0,
+                        color: [0.4, 0.7, 1.0, 0.0],
+                    },
+                ],
+                size_over_lifetime: [1.0, 0.0],
+                ..burst(100_000)
+            },
+        )]);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert_eq!(frame(&runtime).particles.len(), 100_000);
+        for _ in 0..40 {
+            engine.step(&mut runtime).unwrap();
+        }
+        let mut times = [0; 200];
+        for sample in &mut times {
+            let before = Instant::now();
+            engine.step(&mut runtime).unwrap();
+            *sample = before.elapsed().as_nanos();
+            std::hint::black_box(frame(&runtime));
+        }
+        assert_eq!(frame(&runtime).particles.len(), 100_000);
+        times.sort_unstable();
+        eprintln!(
+            "100,000 live particles + extraction: p50 {:.3} ms, p95 {:.3} ms",
+            times[times.len() / 2] as f64 / 1e6,
+            times[times.len() * 95 / 100] as f64 / 1e6,
+        );
+    }
+}

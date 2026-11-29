@@ -242,7 +242,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_transform(pose)` | Stages a validated local pose. Errors when changing a transform protected by animation or Kinematic Sphere movement. |
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `Animator`, `AudioSource`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -304,6 +304,24 @@ The first enabled Audio Listener in Hierarchy order supplies the listener
 pose. When no listener is enabled, the active Game camera supplies it. Paused manual Steps stay
 silent. When the output has 64 active voices, it can replace its quietest
 one-shot to admit a new voice.
+
+### Particle System
+
+Use `host.self:component("ParticleSystem")` to get the first system, or pass
+its component ID as the second argument. Commands take effect when the
+callback commits, and the getter reads the state at callback start.
+
+| Signature | Behavior |
+| --- | --- |
+| `ParticleSystem.is_playing` | True while automatic emission is active. |
+| `ParticleSystem:play()` | Start automatic emission from time zero. A playing system keeps its current progress. |
+| `ParticleSystem:stop()` | Stop automatic emission and let existing particles finish their lifetimes. |
+| `ParticleSystem:emit(count)` | Emit an integer number of particles from 0 to 1,000,000, including while automatic emission is stopped. Emission fills only available capacity. |
+
+The system's Max Particles and the scene-wide safety ceiling of 1,000,000
+live particles apply to both scripted and automatic emission. Emission
+time and particle ages use scaled simulation time. Explicit calls can
+emit during a paused UI callback.
 
 ### UI Text and Image
 

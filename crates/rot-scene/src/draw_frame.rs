@@ -57,6 +57,7 @@ pub struct SceneDrawFrame {
     camera_blend: Option<Arc<CameraBlend>>,
     ui: Option<crate::game_ui::UiFrame>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
+    particles: Option<Arc<crate::particles::ParticleFrame>>,
 }
 
 impl SceneDrawFrame {
@@ -74,6 +75,7 @@ impl SceneDrawFrame {
             camera_blend: None,
             ui: None,
             audio: None,
+            particles: None,
         }
     }
 
@@ -92,7 +94,16 @@ impl SceneDrawFrame {
             camera_blend: None,
             ui: None,
             audio: None,
+            particles: None,
         }
+    }
+
+    pub fn particles(&self) -> Option<&Arc<crate::particles::ParticleFrame>> {
+        self.particles.as_ref()
+    }
+
+    pub fn set_particles(&mut self, particles: Option<Arc<crate::particles::ParticleFrame>>) {
+        self.particles = particles;
     }
 
     pub fn audio(&self) -> Option<&Arc<crate::component_audio::AudioFrame>> {

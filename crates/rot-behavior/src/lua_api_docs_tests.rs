@@ -121,6 +121,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "AudioSource",
     )?;
+    check_userdata(
+        lua.create_userdata(super::particles::ParticleHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "ParticleSystem",
+    )?;
     for kind in ["UiText", "UiImage", "UiButton"] {
         check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
     }

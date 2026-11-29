@@ -28,6 +28,7 @@ mod animation_tests;
 #[cfg(test)]
 mod assembly_gate_tests;
 mod audio;
+mod particles;
 mod source_audio;
 pub use source_audio::{AudioSourceSnapshot, SoundDurations};
 #[cfg(test)]

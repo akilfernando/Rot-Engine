@@ -198,6 +198,7 @@ impl Engine {
                 queries: &queries,
                 audio: None,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
+                playing_particles: world.particles.playing(),
                 events: Some(Rc::clone(&modules.events)),
                 coroutines: Some(Rc::clone(&modules.coroutines)),
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),

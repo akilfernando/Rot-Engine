@@ -2643,3 +2643,164 @@ fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_pl
     assert!(transforms[0].translation[1] < 12.0 && transforms[0].translation[1] > 11.99);
     assert_eq!(runtime.script_logs()[0].message, "scaled wait");
 }
+
+#[test]
+fn particle_lua_manual_emission_stop_and_failed_tick_are_transactional() {
+    use rot_scene::{
+        game_ui::{UiButton, UiCanvas, UiInput, UiRect},
+        input::InputDevices,
+        particles::ParticleSystem,
+    };
+    use std::sync::Arc;
+
+    let mut scene = empty_component_scene("particles-lua");
+    scene.objects.extend([
+        simple_object("emitter", Some("canvas")),
+        simple_object("canvas", None),
+    ]);
+    scene.objects[0].components.extend([
+        ComponentInstance {
+            id: "rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "button".into(),
+            enabled: true,
+            kind: Component::UiButton(UiButton::default()),
+        },
+    ]);
+    scene.objects[1].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    scene.objects[0].components.push(ComponentInstance {
+        id: "sparks".into(),
+        enabled: true,
+        kind: Component::ParticleSystem(ParticleSystem {
+            play_on_start: false,
+            emission_rate: 0.0,
+            ..Default::default()
+        }),
+    });
+    attach_file_script(
+        &mut scene,
+        "emitter",
+        "script",
+        "sparks-lua",
+        "sparks.lua",
+        r#"
+local system
+local phase = 0
+return {
+    on_start = function(_, _, host)
+        system = host.self:component("ParticleSystem", "sparks")
+        assert(not system.is_playing)
+        system:emit(2)
+    end,
+    on_click = function(_, _, host)
+        assert(system.is_playing)
+        system:stop()
+        system:emit(1)
+        assert(system.is_playing)
+        host.set_time_scale(1)
+    end,
+    on_update = function(_, _, _, host)
+        phase = phase + 1
+        if phase == 1 then
+            assert(not system.is_playing)
+            system:play()
+            assert(not system.is_playing)
+            host.set_time_scale(0)
+        else
+            assert(not system.is_playing)
+            system:emit(9)
+            error("discard this emission")
+        end
+    end,
+}
+        "#,
+        Default::default(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(runtime.draw_frame().particles().unwrap().particles.len(), 2);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.time_scale(), 0.0);
+    let after_one = Arc::clone(runtime.draw_frame().particles().unwrap());
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.tick(), 2);
+    assert!(Arc::ptr_eq(
+        runtime.draw_frame().particles().unwrap(),
+        &after_one
+    ));
+    assert!(engine
+        .dispatch_game_ui(
+            &mut runtime,
+            &UiInput::Click("emitter".into()),
+            &InputDevices::default()
+        )
+        .unwrap());
+    assert_eq!(runtime.tick(), 2);
+    let committed = Arc::clone(runtime.draw_frame().particles().unwrap());
+    assert_eq!(committed.particles.len(), 3);
+    assert_eq!(after_one.particles[..2], committed.particles[..2]);
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(error.message.contains("discard this emission"), "{error:?}");
+    assert!(Arc::ptr_eq(
+        runtime.draw_frame().particles().unwrap(),
+        &committed
+    ));
+    assert_eq!(runtime.tick(), 2);
+}
+
+#[test]
+fn particle_start_bursts_follow_spawn_and_destroy() {
+    use rot_scene::particles::{Burst, ParticleSystem};
+
+    let mut scene = empty_component_scene("particles-spawn");
+    scene.objects.extend([
+        simple_object("spawner", None),
+        simple_object("template", None),
+    ]);
+    scene.objects[1].enabled = false;
+    scene.objects[1].components.push(ComponentInstance {
+        id: "sparkles".into(),
+        enabled: true,
+        kind: Component::ParticleSystem(ParticleSystem {
+            emission_rate: 0.0,
+            bursts: vec![Burst {
+                time: 0.0,
+                count: 3,
+            }],
+            ..Default::default()
+        }),
+    });
+    attach_file_script(
+        &mut scene,
+        "spawner",
+        "script",
+        "spawner-lua",
+        "spawner.lua",
+        r#"local spawned
+return {
+    on_start = function(pose, _, host)
+        pose.translation[1] = 4
+        spawned = host.spawn(assert(host.find("template")), pose)
+    end,
+    on_update = function(_, _, _, host)
+        host.destroy(spawned)
+    end,
+}"#,
+        Default::default(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let frame = runtime.draw_frame().particles().unwrap();
+    assert_eq!(frame.systems.len(), 1);
+    assert_eq!(frame.systems[0].center, [4.0, 0.0, 0.0]);
+    assert_eq!(frame.particles.len(), 3);
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.draw_frame().particles().is_none());
+}

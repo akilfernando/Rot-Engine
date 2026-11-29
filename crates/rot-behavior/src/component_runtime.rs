@@ -33,6 +33,7 @@ use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
+use super::particles::{self, ParticleRuntime};
 use super::physics::PhysicsState;
 use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
@@ -113,6 +114,7 @@ pub(crate) struct ComponentWorld {
     collision_meshes: super::CollisionMeshes,
     pub(crate) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
+    pub(super) particles: ParticleRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -279,6 +281,21 @@ impl ComponentWorld {
                 .physics
                 .as_ref()
                 .is_some_and(|p| p.borrow().has_simulation())
+    }
+
+    fn publish_particles(
+        &mut self,
+        frame: &mut rot_scene::SceneDrawFrame,
+        dt: f64,
+        commands: &[particles::Command],
+    ) {
+        frame.set_particles(self.particles.advance(
+            &self.scene,
+            &self.hierarchy,
+            &self.world_matrices,
+            dt,
+            commands,
+        ));
     }
 
     fn query_snapshot(&self) -> ComponentQueryInput {
@@ -1810,6 +1827,7 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
+        world_mut.publish_particles(&mut runtime.draw_frame, 0.0, &[]);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -2022,6 +2040,7 @@ impl Engine {
                     .snapshot(runtime.scene_flow.time(), self.limits.fixed_dt),
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
+                playing_particles: world.particles.playing(),
                 audio: audio_cues
                     .as_ref()
                     .map(|trial| trial.context(&runtime.authoring)),
@@ -2175,7 +2194,10 @@ impl Engine {
             || writes
                 .as_ref()
                 .is_some_and(|writes| !writes.audio.is_empty());
-        let next_audio_commit = audio_command_pending
+        let particle_commands = writes
+            .as_ref()
+            .map_or(&[][..], |writes| writes.particles.as_slice());
+        let next_effect_commit = (audio_command_pending || !particle_commands.is_empty())
             .then(|| {
                 runtime.commit_revision.checked_add(1).ok_or_else(|| {
                     diag(
@@ -2261,7 +2283,12 @@ impl Engine {
             }
             runtime.binding_command = Some(command);
         }
-        if let Some(commit_revision) = next_audio_commit {
+        runtime
+            .component_world
+            .as_mut()
+            .expect("component reload")
+            .publish_particles(&mut runtime.draw_frame, 0.0, particle_commands);
+        if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
                 runtime.draw_frame.audio().map(AsRef::as_ref),
                 &self.sound_durations,
@@ -2563,7 +2590,11 @@ impl Engine {
             .take(scripts.len())
             .collect();
         let mut lookup = None;
-        let mut scene_arc = prepared.map(|prepared| Arc::clone(&prepared.scene));
+        let scene_arc = prepared.map_or_else(
+            || Arc::new(scene.clone()),
+            |prepared| Arc::clone(&prepared.scene),
+        );
+        let particles = ParticleRuntime::new(&scene_arc, &hierarchy);
         let mut topology = TopologyEdits::default();
         let mut events_bus = None;
         let mut coroutines_sched = None;
@@ -2660,7 +2691,7 @@ impl Engine {
                         })
                         .collect(),
                 );
-                let shared = scene_arc.get_or_insert_with(|| Arc::new(scene.clone()));
+                let shared = &scene_arc;
                 let session = Rc::new(ObjectSession::new(
                     Arc::clone(shared),
                     Arc::clone(&hierarchy),
@@ -2727,6 +2758,7 @@ impl Engine {
                             .as_ref()
                             .expect("component callbacks can run queries"),
                         audio_sources: Arc::default(),
+                        playing_particles: particles.playing(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
                         coroutines: coroutines_sched.as_ref().map(Rc::clone),
@@ -2990,7 +3022,7 @@ impl Engine {
             binding_command,
             gamepad_connected,
             component_world: Some(ComponentWorld {
-                scene: scene_arc.unwrap_or_else(|| Arc::new(scene.clone())),
+                scene: scene_arc,
                 hierarchy,
                 object_indices,
                 local_transforms,
@@ -3009,6 +3041,7 @@ impl Engine {
                 collision_meshes: Arc::clone(&self.collision_meshes),
                 physics: None,
                 draw_plan,
+                particles,
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -3086,6 +3119,13 @@ impl Engine {
                 }
                 world.physics = Some(physics_rc);
             }
+            world.publish_particles(
+                &mut runtime.draw_frame,
+                0.0,
+                reset_writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.particles.as_slice()),
+            );
         }
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -3167,6 +3207,11 @@ impl Engine {
             )
         })?;
         if world.is_static() && advance {
+            runtime
+                .component_world
+                .as_mut()
+                .expect("component world checked above")
+                .publish_particles(&mut runtime.draw_frame, dt, &[]);
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -3237,6 +3282,7 @@ impl Engine {
                     world_mut.spare_rotations.put(vec);
                 }
             }
+            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[]);
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
@@ -3419,6 +3465,7 @@ impl Engine {
                         .as_ref()
                         .expect("component callbacks can run queries"),
                     audio_sources: Arc::clone(&runtime.source_audio.states),
+                    playing_particles: world.particles.playing(),
                     audio: audio_cues
                         .as_ref()
                         .map(|trial| trial.context(&runtime.authoring)),
@@ -4320,6 +4367,13 @@ impl Engine {
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
         }
+        world_mut.publish_particles(
+            &mut runtime.draw_frame,
+            elapsed,
+            writes
+                .as_ref()
+                .map_or(&[], |writes| writes.particles.as_slice()),
+        );
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
