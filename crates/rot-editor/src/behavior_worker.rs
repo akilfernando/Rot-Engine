@@ -49,6 +49,7 @@ pub(super) struct Frame {
     pub tick: u64,
     pub commit_revision: u64,
     pub last_step_commit_revision: Option<u64>,
+    pub physics_revision: Option<u64>,
     pub commit_revision_required: bool,
     pub command_schema_hash: Option<String>,
     pub authoring: Arc<Authoring>,
@@ -458,6 +459,12 @@ struct PendingLivePatch {
     patch: rot_behavior::LiveComponentPatch,
 }
 
+struct PendingPhysicsSettings {
+    key: RunKey,
+    revision: u64,
+    settings: rot_scene::physics_settings::PhysicsSettings,
+}
+
 struct Shared {
     epoch: AtomicU64,
     cancel: Arc<AtomicBool>,
@@ -473,6 +480,7 @@ struct Shared {
     latest: Mutex<Option<Frame>>,
     script_logs: Mutex<(u64, VecDeque<rot_behavior::ScriptLog>)>,
     live_patch: Mutex<Option<PendingLivePatch>>,
+    physics_settings: Mutex<Option<PendingPhysicsSettings>>,
     start_transition: Mutex<Option<(RunKey, StartTransition)>>,
     play_scenes: Mutex<Option<(RunKey, PlayScenes)>>,
     audio_report: Mutex<Option<(RunKey, AudioReport)>>,
@@ -495,6 +503,21 @@ struct Shared {
     hud_gate: Mutex<Option<TestGate>>,
 }
 impl Shared {
+    fn take_physics_settings(&self, key: RunKey) -> Option<PendingPhysicsSettings> {
+        let mut slot = self
+            .physics_settings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if slot
+            .as_ref()
+            .is_some_and(|pending| pending.key.reset_epoch <= key.reset_epoch)
+        {
+            slot.take().filter(|pending| pending.key == key)
+        } else {
+            None
+        }
+    }
+
     /// Revocation never waits for the slot. Its next reader clears stale held
     /// state before admission; MAX is a permanent fail-closed poison value.
     fn revoke_input(&self, disable: bool) -> Result<u64, InputError> {
@@ -577,6 +600,7 @@ impl Worker {
             latest: Mutex::new(None),
             script_logs: Mutex::default(),
             live_patch: Mutex::new(None),
+            physics_settings: Mutex::new(None),
             start_transition: Mutex::new(None),
             play_scenes: Mutex::new(None),
             audio_report: Mutex::new(None),
@@ -1111,6 +1135,42 @@ impl Worker {
         }
         result
     }
+    /// Coalesce full profiles per run, independent of command queue capacity
+    /// and the current scene visit.
+    pub fn submit_physics_settings(
+        &self,
+        key: RunKey,
+        revision: u64,
+        settings: rot_scene::physics_settings::PhysicsSettings,
+    ) -> bool {
+        if !self.accepts(key)
+            || revision <= key.authored_revision
+            || self.shared.shutdown.load(Ordering::SeqCst)
+        {
+            return false;
+        }
+        {
+            let mut slot = self
+                .shared
+                .physics_settings
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if slot
+                .as_ref()
+                .is_some_and(|pending| pending.key == key && pending.revision >= revision)
+            {
+                return false;
+            }
+            *slot = Some(PendingPhysicsSettings {
+                key,
+                revision,
+                settings,
+            });
+        }
+        self.wake();
+        true
+    }
+
     pub fn submit_live_patch(
         &self,
         key: RunKey,
@@ -1259,6 +1319,7 @@ struct Execution {
     start_transition: Option<StartTransition>,
     play_scenes: Option<PlayScenes>,
     scene_visit: Option<Arc<SceneVisit>>,
+    physics_revision: Option<u64>,
     ui_start: bool,
     native_hud_action_epoch: Option<u64>,
     limits: Limits,
@@ -1478,6 +1539,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             key: info.key,
             tick: info.tick,
             commit_revision: execution.runtime.as_ref().unwrap().commit_revision(),
+            physics_revision: execution.physics_revision,
             last_step_commit_revision: execution
                 .runtime
                 .as_ref()
@@ -1642,6 +1704,7 @@ struct ResetCommit {
     engine: Engine,
     allow_audio: bool,
     sounds: Sounds,
+    physics_revision: Option<u64>,
 }
 
 fn finish_reset(
@@ -1656,6 +1719,7 @@ fn finish_reset(
         engine,
         allow_audio,
         sounds,
+        physics_revision,
     } = commit;
     match result {
         Ok(mut runtime) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
@@ -1724,6 +1788,7 @@ fn finish_reset(
             execution.runtime = Some(runtime);
             execution.saves_cancelled = false;
             execution.key = Some(key);
+            execution.physics_revision = physics_revision;
             execution.last_input = None;
             *shared.live_patch.lock().unwrap_or_else(|p| p.into_inner()) = None;
             if audio_enabled {
@@ -1801,6 +1866,9 @@ fn process(
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone();
+            let pending_physics = shared.take_physics_settings(key);
+            let physics_revision = pending_physics.as_ref().map(|pending| pending.revision);
+            let physics = pending_physics.map_or(physics, |pending| pending.settings);
             let session = execution
                 .play_scenes
                 .as_ref()
@@ -1831,6 +1899,7 @@ fn process(
                     engine,
                     allow_audio,
                     sounds,
+                    physics_revision,
                 },
                 result,
             )
@@ -1916,6 +1985,7 @@ fn process(
                     engine,
                     allow_audio,
                     sounds,
+                    physics_revision: None,
                 },
                 result,
             )
@@ -2588,6 +2658,32 @@ fn step_with_admitted(
         }
     }
 }
+fn apply_pending_physics_settings(
+    execution: &mut Execution,
+    shared: &Shared,
+    repaint: &Option<Repaint>,
+) {
+    let Some(key) = execution.key else { return };
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(pending) = shared.take_physics_settings(key) else {
+        return;
+    };
+    if execution
+        .physics_revision
+        .is_some_and(|revision| revision >= pending.revision)
+    {
+        return;
+    }
+    let Some(runtime) = &mut execution.runtime else {
+        return;
+    };
+    runtime.set_physics_settings(pending.settings);
+    execution.physics_revision = Some(pending.revision);
+    frame(shared, execution, repaint, true);
+}
+
 fn apply_pending_live_patch(
     execution: &mut Execution,
     shared: &Arc<Shared>,
@@ -2685,6 +2781,7 @@ fn run(
         start_transition: None,
         play_scenes: None,
         scene_visit: None,
+        physics_revision: None,
         ui_start: false,
         native_hud_action_epoch: None,
         limits: limits.clone(),
@@ -2754,6 +2851,7 @@ fn run(
             }
         }
         if pending.is_none() {
+            apply_pending_physics_settings(&mut execution, &shared, &repaint);
             match commands.try_recv() {
                 Ok(command) => {
                     pending = process(command, &mut execution, &shared, &limits, &repaint);
@@ -3496,6 +3594,9 @@ mod tests {
             .unwrap();
         assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
         let outgoing = worker.last_good_frame().unwrap();
+        assert_eq!(outgoing.physics_revision, None);
+        let mut physics = rot_scene::physics_settings::PhysicsSettings::default();
+        physics.set_layer_name(31, Some("Obstacle".into())).unwrap();
         let queue_controls = |displayed: &Frame| {
             worker
                 .try_request(Command::GameUi {
@@ -3516,10 +3617,18 @@ mod tests {
                 .unwrap();
         };
 
+        let (parked, resume_worker) = gate(&worker.shared.park_gate);
+        worker.wake();
+        parked.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(worker.submit_physics_settings(key, 1, physics.clone()));
+        physics.set_collision(31, 0, false).unwrap();
+        assert!(worker.submit_physics_settings(key, 2, physics.clone()));
+        assert!(!worker.submit_physics_settings(key, 1, physics.clone()));
         let (reached, release) = gate(&worker.shared.admission_gate);
         worker
             .try_request(program(key, worker.current_input_meta(key).unwrap(), 0))
             .unwrap();
+        resume_worker.send(()).unwrap();
         reached.recv_timeout(Duration::from_secs(5)).unwrap();
         queue_controls(&outgoing);
         release.send(()).unwrap();
@@ -3534,6 +3643,7 @@ mod tests {
         assert_eq!(incoming.scene.id, outgoing.scene.id);
         assert_ne!(incoming.visit_number(), outgoing.visit_number());
         assert_eq!(incoming.commit_revision, 0);
+        assert_eq!(incoming.physics_revision, Some(2));
         assert_eq!(
             incoming.component_transforms.as_deref().unwrap()[1].translation[0],
             0.0
@@ -3543,6 +3653,8 @@ mod tests {
         queue_controls(&incoming);
         admitted.recv_timeout(Duration::from_secs(5)).unwrap();
         let (parked, resume_worker) = gate(&worker.shared.park_gate);
+        physics.set_collision(31, 0, true).unwrap();
+        assert!(worker.submit_physics_settings(key, 3, physics));
         assert!(worker.submit_live_patch(
             key,
             outgoing.visit_number(),
@@ -3566,6 +3678,9 @@ mod tests {
         parked.recv_timeout(Duration::from_secs(5)).unwrap();
         let acted = worker.last_good_frame().unwrap();
         assert_eq!(acted.commit_revision, 1);
+        assert_eq!(acted.physics_revision, Some(3));
+        assert_eq!(acted.tick, incoming.tick);
+        assert_eq!(acted.visit_number(), incoming.visit_number());
         assert_eq!(
             acted.component_transforms.as_deref().unwrap()[1].translation[0],
             2.0

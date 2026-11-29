@@ -2671,12 +2671,41 @@ impl RuntimeUi {
             .is_some_and(|worker| worker.submit_live_patch(worker.current_key(), visit, patch))
     }
 
+    /// A project settings transaction advances the document revision without
+    /// editing an authored scene or changing the scene running in Play.
+    pub(crate) fn observe_physics_settings(
+        &mut self,
+        generation: u64,
+        revision: u64,
+        asset_revision: Option<u64>,
+        settings: rot_scene::physics_settings::PhysicsSettings,
+    ) {
+        let next = (generation, revision, asset_revision, 0);
+        let previous_matches = revision.checked_sub(1).is_some_and(|previous| {
+            self.identity == Some((generation, previous, asset_revision, 0))
+        });
+        if previous_matches && !self.shutdown {
+            if let Some(worker) = &self.worker {
+                let key = worker.current_key();
+                if key.generation == generation
+                    && (self.ready || self.reset_key == Some(key))
+                    && worker.submit_physics_settings(key, revision, settings)
+                {
+                    self.identity = Some(next);
+                    return;
+                }
+            }
+        }
+        self.observe(generation, revision, asset_revision, 0);
+    }
+
     pub(super) fn frame_is_current(&self, frame: &Frame, authored_revision: u64) -> bool {
         !self.stale
             && self.ready
             && self.current_run() == Some(frame.key)
             && (frame.key.authored_revision == authored_revision
-                || self.synced_revision == Some(authored_revision))
+                || self.synced_revision == Some(authored_revision)
+                || self.synced_scene.is_some() && frame.physics_revision == Some(authored_revision))
     }
 
     pub(super) fn set_audio_settings(
@@ -4800,6 +4829,7 @@ mod tests {
                 scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,
+                physics_revision: None,
                 commit_revision_required: false,
                 draw_frame: None,
                 audio_enabled: false,
@@ -4842,6 +4872,7 @@ mod tests {
             scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,
+            physics_revision: None,
             commit_revision_required: false,
             draw_frame: None,
             audio_enabled: false,
@@ -4876,6 +4907,7 @@ mod tests {
             scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,
+            physics_revision: None,
             commit_revision_required: false,
             draw_frame: None,
             audio_enabled: false,

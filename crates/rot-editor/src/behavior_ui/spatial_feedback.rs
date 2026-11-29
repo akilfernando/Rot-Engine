@@ -332,6 +332,7 @@ mod tests {
                 scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,
+                physics_revision: None,
                 commit_revision_required: false,
                 draw_frame: None,
                 audio_enabled: false,
