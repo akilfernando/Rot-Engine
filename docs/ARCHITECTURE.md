@@ -103,9 +103,16 @@ in `lua_component_tests.rs` and an entry in `docs/LUA-API.md`.
 
 1. `rot-editor/src/workspace.rs`: add the variant to `enum Action`, to
    `Action::ALL`, and give it a label and a default shortcut.
-2. Handle it in `ComponentWorkspace::command()` in `component_workspace.rs`.
-   A command that is registered and not handled is a defect.
-3. Add the menu item in `show()` and allow it in `scene_editor/palette.rs`.
+2. Handle it in `ComponentWorkspace::command()` in `component_workspace.rs`
+   with an explicit arm; the match has no `_ =>`, so the compiler lists what
+   is missing. It returns `Handled::Done`. Put anything longer than a few
+   lines in `scene_editor/component_commands.rs`. The tests there fail for a
+   command with no handler and for one with no menu item.
+3. Add the menu item in `show_workspace()` (or `create_menu`,
+   `window_panel_items`) with `menu_action`, which shows the shortcut, and
+   allow it in `scene_editor/palette.rs`. Retiring a command: delete it and
+   add its stored name to `RETIRED_ACTIONS` in `workspace.rs` so an old
+   preferences file still loads.
 4. If AI apps need it, route the MCP operation to the same function.
 
 ### 4.4 Add user-facing text

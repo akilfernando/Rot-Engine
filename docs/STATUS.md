@@ -18,7 +18,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 ## Now
 
 Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-02](briefs/R-02.md), [U-02](briefs/U-02.md),
+package in each lane: [R-02](briefs/R-02.md), [U-03](briefs/U-03.md),
 [P4-S1](briefs/P4-S1.md). The order is in the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -50,8 +50,9 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 - The Help menu, the status bar, the AI indicator and a separate Game view
   were removed with the old editor on 2026-11-26 (the Game tab shows the
-  same view as Scene until [U-05](briefs/U-05.md)). 24 of 87 commands do
-  nothing. Docked panels and saved layouts are back (U-01).
+  same view as Scene until [U-05](briefs/U-05.md)). Every command does
+  something except Script Debugger ([U-06](briefs/U-06.md)); Help and View
+  menus are back (U-02). Docked panels and saved layouts are back (U-01).
 - Prototype limits remain: 16 KiB per script, 10-second sounds, 16 Animators
   per scene ([R-02](briefs/R-02.md)).
 - The creator guide and the Lua reference do not cover Phases 3 and 4, and

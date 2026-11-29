@@ -54,8 +54,8 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 1 | Docked, closable panels with saved layouts; menus, one toolbar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Help and Component menus; status bar; 24 of 87 commands do nothing; AI indicator not drawn | U-02, U-03 |
-| Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock | Copy, cut, paste, select all; type icons; names are cut off at the default width | U-02, U-03 |
+| Editor shell | 1 | Docked, closable panels with saved layouts; menus, one toolbar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Status bar; Script Debugger command waits for U-06; AI indicator not drawn | U-02, U-03 |
+| Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock | Type icons; names are cut off at the default width | U-02, U-03 |
 | Inspector | 2 | Add, remove and enable components; scrub with live preview; math in fields; multi-edit for three components | Edits need an Apply button; no copy, paste, reset or reorder of components; no object or asset reference fields for scripts | U-04, P4-12b |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats | Icons for lights, cameras and sounds; camera preview; surface snap; collider outlines | P4-11, 5A |
 | Game view and Play | 2 | Play, Pause, Step, Stop; live editing during Play; Play Checks | A Game view with aspect choice; Maximize on Play; a script debugger panel | U-05, U-06 |
@@ -82,7 +82,7 @@ small projects need. **4** parity for the common jobs.
 | Build and platforms | 1 | One-click Linux folder or archive with its own player | Windows (compile check only; about 320 Linux-only or Unix-only gates in the editor), macOS, cooked assets, build settings | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a script debugger with no panel | Profiler, frame debugger, debugger panel | U-06, 5A |
 | AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.5 KB, shared Undo, screenshots, Play control | Discovery of components and the script API; an activity list; one AI app at a time | R-03, U-03 |
-| Documentation | 1 | A creator guide and crate READMEs | The guide predates Phases 3 and 4; no Lua reference for the current API; no Help menu | R-03, R-05, U-02 |
+| Documentation | 1 | A creator guide and crate READMEs | The guide predates Phases 3 and 4; no Lua reference for the current API | R-03, R-05, U-02 |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
