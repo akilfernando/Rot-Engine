@@ -91,8 +91,8 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 
 ## Installed on this machine
 
-The **Rot Engine** launcher runs the 2026-11-26 release build, which is
-older than all of Phase 4 and has no docking. Reinstall with
-`python3 scripts/install_local.py`; `--rollback` restores the previous
-build. The debug `rot-mcp` and `rot-editor` under `target/debug/` were built
-from the trunk on 2026-11-29.
+The **Rot Engine** desktop launcher runs the Linux release built from
+`5e744574` on 2026-11-29. The installed editor, player and MCP adapter match
+the release binaries. Run `python3 scripts/install_local.py --rollback` to
+restore the previous installation. The debug `rot-mcp` and `rot-editor`
+under `target/debug/` were built from the trunk on 2026-11-29.
