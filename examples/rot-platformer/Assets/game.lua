@@ -98,6 +98,10 @@ return {
     end,
 
     on_update = function(transform, properties, dt, host)
+        if host.button("music_volume").pressed then
+            local gain = host.audio.bus_volume("Music")
+            host.audio.set_bus_volume("Music", gain > 0.25 and 0.25 or 1)
+        end
         -- Also catch a fall outside the kill plane's finite bounds.
         if player.world_transform.translation[2] < hazard.world_transform.translation[2] - 1 then
             respawn_after_damage(host)

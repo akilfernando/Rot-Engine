@@ -5799,6 +5799,15 @@
             "clip": "canopy-ambience",
             "volume": 0.49,
             "looping": true
+          },
+          {
+            "id": "trail-music",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-trail-music",
+            "bus": "music",
+            "volume": 0.62,
+            "looping": true
           }
         ]
       },
@@ -5836,6 +5845,15 @@
               "properties": {}
             },
             "source_kind": "asset"
+          },
+          {
+            "id": "menu-click",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-menu-click",
+            "bus": "ui",
+            "volume": 0.55,
+            "play_on_start": false
           }
         ]
       },
@@ -7420,6 +7438,15 @@
           "negative": [],
           "positive": [],
           "gamepad": "right_y"
+        }
+      },
+      "music_volume": {
+        "label": "Toggle Music Volume",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "m"
+          ]
         }
       },
       "move_x": {

@@ -1264,7 +1264,7 @@ mod tests {
     use rot_scene::input::ActionKind;
     use rot_scene::{Scene, Session};
 
-    fn canopy_runtime() -> (rot_app::Runtime<PlayerApp>, usize) {
+    fn canopy_runtime() -> (rot_app::Runtime<PlayerApp>, usize, tempfile::TempDir) {
         use std::{fs, path::Path};
 
         fn copy_assets(source: &Path, target: &Path) {
@@ -1377,14 +1377,14 @@ mod tests {
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
         runtime.reset().unwrap();
 
-        (runtime, route_coins)
+        (runtime, route_coins, temp)
     }
 
     #[test]
     fn canopy_camera_looks_in_the_mouse_and_right_stick_direction() {
         use rot_scene::input::{GamepadAxis, GamepadEvent};
 
-        let (mut runtime, _) = canopy_runtime();
+        let (mut runtime, _, _assets) = canopy_runtime();
         for device in ["mouse", "right stick"] {
             for direction in [1.0_f32, -1.0] {
                 runtime.reset().unwrap();
@@ -1439,7 +1439,7 @@ mod tests {
 
     #[test]
     fn platformer_replays_a_jump_onto_the_second_platform() {
-        let (mut runtime, route_coins) = canopy_runtime();
+        let (mut runtime, route_coins, _assets) = canopy_runtime();
         use rot_scene::component_audio::SourceAction;
         let startup = runtime.app().audio_batch().unwrap();
         let sources = &startup.commands;
@@ -1453,11 +1453,20 @@ mod tests {
                 .any(|command| command.source_id == "goal-hum"
                     && command.action == SourceAction::Play)
         );
+        assert!(sources
+            .iter()
+            .any(|command| command.source_id == "trail-music"
+                && command.action == SourceAction::Play));
+        assert_eq!(
+            runtime.app().sounds["canopy-trail-music"].load_type(),
+            rot_assets::SoundLoadType::Streaming
+        );
         for id in [
             "canopy-ambience",
             "canopy-goal-hum",
             "canopy-footstep",
             "canopy-jump",
+            "canopy-menu-click",
         ] {
             assert!(runtime.app().sounds.contains_key(id), "{id}");
         }
@@ -1507,11 +1516,24 @@ mod tests {
         );
         assert_eq!(runtime.app().runtime.as_ref().unwrap().time_scale(), 1.0);
         assert!(!runtime.app().has_game_ui_buttons());
+        assert!(runtime
+            .app()
+            .audio_batch()
+            .unwrap()
+            .commands
+            .iter()
+            .any(|command| {
+                command.source_id == "menu-click" && command.action == SourceAction::OneShot(1.0)
+            }));
 
         // Walk off the start, wait for the respawn, then run and jump north.
         // Use native key latching and single steps to keep audio output muted.
         let recording = [
             (1, InputKey::S, true),
+            (2, InputKey::M, true),
+            (3, InputKey::M, false),
+            (5, InputKey::M, true),
+            (6, InputKey::M, false),
             (53, InputKey::S, false),
             (195, InputKey::W, true),
             (233, InputKey::Space, true),
@@ -1544,6 +1566,12 @@ mod tests {
                 }
             }
             let game = runtime.app().runtime.as_ref().unwrap();
+            if matches!(tick, 2 | 5) {
+                let music = &game.audio_mixer().settings.buses[1];
+                assert_eq!(music.id, "music");
+                assert_eq!(music.volume, if tick == 2 { 0.25 } else { 1.0 });
+            }
+
             if tick == 35 {
                 let fall = game.object_translation("player").unwrap();
                 assert!(fall[1] < -0.35, "{fall:?}");

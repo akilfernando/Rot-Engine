@@ -25,6 +25,7 @@ course, open `level-1.scene.json`.
 | **Scroll wheel** | Zoom |
 | **Space** or the **lower face button** | Jump |
 | **F4** | Change the first Jump control for this Play session |
+| **M** | Toggle the Music bus between full and quarter volume |
 
 After **F4**, press another key or gamepad button. The Console reports the
 new binding. **Esc** cancels a pending capture.
@@ -52,6 +53,9 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 - **Level Ambience** loops a wind pad. **Summit Flag** has a spatial hum
   that fades with distance from the active camera. The Player's Audio Sources
   play each footstep and jump as one-shots.
+- **Trail Music** loops a streamed FLAC on the Music bus. Press **M** to
+  lower it while leaving the effects at their current level. The pause menu
+  freezes Music and SFX. Its buttons still play **Menu Click** on the UI bus.
 - Ten coin sensors disable their own objects on contact and play a chime.
   The Kill Plane's `game.lua` keeps score and requests a respawn. The
   Summit Flag sensor reports the finish.
@@ -62,7 +66,7 @@ See the [getting started guide](../../docs/guide/getting-started.md).
 | --- | --- |
 | `Assets/Kenney/*.glb`, `Assets/Kenney/Textures/colormap.png` | Kenney's [Starter Kit 3D Platformer](https://github.com/KenneyNL/Starter-Kit-3D-Platformer/tree/3fa8a04b1c01ab23db43123d4ce814a34c3fc7f0), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Copied from [Rot Yard](../rot-yard/README.md). |
 | `Assets/runner.glb` | Kenney's [Animated Characters 1, v1.1](https://opengameart.org/content/animated-characters-1), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Combines the medium character with its Survivor Female A texture and the source Idle, Run and Jump clips in one GLB. |
-| `Assets/*.wav`, `Assets/Heart Strip.png`, `Assets/*.lua` | Synthesized and authored for Canopy Crossing. Dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). |
+| `Assets/*.wav`, `Assets/Trail Music.flac`, `Assets/Heart Strip.png`, `Assets/*.lua` | Synthesized and authored for Canopy Crossing. Dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). |
 
 Collecting a route coin removes it and places a bonus coin at a random spot
 on the starting meadow. Collect the bonus to move it again. The ten route

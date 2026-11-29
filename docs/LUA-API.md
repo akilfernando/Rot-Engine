@@ -141,8 +141,8 @@ seed.
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
 | `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |
 | `host.destroy(object)` | Queues removal of a live or pending object and its descendants. Authored objects return on the next Play session. |
-| `host.play_sound(cue_name)` | Queues an assigned WAV Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues use an enabled Audio Listener or an active Transform Game Camera. |
-| `host.play_sound_at(cue_name, position, volume?)` | Stages the cue's WAV at a fixed world position `{x, y, z}`. Volume multiplies the Sound Cue gain and defaults to 1. The current listener hears logarithmic falloff between 1 and 50 scene units. |
+| `host.play_sound(cue_name)` | Queues an assigned Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues use an enabled Audio Listener or an active Transform Game Camera. |
+| `host.play_sound_at(cue_name, position, volume?)` | Stages the cue's clip at a fixed world position `{x, y, z}`. Volume multiplies the Sound Cue gain and defaults to 1. The current listener hears logarithmic falloff between 1 and 50 scene units. |
 
 Spawned objects become readable after the tick commits. Prefab instances
 retain their hierarchy, tags, components, and internal references. An active
@@ -298,7 +298,7 @@ from the start of the tick.
 | `AudioSource:set_volume(volume)` | Set linear volume from 0 to 1. |
 | `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
 | `AudioSource:set_looping(looping)` | Set whether the source repeats. |
-| `AudioSource:play_one_shot(volume?)` | Play the assigned WAV once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
+| `AudioSource:play_one_shot(volume?)` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
 
 The first enabled Audio Listener in Hierarchy order supplies the listener
 pose. When no listener is enabled, the active Game camera supplies it. Paused manual Steps stay

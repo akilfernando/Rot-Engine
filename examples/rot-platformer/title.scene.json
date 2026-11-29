@@ -72,6 +72,15 @@
               "properties": {}
             },
             "source_kind": "asset"
+          },
+          {
+            "id": "menu-click",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "canopy-menu-click",
+            "bus": "ui",
+            "volume": 0.55,
+            "play_on_start": false
           }
         ]
       },

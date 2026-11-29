@@ -37,6 +37,7 @@ end
 return {
     on_start = function(_, _, host)
         local title = host.find("title-canvas") ~= nil
+        local click_audio = assert(host.self:component("AudioSource", "menu-click"))
         page = title and "title" or nil
         host.ui.enable_menu(not title)
         if not title then
@@ -51,6 +52,7 @@ return {
             binding_label(h, h.bindings("jump")[1])
         end)
         host.on("ui_click", function(target, h)
+            click_audio:play_one_shot(1)
             local id = target.id
             if id == "title-play" then
                 h.load_scene("level-1.scene.json")
