@@ -771,10 +771,8 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
     let assets = root.join("Assets");
     let mut created_assets = false;
     let result = (|| -> Result<(), rot_scene::SceneError> {
-        if template == Template::Empty {
-            fs::create_dir(&assets)?;
-            created_assets = true;
-        }
+        fs::create_dir(&assets)?;
+        created_assets = true;
         template.save_new(&scene)
     })();
     if let Err(error) = result {
@@ -953,6 +951,7 @@ mod tests {
             panic!("v23 basic 3d template")
         };
         assert_eq!(created_path, parent.path().join("Game").join("scene.json"));
+        assert!(parent.path().join("Game/Assets").is_dir());
         assert_eq!(created.revision(), 0);
         assert!(!created.is_dirty());
         let OpenedScene::Components(_, reopened) =

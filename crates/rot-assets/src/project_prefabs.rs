@@ -194,6 +194,10 @@ pub fn publish_project_prefab(
     validate_id(id)?;
     let root = fs::canonicalize(project_root)?;
     let _lock = super::super::lock(&root)?;
+    // Older projects can have a scene but no Assets directory until their first asset.
+    if before.is_none() && after.is_some() {
+        fs::create_dir_all(root.join("Assets"))?;
+    }
     let path = confined_path(&root, source, before.is_none())?;
     let sidecar = sidecar_path(&path);
     let parent = path.parent().expect("validated project directory");

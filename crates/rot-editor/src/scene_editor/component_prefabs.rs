@@ -899,10 +899,12 @@ mod tests {
         assert_eq!(std::fs::read(&asset).unwrap(), b"unrelated file");
 
         std::fs::remove_file(&asset).unwrap();
+        std::fs::remove_dir(&assets).unwrap();
         let result = editor.save_prefab(&id, None);
         assert!(result.is_ok());
         editor.report_prefab_result(Text::PrefabSave, result);
         assert!(editor.prefab_feedback.is_none());
+        assert!(asset.is_file());
         assert_eq!(editor.session.scene().prefabs.len(), 1);
     }
 }
