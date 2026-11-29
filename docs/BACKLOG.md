@@ -78,7 +78,7 @@ Seven Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-08](briefs/R-08.md) | Edit external script editor arguments individually | S | open |
+| [R-08](briefs/R-08.md) | Edit external script editor arguments individually | S | in progress — Codex, 2026-11-29 |
 
 ### UX lane
 
