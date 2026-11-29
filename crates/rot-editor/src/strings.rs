@@ -606,6 +606,7 @@ editor_text! {
     AssetRevealInAssets => "Reveal in Assets",
     AssetRevealMeshFinishEdit => "Apply or cancel the pending changes before revealing the mesh.",
     AssetRevealMeshUnavailable => "This mesh source is unavailable. Restore it or assign another mesh.",
+    AssetModelNode => "Node",
     AssetSearch => "Search Assets",
     AssetNewFolderCommand => "New Folder…",
     AssetShowInFileManager => "Show in File Manager",

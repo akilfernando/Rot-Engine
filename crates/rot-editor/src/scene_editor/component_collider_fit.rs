@@ -97,7 +97,7 @@ impl ComponentWorkspace {
             .enumerate()
             .map(|(index, (id, geometry))| {
                 let heading = mesh_renderer_heading(Some(index + 1));
-                let name = geometry_name(geometry, self.assets.as_ref());
+                let name = geometry_name(geometry, &self.asset_browser);
                 (id.clone(), format!("{heading} · {name} · {id}"))
             })
             .collect::<Vec<_>>();

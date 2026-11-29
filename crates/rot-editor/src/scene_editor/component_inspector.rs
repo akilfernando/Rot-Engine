@@ -323,6 +323,7 @@ mod collider_inspector;
 use collider_inspector::{attached_body_type, collider_fields, collider_warning};
 pub(super) use collider_inspector::{collider_material_fields, ColliderKind};
 
+use super::component_workspace::asset_panel::Browser;
 use super::component_workspace::component_declared_properties::{
     self, Metadata, References, Reveal,
 };
@@ -332,6 +333,7 @@ pub(super) struct ComponentControls<'a> {
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
+    pub asset_browser: &'a Browser,
     pub reveal: Option<&'a str>,
     pub(super) animation_preview: Option<PreviewControls<'a>>,
     pub(super) allow_animation_preview: bool,
@@ -377,6 +379,7 @@ pub(super) fn components(
         references,
         actions,
         scene_objects,
+        asset_browser,
         allow_new_material,
         allow_light_aim,
         allow_sound_cues,
@@ -507,6 +510,7 @@ pub(super) fn components(
                     material,
                     meshes,
                     assets,
+                    asset_browser,
                     materials,
                     material_files,
                     allow_mesh_reveal,
@@ -1966,18 +1970,11 @@ fn animator_state_machine_fields(
     draft_revision
 }
 
-pub(super) fn geometry_name<'a>(
-    geometry: &'a Geometry,
-    assets: Option<&'a rot_assets::AssetStore>,
-) -> &'a str {
+pub(super) fn geometry_name<'a>(geometry: &'a Geometry, asset_browser: &'a Browser) -> &'a str {
     match geometry {
         Geometry::Cube => Action::CreateCube.label(),
         Geometry::Primitive { shape } => shape.label(),
-        Geometry::Imported { asset } => assets
-            .and_then(|store| store.asset_info(asset))
-            .map(|info| info.source.as_str())
-            .filter(|source| asset.starts_with("asset-") && source.starts_with("Assets/"))
-            .unwrap_or(asset),
+        Geometry::Imported { asset } => asset_browser.imported_mesh_label(asset).unwrap_or(asset),
     }
 }
 
@@ -2016,6 +2013,7 @@ fn mesh_fields(
     material: &mut Option<String>,
     meshes: &rot_app::MeshMap,
     assets: Option<&rot_assets::AssetStore>,
+    asset_browser: &Browser,
     materials: &BTreeMap<String, OpaqueMaterial>,
     material_files: &BTreeMap<String, rot_assets::MaterialFile>,
     allow_reveal: bool,
@@ -2025,14 +2023,15 @@ fn mesh_fields(
         let field = egui::ComboBox::from_id_salt("geometry")
             .width(ui.available_width())
             .truncate()
-            .selected_text(geometry_name(geometry, assets))
+            .selected_text(geometry_name(geometry, asset_browser))
             .show_ui(ui, |ui| {
                 for choice in geometry_choices(meshes) {
-                    let label = geometry_name(&choice, assets).to_owned();
+                    let label = geometry_name(&choice, asset_browser).to_owned();
                     ui.selectable_value(geometry, choice, label);
                 }
             })
-            .response;
+            .response
+            .on_hover_text(geometry_name(geometry, asset_browser));
         use super::component_workspace::asset_panel::AssetDrag;
         if let Some(choice) = field
             .dnd_hover_payload::<AssetDrag>()
