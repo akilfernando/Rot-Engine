@@ -75,7 +75,7 @@ small projects need. **4** parity for the common jobs.
 | Cameras | 1 | Camera component, perspective and orthographic, one fixed game camera | Switching, priority, blending, camera rigs | P4-09b, 5B |
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
 | Save data | 0 | | Everything | P4-10c |
-| Particles and effects | 0 | | Everything | P4-10b, 5B |
+| Particles and effects | 2 | Deterministic CPU systems, textured billboards, Lua controls and editor preview | Collision, trails, sub-emitters, GPU simulation and deeper authoring | 5B |
 | Terrain, foliage, water | 0 | | Everything | 5B |
 | Navigation and AI | 0 | | Everything | 5B |
 | Timeline and cinematics | 0 | | Everything | 5B |

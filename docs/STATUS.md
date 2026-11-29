@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. The user heard the Canopy music loop repeat cleanly. Next is particles.
+The user completed the [six-task editor walkthrough](research/EDITOR-WORKFLOW-COMPARISON.md#human-walkthrough--2026-11-29) and heard Inspector Preview and in-game audio. The Canopy music loop passed listening. Next is save data and settings.
 
 ## What a creator can do today
 
@@ -35,7 +35,7 @@ and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
-Project audio supports disk streaming and mixer buses. Editor and AI apps share Undo and script debugging.
+Audio supports disk streaming and mixer buses. Particle Systems have an edit preview and Lua controls. The editor and AI share Undo and debugging.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
 with controller or keyboard and mouse. Jump with South or Space and rebind
 with F4. Collect 30 coins across three courses. Lua exposes Inspector fields,
@@ -45,9 +45,9 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 844 Rust tests and 28 Python runner tests. The
-  default run skipped 28 opt-in tests.
-- `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
+- The full gate passed 857 Rust tests and 28 Python runner tests. The
+  default run skipped 31 opt-in tests.
+- `python3 scripts/check.py --gpu` on the RTX 4060: 11 of 11 pass.
 - A real Codex client authored a two-scene game. It loaded and reloaded the second
   scene with its nested globals intact in both editor Play and a relocated build.
   Stop returned to the original editing scene with an unsaved change intact.
@@ -98,7 +98,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`d4429282` on 2026-11-29. The installed editor, player and MCP adapter match
+`391993e2` on 2026-11-29. The three installed binaries match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
-under `target/debug/` were built from the trunk on 2026-11-29.
+under `target/debug/` were rebuilt on 2026-11-29.
