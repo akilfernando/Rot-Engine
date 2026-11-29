@@ -61,7 +61,7 @@ pub(super) fn legacy_file_source(id: &str, source: &BehaviorSource) -> bool {
 pub(super) struct ModuleProbe<'a> {
     pub(super) source_id: &'a str,
     pub(super) target: &'a mut Option<Module>,
-    pub(super) slot_index: usize,
+    pub(super) session: &'a Rc<ObjectSession>,
     pub(super) kinematic: bool,
     pub(super) active: bool,
 }
@@ -505,6 +505,37 @@ fn build_host_table(
             Ok(list)
         })?,
     )?;
+    host.raw_set(
+        "find_with_tag",
+        lua.create_function(|lua, tag: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let tag = tag.to_str()?;
+            snapshot
+                .lookup
+                .tags
+                .get(tag.as_ref())
+                .and_then(|matches| matches.first())
+                .map(|&index| snapshot.lookup.object_handle(lua, index))
+                .transpose()
+        })?,
+    )?;
+    host.raw_set(
+        "find_all_with_tag",
+        lua.create_function(|lua, tag: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let tag = tag.to_str()?;
+            let matches = snapshot
+                .lookup
+                .tags
+                .get(tag.as_ref())
+                .map_or(&[][..], Vec::as_slice);
+            let list = lua.create_table_with_capacity(matches.len(), 0)?;
+            for (row, &index) in matches.iter().enumerate() {
+                list.raw_set(row + 1, snapshot.lookup.object_handle(lua, index)?)?;
+            }
+            Ok(list)
+        })?,
+    )?;
     let math: Table = lua.globals().raw_get("math")?;
     let random_seed: Function = math.raw_get("randomseed")?;
     host.raw_set(
@@ -775,6 +806,7 @@ pub(super) struct Module {
     on_trigger_exit: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
+    pub(super) defaults: Option<super::script_properties::Defaults>,
     pub(super) last_attempt: u64,
     pub(super) source_hash: String,
 }
@@ -1071,6 +1103,7 @@ pub(super) struct Modules {
     pub(super) lookup: Rc<ObjectLookup>,
     pub(super) events: Rc<RefCell<EventBus>>,
     pub(super) coroutines: Rc<RefCell<CoroutineScheduler>>,
+    pub(super) pending_spawn_start: Vec<usize>,
 }
 
 impl Modules {
@@ -1098,6 +1131,7 @@ impl Modules {
                 lookup,
                 events,
                 coroutines,
+                pending_spawn_start: Vec::new(),
             }))
         })
     }
@@ -1441,6 +1475,10 @@ impl CoroutineScheduler {
         }
     }
 
+    pub(super) fn resize_slots(&mut self, size: usize) {
+        self.module_epochs.resize(size, 0);
+    }
+
     pub(super) fn next_id(&self) -> u64 {
         self.next_id
     }
@@ -1698,6 +1736,7 @@ pub(super) struct ObjectLookup {
     pub(super) scene: Arc<ComponentScene>,
     ids: Arc<HashMap<String, usize>>,
     names: HashMap<String, usize>,
+    tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
     raw_protections: HashMap<usize, &'static str>,
@@ -1780,6 +1819,13 @@ struct AnimatorSlotMeta {
 }
 
 impl ObjectLookup {
+    fn object_handle(&self, lua: &Lua, index: usize) -> mlua::Result<AnyUserData> {
+        lua.create_userdata(ObjectHandle {
+            session: Rc::downgrade(&self.session),
+            id: self.scene.objects[index].id.clone(),
+        })
+    }
+
     pub(super) fn new(
         session: Rc<ObjectSession>,
         scene: Arc<ComponentScene>,
@@ -1790,6 +1836,7 @@ impl ObjectLookup {
     ) -> Self {
         let objects = &scene.objects;
         let mut names = HashMap::with_capacity(objects.len());
+        let mut tags = HashMap::<String, Vec<usize>>::new();
         let mut children = vec![Vec::new(); objects.len()];
         let mut lights = Vec::new();
         let mut light_indices = HashMap::new();
@@ -1812,6 +1859,9 @@ impl ObjectLookup {
         let gameplay_camera = scene.gameplay_camera.as_deref();
         for (index, object) in objects.iter().enumerate() {
             names.entry(object.name.clone()).or_insert(index);
+            for tag in &object.tags {
+                tags.entry(tag.clone()).or_default().push(index);
+            }
             if let Some(parent) = hierarchy.parents[index] {
                 children[parent].push(index);
             }
@@ -1928,6 +1978,7 @@ impl ObjectLookup {
             scene,
             ids,
             names,
+            tags,
             parents: hierarchy.parents.clone(),
             children,
             raw_protections: protections,
@@ -2451,6 +2502,17 @@ impl UserData for ObjectHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("has_tag", |lua, object, tag: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let tag = tag.to_str()?;
+            Ok(object.index_in(&snapshot).is_some_and(|index| {
+                snapshot.lookup.scene.objects[index]
+                    .tags
+                    .iter()
+                    .any(|value| value == tag.as_ref())
+            }))
+        });
+
         methods.add_method("set_transform", |lua, object, pose: Table| {
             let snapshot = current_callback(lua)?;
             let index = object.index_in(&snapshot).ok_or_else(|| {
@@ -3906,16 +3968,7 @@ fn spawn_object(
     (template, pose, parent): (AnyUserData, Table, Option<AnyUserData>),
 ) -> mlua::Result<AnyUserData> {
     let snapshot = current_callback(lua)?;
-    let template = template.borrow::<ObjectHandle>()?;
     let session = &snapshot.lookup.session;
-    let index = template
-        .index_in(&snapshot)
-        .and_then(|_| session.template_index(&template.id))
-        .ok_or_else(|| {
-            mlua::Error::runtime(
-                "spawn requires an authored template from the current Play session",
-            )
-        })?;
     let parent = parent
         .as_ref()
         .map(AnyUserData::borrow::<ObjectHandle>)
@@ -3930,20 +3983,43 @@ fn spawn_object(
         ));
     }
     let binding_id = snapshot.active_binding_id().to_owned();
-    let objects = session
-        .spawn(
-            index,
-            read_transform(&pose)?,
-            parent.as_ref().map(|parent| parent.id.as_str()),
-            topology.remaining_queue_rows(),
-        )
-        .map_err(mlua::Error::runtime)?;
+    let pose = read_transform(&pose)?;
+    let parent = parent.as_ref().map(|parent| parent.id.as_str());
+    let remaining = topology.remaining_queue_rows();
+    let id = if let Ok(prefab) = template.borrow::<PrefabHandle>() {
+        if !snapshot.owns(&prefab.session) {
+            return Err(mlua::Error::runtime(
+                "spawn requires a prefab from the current Play session",
+            ));
+        }
+        let instance = session
+            .spawn_prefab(&prefab.asset, pose, parent, remaining)
+            .map_err(mlua::Error::runtime)?;
+        let id = instance.objects[0].id.clone();
+        topology.spawn_prefab(instance);
+        id
+    } else {
+        let template = template.borrow::<ObjectHandle>()?;
+        let index = template
+            .index_in(&snapshot)
+            .and_then(|_| session.template_index(&template.id))
+            .ok_or_else(|| {
+                mlua::Error::runtime(
+                    "spawn requires an authored template from the current Play session",
+                )
+            })?;
+        let objects = session
+            .spawn(index, pose, parent, remaining)
+            .map_err(mlua::Error::runtime)?;
+        let id = objects[0].id.clone();
+        topology.spawn(objects);
+        id
+    };
     let handle = lua.create_userdata(ObjectHandle {
         session: Rc::downgrade(session),
-        id: objects[0].id.clone(),
+        id,
     })?;
     snapshot.topology_dirty.set(true);
-    topology.spawn(objects);
     topology.attribute(&binding_id);
     Ok(handle)
 }
@@ -3968,26 +4044,53 @@ pub(super) fn build_props_table(
     lua: &Lua,
     cache: &ComponentEngineCache,
     properties: &BTreeMap<String, PropertyValue>,
+    defaults: Option<&super::script_properties::Defaults>,
+    session: &Rc<ObjectSession>,
 ) -> mlua::Result<Table> {
-    if properties.is_empty() {
-        Ok(cache.empty_props.clone())
-    } else {
-        let tbl = lua.create_table_with_capacity(0, properties.len())?;
-        for (name, value) in properties {
-            tbl.raw_set(name.as_str(), property_value(lua, value)?)?;
-        }
-        Ok(tbl)
+    let size = defaults.map_or(properties.len(), BTreeMap::len);
+    if size == 0 {
+        return Ok(cache.empty_props.clone());
     }
+    let table = lua.create_table_with_capacity(0, size)?;
+    for (name, default) in defaults.unwrap_or(properties) {
+        let value = properties
+            .get(name)
+            .filter(|value| value.same_kind(default))
+            .unwrap_or(default);
+        let value = match value {
+            PropertyValue::ObjectRef(Some(id)) => {
+                Value::UserData(lua.create_userdata(ObjectHandle {
+                    session: Rc::downgrade(session),
+                    id: id.clone(),
+                })?)
+            }
+            PropertyValue::PrefabRef(Some(asset)) => {
+                Value::UserData(lua.create_userdata(PrefabHandle {
+                    session: Rc::downgrade(session),
+                    asset: asset.clone(),
+                })?)
+            }
+            PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
+            _ => property_value(lua, value)?,
+        };
+        table.raw_set(name.as_str(), value)?;
+    }
+    Ok(table)
 }
+
+struct PrefabHandle {
+    session: Weak<ObjectSession>,
+    asset: String,
+}
+impl UserData for PrefabHandle {}
 
 impl Engine {
     pub(super) fn component_module(
         &self,
         module: &Table,
-        slot_index: usize,
-        binding_id: &str,
         properties: &BTreeMap<String, PropertyValue>,
         kinematic: bool,
+        session: &Rc<ObjectSession>,
     ) -> Result<Option<Module>, Diagnostic> {
         let parse = || -> mlua::Result<Option<Module>> {
             if !matches!(module.raw_get::<Value>("update")?, Value::Nil) {
@@ -4019,8 +4122,14 @@ impl Engine {
                 .component_cache
                 .host_table(kinematic, has_sound)
                 .clone();
-            let props = build_props_table(&self.lua, &self.component_cache, properties)?;
-            let _ = (binding_id, slot_index);
+            let defaults = super::script_properties::defaults(module)?;
+            let props = build_props_table(
+                &self.lua,
+                &self.component_cache,
+                properties,
+                defaults.as_ref(),
+                session,
+            )?;
             Ok(Some(Module {
                 start,
                 on_enable,
@@ -4034,6 +4143,7 @@ impl Engine {
                 on_trigger_exit,
                 host,
                 props,
+                defaults,
                 last_attempt: 0,
                 source_hash: String::new(),
             }))
@@ -4041,15 +4151,14 @@ impl Engine {
         parse().map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))
     }
 
-    pub(super) fn load_replacement_module(
+    pub(super) fn load_component_instance(
         &mut self,
         id: &str,
         text: &str,
-        slot_index: usize,
-        binding_id: &str,
         properties: &BTreeMap<String, PropertyValue>,
         kinematic: bool,
-    ) -> Result<Module, Diagnostic> {
+        session: &Rc<ObjectSession>,
+    ) -> Result<Option<Module>, Diagnostic> {
         self.binding_count.set(0);
         let main = self.compile_lua(id, text)?;
         let environment = self
@@ -4062,9 +4171,7 @@ impl Engine {
         let result = main
             .call::<Table>(())
             .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))
-            .and_then(|module| {
-                self.component_module(&module, slot_index, binding_id, properties, kinematic)
-            });
+            .and_then(|module| self.component_module(&module, properties, kinematic, session));
         let cleanup = self
             .lua
             .create_table()
@@ -4073,13 +4180,7 @@ impl Engine {
             self.cache.remove(id);
             return Err(self.error(error, Phase::Module, DiagnosticCode::Runtime));
         }
-        result?.ok_or_else(|| {
-            Diagnostic::plain(
-                DiagnosticCode::InvalidOutput,
-                Phase::Module,
-                "A live Lua component must define a lifecycle, update, or physics event callback",
-            )
-        })
+        result
     }
 }
 

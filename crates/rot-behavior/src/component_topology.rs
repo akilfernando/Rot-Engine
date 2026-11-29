@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy, ObjectNode};
+use rot_scene::component_scene::{
+    Component, ComponentScene, ObjectHierarchy, ObjectNode, RuntimePrefabInstance,
+};
 use rot_scene::{PropertyValue, Transform};
 
 /// Separate limits for queued and committed runtime objects plus components.
@@ -75,6 +77,48 @@ impl ObjectSession {
             }
             ids
         })
+    }
+
+    pub(super) fn spawn_prefab(
+        &self,
+        asset: &str,
+        pose: Transform,
+        parent: Option<&str>,
+        remaining: usize,
+    ) -> Result<RuntimePrefabInstance, String> {
+        let authored = self.authored.borrow();
+        let prefab = authored
+            .runtime_prefabs
+            .get(asset)
+            .ok_or_else(|| format!("Prefab asset {asset:?} is unavailable"))?;
+        let size = prefab
+            .scene()
+            .objects
+            .iter()
+            .map(|object| 1 + object.components.len())
+            .sum::<usize>();
+        if size > remaining {
+            return Err(format!("runtime spawn queue permits at most {MAX_RUNTIME_ROWS} objects and components combined per tick"));
+        }
+        loop {
+            let nonce = self.next_id.get();
+            self.next_id
+                .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
+            let root = format!("rot-prefab-{nonce}");
+            let instance = prefab
+                .instantiate(asset, &root, pose.clone(), parent.map(str::to_owned))
+                .map_err(|error| error.to_string())?;
+            let reserved = self.reserve_ids();
+            if !instance.objects.iter().any(|object| {
+                reserved.contains(&object.id)
+                    || object
+                        .components
+                        .iter()
+                        .any(|component| reserved.contains(&component.id))
+            }) {
+                return Ok(instance);
+            }
+        }
     }
 
     pub(super) fn spawn(
@@ -178,6 +222,7 @@ impl ObjectSession {
 
 struct Spawn {
     objects: Vec<ObjectNode>,
+    prefab: Option<RuntimePrefabInstance>,
     binding: String,
 }
 
@@ -211,6 +256,15 @@ impl TopologyEdits {
     }
 
     pub(super) fn spawn(&mut self, objects: Vec<ObjectNode>) {
+        self.queue(objects, None);
+    }
+
+    pub(super) fn spawn_prefab(&mut self, mut prefab: RuntimePrefabInstance) {
+        let objects = std::mem::take(&mut prefab.objects);
+        self.queue(objects, Some(prefab));
+    }
+
+    fn queue(&mut self, objects: Vec<ObjectNode>, prefab: Option<RuntimePrefabInstance>) {
         self.queued_rows += objects
             .iter()
             .map(|object| 1 + object.components.len())
@@ -218,6 +272,7 @@ impl TopologyEdits {
         self.pending.insert(objects[0].id.clone());
         self.spawns.push(Spawn {
             objects,
+            prefab,
             binding: String::new(),
         });
     }
@@ -270,6 +325,7 @@ impl TopologyEdits {
         let mut accepted_roots = HashSet::new();
         let mut additions = Vec::new();
         let mut origins = Vec::new();
+        let mut prefabs = Vec::new();
         let mut live_rows = scene
             .objects
             .iter()
@@ -280,7 +336,12 @@ impl TopologyEdits {
             })
             .map(|(_, object)| 1 + object.components.len())
             .sum::<usize>();
-        for Spawn { objects, binding } in self.spawns {
+        for Spawn {
+            objects,
+            binding,
+            prefab,
+        } in self.spawns
+        {
             let root = &objects[0];
             if self.destroyed.contains(&root.id) {
                 continue;
@@ -307,6 +368,9 @@ impl TopologyEdits {
             let start = scene.objects.len() - removed_count + additions.len();
             origins.push((start..start + objects.len(), binding));
             additions.extend(objects);
+            if let Some(prefab) = prefab {
+                prefabs.push(prefab);
+            }
         }
         if removed_count == 0 && additions.is_empty() {
             return Ok(None);
@@ -325,6 +389,11 @@ impl TopologyEdits {
         });
         kept.extend(additions.iter().map(|object| object.transform.clone()));
         scene.objects.extend(additions);
+        for prefab in prefabs {
+            scene.materials.extend(prefab.materials);
+            scene.sources.extend(prefab.sources);
+            scene.script_files.extend(prefab.script_files);
+        }
         if removed_count > 0 {
             sever_destroyed_references(&mut scene);
         }

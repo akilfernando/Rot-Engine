@@ -6,13 +6,15 @@ Save this as a `.lua` asset, attach it to any object as a Script, and start Play
 local last_hit
 
 return {
+    properties = { distance = 20 },
+
     on_start = function(transform, properties, host)
         host.log("Ground probe started for " .. host.self.name)
     end,
 
     on_update = function(transform, properties, dt, host)
         local origin = host.self.world_transform.translation
-        local hit = host.raycast(origin, {0, -1, 0}, properties.distance or 20)
+        local hit = host.raycast(origin, {0, -1, 0}, properties.distance)
         local hit_id = hit and hit.object_id
         if hit_id and hit_id ~= last_hit then
             host.log("Ground hit: " .. hit_id)
@@ -22,7 +24,7 @@ return {
 }
 ```
 
-`distance` is an optional Number Property on the Script component. The default in this example is 20 world units.
+The Script Inspector shows `distance` with a default of 20 world units.
 
 ## Script lifecycle
 
@@ -50,7 +52,45 @@ callbacks that declare four parameters can continue to use the same signature.
 
 Edit `transform` in place to stage a local pose. It has `translation`, `rotation`, and `scale`, each a 1-based sequence of three finite numbers. Translation and rotation axes must be in `[-10000, 10000]`, and scale axes in `[0.001, 1000]`. Rotations are fixed-axis X, then Y, then Z in radians. The runtime can reuse the callback's Transform table, so copy the values you need after the callback. Physics and animation may own parts of an object's pose. Stop restores the authored scene.
 
-`properties` maps authored property names to Lua values. File-backed scripts support numbers, booleans, three-number vectors and assigned sound cues. A Sound Cue property has `asset_id` and `gain`. Kinematic Sphere scripts also accept Sensor References, represented by object IDs. Treat properties as input and use locals for mutable state.
+## Script properties
+
+Return a `properties` table alongside your callbacks.
+
+```lua
+return {
+    properties = {
+        speed = 5.0,
+        sprint = false,
+        label = "Player",
+        offset = {0, 1, 0},
+        target = "object",
+        model = "asset",
+        projectile = "prefab",
+        hit = "sound",
+    },
+    on_start = function(transform, props, host)
+        host.log(props.label)
+        if props.target then host.log(props.target.name) end
+        if props.projectile then host.spawn(props.projectile, transform) end
+    end,
+}
+```
+
+A number, Boolean, string, or three-number table declares the corresponding
+type and default. The strings `"object"`, `"asset"`, `"prefab"`, and
+`"sound"` declare empty references. The Inspector shows literal fields in
+declaration order and sorts keys constructed at runtime by name. Values
+you change in the Inspector override the defaults for that attachment.
+Removed or retyped declarations leave their saved values under **Unused**.
+Lua receives the matching declared defaults and overrides on each callback.
+Treat the properties table as input and use module locals for mutable state.
+
+An assigned object becomes an Object handle. An assigned asset becomes
+its stable ID string. An assigned prefab becomes a handle for `host.spawn`.
+An assigned sound becomes a table with `asset_id` and `gain`. To play it, call
+`host.play_sound("hit")` with the property name. Empty references return
+`nil`. Kinematic Sphere Sensor References remain available to
+`host.sensor_crossing`.
 
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
@@ -82,15 +122,24 @@ seed.
 | `host.axis(id)` | Returns `-1`, `0` or `1` for an existing 1D Axis action. |
 | `host.find(id_or_name)` | Finds an exact object ID first, then the first exact, case-sensitive name in scene order. Returns an Object or `nil`. Input IDs and lookup strings are limited to 128 UTF-8 bytes. |
 | `host.find_all(name)` | Returns all exact, case-sensitive object name matches in scene order as a 1-based array. |
+| `host.find_with_tag(tag)` | Returns the first exact tag match in scene order or `nil`. |
+| `host.find_all_with_tag(tag)` | Returns every exact tag match in scene order as a 1-based array. |
 | `host.time()` | Fixed simulation seconds since Play started. |
 | `host.frame()` | The current simulation tick, starting at zero during Play initialization. |
 | `host.dt()` | The fixed tick length in seconds. |
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
-| `host.spawn(template, pose [, parent])` | Queues a clone of an authored object's subtree at the given local pose and returns the pending root handle. An optional parent can be a live or pending object. |
+| `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |
 | `host.destroy(object)` | Queues removal of a live or pending object and its descendants. Authored objects return on the next Play session. |
 | `host.play_sound(cue_name)` | Queues an assigned WAV Sound Cue by its property name. Available to scripts with sound cues. Names are at most 128 UTF-8 bytes and the queue accepts up to 64 requests per step. Positional cues require an enabled active Transform Game Camera. |
 
-Spawned objects become readable after the tick commits. Supported template components are Mesh Renderer, Light, Collider, Rigid Body and Skin. The queue and live spawned population each allow 100,000 combined object and component rows.
+Spawned objects become readable after the tick commits. Prefab instances
+retain their hierarchy, tags, components, and internal references. An active
+prefab script runs `on_enable` and `on_start` before its first update.
+Build includes prefab assets reached through Script properties, along with
+their required meshes, textures, scripts, animation clips and sound cues.
+Authored object templates support Mesh Renderer, Light, Collider, Rigid
+Body and Skin. The queue and live spawned population each allow 100,000
+combined object and component rows.
 
 ### Physics queries and Kinematic Sphere movement
 
@@ -141,6 +190,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | --- | --- |
 | `Object.id` | Stable object ID. |
 | `Object.name` | Display name. |
+| `Object:has_tag(tag)` | Reports whether the live object has the exact, case-sensitive tag. |
 | `Object.transform` | A copy of the local pose. |
 | `Object.world_transform` | World pose resolved through the hierarchy in the same table shape as the local pose. |
 | `Object.enabled` | The object's enabled flag. |

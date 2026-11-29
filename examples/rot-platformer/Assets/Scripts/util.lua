@@ -1,5 +1,5 @@
 local function is_player(object)
-    return object.id == "player"
+    return object:has_tag("player")
 end
 
 local function meadow_coin_pose()

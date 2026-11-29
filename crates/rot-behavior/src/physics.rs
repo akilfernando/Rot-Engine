@@ -1678,6 +1678,7 @@ mod tests {
             id: "physics-test".into(),
             objects: Vec::new(),
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials: BTreeMap::new(),
             display: DisplayProfile::default(),
             background: None,
@@ -1727,6 +1728,7 @@ mod tests {
             components.push(rb);
         }
         ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,

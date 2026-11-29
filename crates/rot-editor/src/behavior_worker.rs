@@ -1422,13 +1422,18 @@ fn finish_reset(
             }
             let authoring = Arc::clone(runtime.authoring_snapshot());
             let audio_enabled = allow_audio
-                && authoring.bindings.values().any(|binding| {
+                && (runtime.component_scene().is_some_and(|scene| {
+                    scene
+                        .runtime_prefabs
+                        .values()
+                        .any(|prefab| prefab.scene().sound_asset_references().uses_sound)
+                }) || authoring.bindings.values().any(|binding| {
                     binding.enabled
                         && binding
                             .properties
                             .values()
                             .any(|value| matches!(value, rot_scene::PropertyValue::SoundRef(_)))
-                });
+                }));
             let keys = KeyEventAccumulator::new(authoring.actions.clone())
                 .expect("Reset validated the immutable action map");
             let identity = map_identity(&authoring.actions);
@@ -3936,6 +3941,7 @@ mod tests {
         let mut scene = ComponentScene {
             id: "live-worker".into(),
             objects: vec![ObjectNode {
+                tags: Vec::new(),
                 id: "box".into(),
                 name: "Box".into(),
                 enabled: true,
@@ -3952,6 +3958,7 @@ mod tests {
                 }],
             }],
             prefabs: BTreeMap::new(),
+            runtime_prefabs: BTreeMap::new(),
             materials: BTreeMap::new(),
             display: Default::default(),
             background: None,
@@ -3976,6 +3983,7 @@ mod tests {
             gravity: None,
         };
         let mut light_obj = ObjectNode {
+            tags: Vec::new(),
             id: "lamp".into(),
             name: "Lamp".into(),
             enabled: true,

@@ -84,6 +84,9 @@ mod component_sound_audition;
 #[path = "component_property.rs"]
 pub(super) mod component_property;
 
+#[path = "component_declared_properties.rs"]
+pub(super) mod component_declared_properties;
+
 #[path = "component_sound.rs"]
 pub(super) mod component_sound;
 
@@ -427,6 +430,7 @@ pub(super) struct ComponentWorkspace {
     multi_draft: Option<MultiInspector>,
     material_draft: Option<component_material::Draft>,
     script_property: Option<component_property::Draft>,
+    script_declarations: std::cell::RefCell<component_declared_properties::Cache>,
     sound_cue: Option<component_sound::Draft>,
     sound_audition: component_sound_audition::SoundAudition,
     sensor_binding: Option<component_sensor::Draft>,
@@ -665,6 +669,7 @@ impl ComponentWorkspace {
             multi_draft: None,
             material_draft: None,
             script_property: None,
+            script_declarations: Default::default(),
             sound_cue: None,
             sound_audition: Default::default(),
             sensor_binding: None,
@@ -1661,6 +1666,7 @@ impl ComponentWorkspace {
                 .fresh_object_ids(None, "light")
                 .and_then(|(id, component_id)| {
                     self.insert_object(ObjectNode {
+                        tags: Vec::new(),
                         id,
                         name: action.label().into(),
                         enabled: true,
@@ -1724,6 +1730,7 @@ impl ComponentWorkspace {
             .into_iter()
             .collect();
         self.insert_object(ObjectNode {
+            tags: Vec::new(),
             id,
             name: name.into(),
             enabled: true,
@@ -4421,6 +4428,7 @@ mod tests {
             ("bank-b", Some("bay-b")),
         ] {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: "Part".into(),
                 parent: parent.map(str::to_owned),
@@ -4500,6 +4508,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("rig")).unwrap()).unwrap();
         let object =
             |id: &str, parent: Option<&str>, translation, enabled, components| ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: id.into(),
                 parent: parent.map(str::to_owned),
@@ -4726,6 +4735,200 @@ mod tests {
             child
         );
         assert_eq!(std::fs::read(&path).unwrap(), saved);
+    }
+
+    #[test]
+    fn declared_script_fields_attach_drop_undo_and_preserve_removed_values() {
+        use rot_scene::PropertyValue;
+
+        let directory = tempfile::tempdir().unwrap();
+        let assets_path = directory.path().join("Assets");
+        std::fs::create_dir(&assets_path).unwrap();
+        let script = assets_path.join("Fields.lua");
+        std::fs::write(
+            &script,
+            r#"return {
+            properties = { title = "Hello", target = "object", speed = 7 },
+            on_update = function() end,
+        }"#,
+        )
+        .unwrap();
+        let path = directory.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("scene")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.command(Action::CreateEmpty);
+        let mut target = editor.draft.as_ref().unwrap().clone();
+        target.name = "Drag Target".into();
+        editor
+            .session
+            .put_object(editor.session.revision(), target)
+            .unwrap();
+        editor.refresh();
+        editor.command(Action::CreateEmpty);
+        let owner = editor.draft.as_ref().unwrap().id.clone();
+
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let draw = |editor: &mut ComponentWorkspace, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1440.0, 1000.0),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_workspace(ui, true);
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let wait_for_script = |editor: &mut ComponentWorkspace,
+                               predicate: &dyn Fn(&str) -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                draw(editor, vec![]);
+                if let Some(id) = editor.assets.as_ref().and_then(|assets| {
+                    assets.infos().find_map(|info| {
+                        (info.source == "Assets/Fields.lua"
+                            && assets
+                                .ready_script(&info.id)
+                                .is_some_and(|(_, text)| predicate(text)))
+                        .then(|| info.id.clone())
+                    })
+                }) {
+                    break id;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "waited for script asset refresh"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let script_id = wait_for_script(&mut editor, &|text| text.contains("target"));
+        editor.add_component(component_inspector::AddComponent::Script {
+            source: script_id,
+            owner: owner.clone(),
+        });
+        let target = editor.session.scene().objects[0].id.clone();
+        let component = editor.draft.as_ref().unwrap().components[0].id.clone();
+        let property = |editor: &ComponentWorkspace| {
+            let object = editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| object.id == owner)
+                .unwrap();
+            let Component::Script { binding, .. } = &object.components[0].kind else {
+                panic!("expected Script")
+            };
+            binding.properties.get("target").cloned()
+        };
+        let locate = |output: &egui::FullOutput, label: &str| {
+            output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) if text.galley.job.text == label => {
+                    Some(text.pos + text.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+        };
+        let output = draw(&mut editor, vec![]);
+        let title = locate(&output, "title").expect("declared text label");
+        let field = locate(&output, Text::ScriptNoneObject.plain()).expect("declared object field");
+        let speed = locate(&output, "speed").expect("declared number label");
+        assert!(title.y < field.y && field.y < speed.y);
+        assert!(
+            property(&editor).is_none(),
+            "unmodified defaults stay sparse"
+        );
+
+        let start = locate(&output, "Drag Target").expect("visible hierarchy object");
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let revision = editor.session.revision();
+        draw(&mut editor, vec![egui::Event::PointerMoved(start)]);
+        draw(&mut editor, vec![button(start, true)]);
+        draw(&mut editor, vec![egui::Event::PointerMoved(field)]);
+        draw(&mut editor, vec![button(field, false)]);
+        assert_eq!(editor.session.revision(), revision + 1);
+        assert_eq!(
+            property(&editor),
+            Some(PropertyValue::ObjectRef(Some(target.clone())))
+        );
+        editor.command(Action::Undo);
+        assert!(property(&editor).is_none());
+        editor.command(Action::Redo);
+
+        let route = editor.session.scene().objects[0].clone();
+        let stable = route.id.clone();
+        let mut renamed = route;
+        renamed.name = "Renamed Target".into();
+        editor
+            .session
+            .put_object(editor.session.revision(), renamed)
+            .unwrap();
+        editor.refresh();
+        editor.session.save(&path).unwrap();
+        assert!(draw(&mut editor, vec![]).shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::epaint::Shape::Text(text) if text.galley.job.text == "Renamed Target")
+        }));
+        let saved = ComponentScene::open(&path).unwrap();
+        let attached = saved
+            .objects
+            .iter()
+            .find(|object| object.id == owner)
+            .unwrap();
+        let Component::Script { binding, .. } = &attached.components[0].kind else {
+            panic!("expected Script")
+        };
+        assert_eq!(
+            binding.properties["target"],
+            PropertyValue::ObjectRef(Some(stable))
+        );
+
+        std::fs::write(
+            &script,
+            r#"return {
+            properties = { title = "Updated", speed = 7 },
+            on_update = function() end,
+        }"#,
+        )
+        .unwrap();
+        wait_for_script(&mut editor, &|text| text.contains("Updated"));
+        let output = draw(&mut editor, vec![]);
+        assert!(locate(&output, "Updated").is_some());
+        assert!(
+            locate(&output, "target").is_none(),
+            "unused row starts collapsed"
+        );
+        let unused = locate(&output, Text::ScriptUnused.plain()).expect("unused disclosure");
+        draw(
+            &mut editor,
+            vec![egui::Event::PointerMoved(unused), button(unused, true)],
+        );
+        draw(&mut editor, vec![button(unused, false)]);
+        let output = draw(&mut editor, vec![]);
+        let remove = locate(&output, Text::Remove.plain()).expect("remove unused reference");
+        draw(
+            &mut editor,
+            vec![egui::Event::PointerMoved(remove), button(remove, true)],
+        );
+        draw(&mut editor, vec![button(remove, false)]);
+        assert_eq!(editor.draft.as_ref().unwrap().components[0].id, component);
+        assert!(property(&editor).is_none());
     }
 
     #[test]
@@ -5493,6 +5696,7 @@ mod tests {
         let parent_id = scene.objects[0].id.clone();
         scene.objects[1].parent = Some(parent_id.clone());
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "child-spot".into(),
             name: "Child Spot".into(),
             enabled: true,
@@ -6287,6 +6491,7 @@ mod tests {
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mover_id = scene.objects[0].id.clone();
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "prop".into(),
             name: "Prop".into(),
             enabled: true,

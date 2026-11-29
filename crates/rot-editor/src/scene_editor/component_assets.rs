@@ -176,6 +176,24 @@ impl AssetDrag {
         target.dnd_release_payload()
     }
 
+    pub(in crate::scene_editor) fn reference_id(
+        &self,
+        assets: Option<&rot_assets::AssetStore>,
+        kind: super::component_declared_properties::ReferenceKind,
+    ) -> Option<&str> {
+        use super::component_declared_properties::ReferenceKind;
+        let store = assets.filter(|store| store.matches_identity(&self.catalog))?;
+        let matches = match kind {
+            ReferenceKind::Prefab => self.prefab,
+            ReferenceKind::Asset => true,
+            ReferenceKind::Sound => store
+                .asset_info(&self.id)
+                .is_some_and(|info| info.kind == AssetKind::Sound),
+            ReferenceKind::Object => false,
+        };
+        matches.then_some(self.id.as_str())
+    }
+
     pub(in crate::scene_editor) fn geometry(
         &self,
         assets: Option<&rot_assets::AssetStore>,
@@ -872,7 +890,7 @@ impl Browser {
         }
     }
 
-    fn reveal(&mut self, id: &str) -> bool {
+    pub(super) fn reveal(&mut self, id: &str) -> bool {
         let Some(row) = self
             .by_id
             .get(id)

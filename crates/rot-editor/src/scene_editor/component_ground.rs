@@ -329,6 +329,7 @@ mod tests {
         };
         scene.objects[1].transform.translation = [4.0, 18.0, -2.0];
         let empty = |id: &str, parent: Option<&str>, transform| ObjectNode {
+            tags: Vec::new(),
             id: id.into(),
             name: id.into(),
             enabled: true,
@@ -456,6 +457,7 @@ mod tests {
         // A mesh-less group between the selected root and light places the
         // light one metre lower while keeping its local Transform valid.
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "lamp-base".into(),
             name: "Lamp Base".into(),
             enabled: true,

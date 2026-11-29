@@ -638,6 +638,7 @@ mod tests {
         scene.objects[1].parent = Some(root.clone());
         for id in ["bay-a", "bay-b"] {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: "Bay".into(),
                 parent: None,

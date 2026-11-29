@@ -1031,6 +1031,7 @@ mod tests {
                 .unwrap();
         scene.objects = vec![
             ObjectNode {
+                tags: Vec::new(),
                 id: "joint-root".into(),
                 name: "JointRoot".into(),
                 parent: None,
@@ -1042,6 +1043,7 @@ mod tests {
                 components: vec![],
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "joint-tip".into(),
                 name: "JointTip".into(),
                 parent: Some("joint-root".into()),
@@ -1054,6 +1056,7 @@ mod tests {
                 components: vec![],
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "mesh-node".into(),
                 name: "MeshNode".into(),
                 parent: None,

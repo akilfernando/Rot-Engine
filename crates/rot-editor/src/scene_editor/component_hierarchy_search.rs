@@ -543,6 +543,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("find")).unwrap()).unwrap();
         let mut add = |id: &str, name: &str, parent: Option<&str>, enabled| {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: name.into(),
                 parent: parent.map(str::to_owned),

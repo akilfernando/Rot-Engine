@@ -1,0 +1,131 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "coin",
+    "objects": [
+      {
+        "tags": [
+          "coin"
+        ],
+        "id": "coin",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.2,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.3
+            }
+          },
+          {
+            "id": "coin-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin",
+              "source_id": "coin-lua",
+              "enabled": true,
+              "properties": {
+                "collect": {
+                  "type": "sound_ref",
+                  "value": {
+                    "asset_id": "coin-chime",
+                    "gain": 0.7
+                  }
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "coin-visual",
+        "name": "Coin Mesh",
+        "enabled": true,
+        "parent": "coin",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a84ac6e1e86b8fabd79cd2b2fdffeee5fd00ba5716d5f57df096868208cb75f2"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "gold-coin"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "gold-coin": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-ac8e7f5f1e1a4717b92b2cc28d5956251614e9eb6ecb00d7a3205134e6c4f046",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      }
+    }
+  }
+}

@@ -40,6 +40,7 @@ mod project_settings;
 pub(crate) mod project_startup;
 mod runtime_commands;
 pub(crate) mod script_assets;
+mod script_prefab_assets;
 mod toolbar_icons;
 mod view_commands;
 

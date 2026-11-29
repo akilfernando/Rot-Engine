@@ -363,6 +363,12 @@ impl RuntimeScene {
             .scene
             .active_animation_clip_ids(&hierarchy)
             .into_iter()
+            .chain(
+                self.scene
+                    .runtime_prefabs
+                    .values()
+                    .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
+            )
             .map(str::to_owned)
             .collect())
     }
@@ -405,26 +411,31 @@ impl DrawDependencies {
     }
 
     pub fn from_components(scene: &ComponentScene) -> Result<Self, String> {
+        let documents = || {
+            std::iter::once(scene)
+                .chain(scene.runtime_prefabs.values().map(|prefab| prefab.scene()))
+        };
         let renderers = || {
-            scene.objects.iter().flat_map(|object| {
-                object
-                    .components
+            documents().flat_map(|scene| {
+                scene
+                    .objects
                     .iter()
-                    .filter_map(|component| match &component.kind {
+                    .flat_map(|object| &object.components)
+                    .filter_map(move |component| match &component.kind {
                         Component::MeshRenderer {
                             geometry, material, ..
-                        } => Some((geometry, material)),
+                        } => Some((scene, geometry, material)),
                         _ => None,
                     })
             })
         };
-        let meshes = renderers().filter_map(|(geometry, _)| match geometry {
+        let meshes = renderers().filter_map(|(_, geometry, _)| match geometry {
             Geometry::Imported { asset } => Some(asset.clone()),
             _ => None,
         });
-        let materials = renderers()
-            .filter_map(|(_, material)| material.as_ref())
-            .filter_map(|id| scene.materials.get(id));
+        let materials = renderers().filter_map(|(scene, _, material)| {
+            material.as_ref().and_then(|id| scene.materials.get(id))
+        });
         Self::collect(meshes, materials)
     }
 
@@ -1149,6 +1160,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("rail")).unwrap()).unwrap();
         scene.objects = vec![
             ObjectNode {
+                tags: Vec::new(),
                 id: "track".into(),
                 name: "Track".into(),
                 enabled: true,
@@ -1157,6 +1169,7 @@ mod tests {
                 components: Vec::new(),
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "trolley".into(),
                 name: "Trolley".into(),
                 enabled: true,
@@ -1234,6 +1247,7 @@ mod tests {
         let mut scene = ComponentScene::from_legacy(&base).unwrap();
         scene.objects = (0..5_000)
             .map(|index| ObjectNode {
+                tags: Vec::new(),
                 id: format!("node-{index}"),
                 name: format!("Node {index}"),
                 enabled: true,
@@ -1307,6 +1321,7 @@ mod tests {
             },
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "detached-camera".into(),
             name: "Detached Camera".into(),
             enabled: true,

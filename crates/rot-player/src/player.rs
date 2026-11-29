@@ -933,6 +933,29 @@ mod tests {
             .filter(|object| object.id.starts_with("coin-"))
             .count();
         scene.bake_script_assets(sources).unwrap();
+        use rot_scene::component_scene::{PrefabSource, RuntimePrefab};
+        let prefab = PrefabSource::open(example.join("Assets/Coin.prefab")).unwrap();
+        let mut runtime_prefab = prefab.scene().clone();
+        let prefab_files = runtime_prefab
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                (
+                    id.to_owned(),
+                    ScriptFile {
+                        asset_id: id.to_owned(),
+                        path: info.source.clone(),
+                        text: text.to_string(),
+                    },
+                )
+            })
+            .collect();
+        runtime_prefab.bake_script_assets(prefab_files).unwrap();
+        scene.runtime_prefabs.insert(
+            "coin-prefab".into(),
+            RuntimePrefab::new("coin-prefab", runtime_prefab).unwrap(),
+        );
 
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let mut app = PlayerApp::from_component_scene(
@@ -1023,7 +1046,10 @@ mod tests {
             scene
                 .objects
                 .iter()
-                .filter(|object| object.name == "Bonus Coin" && object.enabled)
+                .filter(
+                    |object| object.parent.as_deref() == Some("bonus-coin-anchor")
+                        && object.enabled
+                )
                 .count(),
             1
         );
@@ -1117,6 +1143,7 @@ mod tests {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("phys")).unwrap()).unwrap();
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "crate".into(),
             name: "Crate".into(),
             enabled: true,
@@ -1198,6 +1225,7 @@ mod tests {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("joint-cc")).unwrap()).unwrap();
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "floor".into(),
             name: "Floor".into(),
             enabled: true,
@@ -1221,6 +1249,7 @@ mod tests {
             }],
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "anchored".into(),
             name: "Anchored".into(),
             enabled: true,
@@ -1289,6 +1318,7 @@ mod tests {
             },
         );
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "walker".into(),
             name: "Walker".into(),
             enabled: true,
@@ -1383,6 +1413,7 @@ mod tests {
             },
         );
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,
@@ -1406,6 +1437,7 @@ mod tests {
             }],
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "body".into(),
             name: "Body".into(),
             enabled: true,
@@ -1485,6 +1517,7 @@ return {
             },
         );
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -1557,6 +1590,7 @@ return {
             ],
         });
         scene.objects.push(rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
             id: "bone".into(),
             name: "Bone".into(),
             enabled: true,

@@ -787,8 +787,10 @@ fn build_sm_scene(
     let scene = ComponentScene {
         id: "sm-test".into(),
         prefabs: BTreeMap::new(),
+        runtime_prefabs: BTreeMap::new(),
         objects: vec![
             ObjectNode {
+                tags: Vec::new(),
                 id: "rig".into(),
                 name: "Rig".into(),
                 enabled: true,
@@ -797,6 +799,7 @@ fn build_sm_scene(
                 components: rig_components,
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "arm".into(),
                 name: "Arm".into(),
                 enabled: true,

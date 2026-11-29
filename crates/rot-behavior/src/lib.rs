@@ -50,6 +50,8 @@ pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch};
 mod component_topology;
 mod lua_component;
 mod lua_modules;
+mod script_properties;
+pub use script_properties::inspect_script_properties;
 mod physics;
 mod physics_mesh;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
@@ -1587,13 +1589,9 @@ impl Engine {
             let module: Table = main
                 .call(())
                 .map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))?;
-            if let Some(mut module) = self.component_module(
-                &module,
-                probe.slot_index,
-                host_input.binding_id,
-                properties,
-                probe.kinematic,
-            )? {
+            if let Some(mut module) =
+                self.component_module(&module, properties, probe.kinematic, probe.session)?
+            {
                 let original = input.expect("Object input");
                 let transform = if probe.active {
                     module.lifecycle(self, original, lua_component::Lifecycle::Enable)?
@@ -2042,7 +2040,9 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
             Value::Table(value)
         }
         PropertyValue::SensorRef(id) => Value::String(lua.create_string(id)?),
-        PropertyValue::ObjectRef(id) | PropertyValue::AssetRef(id) => match id {
+        PropertyValue::ObjectRef(id)
+        | PropertyValue::AssetRef(id)
+        | PropertyValue::PrefabRef(id) => match id {
             Some(id) => Value::String(lua.create_string(id)?),
             None => Value::Nil,
         },
@@ -2132,6 +2132,7 @@ mod input_tests {
         authored.actions = authoring.actions;
         authored.sources = authoring.sources;
         authored.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "rail".into(),
             name: "Rail".into(),
             enabled: true,

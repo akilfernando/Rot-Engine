@@ -706,6 +706,7 @@ mod tests {
         )
         .unwrap();
         authored.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "rig".into(),
             name: "Rig".into(),
             enabled: true,
@@ -718,6 +719,7 @@ mod tests {
             },
         });
         authored.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "camera".into(),
             name: "Camera".into(),
             enabled: true,
@@ -771,6 +773,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("sun")).unwrap()).unwrap();
         scene.objects = vec![
             ObjectNode {
+                tags: Vec::new(),
                 id: "parent".into(),
                 name: "Parent".into(),
                 enabled: true,
@@ -783,6 +786,7 @@ mod tests {
                 components: Vec::new(),
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "lamp".into(),
                 name: "Directional Light".into(),
                 enabled: true,
@@ -822,6 +826,7 @@ mod tests {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("spots")).unwrap()).unwrap();
         scene.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "rig".into(),
             name: "Rig".into(),
             parent: None,
@@ -841,6 +846,7 @@ mod tests {
                 Light::point(None)
             };
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: format!("owner-{id}"),
                 name: "Lamp".into(),
                 parent: Some("rig".into()),
@@ -885,6 +891,7 @@ mod tests {
                 .unwrap();
         for index in 0..=MAX_CLUSTERED_LOCAL_LIGHTS {
             overflow.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: format!("lamp-{index:04}"),
                 name: format!("Lamp {index}"),
                 parent: None,
@@ -947,6 +954,7 @@ mod tests {
         let mut components = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
         components.objects[0].parent = Some("parent".into());
         components.objects.push(ObjectNode {
+            tags: Vec::new(),
             id: "parent".into(),
             name: "Parent".into(),
             enabled: true,
@@ -1074,6 +1082,7 @@ mod tests {
                 .unwrap();
         components.objects = vec![
             ObjectNode {
+                tags: Vec::new(),
                 id: "bone".into(),
                 name: "Bone".into(),
                 parent: None,
@@ -1085,6 +1094,7 @@ mod tests {
                 components: vec![],
             },
             ObjectNode {
+                tags: Vec::new(),
                 id: "mesh-obj".into(),
                 name: "Mesh".into(),
                 parent: None,

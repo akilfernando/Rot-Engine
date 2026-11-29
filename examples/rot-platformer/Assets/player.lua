@@ -1,5 +1,3 @@
-local run_speed = 5.3
-local jump_speed = 6.8
 local gravity = 18
 local fall_speed_limit = 25
 
@@ -8,6 +6,11 @@ local vertical_speed = 0
 local respawn_pending = false
 
 return {
+    properties = {
+        speed = 5.3,
+        jump_height = 6.8 * 6.8 / (2 * gravity),
+    },
+
     on_trigger_enter = function(transform, properties, other, host)
         host.emit("player_trigger", other)
     end,
@@ -41,12 +44,12 @@ return {
         end
 
         if controller.grounded and host.button("jump").pressed then
-            vertical_speed = jump_speed
+            vertical_speed = math.sqrt(2 * gravity * properties.jump_height)
         else
             vertical_speed = math.max(vertical_speed - gravity * dt, -fall_speed_limit)
         end
 
-        local move = controller:move({x * run_speed * dt, vertical_speed * dt, z * run_speed * dt})
+        local move = controller:move({x * properties.speed * dt, vertical_speed * dt, z * properties.speed * dt})
         if move.grounded and vertical_speed < 0 then
             vertical_speed = 0
         end

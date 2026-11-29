@@ -49,5 +49,9 @@ gamepad controls and additional levels are still missing.
 
 Collecting a route coin removes it and places a bonus coin at a random spot
 on the starting meadow. Collect the bonus to move it again. The ten route
-coins count toward the flag total. Bonus positions repeat when you restart
+coins count toward the flag total. The route coins are placed instances of
+`Assets/Coin.prefab`. The kill plane's Script uses the same asset to spawn
+the bonus, and its parent tells the coin script to tint it blue and skip
+scoring. The Player Script exposes speed and jump height in the Inspector.
+Bonus positions repeat when you restart
 Play, so the sample can be replayed with the same inputs.

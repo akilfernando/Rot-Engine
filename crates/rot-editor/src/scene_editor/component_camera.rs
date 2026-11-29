@@ -341,6 +341,7 @@ impl ComponentWorkspace {
             .expect("finite camera IDs");
         let id = format!("{object_id}-camera");
         let object = ObjectNode {
+            tags: Vec::new(),
             id: object_id,
             name: Text::GameCameraName.plain().into(),
             parent: None,

@@ -17,6 +17,7 @@ fn empty_component_scene(id: &str) -> ComponentScene {
         id: id.into(),
         objects: Vec::new(),
         prefabs: BTreeMap::new(),
+        runtime_prefabs: BTreeMap::new(),
         materials: BTreeMap::new(),
         display: DisplayProfile::default(),
         background: None,
@@ -76,6 +77,7 @@ fn attach_file_script(
 
 fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
     ObjectNode {
+        tags: Vec::new(),
         id: id.into(),
         name: id.into(),
         enabled: true,
@@ -83,6 +85,160 @@ fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
         transform: Transform::default(),
         components: Vec::new(),
     }
+}
+
+#[test]
+fn declared_defaults_references_tags_and_prefab_lifecycle_follow_committed_world() {
+    use rot_scene::component_scene::RuntimePrefab;
+
+    let mut scene = empty_component_scene("spawn-prefab");
+    scene.objects.extend([
+        simple_object("host", None),
+        simple_object("renamed-target", None),
+    ]);
+    scene.objects[1].name = "Renamed Target".into();
+    scene.objects[1].tags.push("find-me".into());
+    attach_file_script(
+        &mut scene,
+        "host",
+        "host-script",
+        "host-src",
+        "Assets/host.lua",
+        r#"
+        local root
+        return {
+            properties = {
+                speed = 2, label = "first", active = true, offset = {3, 1, 0},
+                target = "object", prefab = "prefab", unassigned = "sound",
+            },
+            on_start = function(pose, props, host)
+                assert(props.speed == 2 and props.label == "saved" and props.active)
+                assert(props.offset[1] == 3 and props.offset[2] == 1 and props.offset[3] == 0)
+                assert(props.unassigned == nil and props.deleted == nil)
+                assert(props.target.name == "Renamed Target" and props.target:has_tag("find-me"))
+                assert(host.find_with_tag("find-me").id == props.target.id)
+                pose.translation[1] = props.speed
+                root = host.spawn(props.prefab, pose, props.target)
+                assert(root.id == nil and #host.find_all_with_tag("find-me") == 1)
+            end,
+            on_update = function(_, props, dt, host)
+                if host.frame() == 1 then
+                    local tagged = host.find_all_with_tag("find-me")
+                    assert(#tagged == 3 and tagged[1].id == props.target.id)
+                    assert(root.parent.id == props.target.id and #root:children() == 1)
+                    assert(root:has_tag("find-me") and root:children()[1]:has_tag("find-me"))
+                    host.destroy(root)
+                else
+                    assert(#host.find_all_with_tag("find-me") == 1)
+                end
+            end,
+        }
+        "#,
+        BTreeMap::from([
+            ("label".into(), PropertyValue::Text("saved".into())),
+            (
+                "target".into(),
+                PropertyValue::ObjectRef(Some("renamed-target".into())),
+            ),
+            (
+                "prefab".into(),
+                PropertyValue::PrefabRef(Some("crate".into())),
+            ),
+            ("deleted".into(), PropertyValue::Number(15.0)),
+        ]),
+    );
+    let mut prefab = empty_component_scene("marker");
+    prefab.objects.extend([
+        simple_object("marker", None),
+        simple_object("label", Some("marker")),
+    ]);
+    for object in &mut prefab.objects {
+        object.tags.push("find-me".into());
+    }
+    prefab.objects[1].components.push(ComponentInstance {
+        id: "mesh".into(),
+        enabled: true,
+        kind: Component::MeshRenderer {
+            geometry: Geometry::Cube,
+            tint: [1.0; 4],
+            material: None,
+        },
+    });
+    attach_file_script(
+        &mut prefab,
+        "marker",
+        "child-script",
+        "child-src",
+        "Assets/child.lua",
+        r#"
+        local initialized = false
+        return {
+            properties = { other = "object", sound = "sound" },
+            on_enable = function(_, _, host) host.log("prefab enabled") end,
+            on_start = function(_, props, host)
+                assert(props.other.id == host.self:children()[1].id)
+                assert(props.other:component("MeshRenderer") ~= nil)
+                assert(host.self.parent.name == "Renamed Target")
+                host.on("hello", function() initialized = true end)
+                host.emit("hello")
+                host.play_sound("sound")
+                host.log("prefab started")
+            end,
+            on_update = function()
+                assert(initialized)
+            end,
+            on_disable = function(_, _, host) host.log("prefab disabled") end,
+            on_destroy = function(_, _, host) host.log("prefab destroyed") end,
+        }
+        "#,
+        BTreeMap::from([
+            (
+                "other".into(),
+                PropertyValue::ObjectRef(Some("label".into())),
+            ),
+            (
+                "sound".into(),
+                PropertyValue::SoundRef(rot_scene::SoundRef {
+                    asset_id: Some("prefab-wav".into()),
+                    gain: 1.0,
+                    playback: Default::default(),
+                }),
+            ),
+        ]),
+    );
+    scene
+        .runtime_prefabs
+        .insert("crate".into(), RuntimePrefab::new("crate", prefab).unwrap());
+    let mut bytes = Vec::new();
+    scene.write_json(&mut bytes).unwrap();
+    let scene = ComponentScene::read_json(bytes.as_slice()).unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    let spawned = run.component_scene().unwrap();
+    assert_eq!(
+        run.object_translation("rot-prefab-1"),
+        Some([2.0, 0.0, 0.0])
+    );
+    assert_eq!(spawned.objects.len(), 4);
+    assert_eq!(spawned.objects[3].parent.as_deref(), Some("rot-prefab-1"));
+    engine.step(&mut run).unwrap();
+    assert_eq!(run.component_scene().unwrap().objects.len(), 2);
+    let logs: Vec<_> = run
+        .script_logs()
+        .iter()
+        .map(|log| log.message.as_str())
+        .collect();
+    assert_eq!(
+        logs,
+        [
+            "prefab enabled",
+            "prefab started",
+            "prefab disabled",
+            "prefab destroyed"
+        ]
+    );
+    assert_eq!(run.audio_batch().unwrap().cues[0].asset_id, "prefab-wav");
+    engine.step(&mut run).unwrap();
 }
 
 #[test]

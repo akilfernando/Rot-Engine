@@ -100,20 +100,33 @@ enum Work {
     Save(Box<PlayCheck>, Option<Vec<u8>>),
     Run,
 }
+use super::script_prefab_assets::ScriptPrefabs;
+
 struct Snapshot {
     saved: SavedComponentPin,
     path: PathBuf,
-    assets: Result<Option<rot_assets::ExportSnapshot>, String>,
+    resources: Result<CheckResources, String>,
 }
 
-fn component_check_assets(
+#[derive(Default)]
+pub(super) struct CheckResources {
+    pub(super) assets: Option<rot_assets::ExportSnapshot>,
+    pub(super) prefabs: ScriptPrefabs,
+    pub(super) meshes: rot_behavior::CollisionMeshes,
+}
+
+pub(super) fn component_check_assets(
     scene: &rot_scene::component_scene::ComponentScene,
     store: Option<&rot_assets::AssetStore>,
-) -> Result<Option<rot_assets::ExportSnapshot>, String> {
+) -> Result<CheckResources, String> {
+    let prefabs = ScriptPrefabs::capture(scene, store)?;
+    let scene = prefabs.authored(scene)?;
+    let scene = &scene;
     let dependencies = rot_app::creation::DrawDependencies::from_components(scene)?;
     let mut ids = dependencies.meshes.clone();
     ids.extend(dependencies.texture_roles.keys().cloned());
-    let scripts = scene.script_asset_ids();
+    let mut scripts = scene.script_asset_ids();
+    scripts.extend(prefabs.scripts());
     ids.extend(
         store
             .into_iter()
@@ -155,8 +168,23 @@ fn component_check_assets(
             _ => {}
         }
     }
+    clips.extend(
+        scene
+            .runtime_prefabs
+            .values()
+            .flat_map(|prefab| prefab.scene().all_animation_clip_ids()),
+    );
+    let prefab_sounds: BTreeSet<_> = scene
+        .runtime_prefabs
+        .values()
+        .flat_map(|prefab| prefab.scene().sound_asset_references().assets)
+        .collect();
+    sounds.extend(prefab_sounds.iter().map(String::as_str));
     if ids.is_empty() && scripts.is_empty() && clips.is_empty() && sounds.is_empty() {
-        return Ok(None);
+        return Ok(CheckResources {
+            prefabs,
+            ..Default::default()
+        });
     }
     ids.extend(
         scripts
@@ -194,7 +222,13 @@ fn component_check_assets(
     {
         return Err(format!("Animation clip {id} has no accepted content."));
     }
-    Ok(Some(snapshot))
+    let mut meshes = store.mesh_snapshots();
+    meshes.retain(|id, _| dependencies.meshes.contains(id));
+    Ok(CheckResources {
+        assets: Some(snapshot),
+        prefabs,
+        meshes: Arc::new(meshes),
+    })
 }
 impl Drop for Host {
     fn drop(&mut self) {
@@ -389,21 +423,30 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         });
     }
     let mut script_sources = BTreeMap::new();
-    let resources =
-        snapshot
-            .assets
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|assets| match assets {
-                Some(assets) => assets
-                    .resource_identity_with_scripts(|id, text| {
-                        let path = assets.script_path(id).expect("verified script path");
-                        script_sources
-                            .insert(id.to_owned(), super::script_assets::source(id, path, text));
-                    })
-                    .map_err(|error| error.to_string()),
-                None => Ok(rot_assets::empty_resource_identity()),
-            });
+    let resources = (|| {
+        let CheckResources {
+            assets, prefabs, ..
+        } = snapshot.resources.as_ref().map_err(Clone::clone)?;
+        prefabs.verify()?;
+        let resource_hash = match assets {
+            Some(assets) => assets
+                .resource_identity_with_scripts(|id, text| {
+                    let path = assets.script_path(id).expect("verified script path");
+                    script_sources
+                        .insert(id.to_owned(), super::script_assets::source(id, path, text));
+                })
+                .map_err(|error| error.to_string())?,
+            None => rot_assets::empty_resource_identity(),
+        };
+        if prefabs.is_empty() {
+            return Ok(resource_hash);
+        }
+        use sha2::{Digest, Sha256};
+        let identities: Vec<_> = prefabs.identities().collect();
+        let input =
+            serde_json::to_vec(&(resource_hash, identities)).map_err(|error| error.to_string())?;
+        Ok(format!("{:x}", Sha256::digest(input)))
+    })();
     let resources = match resources {
         Ok(resources) => resources,
         Err(error) if matches!(work, Work::Run) => {
@@ -447,7 +490,12 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                     diagnostic: format!("Changed {}; re-pin the case explicitly without replacing its expectations.", stale.join(", ")),
                 });
             }
-            let runtime = component_check_runtime(snapshot.saved, script_sources)?;
+            let CheckResources {
+                assets,
+                prefabs,
+                meshes,
+            } = snapshot.resources.expect("verified resources");
+            let runtime = component_check_runtime(snapshot.saved, script_sources, &prefabs)?;
             let clips = if runtime
                 .active_animation_clip_ids()
                 .map_err(|error| error.to_string())?
@@ -455,12 +503,19 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
             {
                 Default::default()
             } else {
-                match snapshot.assets.expect("verified resources") {
+                match assets {
                     Some(assets) => rot_behavior::decode_clips(assets.clips())?,
                     None => Default::default(),
                 }
             };
-            let report = check::run_component(runtime.scene(), &case, identity, &clips, cancel);
+            let report = check::run_component_with_meshes(
+                runtime.scene(),
+                &case,
+                identity,
+                &clips,
+                meshes,
+                cancel,
+            );
             Ok(Completion::Ran(report))
         }
         Work::Save(case, baseline) => {
@@ -521,11 +576,13 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     }
 }
 
-fn component_check_runtime(
+pub(super) fn component_check_runtime(
     pin: SavedComponentPin,
     scripts: BTreeMap<String, rot_scene::component_scene::ScriptFile>,
+    prefabs: &ScriptPrefabs,
 ) -> Result<RuntimeScene, String> {
     let mut scene = pin.scene().clone();
+    prefabs.bake(&mut scene, &scripts)?;
     super::script_assets::bake_verified_files(&mut scene, scripts)
         .map_err(|error| error.to_string())?;
     RuntimeScene::from_components(Box::new(scene))
@@ -663,11 +720,11 @@ impl ComponentWorkspace {
         let path = session
             .path()
             .ok_or("Save the scene before creating a play check.")?;
-        let assets = component_check_assets(pin.scene(), store);
+        let resources = component_check_assets(pin.scene(), store);
         Ok(Snapshot {
             saved: pin,
             path: path.to_owned(),
-            assets,
+            resources,
         })
     }
 
@@ -1633,7 +1690,7 @@ mod tests {
                 Snapshot {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
-                    assets: Ok(None),
+                    resources: Ok(CheckResources::default()),
                 },
                 work,
                 Arc::new(AtomicBool::new(false)),
@@ -1845,7 +1902,7 @@ mod tests {
         let snapshot = |session: &ComponentSession, store: &rot_assets::AssetStore| Snapshot {
             saved: session.saved_pin().unwrap(),
             path: path.clone(),
-            assets: component_check_assets(session.scene(), Some(store)),
+            resources: component_check_assets(session.scene(), Some(store)),
         };
         let run = |session: &ComponentSession, store: &rot_assets::AssetStore, work| {
             execute(
@@ -1939,7 +1996,7 @@ mod tests {
                 Snapshot {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
-                    assets: component_check_assets(session.scene(), Some(&store)),
+                    resources: component_check_assets(session.scene(), Some(&store)),
                 },
                 Work::Run,
                 Arc::new(AtomicBool::new(true))

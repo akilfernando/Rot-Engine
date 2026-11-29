@@ -460,6 +460,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("aim")).unwrap()).unwrap();
         let mut node = |id: &str, name: &str, parent: Option<&str>, transform| {
             scene.objects.push(ObjectNode {
+                tags: Vec::new(),
                 id: id.into(),
                 name: name.into(),
                 enabled: true,
