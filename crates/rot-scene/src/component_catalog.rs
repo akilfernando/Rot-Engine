@@ -94,6 +94,7 @@ pub fn catalog() -> Value {
             "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
         }
     });
+    catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -237,6 +238,20 @@ mod tests {
             },
         ];
         let catalog = catalog();
+        let box_shape = ColliderShape::Box {
+            half_extents: [1.; 3],
+        };
+        let sphere_shape = ColliderShape::Sphere { radius: 1. };
+        let shape_names = [box_shape, sphere_shape].map(|shape| {
+            let name = match shape {
+                ColliderShape::Box { .. } => "box",
+                ColliderShape::Sphere { .. } => "sphere",
+            };
+            assert_eq!(serde_json::to_value(shape).unwrap()["type"], name);
+            name
+        });
+        assert_eq!(catalog["collider"]["shape"]["types"], json!(shape_names));
+
         let mut seen = BTreeSet::new();
         for component in kinds.map(instance) {
             let wire = serde_json::to_value(&component).unwrap();
