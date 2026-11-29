@@ -11,14 +11,15 @@ use rot_app::creation::{BuildScene, SceneCatalog, StartupTransition};
 use rot_app::hud::{paint_hud, HudPresentationMode};
 use rot_app::ResourceRoot;
 use rot_app::{egui, Application, Content, MeshMap, Step, TextureMap};
-use rot_behavior::{Diagnostic, Engine, Limits, Runtime, SceneRequest, SceneSession};
+use rot_behavior::{
+    Diagnostic, Engine, Limits, PreparedComponentScene, Runtime, SceneRequest, SceneSession,
+};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::hud::{resolve_hud, HudCache, ResolvedHud};
 use rot_scene::input::{
     ActionFrame, ActionMap, ActionValue, CursorSettings, GamepadFrame, InputKey, InputSettings,
     KeyEventAccumulator, NativeInputFrame, PhysicalInput,
 };
-use rot_scene::{Authoring, ComponentDrawPlan};
 
 mod commands;
 mod hud_controls;
@@ -34,8 +35,7 @@ enum Destination {
 
 struct StartTarget {
     file: Option<String>,
-    scene: Box<ComponentScene>,
-    authoring: Authoring,
+    prepared: PreparedComponentScene,
     content: Content,
     sounds: rot_app::audio::Sounds,
     clips: rot_behavior::Clips,
@@ -55,18 +55,16 @@ impl StartTarget {
         let textures = manifest.load_textures(&resources)?;
         let sounds = manifest.load_sounds(&resources)?;
         let clips = rot_behavior::decode_clips(&manifest.load_animations(&resources)?)?;
-        let scene = runtime_scene.into_scene();
-        let hierarchy = ObjectHierarchy::build(&scene.objects).map_err(|e| e.to_string())?;
-        let authoring = scene.authoring_snapshot(&hierarchy);
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).map_err(|e| e.to_string())?;
-        let content = Content::from_component_frame(frame, meshes, textures)?;
+        let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
+            .map_err(|error| error.to_string())?;
+        let content =
+            Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
         Ok(Self {
             file: match route {
                 Destination::Listed(entry) => Some(entry.file.clone()),
                 Destination::Startup(_) => None,
             },
-            scene,
-            authoring,
+            prepared,
             content,
             sounds,
             clips,
@@ -78,8 +76,7 @@ impl StartTarget {
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
     title: String,
-    scene: Box<ComponentScene>,
-    authoring: Authoring,
+    prepared: PreparedComponentScene,
     content: Content,
     fixed_dt: Duration,
     engine: Option<Engine>,
@@ -126,29 +123,27 @@ impl PlayerApp {
         textures: TextureMap,
         fixed_dt: Duration,
     ) -> Result<Self, String> {
-        let hierarchy = ObjectHierarchy::build(&scene.objects).map_err(|e| e.to_string())?;
-        let authoring = scene.authoring_snapshot(&hierarchy);
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).map_err(|e| e.to_string())?;
-        let content = Content::from_component_frame(frame, meshes, textures)?;
-        Self::with_content(title, scene, authoring, content, fixed_dt)
+        let prepared =
+            PreparedComponentScene::new(Arc::from(scene), 0).map_err(|error| error.to_string())?;
+        let content =
+            Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
+        Self::with_content(title, prepared, content, fixed_dt)
     }
 
     fn with_content(
         title: String,
-        scene: Box<ComponentScene>,
-        authoring: Authoring,
+        prepared: PreparedComponentScene,
         content: Content,
         fixed_dt: Duration,
     ) -> Result<Self, String> {
         if !(Duration::from_millis(1)..=Duration::from_secs(1)).contains(&fixed_dt) {
             return Err("Creation fixed tick duration must be 1 ms..=1 s".into());
         }
-        let action_keys =
-            KeyEventAccumulator::new(scene.actions.clone()).map_err(|e| e.to_string())?;
+        let action_keys = KeyEventAccumulator::new(prepared.scene().actions.clone())
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             title,
-            scene,
-            authoring,
+            prepared,
             content,
             fixed_dt,
             engine: None,
@@ -215,7 +210,7 @@ impl PlayerApp {
     pub fn has_start_transition(&self) -> bool {
         self.start_transition
             .as_ref()
-            .is_some_and(|(_, route)| route.source_scene_id == self.scene.id)
+            .is_some_and(|(_, route)| route.source_scene_id == self.prepared.scene().id)
     }
 
     pub fn prepare_start_on_worker(&mut self) {
@@ -234,11 +229,12 @@ impl PlayerApp {
         if let Some(runtime) = &self.runtime {
             return runtime.is_static_component();
         }
-        let Ok(hierarchy) = ObjectHierarchy::build(&self.scene.objects) else {
+        let Ok(hierarchy) = ObjectHierarchy::build(&self.prepared.scene().objects) else {
             return false;
         };
         let has_script = self
-            .scene
+            .prepared
+            .scene()
             .objects
             .iter()
             .enumerate()
@@ -248,24 +244,28 @@ impl PlayerApp {
                     component.enabled && matches!(component.kind, Component::Script { .. })
                 })
             });
-        let has_animation = !self.scene.active_animation_clip_ids(&hierarchy).is_empty();
+        let has_animation = !self
+            .prepared
+            .scene()
+            .active_animation_clip_ids(&hierarchy)
+            .is_empty();
         !has_script && !has_animation
     }
 
     pub fn authored_actions(&self) -> &ActionMap {
-        &self.scene.actions
+        &self.prepared.scene().actions
     }
 
     pub fn authored_hud(&self) -> &rot_scene::hud::Hud {
-        &self.scene.hud
+        &self.prepared.scene().hud
     }
 
     pub fn scene_id(&self) -> &str {
-        &self.scene.id
+        &self.prepared.scene().id
     }
 
     pub fn authored_scene_json(&self) -> Result<serde_json::Value, String> {
-        serde_json::to_value(&self.scene).map_err(|e| e.to_string())
+        serde_json::to_value(self.prepared.scene().as_ref()).map_err(|e| e.to_string())
     }
 
     pub fn runtime_scene_json(&self) -> Result<serde_json::Value, String> {
@@ -276,7 +276,7 @@ impl PlayerApp {
         {
             serde_json::to_value(updated).map_err(|e| e.to_string())
         } else {
-            serde_json::to_value(&self.scene).map_err(|e| e.to_string())
+            serde_json::to_value(self.prepared.scene().as_ref()).map_err(|e| e.to_string())
         }
     }
 
@@ -358,13 +358,8 @@ impl PlayerApp {
             .run_epoch
             .checked_add(1)
             .ok_or("Runtime identity exhausted")?;
-        let mut candidate = Self::with_content(
-            target.title,
-            target.scene,
-            target.authoring,
-            target.content,
-            self.fixed_dt,
-        )?;
+        let mut candidate =
+            Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
         candidate.catalog = self.catalog.clone();
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
@@ -372,7 +367,7 @@ impl PlayerApp {
         let file = target
             .file
             .or_else(|| candidate.current_file())
-            .unwrap_or_else(|| candidate.scene.id.clone());
+            .unwrap_or_else(|| candidate.prepared.scene().id.clone());
         candidate.initial_session = self.runtime.as_ref().map(|r| r.scene_session_for(file));
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.set_sounds(target.sounds);
@@ -404,7 +399,7 @@ impl PlayerApp {
         catalog
             .scenes
             .iter()
-            .find(|s| s.scene_id == self.scene.id)
+            .find(|s| s.scene_id == self.prepared.scene().id)
             .map(|s| s.file.clone())
     }
 
@@ -432,7 +427,8 @@ impl PlayerApp {
                         // Older Start Button targets may exist outside an explicit build list.
                         // They can reload themselves without exposing an unlisted load alias.
                         let (root, route) = self.start_transition.as_ref()?;
-                        (route.target_scene_id == self.scene.id && file == self.scene.id)
+                        (route.target_scene_id == self.prepared.scene().id
+                            && file == self.prepared.scene().id)
                             .then(|| (root.clone(), Destination::Startup(route.clone())))
                     })
                     .ok_or_else(|| format!("Missing packaged scene {file:?}"))?;
@@ -524,13 +520,18 @@ impl PlayerApp {
                 runtime.state().binding(binding)?.get(field)
             })
         } else {
-            resolve_hud(&self.authoring.hud, &self.authoring, |binding, field| {
-                self.authoring
-                    .bindings
-                    .get(binding)?
-                    .state_defaults
-                    .get(field)
-            })
+            resolve_hud(
+                &self.prepared.authoring().hud,
+                self.prepared.authoring().as_ref(),
+                |binding, field| {
+                    self.prepared
+                        .authoring()
+                        .bindings
+                        .get(binding)?
+                        .state_defaults
+                        .get(field)
+                },
+            )
         }
     }
 
@@ -628,9 +629,12 @@ impl PlayerApp {
             ui.label(format!("Last committed input: tick {tick} · {origin}"));
         }
         ui.separator();
-        let authoring = self.runtime.as_ref().map_or(&self.authoring, |runtime| {
-            runtime.authoring_snapshot().as_ref()
-        });
+        let authoring = self
+            .runtime
+            .as_ref()
+            .map_or(self.prepared.authoring().as_ref(), |runtime| {
+                runtime.authoring_snapshot().as_ref()
+            });
         for binding in authoring
             .bindings
             .values()
@@ -793,8 +797,8 @@ impl Application for PlayerApp {
             .run_epoch
             .checked_add(1)
             .ok_or("Runtime identity exhausted")?;
-        let mut keys =
-            KeyEventAccumulator::new(self.scene.actions.clone()).map_err(|e| e.to_string())?;
+        let mut keys = KeyEventAccumulator::new(self.prepared.scene().actions.clone())
+            .map_err(|e| e.to_string())?;
         if self.engine.is_none() {
             let result = Engine::new(Limits {
                 fixed_dt: self.fixed_dt.as_secs_f64(),
@@ -818,12 +822,8 @@ impl Application for PlayerApp {
         engine.set_clips(self.clips.clone());
         engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
-        let result = match session {
-            Some(session) => {
-                engine.reset_component_with_session(&self.scene, 0, self.gamepad_connected, session)
-            }
-            None => engine.reset_component_with_gamepad(&self.scene, 0, self.gamepad_connected),
-        };
+        let result =
+            engine.reset_prepared_component(&self.prepared, self.gamepad_connected, session);
         let mut candidate = self.report(result)?;
         keys.set_settings(self.input_settings);
         keys.gamepad_frame(&GamepadFrame {
@@ -1043,16 +1043,25 @@ impl Application for PlayerApp {
                 });
             paint_hud(painter, rect, &authoring.hud, resolved, mode);
         } else {
-            let resolved =
-                self.hud_cache
-                    .prepare(&self.authoring.hud, &self.authoring, |binding, field| {
-                        self.authoring
-                            .bindings
-                            .get(binding)?
-                            .state_defaults
-                            .get(field)
-                    });
-            paint_hud(painter, rect, &self.authoring.hud, resolved, mode);
+            let resolved = self.hud_cache.prepare(
+                &self.prepared.authoring().hud,
+                self.prepared.authoring().as_ref(),
+                |binding, field| {
+                    self.prepared
+                        .authoring()
+                        .bindings
+                        .get(binding)?
+                        .state_defaults
+                        .get(field)
+                },
+            );
+            paint_hud(
+                painter,
+                rect,
+                &self.prepared.authoring().hud,
+                resolved,
+                mode,
+            );
         }
         Ok(())
     }
@@ -1176,7 +1185,7 @@ impl Application for PlayerApp {
             runtime.merge_hud_action(&mut input);
         }
         if std::mem::take(&mut self.ui_start) || self.start_transition.as_ref().is_some_and(|(_, route)| {
-            self.scene.id == route.source_scene_id && matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
+            self.prepared.scene().id == route.source_scene_id && matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
         }) {
             return self.start_transition(step.tick);
         }
