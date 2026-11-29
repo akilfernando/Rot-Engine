@@ -89,7 +89,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | open |
+| [P4-07a](briefs/P4-07a.md) | Audio Source and Listener, cross-platform, live 3D sound | M | in progress — Codex, 2026-11-29 |
 | [P4-07b](briefs/P4-07b.md) | OGG and MP3, streaming, mixer buses | M | open |
 | [P4-09c](briefs/P4-09c.md) | Game UI buttons, focus, gamepad menus | M | open |
 | [P4-10a](briefs/P4-10a.md) | Load scenes, pause, time scale, quit | M | open |
