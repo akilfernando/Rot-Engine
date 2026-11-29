@@ -47,15 +47,24 @@ impl ComponentWorkspace {
         let mut input = before;
         ui.add_enabled_ui(editable, |ui| {
             ui_kit::property_row_with_label(ui, Text::GamepadDeadZone.plain(), |ui, label| {
-                component_field::number(
-                    ui,
-                    &mut input.gamepad_dead_zone,
-                    Text::GamepadDeadZone,
-                    0.01,
-                    0.0..=1.0,
-                )
-                .labelled_by(label)
-                .on_hover_text(Text::GamepadDeadZoneHelp.plain());
+                let palette = ui_kit::colors(ui);
+                egui::Frame::NONE
+                    .fill(palette.field)
+                    .stroke(egui::Stroke::new(1.0, palette.control_border))
+                    .corner_radius(ui_kit::tokens::RADIUS_CONTROL)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().interact_size.x =
+                            ui_kit::tokens::MIN_NUMBER_FIELD + ui_kit::tokens::SPACE_L;
+                        component_field::number(
+                            ui,
+                            &mut input.gamepad_dead_zone,
+                            Text::GamepadDeadZone,
+                            0.01,
+                            0.0..=1.0,
+                        )
+                        .labelled_by(label)
+                        .on_hover_text(Text::GamepadDeadZoneHelp.plain());
+                    });
             });
         });
         if input == before {
