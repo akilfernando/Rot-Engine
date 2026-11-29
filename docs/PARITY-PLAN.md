@@ -58,7 +58,7 @@ small projects need. **4** parity for the common jobs.
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Creator review of the new shell | U-EXIT |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for three components | No object or asset reference fields for scripts | P4-12b |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play | Icons for lights, cameras and sounds, camera preview and surface snap | 5A |
-| Game view and Play | 2 | Play, Pause, Step, Stop; live editing during Play; Play Checks | A Game view with aspect choice; Maximize on Play; a script debugger panel | U-05, U-06 |
+| Game view and Play | 2 | Game camera preview, aspect ratios, Maximize on Play, live Scene view, Play Checks | Script debugger panel | U-06 |
 | Assets and import | 2 | Files-first Assets folder, stable ids, automatic reimport on Linux, OBJ, glTF and GLB with hierarchy, lights, cameras, clips and skins, PNG, WAV | FBX; JPEG, TGA and HDR files; texture compression; editable import settings; thumbnails for models and materials; morph targets, vertex colors, second UV set | 5A, 5B |
 | Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, unpack | Nested prefabs, variants, a prefab edit mode, overrides for every property, spawning from a script | P4-12b, 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, alpha modes, double-sided, tiling, material files | Material instances, a preview, the glTF material extensions | 5B |
@@ -82,12 +82,12 @@ small projects need. **4** parity for the common jobs.
 | Build and platforms | 1 | One-click Linux folder or archive with its own player | Windows (compile check only; about 320 Linux-only or Unix-only gates in the editor), macOS, cooked assets, build settings | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a script debugger with no panel | Profiler, frame debugger, debugger panel | U-06, 5A |
 | AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.6 KB, shared Undo, screenshots, Play control, component and Lua references | An activity list; one AI app at a time | U-03 |
-| Documentation | 1 | A creator guide, crate READMEs and a Lua reference checked against the runtime | The editor guide predates Phases 3 and 4 | R-05 |
+| Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Creator walkthrough of the new editor | U-EXIT |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
 
-Of 32 areas: none at level 4, one at 3, thirteen at 2, nine at 1, nine at 0.
+Of 32 areas: none at level 4, one at 3, fourteen at 2, eight at 1, nine at 0.
 
 What the review found, beyond the levels:
 

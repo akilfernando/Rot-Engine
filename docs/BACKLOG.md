@@ -72,9 +72,7 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-| Package | Outcome | Size | Status |
-| --- | --- | --- | --- |
-| [R-05](briefs/R-05.md) | Creator guide matches the editor | M | in progress — Codex, 2026-11-29 |
+All five Repair packages are complete.
 
 ### UX lane
 
@@ -134,5 +132,5 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
   `P4-11`.
-- **Repair lane:** R-01, R-02, R-03, R-04.
+- **Repair lane:** R-01, R-02, R-03, R-04, R-05.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05.

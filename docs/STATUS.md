@@ -17,9 +17,8 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-Phase 4 (Play) is active, with repairs and editor work ahead of it. The next
-package in each lane: [R-05](briefs/R-05.md), [U-06](briefs/U-06.md),
-[P4-12a](briefs/P4-12a.md). The order is in the [backlog](BACKLOG.md).
+The Repair lane is complete. The next editor package is [U-06](briefs/U-06.md)
+and the next Play package is [P4-12a](briefs/P4-12a.md). See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -30,6 +29,7 @@ bodies, joints, capsule and mesh colliders, and a character controller;
 play imported animation through a
 state machine; test in Play with live editing; build a Linux game folder.
 An approved AI app can do the scene editing through MCP and shares Undo.
+Help → Documentation opens the nine-page [creator guide](guide/README.md).
 Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 The Inspector edits collider friction and bounciness in Play, and Lua
@@ -46,7 +46,7 @@ across four islands, collect ten coins and reach the flag.
 
 How far each area is from Unity and Unreal is in the
 [scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
-thirteen are usable, nine are prototypes and nine do not exist yet.
+fourteen are usable, eight are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
@@ -80,7 +80,6 @@ thirteen are usable, nine are prototypes and nine do not exist yet.
 ## Known problems
 
 - The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
-- The editor creator guide is out of date ([R-05](briefs/R-05.md)).
 - Sound works on Linux only.
 - An editor serves one AI adapter at a time.
 
