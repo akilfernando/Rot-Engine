@@ -32,8 +32,6 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 One line each. Anyone may add. The user or a planning pass orders them.
 
-- U-EXIT: Skin's list of 58 joints reads as four rows with no visible continuation until hovered; expose the scroll affordance in long lists, including Scene Display (`inspector-skin-960x1080.png`, `scene-display-1280x800.png`).
-
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Idle repaints: an open scene repaints about 3 frames per 10 s.
@@ -73,11 +71,7 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-Nine Repair packages are complete.
-
-| Package | Outcome | Size | Status |
-| --- | --- | --- | --- |
-| [R-10](briefs/R-10.md) | Show when joint and Scene Display lists continue | S | in progress — Codex, 2026-11-29 |
+All ten Repair packages are complete.
 
 ### UX lane
 
@@ -132,5 +126,5 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
   `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`.
-- **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09.
+- **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06.

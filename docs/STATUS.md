@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Next are camera switching and scrollbar visibility. See the [backlog](BACKLOG.md).
+The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Camera switching is in progress. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -85,7 +85,8 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
   Geometry identifies imported models and nodes. Focusing an asset shows its
   full filename and type. External Tools preserves literal arguments.
   One Add Property menu handles manual Script fields and sound cues.
-  The remaining walkthrough finding concerns long lists. See the [Inbox](BACKLOG.md#inbox).
+  Skin and Scene Display show overflow at rest. Wheel and keyboard reached the
+  last joint and field at 960×1080 and 1600×1000.
 
 ## Known problems
 
