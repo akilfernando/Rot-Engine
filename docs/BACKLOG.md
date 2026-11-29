@@ -80,7 +80,7 @@ Six Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-07](briefs/R-07.md) | Identify imported meshes and similarly named assets | S | open |
+| [R-07](briefs/R-07.md) | Identify imported meshes and similarly named assets | S | in progress — Codex, 2026-11-29 |
 
 ### UX lane
 
