@@ -11,14 +11,16 @@ pub(super) enum ProjectPage {
     Project,
     InputActions,
     Audio,
+    Physics,
     Player,
     Build,
 }
 impl ProjectPage {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Project,
         Self::InputActions,
         Self::Audio,
+        Self::Physics,
         Self::Player,
         Self::Build,
     ];
@@ -27,6 +29,7 @@ impl ProjectPage {
             Self::Project => "Project",
             Self::InputActions => "Input Actions",
             Self::Audio => Text::AudioPage.plain(),
+            Self::Physics => Text::PhysicsPage.plain(),
             Self::Player => Text::PlayerPage.plain(),
             Self::Build => "Build",
         }
@@ -89,7 +92,10 @@ pub(super) fn settings_window(
                 ui.vertical(|ui| {
                     if matches!(
                         *page,
-                        ProjectPage::InputActions | ProjectPage::Audio | ProjectPage::Build
+                        ProjectPage::InputActions
+                            | ProjectPage::Audio
+                            | ProjectPage::Physics
+                            | ProjectPage::Build
                     ) {
                         ui.spacing_mut().scroll = egui::style::ScrollStyle {
                             foreground_color: true,
@@ -97,7 +103,11 @@ pub(super) fn settings_window(
                         };
                     }
                     egui::ScrollArea::vertical()
-                        .id_salt("project-settings-page")
+                        .id_salt(if *page == ProjectPage::Physics {
+                            "physics-settings-page"
+                        } else {
+                            "project-settings-page"
+                        })
                         .max_height(body)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {

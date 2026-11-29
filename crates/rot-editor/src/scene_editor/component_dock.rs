@@ -1511,6 +1511,19 @@ impl ComponentWorkspace {
                             });
                         });
                         ui.add_enabled_ui(!blocked, |ui| {
+                            let current = self
+                                .physics_settings
+                                .effective_layer(draft.layer_assignment());
+                            if let Some(assignment) =
+                                super::component_physics_settings::object_layer(
+                                    ui,
+                                    &self.physics_settings,
+                                    Some(current),
+                                )
+                            {
+                                draft.set_layer_assignment(assignment);
+                                component_field::note(ui, Text::PhysicsLayer);
+                            }
                             super::component_declared_properties::tags(ui, draft);
                         });
                         ui.separator();

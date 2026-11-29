@@ -62,6 +62,8 @@ mod component_display;
 mod component_input_settings;
 #[path = "component_new_scene.rs"]
 pub(super) mod component_new_scene;
+#[path = "component_physics_settings.rs"]
+mod component_physics_settings;
 #[path = "component_player.rs"]
 mod component_player;
 #[path = "component_spot.rs"]
@@ -401,6 +403,9 @@ pub(super) struct ComponentWorkspace {
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
+    physics_settings: rot_scene::physics_settings::PhysicsSettings,
+    physics_removal: Option<component_physics_settings::LayerRemoval>,
+    physics_error: Option<String>,
     input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
     gamepads: rot_app::Gamepads,
     gamepad_poll_frame: Option<u64>,
@@ -557,20 +562,21 @@ impl ComponentWorkspace {
         );
         let startup_project =
             super::project_startup::ProjectDirectory::capture(project_directory(&path));
-        let audio_settings = startup_project
+        let observed_settings = startup_project
             .as_ref()
-            .map_err(Clone::clone)
-            .and_then(super::project_startup::ProjectDirectory::observe)
-            .and_then(|observed| observed.audio_settings())
+            .ok()
+            .and_then(|project| project.observe().ok());
+        let audio_settings = observed_settings
+            .as_ref()
+            .and_then(|observed| observed.audio_settings().ok())
+            .unwrap_or_default();
+        let physics_settings = observed_settings
+            .as_ref()
+            .and_then(|observed| observed.physics_settings().ok())
             .unwrap_or_default();
         let mut runtime = RuntimeUi::default();
         runtime.set_audio_settings(audio_settings.clone());
-        if let Ok(input) = startup_project
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(super::project_startup::ProjectDirectory::observe)
-            .and_then(|observed| observed.input_settings())
-        {
+        if let Some(input) = observed_settings.and_then(|observed| observed.input_settings().ok()) {
             runtime.set_input_settings(input);
         }
         let (preview, preview_world) = match projection {
@@ -641,6 +647,9 @@ impl ComponentWorkspace {
             player_settings: None,
             build_scenes_settings: None,
             audio_settings,
+            physics_settings,
+            physics_removal: None,
+            physics_error: None,
             input_settings_observation: None,
             gamepads: Default::default(),
             gamepad_poll_frame: None,
@@ -2080,12 +2089,13 @@ impl ComponentWorkspace {
             self.selection.len(),
             Text::ComponentObjectsSelected.plain()
         ));
+        let layer_changed = self.show_multi_object_layer(ui, blocked);
         let edit = self
             .multi_draft
             .as_mut()
             .map(|draft| draft.header(ui))
             .unwrap_or_default();
-        let mut submit = edit.submit;
+        let mut submit = layer_changed || edit.submit;
         if scrub_suppressed {
             if edit.dragging || edit.released {
                 if let Some(draft) = &mut self.multi_draft {
@@ -3435,8 +3445,10 @@ impl ComponentWorkspace {
         };
         self.runtime.release_input(ctx);
         let pending = self.input_actions.pending();
-        if !matches!(page, ProjectPage::Player | ProjectPage::Audio)
-            && !pending
+        if !matches!(
+            page,
+            ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
+        ) && !pending
             && self.scene_picker.is_none()
             && !self.input_actions.capturing()
             && !egui::Popup::is_any_open(ctx)
@@ -3449,7 +3461,10 @@ impl ComponentWorkspace {
             return;
         }
         let editable = self.input_action_editable();
-        if matches!(page, ProjectPage::Build | ProjectPage::Audio) && editable {
+        let physics_editable = self.physics_settings_editable();
+        if (matches!(page, ProjectPage::Build | ProjectPage::Audio) && editable)
+            || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
+        {
             if let Some(action) = self.workspace.project_history_shortcut(ctx) {
                 self.command_from_ui(ctx, action);
             }
@@ -3458,8 +3473,13 @@ impl ComponentWorkspace {
         let mut open = true;
         #[cfg(target_os = "linux")]
         let mut build = false;
-        project_settings::settings_window(ctx, &mut page, &mut open, pending, true, |ui, page| {
-            match page {
+        project_settings::settings_window(
+            ctx,
+            &mut page,
+            &mut open,
+            pending || self.physics_removal.is_some(),
+            true,
+            |ui, page| match page {
                 ProjectPage::Project => self.show_startup_settings(ui),
                 ProjectPage::Player => self.show_player_settings(ui),
                 ProjectPage::InputActions => {
@@ -3478,6 +3498,15 @@ impl ComponentWorkspace {
                     }
                     self.show_audio_settings(ui, editable);
                 }
+                ProjectPage::Physics => {
+                    if self.project_settings != Some(ProjectPage::Physics) {
+                        self.physics_error = self
+                            .refresh_physics_settings()
+                            .err()
+                            .map(|error| error.to_string());
+                    }
+                    self.show_physics_settings(ui, physics_editable);
+                }
                 ProjectPage::Build => {
                     self.show_build_scenes(ui, editable);
                     if let Some(error) = &self.error {
@@ -3490,8 +3519,8 @@ impl ComponentWorkspace {
                         build = editor_theme::primary_button(ui, Action::Export.label()).clicked();
                     }
                 }
-            }
-        });
+            },
+        );
         if let Some(edit) = edit {
             use crate::input_ui::Edit;
             let result = match edit {
@@ -3515,7 +3544,16 @@ impl ComponentWorkspace {
             self.input_actions.cancel_capture();
             self.error = Some(Text::InputActionsCloseDraft.plain().into());
         }
-        if matches!(page, ProjectPage::Player | ProjectPage::Audio)
+        let removing_layer = self.physics_removal.is_some();
+        if open && page == ProjectPage::Physics {
+            self.show_layer_removal(ctx);
+        } else {
+            self.physics_removal = None;
+        }
+        if matches!(
+            page,
+            ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
+        ) && !removing_layer
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {

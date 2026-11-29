@@ -871,6 +871,7 @@ impl ComponentMenu {
 
 pub(super) struct MultiInspector {
     enabled: Field<bool>,
+    layer: Option<rot_scene::physics_settings::LayerAssignment>,
     position: Vector,
     rotation: Vector,
     scale: Vector,
@@ -882,6 +883,7 @@ impl MultiInspector {
         let first = selected.next()?;
         let mut result = Self {
             enabled: Field::new(first.enabled),
+            layer: None,
             position: Vector::new(first.transform.translation),
             rotation: Vector::new(first.transform.rotation.map(f32::to_degrees)),
             scale: Vector::new(first.transform.scale),
@@ -1010,8 +1012,13 @@ impl MultiInspector {
         (edit, menu)
     }
 
+    pub(super) fn set_layer(&mut self, layer: rot_scene::physics_settings::LayerAssignment) {
+        self.layer = Some(layer);
+    }
+
     pub(super) fn dirty(&self) -> bool {
         self.enabled.edit.is_some()
+            || self.layer.is_some()
             || self.position.dirty()
             || self.rotation.dirty()
             || self.scale.dirty()
@@ -1021,6 +1028,9 @@ impl MultiInspector {
     pub(super) fn edit(&self, object: &ObjectNode) -> Result<ObjectNode, SceneError> {
         let mut object = object.clone();
         self.enabled.write(&mut object.enabled);
+        if let Some(layer) = self.layer {
+            object.set_layer_assignment(layer);
+        }
         self.position.write(
             &mut object.transform.translation,
             Text::ComponentPosition,

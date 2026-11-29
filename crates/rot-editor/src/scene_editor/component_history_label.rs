@@ -12,6 +12,9 @@ pub(super) fn object(before: &ObjectNode, after: &ObjectNode) -> Option<Text> {
     if before.enabled != after.enabled {
         return Some(Text::ComponentEnabled);
     }
+    if before.layer_assignment() != after.layer_assignment() {
+        return Some(Text::PhysicsLayer);
+    }
     if before.transform.translation != after.transform.translation {
         return Some(Text::ComponentPosition);
     }

@@ -248,6 +248,10 @@ impl ComponentWorkspace {
         match project_change {
             HistoryChange::Input => self.refresh_input_settings(),
             HistoryChange::Audio => self.refresh_audio_settings(),
+            HistoryChange::Physics(physics) => {
+                self.physics_error = None;
+                self.accept_physics_settings(*physics);
+            }
             HistoryChange::Other => {}
         }
         if let Some(edit) = material_published {

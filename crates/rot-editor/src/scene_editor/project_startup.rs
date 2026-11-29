@@ -1453,6 +1453,160 @@ impl Observation {
         })
     }
 
+    pub(super) fn count_layer_uses(
+        &self,
+        project: &ProjectDirectory,
+        active: &str,
+        assignment: rot_scene::physics_settings::LayerAssignment,
+        cancelled: &std::sync::atomic::AtomicBool,
+    ) -> Result<usize, String> {
+        use rot_scene::component_scene::PrefabSource;
+        use std::{collections::BTreeSet, sync::atomic::Ordering::Relaxed};
+
+        const MAX_ASSET_ENTRIES: usize = 65_536;
+        const MAX_SCENE_BYTES: usize = 64 * 1024 * 1024;
+        const MAX_PREFAB_BYTES: usize = 16 * 1024 * 1024;
+        const MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
+        let settings = self.settings_value()?;
+        let mut scenes: BTreeSet<_> = project
+            .scene_rows(active, cancelled)?
+            .into_iter()
+            .map(|row| row.filename)
+            .collect();
+        let build = settings.scenes_in_build.unwrap_or_default();
+        if build.len() > MAX_BUILD_SCENES {
+            return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
+        }
+        scenes.extend(build.into_iter().map(|entry| entry.file));
+        scenes.extend(settings.startup_scene.map(|entry| entry.file));
+        scenes.extend(
+            settings
+                .startup_transition
+                .map(|route| route.target_scene.file),
+        );
+        scenes.remove(active);
+
+        let mut remaining = MAX_TOTAL_BYTES;
+        let mut read = |file: File, limit| -> Result<Vec<u8>, String> {
+            let size = stamp(&file)?.bytes;
+            let limit = remaining.min(limit);
+            if size > limit as u64 {
+                return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
+            }
+            let mut bytes = Vec::new();
+            file.take((limit + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(error)?;
+            if bytes.len() > limit {
+                return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
+            }
+            remaining -= bytes.len();
+            Ok(bytes)
+        };
+        let count_in = |scene: &ComponentScene| {
+            scene
+                .objects
+                .iter()
+                .filter(|object| object.layer_assignment() == assignment)
+                .count()
+        };
+        let mut count = 0;
+        for filename in scenes {
+            if cancelled.load(Relaxed) {
+                return Ok(0);
+            }
+            validate_filename(&filename)?;
+            let bytes = read(
+                self.open_regular(&filename).map_err(error)?,
+                MAX_SCENE_BYTES,
+            )?;
+            match ComponentScene::read_json(bytes.as_slice()) {
+                Ok(scene) => count += count_in(&scene),
+                // Old scene formats cannot store collision layers.
+                Err(rot_scene::SceneError::UnsupportedVersion(version))
+                    if version < u64::from(rot_scene::component_scene::FORMAT_VERSION) => {}
+                Err(failure) => return Err(format!("{filename}: {failure}")),
+            }
+        }
+
+        let mut folders = vec![PathBuf::from("Assets")];
+        let mut entries = 0;
+        while let Some(folder) = folders.pop() {
+            if cancelled.load(Relaxed) {
+                return Ok(0);
+            }
+            let path = self.root.join(&folder);
+            match path.symlink_metadata() {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => continue,
+                Err(failure)
+                    if failure.kind() == io::ErrorKind::NotFound
+                        && folder == Path::new("Assets") =>
+                {
+                    continue
+                }
+                Err(failure) => return Err(error(failure)),
+            }
+            for entry in std::fs::read_dir(&path).map_err(error)? {
+                if cancelled.load(Relaxed) {
+                    return Ok(0);
+                }
+                entries += 1;
+                if entries > MAX_ASSET_ENTRIES {
+                    return Err(crate::strings::Text::PhysicsScanLimit.plain().into());
+                }
+                let entry = entry.map_err(error)?;
+                let name = entry.file_name();
+                let Some(name) = name.to_str().filter(|name| !name.starts_with('.')) else {
+                    continue;
+                };
+                let kind = entry.file_type().map_err(error)?;
+                let source = folder.join(name);
+                if kind.is_dir() {
+                    folders.push(source);
+                } else if kind.is_file() && name.ends_with(".prefab") {
+                    let file = self.open_layer_prefab(&source)?;
+                    let bytes = read(file, MAX_PREFAB_BYTES)?;
+                    let prefab = PrefabSource::read_json(&bytes)
+                        .map_err(|failure| format!("{}: {failure}", source.display()))?;
+                    count += count_in(prefab.scene());
+                }
+            }
+        }
+        self.verify_settings()?;
+        Ok(count)
+    }
+
+    fn open_layer_prefab(&self, source: &Path) -> Result<File, String> {
+        #[cfg(unix)]
+        {
+            use rustix::fs::{openat, Mode, OFlags};
+
+            let mut directory = self.directory.try_clone().map_err(error)?;
+            let mut parts = source.components().peekable();
+            while let Some(Component::Normal(name)) = parts.next() {
+                let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+                if parts.peek().is_none() {
+                    return openat(&directory, name, flags, Mode::empty())
+                        .map(File::from)
+                        .map_err(error);
+                }
+                directory = openat(&directory, name, flags | OFlags::DIRECTORY, Mode::empty())
+                    .map(File::from)
+                    .map_err(error)?;
+            }
+            Err(CHANGED.into())
+        }
+        #[cfg(not(unix))]
+        {
+            let path = self.root.join(source);
+            if path.canonicalize().map_err(error)? != path {
+                return Err(CHANGED.into());
+            }
+            rot_assets::open_regular_file(&path).map_err(error)
+        }
+    }
+
     pub(crate) fn physics_settings(&self) -> Result<PhysicsSettings, String> {
         Ok(self.settings_value()?.physics)
     }
