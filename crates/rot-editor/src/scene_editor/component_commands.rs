@@ -153,6 +153,7 @@ impl ComponentWorkspace {
         } else if !self.runtime.in_play_mode() {
             Some(Text::GameControlsNoPlay.plain().into())
         } else {
+            self.show_pane(super::Pane::Game, false);
             self.focus_game_requested = true;
             None
         };

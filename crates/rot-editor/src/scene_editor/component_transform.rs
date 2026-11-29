@@ -81,6 +81,7 @@ impl PointerRelease {
 struct Target {
     proxy: GizmoTransform,
     roots: Vec<usize>,
+    active: usize,
 }
 
 struct Gesture {
@@ -484,7 +485,52 @@ impl ComponentWorkspace {
                 scale: GizmoVector::ONE.into(),
             },
             roots,
+            active,
         }))
+    }
+
+    /// Play Values uses the displayed runtime poses. The gizmo remains a
+    /// visual guide while Play transforms are edited through the Inspector.
+    fn live_gizmo_proxy(
+        &self,
+        target: &Target,
+        frame: &crate::behavior_worker::Frame,
+    ) -> Option<GizmoTransform> {
+        let live = frame.component_scene.as_ref()?;
+        let worlds = frame.component_world_matrices.as_ref()?;
+        let poses = frame.component_transforms.as_ref()?;
+        let objects = &self.session.scene().objects;
+        let is_same = |index: usize| {
+            Some(&objects[index].id) == live.objects.get(index).map(|object| &object.id)
+        };
+        let position = |index| {
+            if !is_same(index) {
+                return None;
+            }
+            worlds
+                .get(index)
+                .map(|world: &DMat4| world.w_axis.truncate())
+        };
+        let center = if self.transform_tool.pivot == Pivot::Center {
+            target.roots.iter().try_fold(DVec3::ZERO, |sum, &index| {
+                position(index).map(|position| sum + position)
+            })? / target.roots.len() as f64
+        } else {
+            position(target.active)?
+        };
+        let (mut orientation, mut ancestor) = (DQuat::IDENTITY, Some(target.active));
+        while let Some(index) = ancestor {
+            if !is_same(index) {
+                return None;
+            }
+            orientation = rotation(poses.get(index)?) * orientation;
+            ancestor = self.parents[index];
+        }
+        Some(GizmoTransform {
+            translation: GizmoVector::from_array(center.to_array()).into(),
+            rotation: GizmoRotation::from_array(orientation.normalize().to_array()).into(),
+            ..target.proxy
+        })
     }
 
     fn begin_transform(&self, cursor_start: egui::Pos2) -> Option<Gesture> {
@@ -610,6 +656,7 @@ impl ComponentWorkspace {
         ui: &egui::Ui,
         viewport: &ViewportInteraction,
         blocked: bool,
+        frame: Option<&crate::behavior_worker::Frame>,
     ) -> bool {
         let inactive = !self.transform_tool.enabled || self.preview.is_err();
         if inactive && self.transform_tool.pointer_release == PointerRelease::Idle {
@@ -667,11 +714,17 @@ impl ComponentWorkspace {
         let Some(target) = self.transform_tool.target.as_ref() else {
             return owned_before || suppressed;
         };
-        let proxy = self
-            .transform_tool
-            .gesture
-            .as_ref()
-            .map_or(target.proxy, |gesture| gesture.proxy);
+        let proxy = if let Some(frame) = frame {
+            let Some(proxy) = self.live_gizmo_proxy(target, frame) else {
+                return suppressed;
+            };
+            proxy
+        } else {
+            self.transform_tool
+                .gesture
+                .as_ref()
+                .map_or(target.proxy, |gesture| gesture.proxy)
+        };
         let settings = self.transform_tool.gesture.as_ref().map_or_else(
             || self.transform_tool.settings(),
             |gesture| gesture.settings,

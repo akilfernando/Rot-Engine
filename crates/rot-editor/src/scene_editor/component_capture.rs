@@ -87,6 +87,15 @@ enum State {
     Finished(ThumbnailResult),
 }
 
+pub(super) enum CaptureCamera {
+    Scene(Option<rot_render::CameraState>),
+    Game {
+        rect: egui::Rect,
+        content: egui::Rect,
+        camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    },
+}
+
 impl ComponentWorkspace {
     pub(in crate::scene_editor) fn clear_ai_capture(&mut self) {
         self.capture.request = None;
@@ -114,27 +123,36 @@ impl ComponentWorkspace {
         ui: &egui::Ui,
         frame: Option<&Frame>,
         viewport: &rot_render::ViewportInteraction,
+        camera: CaptureCamera,
     ) -> PaintedViewport {
+        let (rect, camera, player_content, transform_camera) = match camera {
+            CaptureCamera::Scene(camera) => (viewport.rect, camera, None, None),
+            CaptureCamera::Game {
+                rect,
+                content,
+                camera,
+            } => (rect, None, Some(content), camera),
+        };
+        let player_view = player_content.is_some();
         PaintedViewport {
             view: View {
-                rect: viewport.rect.intersect(ui.clip_rect()),
+                rect: rect.intersect(ui.clip_rect()),
                 viewport_rect: viewport.rect,
                 screen: ui.ctx().viewport_rect(),
                 dpi: ui.ctx().pixels_per_point(),
                 matrices: (viewport.view, viewport.projection),
-                camera: self
-                    .navigation
-                    .camera
-                    .filter(|_| !self.navigation.player_view),
-                player_content: viewport.player_content,
-                transform_camera: frame.and_then(Frame::transform_camera),
-                animation_preview: frame.is_none() && self.current_animation_preview().is_some(),
+                camera,
+                player_content,
+                transform_camera,
+                animation_preview: !player_view
+                    && frame.is_none()
+                    && self.current_animation_preview().is_some(),
                 scene_revision: self.session.revision(),
                 asset_revision: self.assets.as_ref().map(rot_assets::AssetStore::revision),
                 epoch: self.capture.epoch,
                 runtime_frame: runtime_identity(frame),
                 runtime_stale: self.runtime.stale,
-                player_view: self.navigation.player_view,
+                player_view,
             },
             receipt: viewport.receipt.clone(),
         }

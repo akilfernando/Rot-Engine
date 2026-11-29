@@ -200,6 +200,7 @@ impl ComponentWorkspace {
         match publish() {
             Ok(()) => {
                 self.player_settings = None;
+                self.game_view.project_size = None;
                 self.startup_settings = None;
                 self.error = None;
                 self.observe_runtime();

@@ -2063,6 +2063,11 @@ impl ViewportSurface {
     }
 
     /// Apply the authored renderer visibility of the exact behavior frame being drawn.
+    /// Place the optional Stats overlay below the host's viewport controls.
+    pub fn set_stats_anchor(&mut self, anchor: egui::Pos2) {
+        self.stats_anchor = Some(anchor);
+    }
+
     pub fn set_transform_camera(
         &mut self,
         camera: Option<rot_scene::component_scene::TransformCameraPose>,
@@ -2574,6 +2579,7 @@ fn render_draw_scene(
     }
     let painter = ui.ctx().layer_painter(overlay_layer).with_clip_rect(rect);
     if let (true, Some(anchor)) = (navigation.show_stats, stats_anchor) {
+        ui.ctx().set_sublayer(ui.layer_id(), overlay_layer);
         paint_stats(&painter, ui.visuals(), anchor, navigation, triangles);
         // Live numbers at a few updates per second; nothing while closed.
         ui.ctx()

@@ -5,7 +5,11 @@ miss a jump, you return to the meadow and keep the coins you collected.
 
 In the Rot Engine Project Hub, choose **Open Project** and select this
 folder. The project opens `level-1.scene.json` and imports its assets.
-Press **Play** and click inside the game view to give it keyboard focus.
+Press **Play** to switch to **Game** and give it keyboard focus. If you
+release focus with **Esc**, click the game image to take control again.
+Switch to **Scene** during Play to look around the live level with the editor
+camera. The **Game** overlay lets you choose an aspect ratio or enable
+**Maximize on Play**.
 
 | Input | Action |
 | --- | --- |
