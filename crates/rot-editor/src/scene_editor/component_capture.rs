@@ -163,7 +163,7 @@ impl ComponentWorkspace {
         if !request.authority.authorized() {
             return;
         }
-        let rejection = if !capture_commands::layers_allow_capture(ctx, None) {
+        let rejection = if !capture_commands::viewport_uncovered(ctx) {
             Some("viewport_occluded")
         } else if !capture_commands::readback_size_ok(ctx) {
             Some("capture_size_limit")

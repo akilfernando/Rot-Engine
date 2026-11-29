@@ -100,14 +100,20 @@ pub(super) fn readback_size_ok(ctx: &egui::Context) -> bool {
         && size.x.ceil() * size.y.ceil() <= 8_388_608.
 }
 
-pub(super) fn layers_allow_capture(ctx: &egui::Context, allowed: Option<egui::Id>) -> bool {
+/// Whether a viewport capture may run now: no popup, menu or dialog is drawn
+/// over the workspace. The AI toast does not count. It appears when an app
+/// connects, which is exactly when that app asks for its first screenshot,
+/// and it never covers the rendered image.
+pub(super) fn viewport_uncovered(ctx: &egui::Context) -> bool {
+    layers_allow_capture(ctx, Some(super::ai_indicator::toast_id()))
+}
+
+fn layers_allow_capture(ctx: &egui::Context, allowed: Option<egui::Id>) -> bool {
     ctx.memory(|memory| {
         memory
             .areas()
             .visible_layer_ids()
             .iter()
-            // The AI toast is a one-line notice, never over the rendered
-            // viewport image itself, so it does not block a capture.
             .all(|layer| layer.order == egui::Order::Background || Some(layer.id) == allowed)
     })
 }
@@ -224,3 +230,31 @@ fn capture_image(
 
 #[cfg(test)]
 pub(super) static CAPTURE_TEST_OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+
+    fn frame(ctx: &egui::Context, area: egui::Id) {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::Area::new(area).show(ui.ctx(), |ui| {
+                ui.label("notice");
+            });
+        });
+        output.textures_delta.clear();
+    }
+
+    // An AI app asks for a screenshot right after it connects, while the
+    // "connected" toast is still up. That capture must not be refused.
+    #[test]
+    fn the_connection_toast_does_not_block_a_capture_and_a_popup_does() {
+        let ctx = egui::Context::default();
+        frame(&ctx, super::super::ai_indicator::toast_id());
+        assert!(!layers_allow_capture(&ctx, None), "the toast is a layer");
+        assert!(viewport_uncovered(&ctx));
+
+        let ctx = egui::Context::default();
+        frame(&ctx, egui::Id::unique("some_popup"));
+        assert!(!viewport_uncovered(&ctx));
+    }
+}
