@@ -177,6 +177,7 @@ impl Engine {
                 runtime.kinematic_owner.as_ref(),
             )?
             .expect("stop callback query snapshot");
+        let _globals = runtime.scene_flow.globals_transaction(&self.lua);
         let callback = CurrentCallback::new(
             &self.lua,
             CallbackContext {
@@ -189,8 +190,11 @@ impl Engine {
                 animations: &world.animations,
                 animator_states: Arc::new(world.animator_states.clone()),
                 physics: world.physics.clone(),
-                fixed_dt: self.limits.fixed_dt,
+                fixed_dt: self.limits.fixed_dt * runtime.time_scale(),
                 fixed_frame: runtime.tick,
+                scene: runtime
+                    .scene_flow
+                    .snapshot(runtime.scene_flow.time(), self.limits.fixed_dt),
                 queries: &queries,
                 audio: None,
                 audio_sources: Arc::clone(&runtime.source_audio.states),

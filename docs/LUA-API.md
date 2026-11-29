@@ -37,7 +37,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_destroy(transform, properties, host)` | Runs once when the object is destroyed or Play stops. Writes to the world during Stop are discarded. |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
 | `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
-| `on_update(transform, properties, dt, host)` | Runs each simulation tick. `dt` is the fixed step in seconds, normally `1/60`. |
+| `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
@@ -135,9 +135,9 @@ seed.
 | `host.find_all(name)` | Returns all exact, case-sensitive object name matches in scene order as a 1-based array. |
 | `host.find_with_tag(tag)` | Returns the first exact tag match in scene order or `nil`. |
 | `host.find_all_with_tag(tag)` | Returns every exact tag match in scene order as a 1-based array. |
-| `host.time()` | Fixed simulation seconds since Play started. |
+| `host.time()` | Scaled simulation seconds since Play started. This clock continues across scene changes. |
 | `host.frame()` | The current simulation tick, starting at zero during Play initialization. |
-| `host.dt()` | The fixed tick length in seconds. |
+| `host.dt()` | The tick length in seconds multiplied by time scale. |
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
 | `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |
 | `host.destroy(object)` | Queues removal of a live or pending object and its descendants. Authored objects return on the next Play session. |
@@ -158,6 +158,30 @@ Register for it with `host.on("binding_changed", callback)`. The capture
 input itself doesn't activate the newly bound action. Escape cancels
 capture and releases Game input. Reset restores authored sources. The configured Startup Transition carries
 rebindings for actions with the same authored definition in both scenes.
+
+### Scenes and time scale
+
+Set **Scenes in Build** in Project Settings. Its first scene opens on launch.
+Use a scene name or filename to load another listed scene. The current
+callback and tick finish first. The editor prepares and switches the running
+game while the authored scene stays open. A full Stop and new Play starts a
+fresh session.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
+| `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale and globals. |
+| `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
+| `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
+| `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
+| `host.unscaled_dt()` | Returns the real fixed tick length in seconds regardless of scale. |
+| `host.quit()` | Stages closing the standalone game or stopping editor Play. |
+
+Scene requests, changes to time scale and changes to globals commit together
+at the end of a successful callback pass. The final load or reload in that
+pass wins. Quit takes priority. Object handles and coroutines belong to
+their scene. Keep shared scores and other plain data in `host.globals`.
+A global table can have up to 65,536 total entries and 8 MiB of string data.
 
 ### Physics queries and Kinematic Sphere movement
 
@@ -181,8 +205,9 @@ Sweep, overlap, move and slide, and sensor crossing share 32 calls per reset or 
 | Signature | Behavior and limits |
 | --- | --- |
 | `host.start_coroutine(fn)` | Runs `fn()` immediately until it yields or finishes, and returns an integer ID. The scheduler allows 64 waiting coroutines per script and 4,096 per run. |
-| `host.wait(seconds)` | Yields a scheduled coroutine for finite, nonnegative simulation seconds. |
-| `host.wait_frames(frames)` | Yields a scheduled coroutine for a nonnegative integer number of fixed simulation ticks. |
+| `host.wait(seconds)` | Yields a scheduled coroutine for finite, nonnegative scaled simulation seconds. |
+| `host.wait_unscaled(seconds)` | Yields for finite, nonnegative real tick seconds. Continues at time scale zero. |
+| `host.wait_frames(frames)` | Yields a scheduled coroutine for a nonnegative integer number of fixed host ticks, including at time scale zero. |
 | `host.stop_coroutine(id)` | Requests cancellation using a nonnegative integer ID from `start_coroutine`. Returns whether the stop request was accepted. |
 | `host.stop_all_coroutines()` | Cancels scheduled coroutines owned by this script. |
 | `host.on(name, fn)` | Subscribes `fn(payload, listener_host)` to an event and returns an integer subscription ID. Up to 8,192 subscriptions per run. |

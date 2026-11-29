@@ -51,6 +51,8 @@ pub use spatial_host::{validate_kinematic_component_scene, QueryObservation, Que
 mod animator;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
+mod scene_flow;
+pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch};
 mod component_topology;
@@ -285,6 +287,7 @@ pub struct Runtime {
     command_schema: Option<(String, String)>,
     query_observations: Vec<QueryObservation>,
     audio_batch: Option<AudioBatch>,
+    scene_flow: scene_flow::SceneFlow,
     ui_session: rot_scene::game_ui::UiSession,
     ui_effect: rot_scene::game_ui::UiEffect,
     source_audio: source_audio::SourceRuntime,
@@ -303,6 +306,19 @@ pub struct Runtime {
     gamepad_connected: bool,
 }
 impl Runtime {
+    /// Snapshot committed Play data for a prepared scene handoff.
+    pub fn scene_session_for(&self, current_file: String) -> SceneSession {
+        self.scene_flow.session_for(current_file)
+    }
+
+    pub fn take_scene_request(&mut self) -> Option<SceneRequest> {
+        self.scene_flow.request.take()
+    }
+
+    pub fn time_scale(&self) -> f64 {
+        self.scene_flow.scale()
+    }
+
     pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {
         self.input_bindings = keys.effective_bindings();
     }
@@ -1196,6 +1212,7 @@ impl Engine {
             command_schema: lifecycle::catalog_identity(authoring)?,
             query_observations: Vec::new(),
             audio_batch: None,
+            scene_flow: Default::default(),
             ui_session: Default::default(),
             ui_effect: Default::default(),
             source_audio: Default::default(),

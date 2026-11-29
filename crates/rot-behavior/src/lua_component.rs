@@ -309,7 +309,7 @@ impl ComponentEngineCache {
         co_tpl.raw_set("wrap", co_wrap)?;
         let coroutine_ro = read_only_table(lua, &co_tpl)?;
 
-        let (wait_fn, wait_frames_fn): (Function, Function) = lua
+        let (wait_fn, wait_frames_fn, wait_unscaled_fn): (Function, Function, Function) = lua
             .load(
                 r#"
                 local yield, type = ...
@@ -325,17 +325,51 @@ impl ComponentEngineCache {
                     end
                     return yield("frames", frames)
                 end
-                return wait, wait_frames
+                local function wait_unscaled(seconds)
+                    if type(seconds) ~= "number" or seconds ~= seconds or seconds < 0 or seconds == 1/0 then
+                        error("host.wait_unscaled requires a finite non-negative number", 2)
+                    end
+                    return yield("unscaled", seconds)
+                end
+                return wait, wait_frames, wait_unscaled
                 "#,
             )
             .call((co_yield, globals.raw_get::<Function>("type")?))?;
 
         let empty_props = read_only_table(lua, &lua.create_table()?)?;
         let host_tables = [
-            build_host_table(lua, false, false, &wait_fn, &wait_frames_fn)?,
-            build_host_table(lua, false, true, &wait_fn, &wait_frames_fn)?,
-            build_host_table(lua, true, false, &wait_fn, &wait_frames_fn)?,
-            build_host_table(lua, true, true, &wait_fn, &wait_frames_fn)?,
+            build_host_table(
+                lua,
+                false,
+                false,
+                &wait_fn,
+                &wait_frames_fn,
+                &wait_unscaled_fn,
+            )?,
+            build_host_table(
+                lua,
+                false,
+                true,
+                &wait_fn,
+                &wait_frames_fn,
+                &wait_unscaled_fn,
+            )?,
+            build_host_table(
+                lua,
+                true,
+                false,
+                &wait_fn,
+                &wait_frames_fn,
+                &wait_unscaled_fn,
+            )?,
+            build_host_table(
+                lua,
+                true,
+                true,
+                &wait_fn,
+                &wait_frames_fn,
+                &wait_unscaled_fn,
+            )?,
         ];
 
         let batch_runner: Function = lua
@@ -449,6 +483,7 @@ fn build_host_table(
     has_sound: bool,
     wait_fn: &Function,
     wait_frames_fn: &Function,
+    wait_unscaled_fn: &Function,
 ) -> mlua::Result<Table> {
     let host = lua.create_table()?;
     host.raw_set(
@@ -688,7 +723,7 @@ fn build_host_table(
         "time",
         lua.create_function(|lua, ()| {
             let snapshot = current_callback(lua)?;
-            Ok(snapshot.fixed_frame as f64 * snapshot.fixed_dt)
+            Ok(snapshot.scene.time)
         })?,
     )?;
     host.raw_set(
@@ -698,6 +733,39 @@ fn build_host_table(
     host.raw_set(
         "dt",
         lua.create_function(|lua, ()| Ok(current_callback(lua)?.fixed_dt))?,
+    )?;
+    host.raw_set(
+        "unscaled_dt",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.unscaled_dt))?,
+    )?;
+    host.raw_set(
+        "time_scale",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.time_scale))?,
+    )?;
+    host.raw_set(
+        "set_time_scale",
+        lua.create_function(|lua, value: f64| current_callback(lua)?.scene.set_scale(value))?,
+    )?;
+    host.raw_set(
+        "load_scene",
+        lua.create_function(|lua, name: LuaString| {
+            let name = name.to_str()?;
+            current_callback(lua)?.scene.load(name.as_ref())
+        })?,
+    )?;
+    host.raw_set(
+        "reload_scene",
+        lua.create_function(|lua, ()| {
+            current_callback(lua)?.scene.reload();
+            Ok(())
+        })?,
+    )?;
+    host.raw_set(
+        "quit",
+        lua.create_function(|lua, ()| {
+            current_callback(lua)?.scene.quit();
+            Ok(())
+        })?,
     )?;
     host.raw_set("spawn", lua.create_function(spawn_object)?)?;
     host.raw_set("destroy", lua.create_function(destroy_object)?)?;
@@ -769,6 +837,7 @@ fn build_host_table(
     )?;
     host.raw_set("wait", wait_fn.clone())?;
     host.raw_set("wait_frames", wait_frames_fn.clone())?;
+    host.raw_set("wait_unscaled", wait_unscaled_fn.clone())?;
     host.raw_set("start_coroutine", lua.create_function(start_coroutine_lua)?)?;
     host.raw_set(
         "stop_coroutine",
@@ -926,20 +995,23 @@ fn build_host_table(
             id: owner_id.clone(),
         })
     })?;
+    let get_globals = lua.create_function(|lua, ()| current_callback(lua)?.scene.globals(lua))?;
     let index_fn: Function = lua
         .load(
             r#"
-            local backing, get_self = ...
+            local backing, get_self, get_globals = ...
             return function(_, k)
                 if k == "self" then
                     return get_self()
+                elseif k == "globals" then
+                    return get_globals()
                 end
                 return backing[k]
             end
             "#,
         )
         .set_name("=rot_component_host_index")
-        .call((host, get_self))?;
+        .call((host, get_self, get_globals))?;
     let meta = lua.create_table_with_capacity(0, 2)?;
     meta.raw_set("__index", index_fn)?;
     meta.raw_set(
@@ -1613,6 +1685,7 @@ fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> mlua::Resul
 enum CoroutineWait {
     Frames(u64),
     Seconds(f64),
+    Unscaled(f64),
 }
 
 #[derive(Debug)]
@@ -1683,8 +1756,8 @@ impl CoroutineScheduler {
     pub(super) fn step(
         scheduler_rc: &Rc<RefCell<Self>>,
         engine: &Engine,
-        dt: f64,
         snapshot: &CallbackSnapshot,
+        resumed: &mut Vec<usize>,
         slots: &[SlotMeta],
         authoring: &rot_scene::Authoring,
     ) -> Result<(), Diagnostic> {
@@ -1703,7 +1776,11 @@ impl CoroutineScheduler {
                         *n == 0
                     }
                     CoroutineWait::Seconds(rem) => {
-                        *rem -= dt;
+                        *rem -= snapshot.fixed_dt;
+                        snapshot.fixed_dt > 0.0 && *rem <= 1e-9
+                    }
+                    CoroutineWait::Unscaled(rem) => {
+                        *rem -= snapshot.scene.unscaled_dt;
                         *rem <= 1e-9
                     }
                 };
@@ -1716,6 +1793,7 @@ impl CoroutineScheduler {
         }
         for co in ready {
             let module_index = co.module_index;
+            resumed.push(module_index);
             let start_epoch = scheduler_rc.borrow().module_epochs[module_index];
             let _slot_guard = push_slot_override(snapshot, module_index);
             engine.binding_count.set(0);
@@ -1760,6 +1838,14 @@ fn resume_coroutine_once(thread: &Thread) -> mlua::Result<Option<CoroutineWait>>
                         ));
                     }
                     CoroutineWait::Seconds(val)
+                }
+                (Some(tag), Some(val)) if tag.as_ref() == "unscaled" => {
+                    if !val.is_finite() || val < 0.0 {
+                        return Err(mlua::Error::runtime(
+                            "host.wait_unscaled requires a finite non-negative number",
+                        ));
+                    }
+                    CoroutineWait::Unscaled(val)
                 }
                 (Some(tag), Some(val)) if tag.as_ref() == "frames" => {
                     if !val.is_finite() || val < 0.0 || val.fract() != 0.0 {
@@ -2274,6 +2360,7 @@ pub(super) struct CallbackSnapshot {
     physics: Option<Rc<RefCell<PhysicsState>>>,
     fixed_dt: f64,
     fixed_frame: u64,
+    scene: crate::scene_flow::SceneCallback,
     physics_queries: Cell<u32>,
     queries: Rc<QueryInvocation>,
     audio: Option<CueContext>,
@@ -2452,6 +2539,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(super) fixed_dt: f64,
     pub(super) fixed_frame: u64,
+    pub(super) scene: crate::scene_flow::SceneCallback,
     pub(super) queries: &'a Rc<QueryInvocation>,
     pub(super) audio: Option<CueContext>,
     pub(super) audio_sources: Arc<crate::source_audio::SourceStates>,
@@ -2478,6 +2566,7 @@ impl CurrentCallback {
             physics: ctx.physics,
             fixed_dt: ctx.fixed_dt,
             fixed_frame: ctx.fixed_frame,
+            scene: ctx.scene,
             physics_queries: Cell::new(0),
             queries: Rc::clone(ctx.queries),
             audio: ctx.audio,
@@ -2655,6 +2744,10 @@ impl CurrentCallback {
             }
         }
         Some((enabled, removed))
+    }
+
+    pub(super) fn take_scene_writes(&self) -> crate::scene_flow::SceneWrites {
+        self.snapshot().scene.take()
     }
 
     pub(super) fn take_topology(&self) -> TopologyEdits {

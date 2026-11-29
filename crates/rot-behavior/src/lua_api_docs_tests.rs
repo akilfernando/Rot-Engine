@@ -47,12 +47,13 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         let captured = std::mem::take(&mut *members.borrow_mut());
         assert!(!captured.is_empty(), "no registered members for {prefix}");
         for (separator, key) in captured {
-            let end =
-                if separator == ':' || prefix == "host" && !matches!(key.as_str(), "self" | "ui") {
-                    '('
-                } else {
-                    '`'
-                };
+            let end = if separator == ':'
+                || prefix == "host" && !matches!(key.as_str(), "self" | "ui" | "globals")
+            {
+                '('
+            } else {
+                '`'
+            };
             assert!(
                 REFERENCE.contains(&format!("| `{prefix}{separator}{key}{end}")),
                 "docs/LUA-API.md needs a signature for {prefix}{separator}{key}"
@@ -69,6 +70,11 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         .to_string()
         .contains("host access requires an active Script callback"));
     members.borrow_mut().insert(('.', "self".into()));
+    assert!(cache
+        .host_table(true, true)
+        .get::<Value>("globals")
+        .is_err());
+    members.borrow_mut().insert(('.', "globals".into()));
     check("host");
     let ui: Table = cache.host_table(true, true).get("ui")?;
     let ui: Table = ui.metatable().unwrap().raw_get("__index")?;

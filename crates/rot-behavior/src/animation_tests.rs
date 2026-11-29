@@ -310,6 +310,44 @@ fn transform_camera_pose_commits_with_animated_parent_owner_and_rejected_step() 
         .position(|object| object.id == "dolly")
         .unwrap();
     assert_eq!(authored.objects[dolly_index].transform.translation, [0.; 3]);
+
+    // Run the same camera rig while time is frozen, then at half-speed.
+    authored.sources.remove("fault");
+    authored.script_files.insert(
+        "clock".into(),
+        rot_scene::component_scene::ScriptFile {
+            asset_id: "clock".into(),
+            path: "Assets/clock.lua".into(),
+            text: r#"return {on_start = function(_, _, h)
+                h.set_time_scale(0)
+                h.start_coroutine(function()
+                    h.wait_unscaled(.5)
+                    h.set_time_scale(.5)
+                end)
+            end}"#
+                .into(),
+        },
+    );
+    let fault = authored
+        .objects
+        .iter_mut()
+        .find(|o| o.id == "fault")
+        .unwrap();
+    let Component::Script { binding, .. } = &mut fault.components[0].kind else {
+        unreachable!()
+    };
+    binding.target = BindingTarget::Object("fault".into());
+    binding.source_id = "clock".into();
+
+    let mut runtime = engine.reset_component(&authored, 0).unwrap();
+    for _ in 0..2 {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.transform_camera(), Some(first));
+    }
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.transform_camera().unwrap().eye, [6., 0., 0.]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.transform_camera(), Some(committed));
 }
 
 #[test]

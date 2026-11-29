@@ -1432,6 +1432,42 @@ fn bench_10k_script_updates_per_frame() {
 }
 
 #[test]
+#[ignore = "release measurement of shared Lua session writes"]
+fn bench_10k_global_mutations() {
+    let mut scene = build_10k_script_scene(false);
+    scene.script_files.get_mut("mover").unwrap().text = r#"
+        return {
+            on_start = function(_, _, host)
+                host.globals.totals = host.globals.totals or {seconds = 0}
+            end,
+            on_update = function(_, _, dt, host)
+                local totals = host.globals.totals
+                totals.seconds = totals.seconds + dt
+            end,
+        }
+    "#
+    .into();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..10 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let mut samples_ms: Vec<_> = (0..60)
+        .map(|_| {
+            let start = Instant::now();
+            engine.step(&mut runtime).unwrap();
+            start.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    samples_ms.sort_by(f64::total_cmp);
+    assert_eq!(runtime.tick(), 70);
+    println!(
+        "10k scripts (nested global write): p50={:.3} ms, p95={:.3} ms",
+        samples_ms[30], samples_ms[57]
+    );
+}
+
+#[test]
 fn live_patch_breaks_shared_batch_arguments_for_only_the_edited_slot() {
     use rot_scene::PropertyValue;
 
@@ -2215,4 +2251,339 @@ fn audio_source_transport_and_positioned_cues_publish_only_on_commit() {
     assert_eq!(runtime.audio_batch(), recorded.last());
     assert_eq!(runtime.tick(), 2);
     assert!(!runtime.audio_source_snapshots()["loop"].playing);
+}
+
+#[test]
+fn named_scene_load_and_reload_keep_globals_but_restore_authored_world() {
+    use crate::{SceneRequest, SceneSession};
+
+    let mut source = empty_component_scene("trail-one");
+    source.objects.push(simple_object("driver", None));
+    attach_file_script(
+        &mut source,
+        "driver",
+        "start",
+        "start-file",
+        "Assets/Start.lua",
+        r#"local nested
+        return {
+            on_start = function(_, _, host)
+                nested = {score = 3, earned = true, items = {"gold"}}
+                host.globals.trail = nested
+                host.globals.alias = nested
+                host.globals.self = host.globals
+            end,
+            on_update = function(_, _, _, host)
+                host.load_scene("trail-two")
+                nested.score = nested.score + 7
+                host.set_time_scale(.5)
+                assert(host.time_scale() == 1)
+            end,
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut target = empty_component_scene("trail-two");
+    let mut spawn = simple_object("driver", None);
+    spawn.transform.translation[0] = 4.0;
+    target.objects.push(spawn);
+    attach_file_script(
+        &mut target,
+        "driver",
+        "finish",
+        "finish-file",
+        "Assets/Finish.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                local session = host.globals
+                assert(session.self == session and session.trail == session.alias)
+                local trail = session.trail
+                assert(trail.score == 10 and trail.earned and trail.items[1] == "gold")
+                assert(host.time_scale() == .5 and host.time() > 0)
+                session.visits = (session.visits or 0) + 1
+                host.log(session.visits)
+            end,
+            on_update = function(pose, _, _, host)
+                pose.translation[2] = 11
+                host.reload_scene()
+            end,
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let dt = Limits::default().fixed_dt;
+    let target_file = "Levels/path-2.scene.json";
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(
+            &source,
+            0,
+            false,
+            SceneSession::new(
+                vec![
+                    ("Levels/path-1.scene.json".into(), source.id.clone()),
+                    (target_file.into(), target.id.clone()),
+                ],
+                "Levels/path-1.scene.json".into(),
+            ),
+        )
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(runtime.scene_flow.time(), dt);
+    assert_eq!(
+        runtime.take_scene_request(),
+        Some(SceneRequest::Load(target_file.into()))
+    );
+
+    // The destination may prepare/reset in a different Engine and Lua VM.
+    let mut target_engine = Engine::new(Limits::default()).unwrap();
+    runtime = target_engine
+        .reset_component_with_session(
+            &target,
+            0,
+            false,
+            runtime.scene_session_for(target_file.into()),
+        )
+        .unwrap();
+    assert_eq!(runtime.tick(), 0);
+    assert_eq!(runtime.script_logs()[0].message, "1");
+    target_engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        runtime.component_transforms().unwrap()[0].translation,
+        [4.0, 11.0, 0.0]
+    );
+    assert_eq!(
+        runtime.take_scene_request(),
+        Some(SceneRequest::Load(target_file.into()))
+    );
+    runtime = target_engine
+        .reset_component_with_session(
+            &target,
+            0,
+            false,
+            runtime.scene_session_for(target_file.into()),
+        )
+        .unwrap();
+    assert_eq!(runtime.tick(), 0);
+    assert_eq!(runtime.script_logs()[0].message, "2");
+    assert_eq!(
+        runtime.component_transforms().unwrap()[0].translation,
+        [4.0, 0.0, 0.0]
+    );
+}
+
+#[test]
+fn unknown_scene_reports_catalog_and_discards_request_scale_and_globals() {
+    use crate::{SceneRequest, SceneSession};
+
+    let mut source = empty_component_scene("town");
+    source.objects.extend([
+        simple_object("driver", None),
+        simple_object("observer", None),
+    ]);
+    attach_file_script(
+        &mut source,
+        "driver",
+        "start",
+        "start-file",
+        "Assets/Start.lua",
+        r#"local score
+        return {
+            on_start = function(_, _, host)
+                score = {coins = 5}
+                host.globals.score = score
+            end,
+            on_update = function(pose, _, _, host)
+                if host.frame() == 1 then
+                    host.emit("watch_score")
+                    return
+                end
+                score.coins = 9
+                host.globals.score = {"discarded"}
+                pose.translation[1] = 2
+                host.set_time_scale(0)
+                host.load_scene("forest.scene.json")
+                host.quit()
+                host.load_scene("missing")
+            end,
+        }"#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut source,
+        "observer",
+        "observe",
+        "observe-file",
+        "Assets/Observe.lua",
+        r#"local cached
+        return {
+            on_start = function(_, _, host)
+                host.on("watch_score", function(_, h) cached = h.globals.score end)
+                host.on("check_score", function(_, h)
+                    assert(cached == h.globals.score and cached.coins == 5)
+                end)
+            end,
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut forest = empty_component_scene("forest");
+    forest.objects.push(simple_object("reader", None));
+    attach_file_script(
+        &mut forest,
+        "reader",
+        "read",
+        "read-file",
+        "Assets/Read.lua",
+        r#"return {on_start = function(_, _, host)
+            assert(host.globals.score.coins == 5)
+            host.load_scene("town.scene.json")
+            host.quit()
+        end}"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(
+            &source,
+            0,
+            false,
+            SceneSession::new(
+                vec![
+                    ("town.scene.json".into(), "Town".into()),
+                    ("Levels/forest.scene.json".into(), "Forest".into()),
+                ],
+                "town.scene.json".into(),
+            ),
+        )
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    let error = engine.step(&mut runtime).unwrap_err();
+    for expected in [
+        "missing",
+        "Town (town.scene.json)",
+        "Forest (Levels/forest.scene.json)",
+    ] {
+        assert!(error.message.contains(expected), "{error:?}");
+    }
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(runtime.time_scale(), 1.0);
+    assert_eq!(runtime.take_scene_request(), None);
+    assert_eq!(
+        runtime.component_transforms().unwrap()[0],
+        Transform::default()
+    );
+
+    let mut repaired = source.script_files["start-file"].clone();
+    repaired.text =
+        r#"return {on_update = function(_, _, _, host) host.emit("check_score") end}"#.into();
+    assert!(engine
+        .reload_component_file(&mut runtime, "start-file", repaired)
+        .unwrap());
+    engine.step(&mut runtime).unwrap();
+
+    let mut transferred = engine
+        .reset_component_with_session(
+            &forest,
+            0,
+            false,
+            runtime.scene_session_for("Levels/forest.scene.json".into()),
+        )
+        .unwrap();
+    assert_eq!(transferred.take_scene_request(), Some(SceneRequest::Quit));
+}
+
+#[test]
+fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_play() {
+    use rot_scene::component_scene::RigidBodyType;
+    use rot_scene::{ColliderRole, ColliderShape};
+
+    let mut scene = empty_component_scene("slow-motion");
+    let mut body = simple_object("falling", None);
+    body.transform.translation[1] = 12.0;
+    body.components.extend([
+        ComponentInstance {
+            id: "body".into(),
+            enabled: true,
+            kind: Component::RigidBody {
+                body_type: RigidBodyType::Dynamic,
+                mass: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                gravity_scale: 1.0,
+                lock_translation: [false; 3],
+                lock_rotation: [false; 3],
+                ccd: false,
+            },
+        },
+        ComponentInstance {
+            id: "collider".into(),
+            enabled: true,
+            kind: Component::Collider {
+                shape: ColliderShape::Sphere { radius: 0.5 },
+                role: ColliderRole::Blocker,
+                offset: [0.0; 3],
+                friction: 0.5,
+                bounciness: 0.0,
+            },
+        },
+    ]);
+    scene.objects.extend([body, simple_object("clock", None)]);
+    attach_file_script(
+        &mut scene,
+        "clock",
+        "control",
+        "control-file",
+        "Assets/Time.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                host.set_time_scale(0)
+                host.start_coroutine(function()
+                    host.wait(.025)
+                    assert(host.frame() == 6)
+                    host.log("scaled wait")
+                end)
+                host.start_coroutine(function()
+                    host.wait_unscaled(.05)
+                    assert(host.frame() == 3 and host.time() == 0 and host.dt() == 0)
+                    assert(math.abs(host.unscaled_dt() - 1/60) < 1e-9)
+                    host.log("unscaled wait")
+                    host.set_time_scale(.5)
+                end)
+            end,
+            on_update = function(pose, _, dt, host)
+                assert(host.frame() > 3 and host.time_scale() == .5)
+                assert(math.abs(dt - 1/120) < 1e-9 and dt == host.dt())
+                assert(math.abs(host.time() - (host.frame() - 3) * dt) < 1e-9)
+                pose.translation[1] = pose.translation[1] + dt
+            end,
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for tick in 1..=3 {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.tick(), tick);
+        assert_eq!(
+            runtime.component_transforms().unwrap()[0].translation[1],
+            12.0
+        );
+        assert_eq!(
+            runtime.component_transforms().unwrap()[1].translation[0],
+            0.0
+        );
+        if tick == 3 {
+            assert_eq!(runtime.script_logs()[0].message, "unscaled wait");
+        } else {
+            assert!(runtime.script_logs().is_empty());
+        }
+    }
+    assert_eq!(runtime.time_scale(), 0.5);
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let transforms = runtime.component_transforms().unwrap();
+    assert!((transforms[1].translation[0] - 0.025).abs() < 1e-6);
+    assert!(transforms[0].translation[1] < 12.0 && transforms[0].translation[1] > 11.99);
+    assert_eq!(runtime.script_logs()[0].message, "scaled wait");
 }

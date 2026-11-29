@@ -1083,6 +1083,16 @@ impl PhysicsState {
             return Err(format!("unknown CharacterController {component_id}"));
         };
         let slot = &self.cc_slots[slot_idx];
+        if dt == 0.0 {
+            return Ok(CharacterMoveResult {
+                delta: [0.0; 3],
+                next_world_translation: owner_world_pos,
+                grounded: slot.grounded,
+                is_sliding: slot.is_sliding,
+                hit_owners: Vec::new(),
+                collisions: Vec::new(),
+            });
+        }
         let capsule = Capsule::new_y(slot.half_height, slot.radius);
         let rot_q = DQuat::from_array(owner_world_rot).normalize();
         let center_world =

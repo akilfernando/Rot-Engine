@@ -1997,6 +1997,7 @@ impl Engine {
         )));
         let animator_states_empty =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
+        let globals = runtime.scene_flow.globals_transaction(&self.lua);
         let callback = CurrentCallback::new(
             &self.lua,
             CallbackContext {
@@ -2009,8 +2010,11 @@ impl Engine {
                 animations: &world.animations,
                 animator_states: Arc::new(animator_states_empty.unwrap_or_default()),
                 physics: world.physics.clone(),
-                fixed_dt: self.limits.fixed_dt,
+                fixed_dt: self.limits.fixed_dt * runtime.time_scale(),
                 fixed_frame: runtime.tick,
+                scene: runtime
+                    .scene_flow
+                    .snapshot(runtime.scene_flow.time(), self.limits.fixed_dt),
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 audio: audio_cues
@@ -2099,6 +2103,10 @@ impl Engine {
             })?;
             replacements.push((index, module));
         }
+        let scene_writes = callback.take_scene_writes();
+        let staged_globals = globals
+            .stage()
+            .map_err(|error| self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput))?;
         let writes = callback.finish_writes(&world.local_transforms, &mut staged_transforms);
         let edits = callback.take_topology();
         let cursor = callback.cursor_writes();
@@ -2266,6 +2274,8 @@ impl Engine {
                     cues: positioned,
                 });
         }
+        runtime.scene_flow.commit(scene_writes);
+        globals.commit(staged_globals);
         Ok(true)
     }
 
@@ -2284,11 +2294,26 @@ impl Engine {
         revision: u64,
         gamepad_connected: bool,
     ) -> Result<Runtime, Diagnostic> {
+        self.reset_component_with_session(
+            scene,
+            revision,
+            gamepad_connected,
+            super::SceneSession::new(Vec::new(), scene.id.clone()),
+        )
+    }
+
+    pub fn reset_component_with_session(
+        &mut self,
+        scene: &ComponentScene,
+        revision: u64,
+        gamepad_connected: bool,
+        session: super::SceneSession,
+    ) -> Result<Runtime, Diagnostic> {
         let mut candidate = super::lua_modules::ProjectModules::default();
         candidate.files.clone_from(&scene.script_modules);
         let previous =
             std::mem::replace(&mut self.project_modules, Rc::new(RefCell::new(candidate)));
-        let result = self.initialize_component(scene, revision, gamepad_connected);
+        let result = self.initialize_component(scene, revision, gamepad_connected, session);
         if result.is_err() {
             self.project_modules = previous;
         } else if let Some(debugger) = self.debugger.borrow_mut().as_mut() {
@@ -2302,7 +2327,10 @@ impl Engine {
         scene: &ComponentScene,
         revision: u64,
         gamepad_connected: bool,
+        session: super::SceneSession,
     ) -> Result<Runtime, Diagnostic> {
+        let mut scene_flow = super::scene_flow::SceneFlow::new(session);
+        let globals = scene_flow.globals_transaction(&self.lua);
         let hierarchy = Arc::new(scene.validate().map_err(|error| {
             diag(
                 DiagnosticCode::InvalidAuthoring,
@@ -2669,8 +2697,9 @@ impl Engine {
                         animations: &animations,
                         animator_states: Arc::clone(&reset_anim_states),
                         physics: None,
-                        fixed_dt: self.limits.fixed_dt,
+                        fixed_dt: self.limits.fixed_dt * scene_flow.scale(),
                         fixed_frame: 0,
+                        scene: scene_flow.snapshot(scene_flow.time(), self.limits.fixed_dt),
                         queries: queries
                             .as_ref()
                             .expect("component callbacks can run queries"),
@@ -2744,6 +2773,7 @@ impl Engine {
                     &authoring,
                     0,
                 )?;
+                scene_flow.commit(callback.take_scene_writes());
                 reset_writes = callback.finish_writes(&local_transforms, &mut start_transforms);
                 topology = callback.take_topology();
                 reset_logs = callback.take_logs();
@@ -2903,6 +2933,9 @@ impl Engine {
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
         let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch);
+        let staged_globals = globals
+            .stage()
+            .map_err(|error| self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput))?;
         let mut runtime = Runtime {
             draw_frame,
             authoring,
@@ -2915,6 +2948,7 @@ impl Engine {
             command_schema,
             query_observations: Vec::new(),
             audio_batch: None,
+            scene_flow,
             ui_session: Default::default(),
             ui_effect: Default::default(),
             source_audio: Default::default(),
@@ -3046,6 +3080,7 @@ impl Engine {
         if let Some(writes) = &reset_writes {
             writes.ui_controls.commit(&mut runtime, 0);
         }
+        globals.commit(staged_globals);
         Ok(runtime)
     }
 
@@ -3057,7 +3092,19 @@ impl Engine {
         devices: &InputDevices,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
-        let simulate = ui_event.is_none();
+        let advance = ui_event.is_none();
+        let unscaled_dt = self.limits.fixed_dt;
+        let dt = runtime.time_scale() * unscaled_dt;
+        let simulate = advance && dt > 0.0;
+        let elapsed = if advance { dt } else { 0.0 };
+        let time = runtime.scene_flow.time() + elapsed;
+        if !time.is_finite() {
+            return Err(diag(
+                DiagnosticCode::TickExhausted,
+                Phase::Setup,
+                "Scaled simulation clock overflowed.",
+            ));
+        }
         let world = runtime
             .component_world
             .as_ref()
@@ -3093,11 +3140,12 @@ impl Engine {
                 "commit revision exhausted; Reset before continuing",
             )
         })?;
-        if world.is_static() && simulate {
+        if world.is_static() && advance {
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
             runtime.tick = next;
+            runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
             runtime.last_step_commit_revision = Some(commit_revision);
             return Ok(());
@@ -3124,7 +3172,7 @@ impl Engine {
                     .as_ref()
                     .expect("physics checked above")
                     .borrow_mut();
-                physics.step(self.limits.fixed_dt);
+                physics.step(dt);
                 let mut staged_local: Option<Vec<Transform>> = None;
                 let moved = physics.write_back_transforms(
                     &world_mut.hierarchy,
@@ -3164,6 +3212,7 @@ impl Engine {
                 }
             }
             runtime.tick = next;
+            runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
             runtime.last_step_commit_revision = Some(commit_revision);
             return Ok(());
@@ -3217,7 +3266,7 @@ impl Engine {
         let mut staged_transforms: Option<Vec<Transform>> = None;
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
-        let mut single_clip_ticks = if world.animations.is_empty() {
+        let mut single_clip_times = if world.animations.is_empty() {
             Vec::new()
         } else {
             vec![None; world.animations.len()]
@@ -3237,26 +3286,27 @@ impl Engine {
                         resolved_tracks,
                         looping,
                     } => {
-                        let ticks = if let Some(action) = &animation.button {
+                        let st = &mut anim_states[index];
+                        if let Some(action) = &animation.button {
                             if matches!(validated.get(action), Some(ActionValue::Button(state)) if state.pressed)
                             {
                                 pressed.push(index);
-                                0
-                            } else if let Some(start) = runtime.animation_starts[index] {
-                                next - start
+                                st.state_time = 0.0;
+                            } else if runtime.animation_starts[index].is_some() {
+                                st.state_time += dt;
                             } else {
                                 continue;
                             }
                         } else {
-                            next
-                        };
-                        single_clip_ticks[index] = Some(ticks);
+                            st.state_time += dt;
+                        }
+                        single_clip_times[index] = Some(st.state_time);
                         let transforms = staged_transforms
                             .get_or_insert_with(|| world.local_transforms.as_ref().clone());
                         clip.apply_indexed(
                             resolved_tracks,
                             *looping,
-                            ticks as f64 * self.limits.fixed_dt * anim_states[index].playback_speed,
+                            st.state_time * st.playback_speed,
                             transforms,
                         )
                         .map_err(|error| {
@@ -3278,12 +3328,12 @@ impl Engine {
                                 st.state_time = 0.0;
                                 st.blend = None;
                             } else if st.started {
-                                animator::step_state_machine(sm, st, self.limits.fixed_dt);
+                                animator::step_state_machine(sm, st, dt);
                             } else {
                                 continue;
                             }
                         } else if st.started {
-                            animator::step_state_machine(sm, st, self.limits.fixed_dt);
+                            animator::step_state_machine(sm, st, dt);
                         } else {
                             continue;
                         }
@@ -3320,6 +3370,9 @@ impl Engine {
         let callback_animator_states = staged_animator_states
             .as_ref()
             .map_or_else(Arc::default, |states| Arc::new(states.clone()));
+        let globals = modules
+            .as_ref()
+            .map(|_| runtime.scene_flow.globals_transaction(&self.lua));
         let mut callback = modules.as_ref().map(|modules| {
             CurrentCallback::new(
                 &self.lua,
@@ -3333,8 +3386,9 @@ impl Engine {
                     animations: &world.animations,
                     animator_states: callback_animator_states,
                     physics: world.physics.clone(),
-                    fixed_dt: self.limits.fixed_dt,
-                    fixed_frame: if simulate { next } else { runtime.tick },
+                    fixed_dt: dt,
+                    fixed_frame: if advance { next } else { runtime.tick },
+                    scene: runtime.scene_flow.snapshot(time, unscaled_dt),
                     queries: queries
                         .as_ref()
                         .expect("component callbacks can run queries"),
@@ -3522,7 +3576,7 @@ impl Engine {
             self.binding_count.set(0);
             let packed_res = {
                 let _batch_guard = self.enter_batch(&batch.state);
-                batch.run(self, self.limits.fixed_dt)
+                batch.run(self, dt)
             };
             let failure_code = self.failure.get();
             if packed_res.is_err() || failure_code.is_some() {
@@ -3675,7 +3729,7 @@ impl Engine {
                         mods_mut.instances[index]
                             .as_mut()
                             .expect("checked instance")
-                            .update_fast(self, original, self.limits.fixed_dt, next)
+                            .update_fast(self, original, dt, next)
                     };
                     if debugger_armed {
                         if let Some(session) = self.debugger.borrow_mut().as_mut() {
@@ -3723,7 +3777,7 @@ impl Engine {
                         &world.scene.script_files,
                         &world.local_transforms,
                         &world.object_indices,
-                        self.limits.fixed_dt,
+                        dt,
                         &validated,
                         queries.as_deref(),
                         audio_cues.as_ref().map(audio::CueTrial::requests),
@@ -3754,18 +3808,24 @@ impl Engine {
             }
         }
         if let (Some(modules_ref), Some(cb)) =
-            (modules.as_ref().filter(|_| simulate), callback.as_ref())
+            (modules.as_mut().filter(|_| advance), callback.as_ref())
         {
-            let snapshot = cb.snapshot();
-            if let Err(err) = CoroutineScheduler::step(
+            let mut resumed = Vec::new();
+            let result = CoroutineScheduler::step(
                 &modules_ref.coroutines,
                 self,
-                self.limits.fixed_dt,
-                &snapshot,
+                &cb.snapshot(),
+                &mut resumed,
                 &modules_ref.lookup.slots,
                 &runtime.authoring,
-            ) {
-                drop(snapshot);
+            );
+            for index in resumed {
+                if let Some(module) = &mut modules_ref.instances[index] {
+                    module.last_attempt = next;
+                    modules_ref.max_attempt = modules_ref.max_attempt.max(next);
+                }
+            }
+            if let Err(err) = result {
                 drop(callback.take());
                 if use_batch {
                     mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
@@ -3792,30 +3852,52 @@ impl Engine {
             }
             result?;
         }
-        let (writes, topology, script_logs, has_external_xform, cursor, binding_command) =
-            if let Some(cb) = callback {
-                let has_external_xform = cb.has_pending_transforms();
-                let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
-                let topology = cb.take_topology();
-                let logs = cb.take_logs();
-                (
-                    writes,
-                    topology,
-                    logs,
-                    has_external_xform,
-                    cb.cursor_writes(),
-                    cb.take_binding_command(),
-                )
-            } else {
-                (
-                    None,
-                    TopologyEdits::default(),
-                    Vec::new(),
-                    false,
-                    Default::default(),
-                    None,
-                )
-            };
+        let (
+            writes,
+            topology,
+            script_logs,
+            has_external_xform,
+            cursor,
+            binding_command,
+            scene_writes,
+        ) = if let Some(cb) = callback {
+            let has_external_xform = cb.has_pending_transforms();
+            let writes = cb.finish_writes(&world.local_transforms, &mut staged_transforms);
+            let topology = cb.take_topology();
+            let logs = cb.take_logs();
+            (
+                writes,
+                topology,
+                logs,
+                has_external_xform,
+                cb.cursor_writes(),
+                cb.take_binding_command(),
+                cb.take_scene_writes(),
+            )
+        } else {
+            (
+                None,
+                TopologyEdits::default(),
+                Vec::new(),
+                false,
+                Default::default(),
+                None,
+                Default::default(),
+            )
+        };
+        let staged_globals = match globals
+            .as_ref()
+            .map(|transaction| transaction.stage())
+            .transpose()
+        {
+            Ok(staged) => staged.flatten(),
+            Err(error) => {
+                if use_batch {
+                    mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+                }
+                return Err(self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput));
+            }
+        };
         if let Some(writes) = writes.as_ref().filter(|w| !w.animator_writes.is_empty()) {
             if let Some(anim_states) = staged_animator_states.as_mut() {
                 let mut dirty = vec![(false, false); world.animations.len()];
@@ -3847,15 +3929,13 @@ impl Engine {
                             resolved_tracks,
                             looping,
                         } => {
-                            if let Some(ticks) = single_clip_ticks[idx] {
+                            if let Some(time) = single_clip_times[idx] {
                                 let transforms = staged_transforms
                                     .get_or_insert_with(|| world.local_transforms.as_ref().clone());
                                 clip.apply_indexed(
                                     resolved_tracks,
                                     *looping,
-                                    ticks as f64
-                                        * self.limits.fixed_dt
-                                        * anim_states[idx].playback_speed,
+                                    time * anim_states[idx].playback_speed,
                                     transforms,
                                 )
                                 .map_err(|error| {
@@ -4156,13 +4236,12 @@ impl Engine {
                 }
                 if let Some(writes) = writes.as_ref() {
                     if !writes.character_moves.is_empty() {
-                        physics
-                            .commit_character_moves(&writes.character_moves, self.limits.fixed_dt);
+                        physics.commit_character_moves(&writes.character_moves, dt);
                     }
                     physics.apply_lua_writes(&writes.rigid_bodies);
                 }
                 if simulate && physics.has_simulation() {
-                    physics.step(self.limits.fixed_dt);
+                    physics.step(dt);
                     physics.write_back_transforms(
                         &world_mut.hierarchy,
                         &world_mut.world_matrices,
@@ -4218,21 +4297,26 @@ impl Engine {
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
-            if simulate { self.limits.fixed_dt } else { 0.0 },
+            if simulate { unscaled_dt } else { 0.0 },
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.audio.as_slice()),
         );
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
-                tick: if simulate { next } else { runtime.tick },
+                tick: if advance { next } else { runtime.tick },
                 commit_revision,
                 cues,
                 commands,
             });
-        if simulate {
+        if advance {
             runtime.tick = next;
+            runtime.scene_flow.advance(dt);
             runtime.last_step_commit_revision = Some(commit_revision);
+        }
+        runtime.scene_flow.commit(scene_writes);
+        if let Some(globals) = globals {
+            globals.commit(staged_globals);
         }
         runtime.commit_revision = commit_revision;
         if let Some(writes) = &writes {
@@ -4256,7 +4340,7 @@ impl Engine {
                     batch.resync_poses.set(false);
                 }
             }
-            if simulate {
+            if advance {
                 modules.tick = next;
             } else if modules.max_attempt == next {
                 for module in modules.instances.iter_mut().flatten() {
@@ -4266,7 +4350,7 @@ impl Engine {
                 }
                 modules.max_attempt = runtime.tick;
             }
-            if !simulate && force_resync {
+            if !use_batch && (force_resync || had_pre_physics_transforms) {
                 if let Some(batch) = &modules.batch {
                     batch.resync_poses.set(true);
                 }

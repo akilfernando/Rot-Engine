@@ -1,0 +1,377 @@
+//! Committed Play session data and requests returned to the editor or player.
+use mlua::{Lua, Table, Value};
+use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SceneRequest {
+    /// Canonical file key from the host's ordered Scenes in Build catalog.
+    Load(String),
+    Quit,
+}
+
+#[derive(Clone, Debug)]
+pub struct SceneSession {
+    entries: Arc<[(String, String)]>,
+    current_file: Arc<str>,
+    globals: Arc<GlobalGraph>,
+    time_scale: f64,
+    time: f64,
+}
+
+impl SceneSession {
+    /// Entries are (file key, scene name). Requests resolve to the supplied file key.
+    pub fn new(entries: Vec<(String, String)>, current_file: String) -> Self {
+        Self {
+            entries: entries.into(),
+            current_file: current_file.into(),
+            globals: Arc::default(),
+            time_scale: 1.0,
+            time: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct SceneFlow {
+    session: SceneSession,
+    globals: Rc<PlayGlobals>,
+    pub(super) request: Option<SceneRequest>,
+}
+
+impl Default for SceneFlow {
+    fn default() -> Self {
+        Self::new(SceneSession::new(Vec::new(), String::new()))
+    }
+}
+
+impl SceneFlow {
+    pub(super) fn new(mut session: SceneSession) -> Self {
+        Self {
+            globals: Rc::new(PlayGlobals {
+                committed: RefCell::new(std::mem::take(&mut session.globals)),
+                live_tables: RefCell::default(),
+            }),
+            session,
+            request: None,
+        }
+    }
+
+    pub(super) fn session_for(&self, current_file: String) -> SceneSession {
+        SceneSession {
+            entries: Arc::clone(&self.session.entries),
+            current_file: current_file.into(),
+            globals: self.globals.committed.borrow().clone(),
+            time_scale: self.session.time_scale,
+            time: self.session.time,
+        }
+    }
+
+    pub(super) fn scale(&self) -> f64 {
+        self.session.time_scale
+    }
+
+    pub(super) fn time(&self) -> f64 {
+        self.session.time
+    }
+
+    pub(super) fn advance(&mut self, dt: f64) {
+        self.session.time += dt;
+    }
+
+    pub(super) fn snapshot(&self, time: f64, unscaled_dt: f64) -> SceneCallback {
+        SceneCallback {
+            entries: Arc::clone(&self.session.entries),
+            current_file: Arc::clone(&self.session.current_file),
+            globals: Rc::clone(&self.globals),
+            unscaled_dt,
+            time_scale: self.scale(),
+            time,
+            writes: RefCell::default(),
+        }
+    }
+
+    pub(super) fn globals_transaction(&self, lua: &Lua) -> GlobalTransaction {
+        GlobalTransaction {
+            lua: lua.clone(),
+            globals: Rc::clone(&self.globals),
+            committed: false,
+        }
+    }
+
+    pub(super) fn commit(&mut self, writes: SceneWrites) {
+        if let Some(scale) = writes.scale {
+            self.session.time_scale = scale;
+        }
+        if let Some(request) = writes.request {
+            if self.request != Some(SceneRequest::Quit) {
+                self.request = Some(request);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct SceneWrites {
+    scale: Option<f64>,
+    request: Option<SceneRequest>,
+}
+
+pub(super) struct SceneCallback {
+    entries: Arc<[(String, String)]>,
+    current_file: Arc<str>,
+    globals: Rc<PlayGlobals>,
+    pub(super) unscaled_dt: f64,
+    pub(super) time_scale: f64,
+    pub(super) time: f64,
+    writes: RefCell<SceneWrites>,
+}
+
+impl SceneCallback {
+    pub(super) fn globals(&self, lua: &Lua) -> mlua::Result<Table> {
+        self.globals.table(lua)
+    }
+
+    pub(super) fn set_scale(&self, value: f64) -> mlua::Result<()> {
+        if !value.is_finite() || value < 0.0 {
+            return Err(mlua::Error::runtime(
+                "host.set_time_scale requires a finite non-negative number",
+            ));
+        }
+        self.writes.borrow_mut().scale = Some(value);
+        Ok(())
+    }
+
+    pub(super) fn load(&self, name: &str) -> mlua::Result<()> {
+        let exact = self.entries.iter().find(|(file, _)| file == name);
+        let mut aliases = self.entries.iter().filter(|(file, label)| {
+            let basename = Path::new(file).file_name().and_then(|base| base.to_str());
+            label == name
+                || basename == Some(name)
+                || basename.and_then(|base| base.strip_suffix(".scene.json")) == Some(name)
+        });
+        let matched = exact.or_else(|| aliases.next().filter(|_| aliases.next().is_none()));
+        if let Some((file, _)) = matched {
+            self.request(SceneRequest::Load(file.clone()));
+            Ok(())
+        } else {
+            let listed = self
+                .entries
+                .iter()
+                .map(|(file, label)| format!("{label} ({file})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let listed = if listed.is_empty() { "(none)" } else { &listed };
+            Err(mlua::Error::runtime(format!(
+                "Scene {name:?} is unknown or ambiguous. Scenes in Build: {listed}"
+            )))
+        }
+    }
+
+    pub(super) fn reload(&self) {
+        self.request(SceneRequest::Load(self.current_file.to_string()));
+    }
+
+    pub(super) fn quit(&self) {
+        self.request(SceneRequest::Quit);
+    }
+
+    fn request(&self, request: SceneRequest) {
+        let mut writes = self.writes.borrow_mut();
+        if writes.request != Some(SceneRequest::Quit) {
+            writes.request = Some(request);
+        }
+    }
+
+    pub(super) fn take(&self) -> SceneWrites {
+        self.writes.take()
+    }
+}
+
+/// Ordinary Lua tables stay live across callbacks. Their immutable value graph
+/// is passed to the next VM; a rejected transaction restores existing tables
+/// in place so cached local references still observe committed values.
+#[derive(Debug)]
+struct PlayGlobals {
+    committed: RefCell<Arc<GlobalGraph>>,
+    live_tables: RefCell<Option<Vec<Table>>>,
+}
+
+impl PlayGlobals {
+    fn table(&self, lua: &Lua) -> mlua::Result<Table> {
+        let mut live = self.live_tables.borrow_mut();
+        if live.is_none() {
+            *live = Some(self.committed.borrow().materialize(lua)?);
+        }
+        Ok(live.as_ref().expect("globals initialized")[0].clone())
+    }
+}
+
+pub(super) struct GlobalTransaction {
+    lua: Lua,
+    globals: Rc<PlayGlobals>,
+    committed: bool,
+}
+
+impl GlobalTransaction {
+    pub(super) fn stage(&self) -> mlua::Result<Option<StagedGlobals>> {
+        self.globals
+            .live_tables
+            .borrow()
+            .as_ref()
+            .map(|tables| GlobalGraph::capture(tables[0].clone()))
+            .transpose()
+    }
+
+    pub(super) fn commit(mut self, staged: Option<StagedGlobals>) {
+        if let Some(staged) = staged {
+            *self.globals.committed.borrow_mut() = Arc::new(staged.graph);
+            *self.globals.live_tables.borrow_mut() = Some(staged.tables);
+        }
+        self.committed = true;
+    }
+}
+
+impl Drop for GlobalTransaction {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        let mut live = self.globals.live_tables.borrow_mut();
+        if let Some(tables) = live.as_ref() {
+            if self
+                .globals
+                .committed
+                .borrow()
+                .restore(&self.lua, tables)
+                .is_err()
+            {
+                // A failed restoration (for example Lua allocation failure)
+                // is still kept out of the committed session snapshot.
+                *live = None;
+            }
+        }
+    }
+}
+
+const MAX_GLOBAL_ENTRIES: usize = 65_536;
+const MAX_GLOBAL_STRING_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Debug)]
+enum Scalar {
+    Bool(bool),
+    Integer(i64),
+    Number(f64),
+    String(Box<[u8]>),
+}
+
+impl Scalar {
+    fn read(value: Value, bytes_left: &mut usize) -> mlua::Result<Self> {
+        match value {
+            Value::Boolean(value) => Ok(Self::Bool(value)),
+            Value::Integer(value) => Ok(Self::Integer(value)),
+            Value::Number(value) if value.is_finite() => Ok(Self::Number(value)),
+            Value::String(value) => {
+                let bytes = value.as_bytes();
+                *bytes_left = bytes_left.checked_sub(bytes.len())
+                    .ok_or_else(|| mlua::Error::runtime("host.globals exceeds the 8 MiB string budget"))?;
+                Ok(Self::String(bytes.as_ref().into()))
+            }
+            _ => Err(mlua::Error::runtime("host.globals supports plain tables, finite numbers, booleans and strings with scalar keys")),
+        }
+    }
+
+    fn lua(&self, lua: &Lua) -> mlua::Result<Value> {
+        Ok(match self {
+            Self::Bool(value) => Value::Boolean(*value),
+            Self::Integer(value) => Value::Integer(*value),
+            Self::Number(value) => Value::Number(*value),
+            Self::String(value) => Value::String(lua.create_string(value)?),
+        })
+    }
+}
+
+#[derive(Debug)]
+enum GlobalValue {
+    Scalar(Scalar),
+    Table(usize),
+}
+
+#[derive(Debug, Default)]
+struct GlobalGraph {
+    rows: Vec<Vec<(Scalar, GlobalValue)>>,
+}
+
+pub(super) struct StagedGlobals {
+    graph: GlobalGraph,
+    tables: Vec<Table>,
+}
+
+impl GlobalGraph {
+    fn capture(root: Table) -> mlua::Result<StagedGlobals> {
+        let mut indices = HashMap::from([(root.to_pointer(), 0)]);
+        let mut tables = vec![root];
+        let mut rows = Vec::new();
+        let mut entries_left = MAX_GLOBAL_ENTRIES;
+        let mut bytes_left = MAX_GLOBAL_STRING_BYTES;
+        while let Some(table) = tables.get(rows.len()).cloned() {
+            if table.metatable().is_some() {
+                return Err(mlua::Error::runtime("host.globals requires plain tables"));
+            }
+            let mut row = Vec::new();
+            for pair in table.pairs::<Value, Value>() {
+                entries_left = entries_left
+                    .checked_sub(1)
+                    .ok_or_else(|| mlua::Error::runtime("host.globals exceeds 65536 entries"))?;
+                let (key, value) = pair?;
+                let key = Scalar::read(key, &mut bytes_left)?;
+                let value = match value {
+                    Value::Table(child) => GlobalValue::Table(
+                        *indices.entry(child.to_pointer()).or_insert_with(|| {
+                            let next = tables.len();
+                            tables.push(child);
+                            next
+                        }),
+                    ),
+                    value => GlobalValue::Scalar(Scalar::read(value, &mut bytes_left)?),
+                };
+                row.push((key, value));
+            }
+            rows.push(row);
+        }
+        Ok(StagedGlobals {
+            graph: Self { rows },
+            tables,
+        })
+    }
+
+    fn materialize(&self, lua: &Lua) -> mlua::Result<Vec<Table>> {
+        let tables = (0..self.rows.len().max(1))
+            .map(|_| lua.create_table())
+            .collect::<mlua::Result<Vec<_>>>()?;
+        self.populate(lua, &tables)?;
+        Ok(tables)
+    }
+
+    fn restore(&self, lua: &Lua, tables: &[Table]) -> mlua::Result<()> {
+        for table in tables {
+            if table.metatable().is_some() {
+                table.set_metatable(None)?;
+            }
+            table.clear()?;
+        }
+        self.populate(lua, tables)
+    }
+
+    fn populate(&self, lua: &Lua, tables: &[Table]) -> mlua::Result<()> {
+        for (table, row) in tables.iter().zip(&self.rows) {
+            for (key, value) in row {
+                let value = match value {
+                    GlobalValue::Scalar(value) => value.lua(lua)?,
+                    GlobalValue::Table(index) => Value::Table(tables[*index].clone()),
+                };
+                table.raw_set(key.lua(lua)?, value)?;
+            }
+        }
+        Ok(())
+    }
+}
