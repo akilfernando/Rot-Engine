@@ -54,11 +54,11 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 1 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Script Debugger command waits for U-06 | U-06 |
+| Editor shell | 1 | Docked, closable panels with saved layouts; standard menus, centered Play toolbar, AI indicator, status bar, command palette, remappable shortcuts, Preferences, Project Settings, Rot and Plain styles | Checklist and human walkthrough | U-EXIT |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Creator review of the new shell | U-EXIT |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for three components | No object or asset reference fields for scripts | P4-12b |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play | Icons for lights, cameras and sounds, camera preview and surface snap | 5A |
-| Game view and Play | 2 | Game camera preview, aspect ratios, Maximize on Play, live Scene view, Play Checks | Script debugger panel | U-06 |
+| Game view and Play | 2 | Game camera preview, aspect ratios, Maximize on Play, live Scene view, Play Checks, docked Script Debugger | Camera priorities and transitions | P4-09b |
 | Assets and import | 2 | Files-first Assets folder, stable ids, automatic reimport on Linux, OBJ, glTF and GLB with hierarchy, lights, cameras, clips and skins, PNG, WAV | FBX; JPEG, TGA and HDR files; texture compression; editable import settings; thumbnails for models and materials; morph targets, vertex colors, second UV set | 5A, 5B |
 | Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, unpack | Nested prefabs, variants, a prefab edit mode, overrides for every property, spawning from a script | P4-12b, 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, alpha modes, double-sided, tiling, material files | Material instances, a preview, the glTF material extensions | 5B |
@@ -66,7 +66,7 @@ small projects need. **4** parity for the common jobs.
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural sky with image-based lighting | HDRI skies, reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | It is off by default (a new scene is SDR); per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
-| Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, spawn, destroy, component handles, Console logs and a [Lua reference](LUA-API.md) | Properties are typed by hand; no debugger panel | P4-12b, U-06 |
+| Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, spawn, destroy, component handles, Console logs and a [Lua reference](LUA-API.md) | Properties are typed by hand | P4-12b |
 | Physics | 2 | Rigid bodies, primitive and mesh colliders, friction and bounciness, sensors, five joint types, character controller, ray and shape casts, collider outlines, collision contact details and trigger callbacks | Collision layers and matrix | P4-14 |
 | Animation | 2 | Imported clips, GPU skinning, a state machine with parameters, transitions and cross-fade, control from Lua, skinned runner with idle, run and jump in Canopy Crossing | Blend trees, events, layers, root motion, IK, retargeting, timeline | P4-13, 5B |
 | Audio | 1 | One-shot WAV cues from scripts, on Linux | Sources, looping, stop, volume, music, other formats, streaming, mixer, Windows | P4-07a, P4-07b |
@@ -80,7 +80,7 @@ small projects need. **4** parity for the common jobs.
 | Navigation and AI | 0 | | Everything | 5B |
 | Timeline and cinematics | 0 | | Everything | 5B |
 | Build and platforms | 1 | One-click Linux folder or archive with its own player | Windows (compile check only; about 320 Linux-only or Unix-only gates in the editor), macOS, cooked assets, build settings | 5A |
-| Profiling and debugging | 1 | Stats overlay, debug view modes, a script debugger with no panel | Profiler, frame debugger, debugger panel | U-06, 5A |
+| Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | Profiler, frame debugger | 5A |
 | AI workflow | 3 | Zero-setup discovery, trust once, 34 tools in 14.6 KB, shared Undo, screenshots, Play control, component and Lua references | An activity list; one AI app at a time | U-03 |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Creator walkthrough of the new editor | U-EXIT |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |

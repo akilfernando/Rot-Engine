@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The Repair lane is complete. The next editor package is [U-06](briefs/U-06.md)
+The Repair lane is complete. The editor is ready for [U-EXIT](briefs/U-EXIT.md)
 and the next Play package is [P4-12b](briefs/P4-12b.md). See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
@@ -41,7 +41,9 @@ Game previews the player camera at the chosen aspect ratio. Play can maximize
 Game, and Stop restores the previous view. Switch to Scene during Play to
 inspect the running world with the editor camera.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
-status bar opens Console from its warning and error counts.
+status bar opens Console from its warning and error counts. Double-click
+a Lua error to open its file and line. The Script Debugger and approved AI
+apps share breakpoints, stack frames, locals, Step and Continue.
 Open [Canopy Crossing](../examples/rot-platformer/README.md) to run and jump
 across four islands, collect ten coins and reach the flag. Collecting a coin
 removes it from Play and spawns a bonus coin in the meadow.
@@ -81,7 +83,6 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 
 ## Known problems
 
-- The Script Debugger command has no panel yet ([U-06](briefs/U-06.md)).
 - Sound works on Linux only.
 - An editor serves one AI adapter at a time.
 
