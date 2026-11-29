@@ -31,7 +31,6 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 One line each. Anyone may add. The user or a planning pass orders them.
 
-- U-EXIT: External Tools requires entering a JSON array of arguments; provide an argument editor that preserves literal spaces and placeholders (`preferences-external-tools-1280x800.png`).
 - U-EXIT: Scripts without property declarations display four permanent Add buttons; consolidate manual property creation (`inspector-follow-camera-scrolled-960x1080.png`).
 - U-EXIT: Skin's list of 58 joints reads as four rows with no visible continuation until hovered; expose the scroll affordance in long lists, including Scene Display (`inspector-skin-960x1080.png`, `scene-display-1280x800.png`).
 
@@ -74,11 +73,10 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-Seven Repair packages are complete.
+Eight Repair packages are complete.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [R-08](briefs/R-08.md) | Edit external script editor arguments individually | S | in progress — Codex, 2026-11-29 |
 
 ### UX lane
 
@@ -134,5 +132,5 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
   `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`.
-- **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07.
+- **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06.

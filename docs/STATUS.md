@@ -85,7 +85,8 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
   Escape restored focus. AI Connection now keeps the Assets filter and Inspector
   options reachable at 960 px. Geometry shows model and node names. Focused asset
   tiles show the type and full filename. The editor gate passed 339 tests.
-  Three walkthrough findings remain in the [Inbox](BACKLOG.md#inbox).
+  External Tools edits arguments individually and preserves spaces and placeholders.
+  Two walkthrough findings remain in the [Inbox](BACKLOG.md#inbox).
 
 ## Known problems
 
