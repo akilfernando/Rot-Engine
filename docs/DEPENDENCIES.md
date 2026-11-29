@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **469**. Packages with no discovered readable license text: **71**.
+External locked package versions: **469**. Packages with no discovered readable license text: **70**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ External locked package versions: **469**. Packages with no discovered readable 
 | eframe | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/eframe](https://github.com/emilk/egui/tree/main/crates/eframe) |
 | egui | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui](https://github.com/emilk/egui) |
 | egui-wgpu | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui-wgpu](https://github.com/emilk/egui/tree/main/crates/egui-wgpu) |
-| egui-winit | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui-winit](https://github.com/emilk/egui/tree/main/crates/egui-winit) |
+| egui-winit | 0.37.0 | `vendored:third_party/egui-winit` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui-winit](https://github.com/emilk/egui/tree/main/crates/egui-winit) |
 | egui_glow | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui_glow](https://github.com/emilk/egui/tree/main/crates/egui_glow) |
 | egui_tiles | 0.18.0 | `vendored:third_party/egui_tiles` | `MIT OR Apache-2.0` | [https://github.com/rerun-io/egui_crates](https://github.com/rerun-io/egui_crates) |
 | either | 1.19.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rayon-rs/either](https://github.com/rayon-rs/either) |
@@ -514,7 +514,6 @@ No readable matching source text was found for the following packages; metadata 
 - `eframe 0.37.0`
 - `egui 0.37.0`
 - `egui-wgpu 0.37.0`
-- `egui-winit 0.37.0`
 - `egui_glow 0.37.0`
 - `emath 0.37.0`
 - `epaint 0.37.0`

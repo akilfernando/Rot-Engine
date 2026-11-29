@@ -1,7 +1,7 @@
 [workspace]
 members = ["crates/rot-support", "crates/rot-editor", "crates/rot-mcp", "crates/rot-scene", "crates/rot-render", "crates/rot-assets", "crates/rot-app", "crates/rot-behavior", "crates/rot-player", "examples/motion-lab"]
 resolver = "2"
-exclude = ["third_party/egui_tiles", "third_party/wgpu-hal", "third_party/transform-gizmo", "third_party/transform-gizmo-egui", "third_party/mlua"]
+exclude = ["third_party/egui_tiles", "third_party/wgpu-hal", "third_party/transform-gizmo", "third_party/transform-gizmo-egui", "third_party/mlua", "third_party/egui-winit"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,3 +16,4 @@ unsafe_code = "forbid"
 # Bounded upstream SPIR-V layout workaround; see third_party/wgpu-hal/ROT-PATCH.md.
 [patch.crates-io]
 wgpu-hal = { path = "third_party/wgpu-hal" }
+egui-winit = { path = "third_party/egui-winit" }
