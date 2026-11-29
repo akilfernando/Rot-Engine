@@ -209,7 +209,7 @@ pub(super) enum Command {
         sounds: Sounds,
         clips: Arc<rot_behavior::Clips>,
         meshes: rot_behavior::CollisionMeshes,
-        physics: rot_scene::physics_settings::PhysicsSettings,
+        physics: Arc<rot_scene::physics_settings::PhysicsSettings>,
     },
     ReloadScript {
         key: RunKey,
@@ -1868,7 +1868,7 @@ fn process(
                 .clone();
             let pending_physics = shared.take_physics_settings(key);
             let physics_revision = pending_physics.as_ref().map(|pending| pending.revision);
-            let physics = pending_physics.map_or(physics, |pending| pending.settings);
+            let physics = pending_physics.map_or(physics, |pending| Arc::new(pending.settings));
             let session = execution
                 .play_scenes
                 .as_ref()
@@ -1883,7 +1883,7 @@ fn process(
                     },
                 )
                 .with_audio_settings(settings)
-                .with_physics_settings(physics);
+                .with_shared_physics_settings(physics);
             let result = engine.reset_component_with_session(
                 &scene,
                 key.authored_revision,

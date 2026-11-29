@@ -2056,7 +2056,7 @@ enum Request {
         sounds: rot_app::audio::Sounds,
         clips: Arc<rot_behavior::Clips>,
         meshes: rot_behavior::CollisionMeshes,
-        physics: rot_scene::physics_settings::PhysicsSettings,
+        physics: Arc<rot_scene::physics_settings::PhysicsSettings>,
     },
     Play(RunKey),
     Pause(RunKey),
@@ -2108,7 +2108,7 @@ impl Request {
                 sounds: sounds.clone(),
                 clips: clips.clone(),
                 meshes: Arc::clone(meshes),
-                physics: physics.clone(),
+                physics: Arc::clone(physics),
             },
             Self::Play(key) => VmCommand::Play { key: *key },
             Self::Pause(key) => VmCommand::Pause { key: *key },
@@ -2831,7 +2831,7 @@ impl RuntimeUi {
                     scene: component_scene,
                     sounds,
                     clips,
-                    physics,
+                    physics: Arc::new(physics),
                     meshes: Arc::new(
                         assets
                             .map(rot_assets::AssetStore::mesh_snapshots)

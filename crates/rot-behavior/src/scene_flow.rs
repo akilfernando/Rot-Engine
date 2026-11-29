@@ -54,8 +54,13 @@ impl SceneSession {
     }
 
     /// Seed a fresh Play session from authored collision layers and matrix.
-    pub fn with_physics_settings(mut self, settings: PhysicsSettings) -> Self {
-        self.physics = Arc::new(settings);
+    pub fn with_physics_settings(self, settings: PhysicsSettings) -> Self {
+        self.with_shared_physics_settings(Arc::new(settings))
+    }
+
+    /// Seed from a project profile already shared with the Reset request.
+    pub fn with_shared_physics_settings(mut self, settings: Arc<PhysicsSettings>) -> Self {
+        self.physics = settings;
         self
     }
 

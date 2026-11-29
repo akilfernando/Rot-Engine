@@ -2658,8 +2658,8 @@ mod tests {
         let before = editor.ai_command("session", "scene_inspect", &json!({}));
         let physics = &before["result"]["project_physics"];
         assert_eq!(physics["layer_names"][7], "Ground Cover");
-        assert_eq!(physics["collision_masks"][0], u32::MAX & !(1 << 7));
-        assert_eq!(physics["collision_masks"][7], u32::MAX & !1);
+        assert_eq!(physics["collision_masks"][0], !(1_u32 << 7));
+        assert_eq!(physics["collision_masks"][7], !1_u32);
         let continuation = editor.ai_command("session", "scene_inspect", &json!({"offset":"1"}));
         assert!(continuation["result"].get("project_physics").is_none());
 

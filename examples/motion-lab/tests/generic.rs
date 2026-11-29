@@ -1341,6 +1341,8 @@ fn packaged_component_hierarchy_runs_with_authored_parents_and_shear() {
     scene.objects[1].parent = Some("nested".into());
     scene.objects.push(ObjectNode {
         tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
         id: "nested".into(),
         name: "Nested".into(),
         enabled: true,
