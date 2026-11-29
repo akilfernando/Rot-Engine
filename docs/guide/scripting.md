@@ -85,6 +85,17 @@ Open **Game** and select an aspect to preview the HUD. A Lua script can call
 `health:set_fill(2 / 3)` on a `UiImage` handle. See the
 [Lua API](../LUA-API.md#ui-text-and-image). Save the scene before Build.
 
+Choose **Object → UI → Button** for a Rect Transform, Image, Button and
+Text child. The Button's four tints multiply the colors on the Button and
+its children. Turn off **Interactable** to keep the Button visible while
+skipping it during focus navigation.
+
+In Play, click a Button or navigate with Tab, the arrow keys, a D-pad or
+the left stick. Enter, Space and the bottom gamepad face button activate
+the focused Button. Attach a Script to the Button with an `on_click`
+callback, or listen for `ui_click` from another object. Canopy Crossing's
+title and pause menus show how to use the [menu Lua API](../LUA-API.md#canvas-buttons-and-menus).
+
 ## Test and revise
 
 1. Click **Play**. Open **Console** and look for the message from

@@ -93,6 +93,7 @@ pub(super) enum Action {
     CreateCanvas,
     CreateUiText,
     CreateUiImage,
+    CreateUiButton,
     GroupSelection,
     PlaceSelectionOnGround,
     CreateDirectionalLight,
@@ -141,7 +142,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 93] = [
+    pub const ALL: [Self; 94] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -198,6 +199,7 @@ impl Action {
         Self::CreateCanvas,
         Self::CreateUiText,
         Self::CreateUiImage,
+        Self::CreateUiButton,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::CreateDirectionalLight,
@@ -295,6 +297,7 @@ impl Action {
             Self::CreateCanvas => Text::UiCanvas.plain(),
             Self::CreateUiText => Text::UiCaption.plain(),
             Self::CreateUiImage => Text::UiImage.plain(),
+            Self::CreateUiButton => Text::UiButton.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::CreateDirectionalLight => Text::LabelCreateDirectionalLight.plain(),
@@ -392,6 +395,7 @@ impl Action {
             Self::CreateCanvas => "Create Canvas",
             Self::CreateUiText => "Create UI Text",
             Self::CreateUiImage => "Create UI Image",
+            Self::CreateUiButton => "Create UI Button",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::CreateDirectionalLight => "Create directional light",
@@ -660,6 +664,7 @@ impl Default for Preferences {
                         Action::CreateCanvas,
                         Action::CreateUiText,
                         Action::CreateUiImage,
+                        Action::CreateUiButton,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::GameCamera,

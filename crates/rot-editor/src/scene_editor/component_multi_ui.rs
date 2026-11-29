@@ -3,6 +3,10 @@ use super::{component_field, egui, ui_kit, Component, Field, Number, SceneError,
 use rot_scene::game_ui::{UiAlignX, UiAlignY, UiFillDirection};
 
 pub(super) enum Fields {
+    Button {
+        interactable: Field<bool>,
+        colors: [Field<[f32; 4]>; 4],
+    },
     Canvas {
         sort: Field<i32>,
         height: Number,
@@ -28,6 +32,16 @@ pub(super) enum Fields {
 impl Fields {
     pub(super) fn new(kind: &Component) -> Option<Self> {
         Some(match kind {
+            Component::UiButton(button) => Self::Button {
+                interactable: Field::new(button.interactable),
+                colors: [
+                    button.normal,
+                    button.highlighted,
+                    button.pressed,
+                    button.disabled,
+                ]
+                .map(Field::new),
+            },
             Component::UiCanvas(canvas) => Self::Canvas {
                 sort: Field::new(canvas.sort_order),
                 height: Number::new(canvas.reference_height),
@@ -54,6 +68,23 @@ impl Fields {
 
     pub(super) fn observe(&mut self, kind: &Component) {
         match (self, kind) {
+            (
+                Self::Button {
+                    interactable,
+                    colors,
+                },
+                Component::UiButton(button),
+            ) => {
+                interactable.observe(&button.interactable);
+                for (field, color) in colors.iter_mut().zip([
+                    button.normal,
+                    button.highlighted,
+                    button.pressed,
+                    button.disabled,
+                ]) {
+                    field.observe(&color);
+                }
+            }
             (Self::Canvas { sort, height }, Component::UiCanvas(canvas)) => {
                 sort.observe(&canvas.sort_order);
                 height.observe(canvas.reference_height);
@@ -97,6 +128,10 @@ impl Fields {
 
     pub(super) fn dirty(&self) -> bool {
         match self {
+            Self::Button {
+                interactable,
+                colors,
+            } => interactable.edit.is_some() || colors.iter().any(|field| field.edit.is_some()),
             Self::Canvas { sort, height } => sort.edit.is_some() || height.dirty(),
             Self::Rect { anchors } => anchors.edit.is_some(),
             Self::Text {
@@ -124,6 +159,24 @@ impl Fields {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
         match self {
+            Self::Button {
+                interactable,
+                colors,
+            } => {
+                interactable.checkbox(ui, Text::UiInteractable.plain());
+                for (label, color) in [
+                    Text::UiNormalTint,
+                    Text::UiHighlightedTint,
+                    Text::UiPressedTint,
+                    Text::UiDisabledTint,
+                ]
+                .into_iter()
+                .zip(colors)
+                {
+                    show_color(ui, label, color);
+                }
+                false
+            }
             Self::Canvas { sort, height } => {
                 ui_kit::property_row(ui, Text::UiSortOrder.plain(), |ui| {
                     let mut value = sort.current().copied().unwrap_or_default();
@@ -185,7 +238,7 @@ impl Fields {
                         response.changed()
                     });
                 let size = number(ui, Text::UiFontSize, size);
-                show_color(ui, color);
+                show_color(ui, Text::UiColor, color);
                 horizontal.combo(
                     ui,
                     Text::UiHorizontalAlignment,
@@ -222,7 +275,7 @@ impl Fields {
                 fill,
                 direction,
             } => {
-                show_color(ui, color);
+                show_color(ui, Text::UiColor, color);
                 let submit = number(ui, Text::UiFill, fill);
                 direction.combo(
                     ui,
@@ -251,6 +304,23 @@ impl Fields {
 
     pub(super) fn write(&self, kind: &mut Component) -> Result<(), SceneError> {
         match (self, kind) {
+            (
+                Self::Button {
+                    interactable,
+                    colors,
+                },
+                Component::UiButton(button),
+            ) => {
+                interactable.write(&mut button.interactable);
+                for (field, color) in colors.iter().zip([
+                    &mut button.normal,
+                    &mut button.highlighted,
+                    &mut button.pressed,
+                    &mut button.disabled,
+                ]) {
+                    field.write(color);
+                }
+            }
             (Self::Canvas { sort, height }, Component::UiCanvas(canvas)) => {
                 sort.write(&mut canvas.sort_order);
                 canvas.reference_height =
@@ -303,16 +373,16 @@ fn number(ui: &mut egui::Ui, label: Text, value: &mut Number) -> bool {
     })
 }
 
-fn show_color(ui: &mut egui::Ui, value: &mut Field<[f32; 4]>) {
-    ui_kit::property_row_with_label(ui, Text::UiColor.plain(), |ui, label| {
+fn show_color(ui: &mut egui::Ui, label: Text, value: &mut Field<[f32; 4]>) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
         let mut color = value.current().copied().unwrap_or([1.0; 4]);
         if ui
             .color_edit_button_rgba_unmultiplied(&mut color)
-            .labelled_by(label)
+            .labelled_by(label_id)
             .changed()
         {
             value.set(color);
-            component_field::note(ui, Text::UiColor);
+            component_field::note(ui, label);
         }
         if value.current().is_none() {
             ui.label(Text::ComponentMixed.plain());

@@ -45,10 +45,73 @@ impl RuntimeUi {
             .and(self.input_control.surface.map(|(id, _)| id))
     }
 
+    fn game_handles_escape(&self) -> bool {
+        self.frame.as_ref().is_some_and(|frame| {
+            frame.ui_session.menu_enabled || frame.capture_active && self.game_has_buttons()
+        }) && self.ready
+            && self.visible
+            && !self.stale
+    }
+
+    fn game_has_buttons(&self) -> bool {
+        self.frame
+            .as_ref()
+            .and_then(|frame| frame.draw_frame.as_ref())
+            .and_then(rot_scene::SceneDrawFrame::ui)
+            .is_some_and(rot_scene::game_ui::UiFrame::has_buttons)
+    }
+
+    pub(crate) fn game_ui_input(
+        &mut self,
+        frame: &crate::behavior_worker::Frame,
+        navigation: &mut rot_app::GameUiNavigation,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        keyboard: bool,
+        pointer: bool,
+    ) -> rot_app::GameUiInput {
+        if self.stale
+            || !self.ready
+            || self.debug_snapshot().is_some()
+            || self.current_run() != Some(frame.key)
+        {
+            navigation.cancel_input();
+            return rot_app::GameUiInput::default();
+        }
+        let Some(worker) = &self.worker else {
+            return rot_app::GameUiInput::default();
+        };
+        let input = navigation.interact(
+            ui,
+            rect,
+            frame
+                .draw_frame
+                .as_ref()
+                .and_then(rot_scene::SceneDrawFrame::ui),
+            &frame.ui_session,
+            self.input_control.gamepad.as_mut(),
+            keyboard,
+            pointer,
+            frame.capture_active,
+        );
+        for input in &input.events {
+            if let Err(error) = worker.try_request(crate::behavior_worker::Command::GameUi {
+                key: frame.key,
+                scene_id: frame.scene.id.clone(),
+                input: input.clone(),
+            }) {
+                self.status = error.to_string();
+                break;
+            }
+        }
+        input
+    }
+
     pub(crate) fn input_raw_focus(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.input_control.native.isolate_grabbed_pointer(raw);
         self.input_control.raw_escape = (self.input_owned()
             || self.input_control.native.cursor_settings() != CursorSettings::default())
+            && !self.game_handles_escape()
             && rot_app::escape_pressed(&raw.events);
         if self.input_control.raw_escape {
             self.release_input(ctx);
@@ -96,6 +159,7 @@ impl RuntimeUi {
         if (std::mem::take(&mut self.input_control.raw_escape)
             || self.input_owned()
             || cursor_active)
+            && !self.game_handles_escape()
             && ctx.input(|input| rot_app::escape_pressed(&input.events))
         {
             self.release_input(ctx);
@@ -166,7 +230,7 @@ impl RuntimeUi {
                 self.input_control.release_pointer_gesture = true;
             }
             self.release_input(ctx);
-        } else if ctx.input(|input| input.key_pressed(egui::Key::Tab)) {
+        } else if !self.game_has_buttons() && ctx.input(|input| input.key_pressed(egui::Key::Tab)) {
             // Keep the real widget as the traversal origin. Surrendering its
             // focus here would restart Tab navigation at the first control.
             self.revoke_input_control();
@@ -549,7 +613,8 @@ impl RuntimeUi {
                     egui::EventFilter {
                         horizontal_arrows: true,
                         vertical_arrows: true,
-                        ..Default::default()
+                        tab: self.game_has_buttons(),
+                        escape: self.game_handles_escape(),
                     },
                 );
                 // The first frame after activation began with the old filter.
@@ -877,6 +942,7 @@ mod tests {
                     scene: Arc::new(snapshot),
                     input: None,
                     cursor: Default::default(),
+                    ui_session: Default::default(),
                     capture_active: false,
                     active_bindings: None,
                     script_logs: Arc::from([]),

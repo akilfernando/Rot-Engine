@@ -916,6 +916,8 @@ fn build_host_table(
         )?;
     }
 
+    host.raw_set("ui", menu::namespace(lua)?)?;
+
     let get_self = lua.create_function(|lua, ()| {
         let snapshot = current_callback(lua)?;
         let owner_id = &snapshot.active_slot().owner_id;
@@ -959,6 +961,7 @@ pub(super) struct Module {
     on_destroy: Option<Function>,
     pub(super) started: bool,
     update: Option<Function>,
+    click: Option<Function>,
     on_collision_enter: Option<Function>,
     on_collision_exit: Option<Function>,
     on_trigger_enter: Option<Function>,
@@ -1388,6 +1391,14 @@ impl EventBus {
             !list.is_empty()
         });
         removed
+    }
+
+    pub(super) fn subscribers(&self, name: &str) -> impl Iterator<Item = usize> + '_ {
+        self.subscriptions
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.module_index)
     }
 
     pub(super) fn prune_module(&mut self, module_index: usize) {
@@ -2032,7 +2043,7 @@ impl ObjectLookup {
             }
             for component in &object.components {
                 match &component.kind {
-                    Component::UiText(_) | Component::UiImage(_) => {
+                    Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) => {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
@@ -2223,6 +2234,7 @@ pub(super) struct CallbackWrites {
     pub(super) lights: BTreeMap<String, LightRuntimeOverride>,
     pub(super) meshes: BTreeMap<String, MeshRuntimeOverride>,
     pub(super) ui: BTreeMap<String, rot_scene::game_ui::UiOverride>,
+    pub(super) ui_controls: menu::UiWrites,
     pub(super) cameras: CameraWrites,
     pub(super) rigid_bodies: BTreeMap<String, RigidBodyWrite>,
     pub(super) character_moves: Vec<CharacterMoveWrite>,
@@ -2489,6 +2501,19 @@ impl CurrentCallback {
         Self(lua.clone())
     }
 
+    pub(super) fn emit_ui(&self, name: &str, object: Option<&str>) -> mlua::Result<()> {
+        let payload = if let Some(id) = object {
+            let snapshot = self.snapshot();
+            Value::UserData(self.0.create_userdata(ObjectHandle {
+                session: Rc::downgrade(&snapshot.lookup.session),
+                id: id.to_owned(),
+            })?)
+        } else {
+            Value::Nil
+        };
+        emit_event_lua(&self.0, (self.0.create_string(name)?, payload))
+    }
+
     pub(super) fn set_active_slot(&self, slot_index: usize) {
         self.0
             .app_data_ref::<CallbackSnapshot>()
@@ -2592,6 +2617,7 @@ impl CurrentCallback {
             || !writes.lights.is_empty()
             || !writes.meshes.is_empty()
             || !writes.ui.is_empty()
+            || !writes.ui_controls.is_empty()
             || !writes.cameras.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
@@ -2963,7 +2989,7 @@ impl UserData for ObjectHandle {
                             })
                             .transpose()
                     }
-                    b"UiText" | b"UiImage" => {
+                    b"UiText" | b"UiImage" | b"UiButton" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),
@@ -2975,6 +3001,9 @@ impl UserData for ObjectHandle {
 
 #[path = "lua_source_audio.rs"]
 mod source_audio;
+
+#[path = "lua_menu.rs"]
+mod menu;
 
 #[path = "lua_game_ui.rs"]
 mod game_ui;
@@ -4456,6 +4485,7 @@ impl Engine {
             let on_disable: Option<Function> = module.raw_get("on_disable")?;
             let on_destroy: Option<Function> = module.raw_get("on_destroy")?;
             let update: Option<Function> = module.raw_get("on_update")?;
+            let click: Option<Function> = module.raw_get("on_click")?;
             let on_collision_enter: Option<Function> = module.raw_get("on_collision_enter")?;
             let on_collision_exit: Option<Function> = module.raw_get("on_collision_exit")?;
             let on_trigger_enter: Option<Function> = module.raw_get("on_trigger_enter")?;
@@ -4465,6 +4495,7 @@ impl Engine {
                 && on_disable.is_none()
                 && on_destroy.is_none()
                 && update.is_none()
+                && click.is_none()
                 && on_collision_enter.is_none()
                 && on_collision_exit.is_none()
                 && on_trigger_enter.is_none()
@@ -4492,6 +4523,7 @@ impl Engine {
                 on_destroy,
                 started: false,
                 update,
+                click,
                 on_collision_enter,
                 on_collision_exit,
                 on_trigger_enter,
@@ -4584,6 +4616,24 @@ impl Module {
             }
         }
         Ok(output)
+    }
+
+    pub(super) fn handles_click(&self) -> bool {
+        self.click.is_some()
+    }
+
+    pub(super) fn invoke_click(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        attempt: u64,
+    ) -> Result<Option<Transform>, Diagnostic> {
+        let Some(callback) = &self.click else {
+            return Ok(None);
+        };
+        self.last_attempt = attempt;
+        self.invoke_alloc(engine, callback, transform, Phase::Update, None)
+            .map(Some)
     }
 
     pub(super) fn invoke_contact_event(

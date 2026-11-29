@@ -36,6 +36,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_disable(transform, properties, host)` | Runs when the object stops being active, including through a parent, destruction, or Stop. |
 | `on_destroy(transform, properties, host)` | Runs once when the object is destroyed or Play stops. Writes to the world during Stop are discarded. |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
+| `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
 | `on_update(transform, properties, dt, host)` | Runs each simulation tick. `dt` is the fixed step in seconds, normally `1/60`. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
@@ -117,6 +118,7 @@ seed.
 
 | Signature | Behavior and limits |
 | --- | --- |
+| `host.ui` | Read-only namespace for Canvas focus and menus. |
 | `host.self` | The current script's owner as an Object handle. |
 | `host.button(id)` | Returns `{held, pressed, released}` booleans from the current input frame. Requires an existing Button action ID. |
 | `host.axis(id)` | Returns a number for an existing 1D Axis action. Keys contribute `-1`, `0` or `1`. The gamepad value after its dead zone adds to the keys and the sum is clamped to `[-1, 1]`. A mouse source then adds its accumulated movement or scroll times its sensitivity. Mouse deltas are consumed once per tick. |
@@ -154,8 +156,8 @@ combined object and component rows.
 An accepted capture emits `binding_changed` with `{action, slot, source}`.
 Register for it with `host.on("binding_changed", callback)`. The capture
 input itself doesn't activate the newly bound action. Escape cancels
-capture and releases Game input. Rebindings stay in the current Play
-scene run. Resetting or entering another scene restores authored sources.
+capture and releases Game input. Reset restores authored sources. The configured Startup Transition carries
+rebindings for actions with the same authored definition in both scenes.
 
 ### Physics queries and Kinematic Sphere movement
 
@@ -214,7 +216,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_transform(pose)` | Stages a validated local pose. Errors when changing a transform protected by animation or Kinematic Sphere movement. |
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController` or `Animator`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `Animator`, `AudioSource`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -280,6 +282,28 @@ Text and fill getters read the last committed frame.
 
 Call `object:set_enabled(false)` to hide an object and its Canvas descendants.
 When Play ends, the authored values return.
+
+### Canvas buttons and menus
+
+Put a Button and Rect Transform on an object under a Canvas. Access it
+through `object:component("UiButton")`. A click calls the object's enabled
+scripts' `on_click` callbacks and emits `ui_click` with the clicked Object.
+Both run in the same commit. If a callback fails, staged changes are discarded.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiButton.interactable` | The committed Boolean flag. |
+| `UiButton:set_interactable(enabled)` | Stages whether a Button can be focused or activated. Disabling interactivity applies its Disabled Tint. |
+| `host.ui.focus(object)` | Requests focus for an Object with a Button. It must be visible and interactable when the change is presented. |
+| `host.ui.pause(paused)` | Pauses or resumes fixed simulation and game audio. Canvas input and its callbacks continue at the same simulation tick. |
+| `host.ui.enable_menu(enabled)` | Routes Escape and controller Start to `ui_menu` while Game owns input. The event carries `nil`. |
+| `host.ui.start()` | Activates the project's configured one-way Startup Transition when Play is running its source scene. |
+| `host.ui.quit()` | Stops editor Play or closes the standalone player window. |
+
+While a Canvas menu captures a binding, Escape cancels the capture and
+emits `binding_capture_cancelled` with `nil`. UI-controlled binding changes
+emit `binding_changed` before the next simulation step, including during a
+game menu pause. Buttons consume intercepted inputs before gameplay sees them.
 
 ### Camera
 

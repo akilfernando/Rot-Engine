@@ -47,11 +47,12 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         let captured = std::mem::take(&mut *members.borrow_mut());
         assert!(!captured.is_empty(), "no registered members for {prefix}");
         for (separator, key) in captured {
-            let end = if separator == ':' || prefix == "host" && key != "self" {
-                '('
-            } else {
-                '`'
-            };
+            let end =
+                if separator == ':' || prefix == "host" && !matches!(key.as_str(), "self" | "ui") {
+                    '('
+                } else {
+                    '`'
+                };
             assert!(
                 REFERENCE.contains(&format!("| `{prefix}{separator}{key}{end}")),
                 "docs/LUA-API.md needs a signature for {prefix}{separator}{key}"
@@ -69,6 +70,12 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         .contains("host access requires an active Script callback"));
     members.borrow_mut().insert(('.', "self".into()));
     check("host");
+    let ui: Table = cache.host_table(true, true).get("ui")?;
+    let ui: Table = ui.metatable().unwrap().raw_get("__index")?;
+    for entry in ui.pairs::<String, Value>() {
+        let (key, _) = entry?;
+        assert!(REFERENCE.contains(&format!("| `host.ui.{key}(")));
+    }
 
     let check_userdata = |handle: AnyUserData, name| -> mlua::Result<()> {
         if let Value::Table(methods) = handle.metatable()?.get("__index")? {
@@ -106,10 +113,8 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "AudioSource",
     )?;
-    check_userdata(super::game_ui::documentation_handle(&lua, true)?, "UiText")?;
-    check_userdata(
-        super::game_ui::documentation_handle(&lua, false)?,
-        "UiImage",
-    )?;
+    for kind in ["UiText", "UiImage", "UiButton"] {
+        check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
+    }
     Ok(())
 }

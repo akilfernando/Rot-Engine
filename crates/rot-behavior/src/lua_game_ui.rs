@@ -66,14 +66,16 @@ pub(super) fn component(
 ) -> mlua::Result<Option<AnyUserData>> {
     let object = &snapshot.lookup.scene.objects[owner];
     let requested = requested.as_ref().map(LuaString::to_str).transpose()?;
-    let is_text = kind == b"UiText";
+
     let component = object.components.iter().find(|component| {
         requested
             .as_ref()
             .is_none_or(|id| id.as_ref() == component.id)
             && matches!(
-                (is_text, &component.kind),
-                (true, Component::UiText(_)) | (false, Component::UiImage(_))
+                (kind, &component.kind),
+                (b"UiText", Component::UiText(_))
+                    | (b"UiImage", Component::UiImage(_))
+                    | (b"UiButton", Component::UiButton(_))
             )
     });
     component
@@ -83,13 +85,44 @@ pub(super) fn component(
                 owner: object.id.clone(),
                 id: component.id.clone(),
             };
-            if is_text {
-                lua.create_userdata(UiTextHandle(handle))
-            } else {
-                lua.create_userdata(UiImageHandle(handle))
+            match kind {
+                b"UiText" => lua.create_userdata(UiTextHandle(handle)),
+                b"UiImage" => lua.create_userdata(UiImageHandle(handle)),
+                _ => lua.create_userdata(UiButtonHandle(handle)),
             }
         })
         .transpose()
+}
+
+pub(super) struct UiButtonHandle(UiHandle);
+impl UserData for UiButtonHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("interactable", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let Some(Component::UiButton(button)) = handle.0.kind(&snapshot) else {
+                return Err(mlua::Error::runtime("Button is unavailable"));
+            };
+            Ok(snapshot
+                .visual_overrides
+                .ui
+                .get(&handle.0.id)
+                .and_then(|change| change.interactable)
+                .unwrap_or(button.interactable))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_interactable", |lua, handle, interactable: bool| {
+            let snapshot = current_callback(lua)?;
+            if !matches!(handle.0.kind(&snapshot), Some(Component::UiButton(_))) {
+                return Err(mlua::Error::runtime("Button is unavailable"));
+            }
+            handle
+                .0
+                .change(&snapshot, |entry| entry.interactable = Some(interactable));
+            Ok(())
+        });
+    }
 }
 
 pub(super) struct UiTextHandle(UiHandle);
@@ -181,15 +214,16 @@ impl UserData for UiImageHandle {
 }
 
 #[cfg(test)]
-pub(super) fn documentation_handle(lua: &Lua, is_text: bool) -> mlua::Result<AnyUserData> {
+pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUserData> {
     let handle = UiHandle {
         session: Weak::new(),
         owner: String::new(),
         id: String::new(),
     };
-    if is_text {
-        lua.create_userdata(UiTextHandle(handle))
-    } else {
-        lua.create_userdata(UiImageHandle(handle))
+    match kind {
+        "UiText" => lua.create_userdata(UiTextHandle(handle)),
+        "UiImage" => lua.create_userdata(UiImageHandle(handle)),
+        "UiButton" => lua.create_userdata(UiButtonHandle(handle)),
+        _ => unreachable!("unsupported UI documentation kind"),
     }
 }

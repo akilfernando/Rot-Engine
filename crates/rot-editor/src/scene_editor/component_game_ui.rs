@@ -4,7 +4,9 @@ use crate::ui_kit;
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
-use rot_scene::game_ui::{UiAlignX, UiAlignY, UiCanvas, UiFillDirection, UiImage, UiRect, UiText};
+use rot_scene::game_ui::{
+    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiRect, UiText,
+};
 use std::ops::RangeInclusive;
 
 impl ComponentWorkspace {
@@ -42,6 +44,10 @@ impl ComponentWorkspace {
                     text: Text::UiCaption.plain().into(),
                     ..UiText::default()
                 })),
+                Action::CreateUiButton => Some(Component::UiImage(UiImage {
+                    color: [0.2, 0.24, 0.28, 1.0],
+                    ..UiImage::default()
+                })),
                 Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
                 _ => unreachable!("UI creation action"),
             };
@@ -73,15 +79,41 @@ impl ComponentWorkspace {
                         objects.push(canvas(canvas_id.clone()));
                         canvas_id
                     });
-                objects.push(object(
-                    id.clone(),
-                    action.label(),
-                    Some(parent),
-                    vec![
-                        component(&id, "rect", Component::UiRect(UiRect::default())),
-                        component(&id, "drawable", kind),
-                    ],
-                ));
+                let mut components = vec![
+                    component(&id, "rect", Component::UiRect(UiRect::default())),
+                    component(&id, "drawable", kind),
+                ];
+                if action == Action::CreateUiButton {
+                    components.push(component(
+                        &id,
+                        "button",
+                        Component::UiButton(UiButton::default()),
+                    ));
+                    let label = format!("{id}-label");
+                    let rect = UiRect {
+                        anchor_min: [0.0; 2],
+                        anchor_max: [1.0; 2],
+                        offset_min: [0.0; 2],
+                        offset_max: [0.0; 2],
+                    };
+                    let text = UiText {
+                        text: Text::UiButton.plain().into(),
+                        ..UiText::default()
+                    };
+                    objects.push(object(id.clone(), action.label(), Some(parent), components));
+                    let components = vec![
+                        component(&label, "rect", Component::UiRect(rect)),
+                        component(&label, "drawable", Component::UiText(text)),
+                    ];
+                    objects.push(object(
+                        label,
+                        Text::UiCaption.plain(),
+                        Some(id.clone()),
+                        components,
+                    ));
+                } else {
+                    objects.push(object(id.clone(), action.label(), Some(parent), components));
+                }
             }
             let revision = self.session.revision();
             self.session.put_objects(revision, objects)?;
@@ -375,11 +407,18 @@ pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect
     }
 }
 
-fn color(ui: &mut egui::Ui, value: &mut [f32; 4]) {
-    ui_kit::property_row_with_label(ui, Text::UiColor.plain(), |ui, label| {
-        ui.color_edit_button_rgba_unmultiplied(value)
-            .labelled_by(label)
-            .on_hover_text(Text::UiColor.plain());
+fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let mut edited = *value;
+        if ui
+            .color_edit_button_rgba_unmultiplied(&mut edited)
+            .labelled_by(label_id)
+            .on_hover_text(label.plain())
+            .changed()
+        {
+            *value = edited;
+            component_field::note(ui, label);
+        }
     });
 }
 
@@ -401,7 +440,7 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
         1.0,
         1.0..=1024.0,
     );
-    color(ui, &mut value.color);
+    color(ui, Text::UiColor, &mut value.color);
     selection(
         ui,
         Text::UiHorizontalAlignment,
@@ -520,8 +559,25 @@ pub(in crate::scene_editor) fn image_play_fields(ui: &mut egui::Ui, value: &mut 
     image_values(ui, value);
 }
 
+pub(in crate::scene_editor) fn button_fields(ui: &mut egui::Ui, value: &mut UiButton) {
+    if ui
+        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::UiInteractable);
+    }
+    for (label, tint) in [
+        (Text::UiNormalTint, &mut value.normal),
+        (Text::UiHighlightedTint, &mut value.highlighted),
+        (Text::UiPressedTint, &mut value.pressed),
+        (Text::UiDisabledTint, &mut value.disabled),
+    ] {
+        color(ui, label, tint);
+    }
+}
+
 fn image_values(ui: &mut egui::Ui, value: &mut UiImage) {
-    color(ui, &mut value.color);
+    color(ui, Text::UiColor, &mut value.color);
     number(ui, Text::UiFill, &mut value.fill, 0.01, 0.0..=1.0);
     selection(
         ui,

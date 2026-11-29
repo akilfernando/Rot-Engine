@@ -26,6 +26,7 @@ pub(super) enum AddComponent {
     UiRect,
     UiText,
     UiImage,
+    UiButton,
     MeshRenderer,
     Collider,
     RigidBody,
@@ -47,6 +48,7 @@ impl AddComponent {
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
             Self::UiImage => Text::UiImage,
+            Self::UiButton => Text::UiButton,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
             Self::Collider => Text::ComponentCollider,
             Self::RigidBody => Text::ComponentRigidBody,
@@ -71,6 +73,7 @@ impl AddComponent {
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
                 Self::UiImage => Component::UiImage(Default::default()),
+                Self::UiButton => Component::UiButton(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
@@ -316,6 +319,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
         Component::UiImage(_) => Text::UiImage,
+        Component::UiButton(_) => Text::UiButton,
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::Script { .. } => Text::ComponentScript,
@@ -478,6 +482,7 @@ pub(super) fn components(
                 | Component::UiRect(_)
                 | Component::UiText(_)
                 | Component::UiImage(_)
+                | Component::UiButton(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1098,6 +1103,7 @@ pub(super) fn components(
             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),
+            Component::UiButton(value) => component_game_ui::button_fields(ui, value),
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
             }
@@ -3052,6 +3058,7 @@ impl ComponentPicker {
                 AddComponent::MeshRenderer,
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
+                AddComponent::UiButton,
                 AddComponent::Collider,
                 AddComponent::RigidBody,
                 AddComponent::Joint,
@@ -3061,6 +3068,18 @@ impl ComponentPicker {
                 AddComponent::DirectionalLight,
                 AddComponent::SpotLight,
             ] {
+                if matches!(kind, AddComponent::UiButton)
+                    && (!owner
+                        .components
+                        .iter()
+                        .any(|component| matches!(component.kind, Component::UiRect(_)))
+                        || owner
+                            .components
+                            .iter()
+                            .any(|component| matches!(component.kind, Component::UiButton(_))))
+                {
+                    continue;
+                }
                 if matches!(kind, AddComponent::RigidBody) && (has_rigid_body || has_cc) {
                     continue;
                 }

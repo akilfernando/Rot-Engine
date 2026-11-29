@@ -40,7 +40,10 @@ The editor's Play and the shipped player run the same runtime.
   `rot-app` Kira mixer and refresh poses as frames are presented.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
-  Game and the player, beneath the legacy HUD.
+  Game and the player, beneath the legacy HUD. `rot-app/src/game_ui_navigation.rs`
+  resolves Button hit targets and focus before the native gameplay latch.
+  Button, menu and binding events use the behavior transaction in
+  `rot-behavior/src/component_ui.rs` without advancing the simulation clock.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which
   calls `step_component_with_input` (`component_runtime.rs`). The tick is
   fixed, 1/60 s by default. In order: input snapshot, physics events from the

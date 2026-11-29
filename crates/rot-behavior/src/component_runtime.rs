@@ -564,6 +564,8 @@ use component_population::{sample_initial_animations, start_spawned_modules, Spa
 
 #[path = "component_lifecycle.rs"]
 mod component_lifecycle;
+#[path = "component_ui.rs"]
+mod component_ui;
 use component_lifecycle::run_lifecycle_changes;
 
 fn collider_slot(
@@ -689,6 +691,9 @@ fn build_trial_overrides(
             }
             if changes.fill.is_some() {
                 entry.fill = changes.fill;
+            }
+            if changes.interactable.is_some() {
+                entry.interactable = changes.interactable;
             }
             visual_changed |= previous != *entry;
         }
@@ -1380,7 +1385,7 @@ impl Engine {
                             table,
                         });
                     }
-                    Component::UiText(_) | Component::UiImage(_) => {
+                    Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);
                             let entry = entries.get_mut(&updated.id).expect("existing UI override");
@@ -1401,9 +1406,17 @@ impl Engine {
                                         overrides_changed |= entry.color.take().is_some();
                                     }
                                 }
+                                (Component::UiButton(before), Component::UiButton(after)) => {
+                                    if before.interactable != after.interactable {
+                                        overrides_changed |= entry.interactable.take().is_some();
+                                    }
+                                }
                                 _ => unreachable!("component kind checked"),
                             }
-                            if entry.text.is_none() && entry.color.is_none() && entry.fill.is_none()
+                            if entry.text.is_none()
+                                && entry.color.is_none()
+                                && entry.fill.is_none()
+                                && entry.interactable.is_none()
                             {
                                 entries.remove(&updated.id);
                             }
@@ -2902,6 +2915,8 @@ impl Engine {
             command_schema,
             query_observations: Vec::new(),
             audio_batch: None,
+            ui_session: Default::default(),
+            ui_effect: Default::default(),
             source_audio: Default::default(),
             has_sound_binding,
             positional_emitters: None,
@@ -3028,6 +3043,9 @@ impl Engine {
                 cues: reset_cues,
             });
         }
+        if let Some(writes) = &reset_writes {
+            writes.ui_controls.commit(&mut runtime, 0);
+        }
         Ok(runtime)
     }
 
@@ -3037,7 +3055,9 @@ impl Engine {
         input: &ActionFrame,
         mouse_position: Option<MousePosition>,
         devices: &InputDevices,
+        ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
+        let simulate = ui_event.is_none();
         let world = runtime
             .component_world
             .as_ref()
@@ -3073,7 +3093,7 @@ impl Engine {
                 "commit revision exhausted; Reset before continuing",
             )
         })?;
-        if world.is_static() {
+        if world.is_static() && simulate {
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -3082,10 +3102,11 @@ impl Engine {
             runtime.last_step_commit_revision = Some(commit_revision);
             return Ok(());
         }
-        if world
-            .physics
-            .as_ref()
-            .is_some_and(|p| p.borrow().has_simulation())
+        if simulate
+            && world
+                .physics
+                .as_ref()
+                .is_some_and(|p| p.borrow().has_simulation())
             && world.scripts.is_empty()
             && world.animations.is_empty()
         {
@@ -3207,7 +3228,7 @@ impl Engine {
             None
         };
         let mut pressed = Vec::new();
-        if let Some(anim_states) = staged_animator_states.as_mut() {
+        if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
                 match &animation.mode {
@@ -3290,7 +3311,8 @@ impl Engine {
         let had_animation_writes = staged_transforms.is_some();
         let audio_cues = world.audio_requests.as_ref().map(audio::CueRequests::trial);
         let debugger_armed = self.debugger_armed.get();
-        let use_batch = !debugger_armed
+        let use_batch = simulate
+            && !debugger_armed
             && !world.lifecycle_pending
             && modules.as_ref().is_some_and(|modules| {
                 modules.batch.is_some() && modules.pending_spawn_start.is_empty()
@@ -3312,7 +3334,7 @@ impl Engine {
                     animator_states: callback_animator_states,
                     physics: world.physics.clone(),
                     fixed_dt: self.limits.fixed_dt,
-                    fixed_frame: next,
+                    fixed_frame: if simulate { next } else { runtime.tick },
                     queries: queries
                         .as_ref()
                         .expect("component callbacks can run queries"),
@@ -3351,7 +3373,7 @@ impl Engine {
                 )?;
             }
         }
-        let contact_events = if !world.scripts.is_empty() {
+        let contact_events = if simulate && !world.scripts.is_empty() {
             world
                 .physics
                 .as_ref()
@@ -3360,9 +3382,28 @@ impl Engine {
             Vec::new()
         };
         if let (Some(change), Some(callback)) = (&devices.binding_change, callback.as_ref()) {
+            if !simulate {
+                if let Some(modules) = modules.as_deref_mut() {
+                    component_ui::mark_event_attempt(modules, "binding_changed", next);
+                }
+            }
             callback
                 .dispatch_binding_change(change)
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
+        }
+        if let (Some(event), Some(modules), Some(callback)) =
+            (ui_event, modules.as_deref_mut(), callback.as_ref())
+        {
+            component_ui::invoke(
+                self,
+                event,
+                world,
+                &runtime.authoring,
+                modules,
+                callback,
+                next,
+                &mut staged_transforms,
+            )?;
         }
         let mut had_contact_writes = false;
         if !contact_events.is_empty() {
@@ -3472,7 +3513,8 @@ impl Engine {
                     .unwrap_or(&world.local_transforms),
             )?;
         }
-        let mut force_resync = had_animation_writes || had_contact_writes;
+        let mut force_resync =
+            had_animation_writes || had_contact_writes || !simulate && staged_transforms.is_some();
         let mut batch_ran_upto: usize = 0;
         if use_batch {
             let mods_ref = modules.as_deref().expect("checked modules");
@@ -3593,7 +3635,7 @@ impl Engine {
                     }
                 }
             }
-        } else {
+        } else if simulate {
             for (index, slot) in world.scripts.iter().enumerate() {
                 if !slot.active
                     || (world.lifecycle_pending
@@ -3711,7 +3753,9 @@ impl Engine {
                 }
             }
         }
-        if let (Some(modules_ref), Some(cb)) = (modules.as_ref(), callback.as_ref()) {
+        if let (Some(modules_ref), Some(cb)) =
+            (modules.as_ref().filter(|_| simulate), callback.as_ref())
+        {
             let snapshot = cb.snapshot();
             if let Err(err) = CoroutineScheduler::step(
                 &modules_ref.coroutines,
@@ -4107,7 +4151,9 @@ impl Engine {
             let mut post_physics_local: Option<Vec<Transform>> = None;
             let moved = {
                 let mut physics = physics_rc.borrow_mut();
-                physics.clear_pending_events();
+                if simulate {
+                    physics.clear_pending_events();
+                }
                 if let Some(writes) = writes.as_ref() {
                     if !writes.character_moves.is_empty() {
                         physics
@@ -4115,7 +4161,7 @@ impl Engine {
                     }
                     physics.apply_lua_writes(&writes.rigid_bodies);
                 }
-                if physics.has_simulation() {
+                if simulate && physics.has_simulation() {
                     physics.step(self.limits.fixed_dt);
                     physics.write_back_transforms(
                         &world_mut.hierarchy,
@@ -4172,21 +4218,26 @@ impl Engine {
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
-            self.limits.fixed_dt,
+            if simulate { self.limits.fixed_dt } else { 0.0 },
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.audio.as_slice()),
         );
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {
-                tick: next,
+                tick: if simulate { next } else { runtime.tick },
                 commit_revision,
                 cues,
                 commands,
             });
-        runtime.tick = next;
+        if simulate {
+            runtime.tick = next;
+            runtime.last_step_commit_revision = Some(commit_revision);
+        }
         runtime.commit_revision = commit_revision;
-        runtime.last_step_commit_revision = Some(commit_revision);
+        if let Some(writes) = &writes {
+            writes.ui_controls.commit(runtime, commit_revision);
+        }
         runtime.query_observations = observations;
         cursor.apply(&mut runtime.cursor);
         runtime.input_bindings = if binding_command == Some(BindingCommand::Reset) {
@@ -4205,7 +4256,21 @@ impl Engine {
                     batch.resync_poses.set(false);
                 }
             }
-            modules.tick = next;
+            if simulate {
+                modules.tick = next;
+            } else if modules.max_attempt == next {
+                for module in modules.instances.iter_mut().flatten() {
+                    if module.last_attempt == next {
+                        module.last_attempt = runtime.tick;
+                    }
+                }
+                modules.max_attempt = runtime.tick;
+            }
+            if !simulate && force_resync {
+                if let Some(batch) = &modules.batch {
+                    batch.resync_poses.set(true);
+                }
+            }
         }
         Ok(())
     }

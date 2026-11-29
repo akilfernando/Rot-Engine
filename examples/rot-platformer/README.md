@@ -5,12 +5,17 @@ miss a jump, you return to the meadow and keep the coins you collected.
 When you reach the flag, the view blends to an overlook of the summit.
 
 In the Rot Engine Project Hub, choose **Open Project** and select this
-folder. The project opens `level-1.scene.json` and imports its assets.
-Press **Play**, then click the **Game** image to take control. Press **Esc**
-to release the cursor and click the game image to take control again.
-Switch to **Scene** during Play to look around the live level with the editor
-camera. The **Game** toolbar lets you choose an aspect ratio or enable
-**Maximize on Play**.
+folder. The project opens `title.scene.json` and imports its assets.
+Start editor **Play**, then choose **Play** on the title to load the trail.
+Choose **Options → Change Jump** to bind another key or button. The new
+binding follows you into the level for this Play session. **Quit** returns
+to editing in the editor or closes the standalone game.
+
+Click the **Game** image to take control of the trail. **Esc** or gamepad
+**Start** opens the pause menu, which also offers **Options** and **Quit**.
+Switch to **Scene** during Play for the editor camera. Choose an aspect
+ratio or **Maximize on Play** in the Game toolbar. To work directly on the
+course, open `level-1.scene.json`.
 
 | Input | Action |
 | --- | --- |
@@ -22,17 +27,19 @@ camera. The **Game** toolbar lets you choose an aspect ratio or enable
 | **F4** | Change the first Jump control for this Play session |
 
 After **F4**, press another key or gamepad button. The Console reports the
-new binding. **Esc** cancels a pending capture and releases Game input.
+new binding. **Esc** cancels a pending capture.
 
 The editor Console reports your score and logs when you reach the flag.
 In a standalone game these messages go to the terminal. Choose **File →
 Build…** and select a Linux output folder. Run `application` from that
-folder, then choose **Control runtime**. The folder contains everything it
+folder, then choose **Play** on the title. The folder contains everything it
 needs and can be moved as a unit.
 See the [getting started guide](../../docs/guide/getting-started.md).
 
 ## How it works
 
+- **Menu Controls** listens for Canvas clicks and manages the title, pause
+  and Options canvases through `menus.lua`.
 - **Player** owns a capsule Character Controller. `player.lua` reads the
   movement actions, applies gravity and turns the skinned **Runner Rig**.
   The rig's Animator selects Idle, Run or Jump from `speed` and `grounded`.

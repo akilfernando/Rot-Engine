@@ -1,5 +1,5 @@
 //! Layout and paint of Canvas objects, below the legacy HUD.
-use crate::TextureMap;
+use crate::{GameUiNavigation, TextureMap};
 use eframe::egui;
 use egui::{pos2, vec2, Align, Color32, FontId, Galley, Painter, Pos2, Rect, TextureHandle};
 use rot_scene::game_ui::{UiAlignX, UiAlignY, UiElement, UiFillDirection, UiFrame, UiRect, UiText};
@@ -9,6 +9,7 @@ use std::sync::{Arc, Weak};
 #[derive(Default)]
 pub struct GameUiPainter {
     rects: Vec<Rect>,
+    tints: Vec<[f32; 4]>,
     plan: Option<Weak<rot_scene::game_ui::UiDrawPlan>>,
     textures: HashMap<String, (Weak<rot_assets::Texture>, TextureHandle)>,
 }
@@ -21,14 +22,27 @@ impl GameUiPainter {
     }
 
     pub fn paint(&mut self, painter: &Painter, screen: Rect, ui: &UiFrame, textures: &TextureMap) {
+        self.paint_with_navigation(painter, screen, ui, textures, None);
+    }
+
+    pub fn paint_with_navigation(
+        &mut self,
+        painter: &Painter,
+        screen: Rect,
+        ui: &UiFrame,
+        textures: &TextureMap,
+        navigation: Option<&GameUiNavigation>,
+    ) {
         self.retain_textures(ui, textures);
         let painter = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
+        let tint_buttons = ui.plan.has_buttons;
         for layer in &ui.plan.layers {
             let scale = screen.height() / layer.reference_height;
             if scale <= 0.0 {
                 continue;
             }
             self.rects.clear();
+            self.tints.clear();
             for row in &layer.rows {
                 let parent = row.parent.map_or(screen, |index| self.rects[index]);
                 let rect = row
@@ -36,6 +50,26 @@ impl GameUiPainter {
                     .as_ref()
                     .map_or(parent, |rect| resolve_rect(parent, rect, scale));
                 self.rects.push(rect);
+                let tint = if tint_buttons {
+                    let mut inherited = row.parent.map_or([1.0; 4], |index| self.tints[index]);
+                    if let Some(button) = &row.button {
+                        let color = navigation.map_or_else(
+                            || {
+                                if ui.interactable(button) {
+                                    button.style.normal
+                                } else {
+                                    button.style.disabled
+                                }
+                            },
+                            |navigation| navigation.tint(ui, button),
+                        );
+                        inherited = multiply_color(inherited, color);
+                    }
+                    self.tints.push(inherited);
+                    inherited
+                } else {
+                    [1.0; 4]
+                };
                 if !rect.is_positive() || !painter.clip_rect().intersects(rect) {
                     continue;
                 }
@@ -48,12 +82,21 @@ impl GameUiPainter {
                                 .unwrap_or(&value.text);
                             let color =
                                 changed.and_then(|entry| entry.color).unwrap_or(value.color);
-                            paint_text(&painter, rect, scale, value, text, rgba(color));
+                            paint_text(
+                                &painter,
+                                rect,
+                                scale,
+                                value,
+                                text,
+                                rgba(multiply_color(color, tint)),
+                            );
                         }
                         UiElement::Image { id, value } => {
                             let changed = ui.overrides.get(id);
-                            let color =
-                                rgba(changed.and_then(|entry| entry.color).unwrap_or(value.color));
+                            let color = rgba(multiply_color(
+                                changed.and_then(|entry| entry.color).unwrap_or(value.color),
+                                tint,
+                            ));
                             let fill = changed.and_then(|entry| entry.fill).unwrap_or(value.fill);
                             if fill <= 0.0 || color == Color32::TRANSPARENT {
                                 continue;
@@ -67,6 +110,28 @@ impl GameUiPainter {
                                 painter.rect_filled(visible, 0.0, color);
                             }
                         }
+                    }
+                }
+            }
+            if let Some(navigation) = navigation {
+                for (row, rect) in layer.rows.iter().zip(&self.rects) {
+                    if rect.is_positive()
+                        && row.button.as_ref().is_some_and(|button| {
+                            ui.interactable(button) && navigation.focused(button)
+                        })
+                    {
+                        painter.rect_stroke(
+                            *rect,
+                            2.0,
+                            egui::Stroke::new(4.0, Color32::BLACK),
+                            egui::StrokeKind::Outside,
+                        );
+                        painter.rect_stroke(
+                            *rect,
+                            2.0,
+                            egui::Stroke::new(2.0, Color32::WHITE),
+                            egui::StrokeKind::Outside,
+                        );
                     }
                 }
             }
@@ -135,7 +200,7 @@ pub fn game_ui_viewport(rect: Rect, dpi: f32, aspect: f32) -> Rect {
     rot_render::transform_camera_viewport(rect, dpi, aspect).map_or(rect, |(content, _)| content)
 }
 
-fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
+pub(crate) fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
     let x = |anchor, offset| parent.left() + parent.width() * anchor + offset * scale;
     let y = |anchor, offset| parent.bottom() - parent.height() * anchor - offset * scale;
     Rect::from_min_max(
@@ -159,6 +224,10 @@ fn filled_rect(rect: Rect, fill: f32, direction: UiFillDirection) -> (Rect, Rect
     };
     let project = |p: Pos2| rect.min + p.to_vec2() * rect.size();
     (Rect::from_min_max(project(uv.min), project(uv.max)), uv)
+}
+
+fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|channel| color[channel] * tint[channel])
 }
 
 fn rgba(value: [f32; 4]) -> Color32 {
@@ -320,12 +389,16 @@ mod tests {
                         [x + 70.0, y],
                     )),
                     elements: vec![element],
+                    button: None,
                 }
             })
             .collect();
         let frame = UiFrame {
             plan: Arc::new(UiDrawPlan {
+                has_buttons: false,
                 layers: vec![UiLayer {
+                    canvas: "benchmark".into(),
+                    order: 0,
                     reference_height: 1080.0,
                     rows,
                 }],

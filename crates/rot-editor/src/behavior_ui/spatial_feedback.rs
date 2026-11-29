@@ -349,6 +349,7 @@ mod tests {
                 scene: Arc::new(scene),
                 input: None,
                 cursor: Default::default(),
+                ui_session: Default::default(),
                 capture_active: false,
                 active_bindings: None,
                 script_logs: Arc::from([]),

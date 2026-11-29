@@ -1,0 +1,104 @@
+//! A UI dispatch shares the fixed-step transaction without advancing simulation.
+use super::*;
+use rot_scene::game_ui::UiInput;
+
+impl Engine {
+    pub fn dispatch_game_ui(
+        &mut self,
+        runtime: &mut Runtime,
+        event: &UiInput,
+        devices: &InputDevices,
+    ) -> Result<bool, Diagnostic> {
+        let accepted = runtime.component_world.is_some()
+            && match event {
+                UiInput::Click(owner) => runtime
+                    .draw_frame
+                    .ui()
+                    .is_some_and(|ui| ui.button(owner).is_some()),
+                UiInput::Menu => runtime.ui_session.menu_enabled,
+                UiInput::BindingChange => devices.binding_change.is_some(),
+                UiInput::CancelCapture => true,
+            };
+        if !accepted {
+            return Ok(false);
+        }
+        runtime.observe_gamepad_connection(devices.gamepad_connected);
+        self.step_component_with_input(
+            runtime,
+            &ActionFrame::default(),
+            None,
+            devices,
+            Some(event),
+        )?;
+        Ok(true)
+    }
+}
+
+pub(super) fn mark_event_attempt(modules: &mut Modules, name: &str, attempt: u64) {
+    for index in modules.events.borrow().subscribers(name) {
+        if let Some(module) = modules.instances.get_mut(index).and_then(Option::as_mut) {
+            module.last_attempt = attempt;
+            modules.max_attempt = modules.max_attempt.max(attempt);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn invoke(
+    engine: &Engine,
+    event: &UiInput,
+    world: &ComponentWorld,
+    authoring: &Authoring,
+    modules: &mut Modules,
+    callback: &CurrentCallback,
+    attempt: u64,
+    transforms: &mut Option<Vec<Transform>>,
+) -> Result<(), Diagnostic> {
+    let (name, owner) = match event {
+        UiInput::Click(owner) => ("ui_click", Some(owner.as_str())),
+        UiInput::Menu => ("ui_menu", None),
+        UiInput::BindingChange => return Ok(()),
+        UiInput::CancelCapture => ("binding_capture_cancelled", None),
+    };
+    if let Some(owner) = owner {
+        for (index, slot) in world.scripts.iter().enumerate() {
+            if slot.owner_id != owner
+                || !slot.active
+                || !world.hierarchy.effectively_enabled[slot.owner_index]
+            {
+                continue;
+            }
+            let Some(module) = modules.instances[index]
+                .as_mut()
+                .filter(|module| module.handles_click())
+            else {
+                continue;
+            };
+            modules.max_attempt = modules.max_attempt.max(attempt);
+            callback.set_active_slot(index);
+            engine.binding_count.set(0);
+            let before =
+                transforms.as_deref().unwrap_or(&world.local_transforms)[slot.owner_index].clone();
+            let output = module
+                .invoke_click(engine, &before, attempt)
+                .map_err(|error| {
+                    let binding = &authoring.bindings[&slot.component_id];
+                    error.context(
+                        &slot.component_id,
+                        binding,
+                        authoring.sources.get(&binding.source_id),
+                    )
+                })?;
+            callback.flush_transform_writes(
+                &world.local_transforms,
+                transforms,
+                slot.owner_index,
+                output,
+            );
+        }
+    }
+    mark_event_attempt(modules, name, attempt);
+    callback
+        .emit_ui(name, owner)
+        .map_err(|error| engine.error(error, Phase::Update, DiagnosticCode::Runtime))
+}

@@ -84,6 +84,9 @@ pub struct PlayerApp {
     command_receipt: Option<rot_behavior::CommandReceipt>,
     hud_cache: HudCache,
     ui_painter: rot_app::hud::GameUiPainter,
+    ui_navigation: rot_app::GameUiNavigation,
+    ui_start: bool,
+    host_running: bool,
     hud_controls: HudControls,
     sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>,
     audio: AudioOutput,
@@ -146,6 +149,9 @@ impl PlayerApp {
             command_receipt: None,
             hud_cache: HudCache::default(),
             ui_painter: Default::default(),
+            ui_navigation: Default::default(),
+            ui_start: false,
+            host_running: false,
             hud_controls: HudControls::default(),
             sounds: BTreeMap::new(),
             audio: AudioOutput::default(),
@@ -322,8 +328,11 @@ impl PlayerApp {
             &mut candidate.action_keys,
             KeyEventAccumulator::new(ActionMap::new()).expect("empty map is valid"),
         );
-        self.action_keys.switch_scene(next_keys);
+        self.action_keys.switch_start_scene(next_keys);
         std::mem::swap(&mut candidate.action_keys, &mut self.action_keys);
+        if let Some(runtime) = &mut candidate.runtime {
+            runtime.adopt_input_bindings(&candidate.action_keys);
+        }
         candidate.run_epoch = next_epoch;
         candidate.host_tick_origin = host_tick;
         candidate.scene_switched = true;
@@ -469,16 +478,24 @@ impl PlayerApp {
     }
 
     fn action_help(&self, ui: &mut egui::Ui) {
-        let actions = &self.scene.actions;
+        let actions = self.action_keys.map();
         if actions.is_empty() {
             return;
         }
         ui.heading("Controls");
-        ui.label(if self.physical_input_owned {
-            "Scene controls active · Esc to release"
-        } else {
-            "Run, then choose Control runtime"
-        });
+        ui.label(
+            if self.physical_input_owned
+                && self
+                    .game_ui_session()
+                    .is_some_and(|state| state.menu_enabled)
+            {
+                "Scene controls active · Esc or Start for menu"
+            } else if self.physical_input_owned {
+                "Scene controls active · Esc to release"
+            } else {
+                "Run, then choose Control runtime"
+            },
+        );
         egui::ScrollArea::vertical()
             .id_salt("authored-action-help")
             .max_height(240.0)
@@ -541,6 +558,44 @@ impl PlayerApp {
 
     pub fn audio_batch(&self) -> Option<&rot_behavior::AudioBatch> {
         self.runtime.as_ref()?.audio_batch()
+    }
+
+    fn dispatch_game_ui(
+        &mut self,
+        event: rot_scene::game_ui::UiInput,
+        devices: rot_scene::input::InputDevices,
+    ) -> Result<(), String> {
+        if event == rot_scene::game_ui::UiInput::CancelCapture {
+            self.action_keys.cancel_capture();
+        }
+        let Some(runtime) = self.runtime.as_mut() else {
+            return Ok(());
+        };
+        let was_paused = runtime.ui_session().paused;
+        let result = self
+            .engine
+            .as_mut()
+            .expect("active engine")
+            .dispatch_game_ui(runtime, &event, &devices);
+        if !self.report(result)? {
+            return Ok(());
+        }
+        let runtime = self.runtime.as_mut().expect("active runtime");
+        let paused = runtime.ui_session().paused;
+        if was_paused != paused {
+            self.action_keys.cancel();
+            self.audio.pause(!self.host_running || paused);
+        }
+        if let Some(change) = devices.binding_change {
+            self.action_keys.commit_binding_change(change);
+        }
+        if let Some(command) = runtime.take_binding_command() {
+            self.action_keys.binding_command(command);
+        }
+        emit_script_logs(runtime, self.script_logs_to_stderr);
+        self.content.set_behavior_draw_frame(runtime.draw_frame());
+        self.live_step_committed();
+        Ok(())
     }
 
     fn report<T>(&mut self, result: Result<T, Diagnostic>) -> Result<T, String> {
@@ -617,6 +672,8 @@ impl Application for PlayerApp {
         self.cancel_action_input();
         self.cancel_hud_input();
         self.hud_controls.reset();
+        self.ui_navigation = Default::default();
+        self.ui_start = false;
         self.needs_reset = true;
         self.last_input = None;
         self.command_ui = CommandUi::default();
@@ -666,7 +723,9 @@ impl Application for PlayerApp {
     }
 
     fn playback_changed(&mut self, playing: bool) {
-        self.audio.pause(!playing);
+        self.host_running = playing;
+        self.audio
+            .pause(!playing || self.game_ui_session().is_some_and(|ui| ui.paused));
         if playing {
             self.live_step_committed();
         }
@@ -679,6 +738,8 @@ impl Application for PlayerApp {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
+        self.audio
+            .pause(!self.host_running || runtime.ui_session().paused);
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
         if let Some(batch) = runtime.audio_batch() {
@@ -723,8 +784,76 @@ impl Application for PlayerApp {
         Ok(self.interact_hud(ui, rect, game_focus))
     }
 
+    fn game_ui_session(&self) -> Option<&rot_scene::game_ui::UiSession> {
+        self.runtime.as_ref().map(Runtime::ui_session)
+    }
+
+    fn has_game_ui_buttons(&self) -> bool {
+        self.content
+            .draw_frame()
+            .ui()
+            .is_some_and(|ui| ui.has_buttons())
+    }
+
+    fn game_ui_owns_pointer(&self) -> bool {
+        self.ui_navigation.owns_pointer()
+    }
+
+    fn viewport_game_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        keyboard: bool,
+        pointer: bool,
+        pad: Option<&mut GamepadFrame>,
+    ) -> Result<rot_app::GameUiInput, String> {
+        let Some(runtime) = &self.runtime else {
+            return Ok(Default::default());
+        };
+        let frame = self.content.draw_frame();
+        let camera =
+            rot_app::blended_game_camera(frame, ui.ctx()).or_else(|| frame.transform_camera());
+        let screen = camera
+            .and_then(|camera| camera.aspect_ratio)
+            .map_or(rect, |aspect| {
+                rot_app::hud::game_ui_viewport(rect, ui.ctx().pixels_per_point(), aspect)
+            });
+        let input = self.ui_navigation.interact(
+            ui,
+            screen,
+            frame.ui(),
+            runtime.ui_session(),
+            pad,
+            keyboard,
+            pointer,
+            self.action_keys.capture_active(),
+        );
+        for event in &input.events {
+            self.dispatch_game_ui(
+                event.clone(),
+                rot_scene::input::InputDevices {
+                    gamepad_connected: self.gamepad_connected,
+                    binding_change: None,
+                },
+            )?;
+        }
+        Ok(input)
+    }
+
+    fn take_game_ui_effect(&mut self) -> rot_scene::game_ui::UiEffect {
+        let mut effect = self
+            .runtime
+            .as_mut()
+            .map(Runtime::take_ui_effect)
+            .unwrap_or_default();
+        effect.start &= self.start_transition.is_some() && self.pending_start.is_none();
+        self.ui_start |= effect.start;
+        effect
+    }
+
     fn cancel_viewport_input(&mut self) {
         self.cancel_hud_input();
+        self.ui_navigation.cancel_input();
         self.cancel_action_input();
     }
 
@@ -735,6 +864,9 @@ impl Application for PlayerApp {
     ) -> Result<(), String> {
         let frame = self.content.draw_frame();
         self.audio.frame(frame, std::time::Instant::now());
+        if !frame.ui().is_some_and(|ui| ui.has_buttons()) {
+            self.ui_navigation.hide_buttons();
+        }
         if let Some(canvas) = frame.ui() {
             let camera = rot_app::blended_game_camera(frame, painter.ctx())
                 .or_else(|| frame.transform_camera());
@@ -743,8 +875,13 @@ impl Application for PlayerApp {
                 .map_or(rect, |aspect| {
                     rot_app::hud::game_ui_viewport(rect, painter.ctx().pixels_per_point(), aspect)
                 });
-            self.ui_painter
-                .paint(painter, screen, canvas, self.content.textures());
+            self.ui_painter.paint_with_navigation(
+                painter,
+                screen,
+                canvas,
+                self.content.textures(),
+                Some(&self.ui_navigation),
+            );
         } else {
             self.ui_painter.clear();
         }
@@ -805,6 +942,12 @@ impl Application for PlayerApp {
             self.gamepad_connected = gamepad.connected;
         }
         self.action_keys.native_frame(frame);
+        if self.has_game_ui_buttons() || self.game_ui_session().is_some_and(|ui| ui.paused) {
+            let devices = self.action_keys.take_devices();
+            if devices.binding_change.is_some() {
+                self.dispatch_game_ui(rot_scene::game_ui::UiInput::BindingChange, devices)?;
+            }
+        }
         Ok(())
     }
 
@@ -823,10 +966,17 @@ impl Application for PlayerApp {
     }
 
     fn game_cursor_settings(&self) -> Option<CursorSettings> {
-        Some(self.runtime.as_ref().map_or_else(
-            CursorSettings::default,
-            rot_behavior::Runtime::cursor_settings,
-        ))
+        Some(
+            self.runtime
+                .as_ref()
+                .map_or_else(CursorSettings::default, |runtime| {
+                    if runtime.ui_session().paused || self.has_game_ui_buttons() {
+                        CursorSettings::default()
+                    } else {
+                        runtime.cursor_settings()
+                    }
+                }),
+        )
     }
 
     fn cancel_action_input(&mut self) {
@@ -874,7 +1024,7 @@ impl Application for PlayerApp {
         if let Some(runtime) = &mut self.runtime {
             runtime.merge_hud_action(&mut input);
         }
-        if self.start_transition.as_ref().is_some_and(|(_, route)| {
+        if std::mem::take(&mut self.ui_start) || self.start_transition.as_ref().is_some_and(|(_, route)| {
             matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
         }) {
             return self.start_transition(step.tick);
@@ -1077,6 +1227,51 @@ mod tests {
         ] {
             assert!(runtime.app().sounds.contains_key(id), "{id}");
         }
+        let context = egui::Context::default();
+        let rectangle = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 720.0));
+        let menu_key = |runtime: &mut rot_app::Runtime<PlayerApp>,
+                        key,
+                        expected: rot_scene::game_ui::UiInput| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rectangle),
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| {
+                    let input = runtime
+                        .app_mut()
+                        .viewport_game_ui(ui, rectangle, true, true, None)
+                        .unwrap();
+                    assert_eq!(input.events.as_slice(), std::slice::from_ref(&expected));
+                },
+            );
+
+            output.textures_delta.clear();
+        };
+        menu_key(
+            &mut runtime,
+            egui::Key::Escape,
+            rot_scene::game_ui::UiInput::Menu,
+        );
+        assert!(runtime.app().game_ui_session().unwrap().paused);
+        assert!(runtime.app().has_game_ui_buttons());
+        runtime.step().unwrap();
+        assert_eq!(runtime.tick(), 0);
+        menu_key(
+            &mut runtime,
+            egui::Key::Enter,
+            rot_scene::game_ui::UiInput::Click("pause-resume".into()),
+        );
+        assert!(!runtime.app().game_ui_session().unwrap().paused);
+        assert!(!runtime.app().has_game_ui_buttons());
+
         // Walk off the start, wait for the respawn, then run and jump north.
         // Use native key latching and single steps to keep audio output muted.
         let recording = [

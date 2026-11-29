@@ -16,6 +16,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "rigid_body",
     "script",
     "skin",
+    "ui_button",
     "ui_canvas",
     "ui_image",
     "ui_rect",
@@ -34,6 +35,7 @@ fn optional(kind: &str, default: impl Serialize, range: &str) -> Value {
 pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
+    let button = crate::game_ui::UiButton::default();
     let mut catalog = json!({
         "audio_listener": {},
         "audio_source": {
@@ -46,6 +48,13 @@ pub fn catalog() -> Value {
             "min_distance": optional("number", 1, "0.001..1000000 scene units, full gain within this distance."),
             "max_distance": optional("number", 50, "At least min_distance. Fully spatial sound is silent beyond this distance."),
             "rolloff": optional("enum", "logarithmic", "logarithmic or linear")
+        },
+        "ui_button": {
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
+            "normal": optional("RGBA", button.normal, "Multiplies Image and Text colors on this object and descendants. Channels 0..1."),
+            "highlighted": optional("RGBA", button.highlighted, "Tint when hovered or focused. Channels 0..1."),
+            "pressed": optional("RGBA", button.pressed, "Tint while pressed. Channels 0..1."),
+            "disabled": optional("RGBA", button.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
         "ui_canvas": {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
@@ -184,6 +193,7 @@ mod tests {
             Component::UiRect(_) => "ui_rect",
             Component::UiText(_) => "ui_text",
             Component::UiImage(_) => "ui_image",
+            Component::UiButton(_) => "ui_button",
         };
         ComponentInstance {
             id: id.into(),
@@ -207,6 +217,7 @@ mod tests {
                 max_distance: 25.0,
                 rolloff: crate::component_audio::Rolloff::Linear,
             }),
+            Component::UiButton(Default::default()),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

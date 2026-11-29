@@ -132,6 +132,49 @@ impl Default for UiImage {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiButton {
+    pub interactable: bool,
+    pub normal: [f32; 4],
+    pub highlighted: [f32; 4],
+    pub pressed: [f32; 4],
+    pub disabled: [f32; 4],
+}
+
+impl Default for UiButton {
+    fn default() -> Self {
+        Self {
+            interactable: true,
+            normal: [1.0; 4],
+            highlighted: [245.0 / 255.0, 245.0 / 255.0, 245.0 / 255.0, 1.0],
+            pressed: [200.0 / 255.0, 200.0 / 255.0, 200.0 / 255.0, 1.0],
+            disabled: [200.0 / 255.0, 200.0 / 255.0, 200.0 / 255.0, 128.0 / 255.0],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UiSession {
+    pub paused: bool,
+    pub menu_enabled: bool,
+    pub focus: Option<(u64, String)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UiEffect {
+    pub start: bool,
+    pub quit: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UiInput {
+    Click(String),
+    Menu,
+    BindingChange,
+    CancelCapture,
+}
+
 pub fn valid_color(color: [f32; 4]) -> bool {
     color.iter().all(|v| (0.0..=1.0).contains(v))
 }
@@ -144,7 +187,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 4];
+    let mut kinds = [0usize; 5];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -176,12 +219,28 @@ pub(crate) fn validate_ui(
                     valid_color(value.color) && (0.0..=1.0).contains(&value.fill),
                 )
             }
+            Component::UiButton(value) => (
+                4,
+                [
+                    value.normal,
+                    value.highlighted,
+                    value.pressed,
+                    value.disabled,
+                ]
+                .into_iter()
+                .all(valid_color),
+            ),
             _ => continue,
         };
         if !valid {
             return Err(SceneError::Invalid(format!("Invalid UI fields on {}. Canvas needs a root object, and UI dimensions and colors must be in range.", item.id)));
         }
         kinds[kind] += 1;
+    }
+    if kinds[4] > 0 && kinds[1] == 0 {
+        return Err(SceneError::Invalid(
+            "A Button requires a Rect Transform on the same object.".into(),
+        ));
     }
     if kinds.into_iter().any(|count| count > 1) {
         return Err(SceneError::Invalid(
@@ -196,6 +255,7 @@ pub struct UiOverride {
     pub text: Option<Arc<str>>,
     pub color: Option<[f32; 4]>,
     pub fill: Option<f32>,
+    pub interactable: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -205,14 +265,24 @@ pub enum UiElement {
 }
 
 #[derive(Clone, Debug)]
+pub struct ButtonEntry {
+    pub id: String,
+    pub owner: String,
+    pub style: UiButton,
+}
+
+#[derive(Clone, Debug)]
 pub struct UiRow {
     pub parent: Option<usize>,
     pub rect: Option<UiRect>,
     pub elements: Vec<UiElement>,
+    pub button: Option<ButtonEntry>,
 }
 
 #[derive(Clone, Debug)]
 pub struct UiLayer {
+    pub canvas: String,
+    pub order: usize,
     pub reference_height: f32,
     pub rows: Vec<UiRow>,
 }
@@ -220,6 +290,7 @@ pub struct UiLayer {
 #[derive(Clone, Debug)]
 pub struct UiDrawPlan {
     pub layers: Vec<UiLayer>,
+    pub has_buttons: bool,
 }
 
 impl UiDrawPlan {
@@ -252,6 +323,7 @@ impl UiDrawPlan {
             }
         }
         let mut layers = Vec::new();
+        let mut has_buttons = false;
         for (index, canvas) in roots {
             let mut rows = Vec::new();
             let mut pending: Vec<_> = children[index]
@@ -266,6 +338,7 @@ impl UiDrawPlan {
                 }
                 let mut rect = None;
                 let mut elements = Vec::new();
+                let mut button = None;
                 for component in object
                     .components
                     .iter()
@@ -281,15 +354,24 @@ impl UiDrawPlan {
                             id: component.id.clone(),
                             value: value.clone(),
                         }),
+                        Component::UiButton(style) => {
+                            button = Some(ButtonEntry {
+                                id: component.id.clone(),
+                                owner: object.id.clone(),
+                                style: style.clone(),
+                            });
+                        }
                         _ => {}
                     }
                 }
                 let next_parent = if let Some(rect) = rect {
+                    has_buttons |= button.is_some();
                     let row = rows.len();
                     rows.push(UiRow {
                         parent,
                         rect: Some(rect),
                         elements,
+                        button,
                     });
                     Some(row)
                 } else {
@@ -304,12 +386,19 @@ impl UiDrawPlan {
             }
             if !rows.is_empty() {
                 layers.push(UiLayer {
+                    canvas: scene.objects[index].id.clone(),
+                    order: index,
                     reference_height: canvas.reference_height,
                     rows,
                 });
             }
         }
-        (!layers.is_empty()).then(|| Arc::new(Self { layers }))
+        (!layers.is_empty()).then(|| {
+            Arc::new(Self {
+                layers,
+                has_buttons,
+            })
+        })
     }
 }
 
@@ -317,4 +406,26 @@ impl UiDrawPlan {
 pub struct UiFrame {
     pub plan: Arc<UiDrawPlan>,
     pub overrides: Arc<BTreeMap<String, UiOverride>>,
+}
+
+impl UiFrame {
+    pub fn interactable(&self, button: &ButtonEntry) -> bool {
+        self.overrides
+            .get(&button.id)
+            .and_then(|change| change.interactable)
+            .unwrap_or(button.style.interactable)
+    }
+
+    pub fn has_buttons(&self) -> bool {
+        self.plan.has_buttons
+    }
+
+    pub fn button(&self, owner: &str) -> Option<&ButtonEntry> {
+        self.plan
+            .layers
+            .iter()
+            .flat_map(|layer| &layer.rows)
+            .filter_map(|row| row.button.as_ref())
+            .find(|button| button.owner == owner && self.interactable(button))
+    }
 }

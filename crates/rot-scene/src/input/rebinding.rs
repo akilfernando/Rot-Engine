@@ -141,6 +141,23 @@ impl SessionBindings {
                 .is_some_and(|sources| slot <= sources.len() + 1)
     }
 
+    pub(super) fn inherit_compatible(&mut self, previous: &Self) {
+        for (id, sources) in &previous.slots {
+            if self.authored.get(id) != previous.authored.get(id) {
+                continue;
+            }
+            let Some(definition) = previous.actions().get(id) else {
+                continue;
+            };
+            let mut actions = self.actions().clone();
+            actions.insert(id.clone(), definition.clone());
+            if super::validate_action_map(&actions).is_ok() {
+                self.effective = Some(actions);
+                self.slots.insert(id.clone(), sources.clone());
+            }
+        }
+    }
+
     pub fn reset(&self) -> Self {
         Self {
             authored: Arc::clone(&self.authored),

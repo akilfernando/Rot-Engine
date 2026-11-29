@@ -155,6 +155,15 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         }
                     }
                 }
+                Component::UiButton(value) => {
+                    if let Some(interactable) = overrides
+                        .ui
+                        .get(&component.id)
+                        .and_then(|change| change.interactable)
+                    {
+                        value.interactable = interactable;
+                    }
+                }
                 Component::UiImage(value) => {
                     if let Some(change) = overrides.ui.get(&component.id) {
                         if let Some(fill) = change.fill {
@@ -206,6 +215,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
             | (Component::UiText(_), Component::UiText(_))
+            | (Component::UiButton(_), Component::UiButton(_))
             | (Component::UiImage(_), Component::UiImage(_)) => {
                 auth_comp.enabled = live_comp.enabled;
                 auth_comp.kind = live_comp.kind.clone();
@@ -336,7 +346,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_)
                 );
                 if !collapsible_open {
                     return;
@@ -357,7 +367,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -372,6 +382,7 @@ pub(super) fn show(
                             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),
                             Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
+                            Component::UiButton(value) => component_game_ui::button_fields(ui, value),
 
                             Component::Collider { friction, bounciness, .. } => {
                                 component_inspector::collider_material_fields(ui, friction, bounciness);

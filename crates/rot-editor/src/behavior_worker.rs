@@ -61,6 +61,7 @@ pub(super) struct Frame {
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
     pub cursor: CursorSettings,
+    pub ui_session: rot_scene::game_ui::UiSession,
     pub capture_active: bool,
     pub active_bindings: Option<Arc<rot_scene::input::SessionBindings>>,
     pub query_observations: Option<Arc<[rot_behavior::QueryObservation]>>,
@@ -223,6 +224,11 @@ pub(super) enum Command {
         expected_input_epoch: u64,
         frame: ActionFrame,
     },
+    GameUi {
+        key: RunKey,
+        scene_id: String,
+        input: rot_scene::game_ui::UiInput,
+    },
     ActivateHud {
         key: RunKey,
         activation: rot_behavior::HudActivation,
@@ -255,6 +261,7 @@ impl Command {
             | Self::Step { key }
             | Self::ProgramStep { key, .. }
             | Self::ActivateHud { key, .. }
+            | Self::GameUi { key, .. }
             | Self::Dispatch { key, .. }
             | Self::Invalidate { key }
             | Self::Stop { key } => *key,
@@ -268,9 +275,10 @@ impl Command {
             Self::Play { .. } => Operation::Play,
             Self::Pause { .. } => Operation::Pause,
             Self::Step { .. } | Self::ProgramStep { .. } => Operation::Step,
-            Self::Dispatch { .. } | Self::ActivateHud { .. } | Self::ReloadScript { .. } => {
-                Operation::Command
-            }
+            Self::Dispatch { .. }
+            | Self::ActivateHud { .. }
+            | Self::GameUi { .. }
+            | Self::ReloadScript { .. } => Operation::Command,
             Self::Invalidate { .. } => Operation::Invalidate,
             Self::Stop { .. } => Operation::Stop,
         }
@@ -787,6 +795,7 @@ impl Worker {
         if !self.shared.input_enabled.load(Ordering::SeqCst) {
             return Err(InputError::NotPlaying);
         }
+        let capturing = slot.keys.capture_active();
         slot.keys.native_frame(frame);
         self.shared
             .capture_active
@@ -796,6 +805,10 @@ impl Worker {
             slot.keys.cancel();
             slot.claimed = false;
             return Err(InputError::StaleLease);
+        }
+        drop(input);
+        if capturing {
+            self.wake();
         }
         Ok(())
     }
@@ -1186,6 +1199,7 @@ struct Execution {
     last_input: Option<Arc<LastConsumedInput>>,
     published_queries: Option<Arc<[rot_behavior::QueryObservation]>>,
     start_transition: Option<StartTransition>,
+    ui_start: bool,
     native_hud_action_epoch: Option<u64>,
     limits: Limits,
     audio: AudioOutput,
@@ -1194,6 +1208,12 @@ struct Execution {
     teardown_logs: Vec<rot_behavior::ScriptLog>,
 }
 impl Execution {
+    fn game_paused(&self) -> bool {
+        self.runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.ui_session().paused)
+    }
+
     fn info(&self) -> Option<RunInfo> {
         let tick = self.runtime.as_ref()?.tick();
         self.key.map(|key| RunInfo { key, tick })
@@ -1266,6 +1286,7 @@ impl Execution {
         self.runtime = None;
         self.teardown_logs.clear();
         self.start_transition = None;
+        self.ui_start = false;
         self.key = None;
         self.last_input = None;
         self.published_queries = None;
@@ -1360,7 +1381,14 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             },
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
-            cursor: runtime.cursor_settings(),
+            cursor: if runtime.ui_session().paused
+                || runtime.draw_frame().ui().is_some_and(|ui| ui.has_buttons())
+            {
+                CursorSettings::default()
+            } else {
+                runtime.cursor_settings()
+            },
+            ui_session: runtime.ui_session().clone(),
             capture_active: shared.capture_active.load(Ordering::Relaxed),
             active_bindings: Some(runtime.input_bindings()),
             query_observations,
@@ -1853,6 +1881,35 @@ fn process(
                 }),
             }
         }
+        Command::GameUi {
+            scene_id, input, ..
+        } => {
+            if execution.key != Some(key)
+                || execution
+                    .runtime
+                    .as_ref()
+                    .is_none_or(|runtime| runtime.draw_frame().scene().id != scene_id)
+                || shared.cancel.load(Ordering::SeqCst)
+            {
+                return None;
+            }
+            if input == rot_scene::game_ui::UiInput::CancelCapture {
+                if let Some(slot) = shared
+                    .input
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .as_mut()
+                {
+                    slot.keys.cancel_capture();
+                }
+                shared.capture_active.store(false, Ordering::Relaxed);
+            }
+            let devices = InputDevices {
+                gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
+                binding_change: None,
+            };
+            dispatch_game_ui(execution, shared, repaint, input, devices)
+        }
         Command::Invalidate { .. } => {
             let _ = shared.revoke_input(true);
             execution.playing = false;
@@ -1890,6 +1947,7 @@ fn process(
                     .as_ref()
                     .is_none_or(|runtime| runtime.tick() != expected_tick)
                 || execution.playing
+                || execution.game_paused()
             {
                 return Some(reject(execution, key, operation, "Programmatic Step requires the exact paused run and expected tick; no state was changed."));
             }
@@ -1984,12 +2042,12 @@ fn process(
             }
             match operation {
                 Operation::Play => {
-                    execution.audio.pause(false);
+                    execution.audio.pause(execution.game_paused());
                     execution.publish_audio(shared, key);
                     if !execution.playing {
                         execution.playing = true;
-                        execution.due =
-                            Some(Instant::now() + Duration::from_secs_f64(limits.fixed_dt));
+                        execution.due = (!execution.game_paused())
+                            .then(|| Instant::now() + Duration::from_secs_f64(limits.fixed_dt));
                     }
                     let input_epoch = shared.input_epoch.load(Ordering::SeqCst);
                     if execution.runtime.is_some() && input_epoch != u64::MAX {
@@ -2022,6 +2080,14 @@ fn process(
                     })
                 }
                 Operation::Step => {
+                    if execution.game_paused() {
+                        return Some(reject(
+                            execution,
+                            key,
+                            operation,
+                            "Resume from the game menu before stepping.",
+                        ));
+                    }
                     let _ = shared.revoke_input(true);
                     execution.playing = false;
                     execution.due = None;
@@ -2109,7 +2175,8 @@ fn transition_on_press(
     submitted_frame_hash: Option<[u8; 32]>,
 ) -> Option<Event> {
     let key = execution.key?;
-    if !execution.start_transition.as_ref().is_some_and(|route| {
+    let ui_start = std::mem::take(&mut execution.ui_start);
+    if !ui_start && !execution.start_transition.as_ref().is_some_and(|route| {
         matches!(admitted.frame.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
     }) {
         return None;
@@ -2150,7 +2217,7 @@ fn transition_on_press(
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         return None;
     }
-    let (engine, runtime, keys, sounds) = match staged {
+    let (engine, mut runtime, keys, sounds) = match staged {
         Ok(value) => value,
         Err(error) => {
             let reason = if error == crate::scene_editor::project_startup::CHANGED {
@@ -2197,8 +2264,9 @@ fn transition_on_press(
     {
         let mut input = shared.input.lock().unwrap_or_else(|p| p.into_inner());
         let slot = input.as_mut().expect("source action was admitted");
-        slot.map_identity = map_identity(keys.map());
-        slot.keys.switch_scene(keys);
+        slot.keys.switch_start_scene(keys);
+        slot.map_identity = map_identity(slot.keys.map());
+        runtime.adopt_input_bindings(&slot.keys);
         shared
             .capture_active
             .store(slot.keys.capture_active(), Ordering::Relaxed);
@@ -2259,6 +2327,80 @@ fn commit_input_bindings(
     shared
         .capture_active
         .store(slot.keys.capture_active(), Ordering::Relaxed);
+}
+
+fn dispatch_game_ui(
+    execution: &mut Execution,
+    shared: &Arc<Shared>,
+    repaint: &Option<Repaint>,
+    input: rot_scene::game_ui::UiInput,
+    devices: InputDevices,
+) -> Option<Event> {
+    let key = execution.key?;
+    let epoch = shared.input_epoch.load(Ordering::SeqCst);
+    let runtime = execution.runtime.as_mut()?;
+    let was_paused = runtime.ui_session().paused;
+    let result = execution
+        .engine
+        .as_mut()?
+        .dispatch_game_ui(runtime, &input, &devices);
+    if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    match result {
+        Ok(false) => return None,
+        Err(diagnostic) => {
+            return Some(Event::Error {
+                key,
+                operation: Operation::Command,
+                diagnostic,
+                last_good: execution.info(),
+            })
+        }
+        Ok(true) => {}
+    }
+    let paused = runtime.ui_session().paused;
+    let effect = runtime.take_ui_effect();
+    if effect.quit {
+        let stop_output = execution.finish_play();
+        execution.stop(shared);
+        return Some(Event::State {
+            key,
+            state: State::Stopped,
+            last_good: None,
+            stop_output,
+        });
+    }
+    if paused != was_paused {
+        if let Ok(mut input) = shared.input.lock() {
+            if let Some(slot) = input.as_mut().filter(|slot| slot.key == key) {
+                slot.keys.cancel();
+            }
+        }
+        execution.audio.pause(!execution.playing || paused);
+        execution.due = (execution.playing && !paused)
+            .then(|| Instant::now() + Duration::from_secs_f64(execution.limits.fixed_dt));
+    }
+    let command = runtime.take_binding_command();
+    commit_input_bindings(shared, key, epoch, devices.binding_change, command);
+    execution.publish_audio(shared, key);
+    frame(shared, execution, repaint, false);
+    if effect.start && execution.start_transition.is_some() {
+        execution.ui_start = true;
+        let was_playing = execution.playing;
+        execution.playing = true;
+        shared.input_enabled.store(true, Ordering::SeqCst);
+        execution.due = Some(Instant::now());
+        if !was_playing {
+            return Some(Event::State {
+                key,
+                state: State::Playing,
+                last_good: execution.info(),
+                stop_output: None,
+            });
+        }
+    }
+    None
 }
 
 fn step_with_admitted(
@@ -2345,6 +2487,10 @@ fn step_with_admitted(
                 execution.due = None;
             }
             if pause {
+                execution.audio.pause(true);
+            }
+            if execution.game_paused() {
+                execution.due = None;
                 execution.audio.pause(true);
             }
             execution.publish_audio(shared, key);
@@ -2470,6 +2616,7 @@ fn run(
         last_input: None,
         published_queries: None,
         start_transition: None,
+        ui_start: false,
         native_hud_action_epoch: None,
         limits: limits.clone(),
         audio: AudioOutput::default(),
@@ -2549,6 +2696,28 @@ fn run(
                 pending = Some(event);
                 continue;
             }
+            if execution.game_paused()
+                || execution.runtime.as_ref().is_some_and(|runtime| {
+                    runtime.draw_frame().ui().is_some_and(|ui| ui.has_buttons())
+                })
+            {
+                let devices = shared.input.lock().ok().and_then(|mut input| {
+                    let slot = input.as_mut()?;
+                    slot.synchronize(shared.input_epoch.load(Ordering::SeqCst));
+                    let devices = slot.keys.take_devices();
+                    devices.binding_change.is_some().then_some(devices)
+                });
+                if let Some(devices) = devices {
+                    pending = dispatch_game_ui(
+                        &mut execution,
+                        &shared,
+                        &repaint,
+                        rot_scene::game_ui::UiInput::BindingChange,
+                        devices,
+                    );
+                    continue;
+                }
+            }
             if execution.playing && execution.due.is_some_and(|due| due <= Instant::now()) {
                 let scheduled = execution.due.expect("due tick checked above");
                 if let Some(event) = step(&mut execution, &shared, &repaint) {
@@ -2556,7 +2725,7 @@ fn run(
                         pending = Some(event);
                     }
                 }
-                if execution.playing {
+                if execution.playing && !execution.game_paused() {
                     execution.due = Some(next_due(
                         scheduled,
                         Instant::now(),
@@ -2568,7 +2737,7 @@ fn run(
         }
         // A coalesced wake handles commands, priority boundaries, output capacity
         // and shutdown. Paused/no-pending work blocks rather than polling/spinning.
-        if pending.is_some() || !execution.playing {
+        if pending.is_some() || !execution.playing || execution.due.is_none() {
             #[cfg(test)]
             test_gate(&shared.park_gate);
             if wake.recv().is_err() {

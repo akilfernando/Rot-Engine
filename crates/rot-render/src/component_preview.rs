@@ -608,6 +608,7 @@ pub fn project_editor_with_world(
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
+                | Component::UiButton(_)
                 | Component::UiImage(_)
                 | Component::Script { .. } => {}
             }

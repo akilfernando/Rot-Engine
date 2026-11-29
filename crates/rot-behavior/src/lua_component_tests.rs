@@ -88,6 +88,93 @@ fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
 }
 
 #[test]
+fn button_click_runs_owner_and_emits_object_once_without_stepping() {
+    use rot_scene::game_ui::{UiButton, UiCanvas, UiInput, UiRect};
+
+    let mut scene = empty_component_scene("button-test");
+    scene.objects.extend([
+        simple_object("canvas", None),
+        simple_object("button", Some("canvas")),
+        simple_object("observer", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    scene.objects[1].components.extend([
+        ComponentInstance {
+            id: "button-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "button-component".into(),
+            enabled: true,
+            kind: Component::UiButton(UiButton::default()),
+        },
+    ]);
+    attach_file_script(
+        &mut scene,
+        "button",
+        "clicked",
+        "clicked-file",
+        "Assets/Button.lua",
+        r#"return { on_click = function(transform, _, host)
+            assert(host.frame() == 0)
+            local button = assert(host.self:component("UiButton"))
+            assert(button.interactable)
+            button:set_interactable(false)
+            transform.translation[1] = 2
+            host.log("owner called once")
+        end }"#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut scene,
+        "observer",
+        "observed",
+        "observed-file",
+        "Assets/Observer.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                host.on("ui_click", function(button, listener)
+                    assert(button.id == "button" and listener.self.id == "observer")
+                    assert(button:component("UiButton").interactable)
+                    listener.log("event emitted once")
+                end)
+            end,
+            on_update = function(_, _, _, host)
+                assert(host.find("button").transform.translation[1] == 2)
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let input = UiInput::Click("button".into());
+    let devices = rot_scene::input::InputDevices::default();
+    assert!(engine
+        .dispatch_game_ui(&mut runtime, &input, &devices)
+        .unwrap());
+    assert_eq!(runtime.tick(), 0);
+    assert_eq!(runtime.last_step_commit_revision(), None);
+    let logs: Vec<_> = runtime
+        .script_logs()
+        .iter()
+        .map(|log| log.message.as_str())
+        .collect();
+    assert_eq!(logs, ["owner called once", "event emitted once"]);
+    assert!(!engine
+        .dispatch_game_ui(&mut runtime, &input, &devices)
+        .unwrap());
+    assert_eq!(runtime.commit_revision(), 1);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.tick(), 1);
+}
+
+#[test]
 fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
     use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
 

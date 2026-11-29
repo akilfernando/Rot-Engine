@@ -757,6 +757,11 @@ impl KeyEventAccumulator {
         *self = next;
     }
 
+    pub fn switch_start_scene(&mut self, mut next: Self) {
+        std::sync::Arc::make_mut(&mut next.bindings).inherit_compatible(&self.bindings);
+        self.switch_scene(next);
+    }
+
     pub fn key_event(&mut self, key: InputKey, pressed: bool) {
         self.physical_event(PhysicalInput::Key(key), pressed);
     }
@@ -876,6 +881,11 @@ impl KeyEventAccumulator {
                 GamepadEvent::Axis(..) => {}
             }
         }
+    }
+
+    pub fn cancel_capture(&mut self) {
+        self.capture = None;
+        self.candidate = None;
     }
 
     pub fn capture_active(&self) -> bool {

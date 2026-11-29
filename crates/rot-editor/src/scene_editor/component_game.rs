@@ -8,6 +8,8 @@ use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
 pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
     ui_painter: rot_app::hud::GameUiPainter,
+    ui_navigation: rot_app::GameUiNavigation,
+    ui_source: Option<(u64, String)>,
     preview: Option<(u64, Result<SceneDrawFrame, rot_scene::SceneError>)>,
     pub(super) project_size: Option<PlayerWindowSize>,
     pub(super) was_in_play: bool,
@@ -31,6 +33,8 @@ impl Default for GameView {
                 ..Default::default()
             },
             ui_painter: Default::default(),
+            ui_navigation: Default::default(),
+            ui_source: None,
             preview: None,
             project_size: None,
             was_in_play: false,
@@ -156,7 +160,10 @@ impl ComponentWorkspace {
         let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
         let valid = draw.is_some_and(has_game_camera) && content.is_positive();
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
-        self.game_view.navigation.focusable = playing;
+        let buttons = canvas
+            .as_ref()
+            .is_some_and(rot_scene::game_ui::UiFrame::has_buttons);
+        self.game_view.navigation.focusable = playing || frame.is_some() && buttons;
         let mut viewport_ui = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("game-image")
@@ -182,9 +189,19 @@ impl ComponentWorkspace {
         );
         surface.set_transform_camera(camera);
         let game_locked = self.runtime.input_cursor_locked();
+        let ui_source = frame
+            .as_ref()
+            .map(|frame| (frame.key.reset_epoch, frame.scene.id.clone()));
+        if self.game_view.ui_source != ui_source {
+            self.game_view.ui_source = ui_source;
+            self.game_view.ui_navigation = Default::default();
+        }
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
-        if let Some(frame) = frame.as_ref().filter(|_| valid && !game_locked) {
+        if let Some(frame) = frame
+            .as_ref()
+            .filter(|_| valid && !game_locked && !self.game_view.ui_navigation.owns_pointer())
+        {
             let (hud_input, error) = hud_interaction::interact(
                 &mut viewport_ui,
                 hud_interaction::HudViewport {
@@ -209,7 +226,33 @@ impl ComponentWorkspace {
                 self.error = Some(error);
             }
         }
-        surface.input_owned = hud_owns || self.runtime.input_owned();
+        let mut game_input = rot_app::GameUiInput::default();
+        let mut claim_game_ui = false;
+        if let Some(frame) = frame.as_ref().filter(|frame| {
+            buttons || frame.ui_session.menu_enabled || self.game_view.ui_navigation.owns_pointer()
+        }) {
+            let active =
+                !blocked && !egui::Popup::is_any_open(&ctx) && ctx.input(|input| input.focused);
+            let keyboard = active
+                && !hud_owns
+                && (game_locked
+                    || surface.response.has_focus()
+                    || self.focus_game_requested && self.runtime.input_owned());
+            game_input = self.runtime.game_ui_input(
+                frame,
+                &mut self.game_view.ui_navigation,
+                &mut viewport_ui,
+                content,
+                keyboard,
+                active && !game_locked && !hud_owns,
+            );
+            claim_game_ui = game_input.pointer || game_input.keyboard;
+        }
+        if !buttons {
+            self.game_view.ui_navigation.hide_buttons();
+        }
+        surface.input_owned =
+            hud_owns || game_input.pointer || game_input.keyboard || self.runtime.input_owned();
         surface.set_stats_anchor(egui::pos2(
             content.left() + SPACE_S,
             (controls.bottom() + SPACE_XS).max(content.top() + SPACE_S),
@@ -247,11 +290,15 @@ impl ComponentWorkspace {
                 .interact_pointer_pos()
                 .is_some_and(|pointer| content.contains(pointer));
         let requested = self.focus_game_requested && playing && frame.is_some() && !runtime_blocked;
-        if keep_game_keyboard || requested || click {
+        if keep_game_keyboard || requested || click || claim_game_ui {
             response.request_focus();
         }
-        self.runtime
-            .input_control_click(&ctx, runtime_blocked, has_actions, click || requested);
+        self.runtime.input_control_click(
+            &ctx,
+            runtime_blocked,
+            has_actions,
+            click || requested || claim_game_ui,
+        );
         self.runtime.input_finish(
             &ctx,
             &response,
@@ -263,9 +310,13 @@ impl ComponentWorkspace {
         }
 
         if let Some(canvas) = &canvas {
-            self.game_view
-                .ui_painter
-                .paint(viewport_ui.painter(), content, canvas, &self.textures);
+            self.game_view.ui_painter.paint_with_navigation(
+                viewport_ui.painter(),
+                content,
+                canvas,
+                &self.textures,
+                frame.as_ref().map(|_| &self.game_view.ui_navigation),
+            );
         } else {
             self.game_view.clear_ui_textures();
         }

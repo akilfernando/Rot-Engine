@@ -285,6 +285,8 @@ pub struct Runtime {
     command_schema: Option<(String, String)>,
     query_observations: Vec<QueryObservation>,
     audio_batch: Option<AudioBatch>,
+    ui_session: rot_scene::game_ui::UiSession,
+    ui_effect: rot_scene::game_ui::UiEffect,
     source_audio: source_audio::SourceRuntime,
     has_sound_binding: bool,
     positional_emitters: Option<Arc<BTreeMap<String, audio::Emitter>>>,
@@ -301,6 +303,10 @@ pub struct Runtime {
     gamepad_connected: bool,
 }
 impl Runtime {
+    pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {
+        self.input_bindings = keys.effective_bindings();
+    }
+
     pub fn input_bindings(&self) -> Arc<SessionBindings> {
         Arc::clone(&self.input_bindings)
     }
@@ -496,6 +502,14 @@ impl Runtime {
     }
     /// Last fixed Step's successful audio requests. Reset and silent commits have
     /// no batch. Failed updates leave it unchanged and never authorize playback.
+    pub fn ui_session(&self) -> &rot_scene::game_ui::UiSession {
+        &self.ui_session
+    }
+
+    pub fn take_ui_effect(&mut self) -> rot_scene::game_ui::UiEffect {
+        std::mem::take(&mut self.ui_effect)
+    }
+
     pub fn audio_source_snapshots(&self) -> BTreeMap<String, AudioSourceSnapshot> {
         self.source_audio
             .states
@@ -1182,6 +1196,8 @@ impl Engine {
             command_schema: lifecycle::catalog_identity(authoring)?,
             query_observations: Vec::new(),
             audio_batch: None,
+            ui_session: Default::default(),
+            ui_effect: Default::default(),
             source_audio: Default::default(),
             has_sound_binding,
             positional_emitters,
@@ -1235,7 +1251,7 @@ impl Engine {
     ) -> Result<(), Diagnostic> {
         if runtime.component_world.is_some() {
             runtime.observe_gamepad_connection(devices.gamepad_connected);
-            return self.step_component_with_input(runtime, input, mouse_position, devices);
+            return self.step_component_with_input(runtime, input, mouse_position, devices, None);
         }
         let input = input
             .validate_against(&runtime.authoring.actions)

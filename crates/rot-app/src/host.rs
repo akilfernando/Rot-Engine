@@ -131,6 +131,7 @@ fn run_host<A: Application>(
         let metrics = (!defer_scene_renderer).then(|| rot_render::install(render));
         Ok(Box::new(Host {
             window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &options.player_window)),
+            game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
             action_content_rect: None,
@@ -169,6 +170,7 @@ struct Host<A: Application> {
     ui_frames: u64,
     exit_error: Arc<Mutex<Option<String>>>,
     navigation: rot_render::NavigationOptions,
+    game_ui_needs_focus: bool,
     action_surface: Option<egui::Id>,
     action_surface_rect: Option<egui::Rect>,
     action_content_rect: Option<egui::Rect>,
@@ -195,6 +197,7 @@ impl<A: Application> Host<A> {
         }
     }
     fn reset(&mut self) {
+        self.game_ui_needs_focus = true;
         match self.runtime.reset() {
             Ok(()) => self.error = None,
             Err(error) => self.report(Err(error)),
@@ -275,7 +278,11 @@ impl<A: Application> Host<A> {
             self.last_action_frame = Some(frame);
             return;
         }
-        if !self.runtime.is_running() {
+        if !self.runtime.is_running()
+            && !self.runtime.app().has_game_ui_buttons()
+            && !(self.runtime.app().has_game_ui_buttons()
+                && self.runtime.app().binding_capture_active())
+        {
             self.release_action_control(ctx);
             if !ctx.egui_wants_keyboard_input()
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
@@ -285,7 +292,20 @@ impl<A: Application> Host<A> {
             self.last_action_frame = Some(frame);
             return;
         }
-        if self.action_control_owned && ctx.input(|input| input.key_pressed(egui::Key::Tab)) {
+        if self.action_control_owned
+            && ctx.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key {
+                            key: egui::Key::Tab,
+                            pressed: true,
+                            ..
+                        }
+                    )
+                })
+            })
+        {
             // Leave egui's actual focus and traversal intent intact. Surrendering
             // here would restart traversal instead of leaving the viewport.
             self.revoke_action_control();
@@ -420,10 +440,31 @@ impl<A: Application> Host<A> {
                 });
                 ui.label(format!("Tick {}", self.runtime.tick()));
                 if self.runtime.app().keyboard_actions().is_some() {
-                    let label = if self.action_control_owned { "Release controls (Esc)" } else { "Control runtime" };
-                    if ui.add_enabled(self.runtime.is_running() && self.error.is_none() && self.action_surface.is_some(), egui::Button::new(label))
-                        .on_hover_text("Keyboard controls belong to the scene. Esc releases them; use Pause or Esc then Space to pause.")
-                        .clicked() && self.last_control_frame != Some(ctx.cumulative_frame_nr()) {
+                    let game_menu = self
+                        .runtime
+                        .app()
+                        .game_ui_session()
+                        .is_some_and(|state| state.menu_enabled);
+                    let label = match (self.action_control_owned, game_menu) {
+                        (true, true) => "Release controls",
+                        (true, false) => "Release controls (Esc)",
+                        _ => "Control runtime",
+                    };
+                    if ui
+                        .add_enabled(
+                            self.runtime.is_running()
+                                && self.error.is_none()
+                                && self.action_surface.is_some(),
+                            egui::Button::new(label),
+                        )
+                        .on_hover_text(if game_menu {
+                            "Escape or controller Start opens the game menu."
+                        } else {
+                            "Escape releases scene controls. Use Pause to stop the simulation."
+                        })
+                        .clicked()
+                        && self.last_control_frame != Some(ctx.cumulative_frame_nr())
+                    {
                         self.last_control_frame = Some(ctx.cumulative_frame_nr());
                         if self.action_control_owned {
                             self.release_action_control(&ctx);
@@ -438,11 +479,16 @@ impl<A: Application> Host<A> {
                 if let Some(mode) = &self.window_mode {
                     mode.show(ui);
                 }
-                if let Some(message) = self.metrics.as_ref().and_then(|metrics| metrics.lock().ok()).and_then(|metrics| {
-                    (metrics.frames > 0)
-                        .then(|| metrics.display_status.warning())
-                        .flatten()
-                }) {
+                if let Some(message) = self
+                    .metrics
+                    .as_ref()
+                    .and_then(|metrics| metrics.lock().ok())
+                    .and_then(|metrics| {
+                        (metrics.frames > 0)
+                            .then(|| metrics.display_status.warning())
+                            .flatten()
+                    })
+                {
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(message).color(ui.visuals().warn_fg_color),
@@ -480,13 +526,29 @@ impl<A: Application> Host<A> {
                 .app()
                 .keyboard_actions()
                 .is_some_and(rot_scene::input::has_mouse_actions);
-        let buffered = native_pointer || self.runtime.app().buffered_viewport_input();
+        let game_ui = self.runtime.app().has_game_ui_buttons()
+            || self.runtime.app().game_ui_owns_pointer()
+            || self
+                .runtime
+                .app()
+                .game_ui_session()
+                .is_some_and(|ui| ui.menu_enabled || ui.paused);
+        let buffered = native_pointer || game_ui || self.runtime.app().buffered_viewport_input();
         let first_buffered_pass =
             !buffered || self.last_buffered_frame != Some(ctx.cumulative_frame_nr());
         if buffered && first_buffered_pass {
             self.last_buffered_frame = Some(ctx.cumulative_frame_nr());
-            if ctx.input(|input| !input.focused || crate::escape_pressed(&input.events))
-                || egui::Popup::is_any_open(&ctx)
+            if ctx.input(|input| {
+                !input.focused
+                    || crate::escape_pressed(&input.events)
+                        && !self
+                            .runtime
+                            .app()
+                            .game_ui_session()
+                            .is_some_and(|ui| ui.menu_enabled)
+                        && !(self.runtime.app().has_game_ui_buttons()
+                            && self.runtime.app().binding_capture_active())
+            }) || egui::Popup::is_any_open(&ctx)
                 || ctx.memory(|memory| memory.top_modal_layer().is_some())
             {
                 self.release_action_control(&ctx);
@@ -498,7 +560,7 @@ impl<A: Application> Host<A> {
         if !buffered {
             self.route_keyboard(&ctx);
         }
-        if first_buffered_pass && !native_pointer {
+        if first_buffered_pass && !native_pointer && !game_ui {
             if let Some(elapsed) = input_time {
                 let advanced = self.runtime.advance(elapsed).map(|_| ());
                 self.report(advanced);
@@ -522,9 +584,9 @@ impl<A: Application> Host<A> {
                         ui, app.content().scene(), selected.as_slice(), &mut self.navigation,
                     )
                 };
-                let game_focus = self.action_surface.filter(|_| self.action_control_owned);
                 let grabbed = self.native_action_input.locked();
-                let ownership = if grabbed {
+                let game_focus = self.action_surface.filter(|_| self.action_control_owned);
+                let ownership = if grabbed || self.runtime.app().game_ui_owns_pointer() {
                     Ok(crate::ViewportInputOwnership::default())
                 } else {
                     self.runtime.app_mut().viewport_interaction_with_game_focus(ui, surface.rect, game_focus)
@@ -536,7 +598,39 @@ impl<A: Application> Host<A> {
                         crate::ViewportInputOwnership { pointer: true, keyboard: true, keep_game_keyboard: false }
                     }
                 };
-                surface.input_owned = ownership.pointer || ownership.keyboard || grabbed;
+                let mut game_input = crate::GameUiInput::default();
+                let mut claim_game_ui = false;
+                if game_ui && self.error.is_none() && ctx.input(|input| input.focused)
+                    && !egui::Popup::is_any_open(&ctx)
+                    && ctx.memory(|memory| memory.top_modal_layer().is_none())
+                {
+                    let auto_focus = self.game_ui_needs_focus
+                        && !ctx.egui_wants_keyboard_input()
+                        && self.runtime.app().has_game_ui_buttons();
+                    let escape = ctx.input(|input| crate::escape_pressed(&input.events));
+                    let owns_focus = self.action_control_owned && (grabbed
+                        || self.action_surface.is_some_and(|id| ctx.memory(|memory| {
+                            memory.has_focus(id) || memory.had_focus_last_frame(id)
+                                && escape
+                        })))
+                        || auto_focus;
+                    let result = self.runtime.app_mut().viewport_game_ui(
+                        ui, surface.rect, owns_focus && !ownership.keyboard, !grabbed && !ownership.pointer, self.gamepad_frame.as_mut(),
+                    );
+                    match result {
+                        Ok(input) => game_input = input,
+                        Err(error) => self.report(Err(error)),
+                    }
+                    claim_game_ui = game_input.keyboard || game_input.pointer
+                        || (auto_focus && !ownership.keyboard && !ownership.pointer);
+                    if claim_game_ui {
+                        self.game_ui_needs_focus = false;
+                    }
+                }
+                let effect = self.runtime.app_mut().take_game_ui_effect();
+                if effect.start { self.runtime.set_running(true); }
+                if effect.quit { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                surface.input_owned = ownership.pointer || ownership.keyboard || grabbed || game_input.pointer || game_input.keyboard;
                 self.action_content_rect = if native_pointer && !ownership.pointer {
                     let content = self.runtime.app().content();
                     let camera = crate::blended_game_camera(content.draw_frame(), &ctx)
@@ -558,7 +652,7 @@ impl<A: Application> Host<A> {
                     }
                     self.last_buffered_input_frame = Some(frame);
                 }
-                if native_pointer && first_buffered_pass {
+                if (native_pointer || game_ui) && first_buffered_pass {
                     if let Some(elapsed) = input_time {
                         let advanced = self.runtime.advance(elapsed).map(|_| ());
                         self.report(advanced);
@@ -596,7 +690,12 @@ impl<A: Application> Host<A> {
                     self.action_surface_rect = Some(viewport.rect);
                     // The activation button is outside the viewport. Request
                     // focus only after its real Response has processed that click.
-                    if self.action_control_owned && (ownership.keep_game_keyboard
+                    if claim_game_ui && !self.action_control_owned {
+                        self.action_control_owned = true;
+                        self.action_claim_frame = Some(ctx.cumulative_frame_nr());
+                        self.native_action_input.begin_control(&ctx);
+                    }
+                    if self.action_control_owned && (claim_game_ui || ownership.keep_game_keyboard
                         || self.action_claim_frame == Some(ctx.cumulative_frame_nr()))
                     {
                         viewport.response.request_focus();
@@ -615,7 +714,9 @@ impl<A: Application> Host<A> {
                             memory.set_focus_lock_filter(viewport.response.id, egui::EventFilter {
                                 horizontal_arrows: true,
                                 vertical_arrows: true,
-                                ..Default::default()
+                                tab: self.runtime.app().has_game_ui_buttons(),
+                                escape: self.runtime.app().binding_capture_active() && self.runtime.app().has_game_ui_buttons()
+                                    || self.runtime.app().game_ui_session().is_some_and(|state| state.menu_enabled),
                             });
                             // On the first owned frame the previous filter was
                             // empty when begin_pass queued directional navigation.
@@ -656,7 +757,15 @@ impl<A: Application> eframe::App for Host<A> {
                 .events
                 .iter()
                 .any(|event| matches!(event, egui::Event::WindowFocused(false)));
-        if self.action_control_owned && crate::escape_pressed(&raw.events) {
+        if self.action_control_owned
+            && crate::escape_pressed(&raw.events)
+            && !self
+                .runtime
+                .app()
+                .game_ui_session()
+                .is_some_and(|ui| ui.menu_enabled)
+            && !self.runtime.app().binding_capture_active()
+        {
             self.release_action_control(ctx);
         }
         if let Some(mode) = &mut self.window_mode {
@@ -834,6 +943,7 @@ mod tests {
             };
             let mut host = Host {
                 window_mode: None,
+                game_ui_needs_focus: true,
                 action_surface: None,
                 action_surface_rect: None,
                 action_content_rect: None,
@@ -1057,6 +1167,7 @@ mod tests {
         let options = HostOptions::default();
         let mut host = Host {
             window_mode: None,
+            game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
             action_content_rect: None,
@@ -1416,6 +1527,7 @@ mod tests {
         let options = HostOptions::default();
         let mut host = Host {
             window_mode: None,
+            game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
             action_content_rect: None,

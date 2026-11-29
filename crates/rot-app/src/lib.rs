@@ -13,6 +13,8 @@ pub use native_actions::{
 };
 
 mod game_ui;
+mod game_ui_navigation;
+pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
 mod resources;
@@ -414,6 +416,29 @@ pub trait Application: 'static {
         false
     }
 
+    fn game_ui_session(&self) -> Option<&rot_scene::game_ui::UiSession> {
+        None
+    }
+    fn has_game_ui_buttons(&self) -> bool {
+        false
+    }
+    fn game_ui_owns_pointer(&self) -> bool {
+        false
+    }
+    fn viewport_game_ui(
+        &mut self,
+        _ui: &mut egui::Ui,
+        _rect: egui::Rect,
+        _keyboard: bool,
+        _pointer: bool,
+        _pad: Option<&mut rot_scene::input::GamepadFrame>,
+    ) -> Result<GameUiInput, String> {
+        Ok(GameUiInput::default())
+    }
+    fn take_game_ui_effect(&mut self) -> rot_scene::game_ui::UiEffect {
+        rot_scene::game_ui::UiEffect::default()
+    }
+
     /// When present the game uses pointer input, even with an empty action map.
     fn game_cursor_settings(&self) -> Option<rot_scene::input::CursorSettings> {
         None
@@ -485,6 +510,9 @@ impl<A: Application> Runtime<A> {
         self.accumulator = Duration::ZERO;
     }
     pub fn step(&mut self) -> Result<(), String> {
+        if self.app.game_ui_session().is_some_and(|ui| ui.paused) {
+            return Ok(());
+        }
         if self.app.completed() {
             self.set_running(false);
             return Ok(());
@@ -534,9 +562,17 @@ impl<A: Application> Runtime<A> {
             self.set_running(false);
             return Ok(0);
         }
+        if self.app.game_ui_session().is_some_and(|ui| ui.paused) {
+            self.accumulator = Duration::ZERO;
+            return Ok(0);
+        }
         self.accumulator += elapsed.min(self.dt.max(Duration::from_millis(250)));
         let mut count = 0;
-        while self.running && self.accumulator >= self.dt && count < 4 {
+        while self.running
+            && self.accumulator >= self.dt
+            && count < 4
+            && !self.app.game_ui_session().is_some_and(|ui| ui.paused)
+        {
             self.accumulator -= self.dt;
             self.step()?;
             count += 1;

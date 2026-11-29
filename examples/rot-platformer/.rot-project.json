@@ -1,6 +1,13 @@
 {
   "startup_scene": {
-    "file": "level-1.scene.json",
-    "scene_id": "canopy-crossing"
+    "file": "title.scene.json",
+    "scene_id": "canopy-title"
+  },
+  "startup_transition": {
+    "action_id": "start_game",
+    "target_scene": {
+      "file": "level-1.scene.json",
+      "scene_id": "canopy-crossing"
+    }
   }
 }

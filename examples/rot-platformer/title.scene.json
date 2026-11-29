@@ -1,0 +1,1413 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "canopy-title",
+    "objects": [
+      {
+        "id": "title-camera",
+        "name": "Title Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "title-menu-controls",
+        "name": "Menu Controls",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-menu-controls-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "title-menu-controls",
+              "source_id": "menus-lua",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "title-canvas",
+        "name": "Canopy Crossing Canvas",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720,
+            "sort_order": 90
+          }
+        ]
+      },
+      {
+        "id": "title-shade",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": "title-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-shade-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "title-shade-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title-card",
+        "name": "Menu Card",
+        "enabled": true,
+        "parent": "title-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-card-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              -229
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "title-card-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.055,
+              0.14,
+              0.16,
+              0.98
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title-accent",
+        "name": "Title Accent",
+        "enabled": true,
+        "parent": "title-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-accent-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              225
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "title-accent-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title-heading",
+        "name": "Heading",
+        "enabled": true,
+        "parent": "title-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-heading-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -274,
+              108
+            ],
+            "offset_max": [
+              274,
+              185
+            ]
+          },
+          {
+            "id": "title-heading-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Canopy Crossing",
+            "font_size": 50,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "title-subtitle",
+        "name": "Subtitle",
+        "enabled": true,
+        "parent": "title-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-subtitle-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -260,
+              72
+            ],
+            "offset_max": [
+              260,
+              116
+            ]
+          },
+          {
+            "id": "title-subtitle-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Collect 10 coins and reach the flag",
+            "font_size": 21,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "title-play",
+        "name": "Play",
+        "enabled": true,
+        "parent": "title-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-play-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -4
+            ],
+            "offset_max": [
+              177,
+              48
+            ]
+          },
+          {
+            "id": "title-play-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "title-play-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title-play-label",
+        "name": "Play Label",
+        "enabled": true,
+        "parent": "title-play",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-play-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "title-play-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Play",
+            "font_size": 27,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "title-options",
+        "name": "Options",
+        "enabled": true,
+        "parent": "title-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-options-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -70
+            ],
+            "offset_max": [
+              177,
+              -18
+            ]
+          },
+          {
+            "id": "title-options-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "title-options-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title-options-label",
+        "name": "Options Label",
+        "enabled": true,
+        "parent": "title-options",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-options-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "title-options-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Options",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "title-quit",
+        "name": "Quit",
+        "enabled": true,
+        "parent": "title-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-quit-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -136
+            ],
+            "offset_max": [
+              177,
+              -84
+            ]
+          },
+          {
+            "id": "title-quit-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "title-quit-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title-quit-label",
+        "name": "Quit Label",
+        "enabled": true,
+        "parent": "title-quit",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-quit-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "title-quit-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Quit",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-canvas",
+        "name": "Options Canvas",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720,
+            "sort_order": 90
+          }
+        ]
+      },
+      {
+        "id": "options-shade",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": "options-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-shade-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-shade-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-card",
+        "name": "Menu Card",
+        "enabled": true,
+        "parent": "options-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-card-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              -229
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "options-card-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.055,
+              0.14,
+              0.16,
+              0.98
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-accent",
+        "name": "Title Accent",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-accent-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -290,
+              225
+            ],
+            "offset_max": [
+              290,
+              229
+            ]
+          },
+          {
+            "id": "options-accent-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-heading",
+        "name": "Heading",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-heading-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -274,
+              108
+            ],
+            "offset_max": [
+              274,
+              185
+            ]
+          },
+          {
+            "id": "options-heading-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Options",
+            "font_size": 43,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-binding",
+        "name": "Jump Binding",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-binding-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -269,
+              55
+            ],
+            "offset_max": [
+              269,
+              109
+            ]
+          },
+          {
+            "id": "options-binding-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Jump  ·  SPACE",
+            "font_size": 24,
+            "color": [
+              0.71,
+              0.83,
+              0.81,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-rebind",
+        "name": "Change Jump",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-rebind-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -17
+            ],
+            "offset_max": [
+              177,
+              35
+            ]
+          },
+          {
+            "id": "options-rebind-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "options-rebind-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-rebind-label",
+        "name": "Change Jump Label",
+        "enabled": true,
+        "parent": "options-rebind",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-rebind-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-rebind-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Change Jump",
+            "font_size": 27,
+            "color": [
+              0.035,
+              0.094,
+              0.105,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "options-back",
+        "name": "Back",
+        "enabled": true,
+        "parent": "options-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-back-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -177,
+              -83
+            ],
+            "offset_max": [
+              177,
+              -31
+            ]
+          },
+          {
+            "id": "options-back-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.21,
+              0.4,
+              0.43,
+              1.0
+            ]
+          },
+          {
+            "id": "options-back-ui_button",
+            "type": "ui_button",
+            "enabled": true,
+            "normal": [
+              0.65,
+              0.78,
+              0.78,
+              1.0
+            ],
+            "highlighted": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "options-back-label",
+        "name": "Back Label",
+        "enabled": true,
+        "parent": "options-back",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-back-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "options-back-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Back",
+            "font_size": 27,
+            "color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
+            "wrap": false
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.035,
+      0.094,
+      0.105
+    ],
+    "gameplay_camera": "title-camera-camera",
+    "actions": {
+      "jump": {
+        "label": "Jump",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      },
+      "start_game": {
+        "label": "Start Game",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "f8"
+          ]
+        }
+      }
+    }
+  }
+}
