@@ -39,7 +39,8 @@ pub fn catalog() -> Value {
     let mut catalog = json!({
         "audio_listener": {},
         "audio_source": {
-            "clip": optional("ID or null", Value::Null, "Ready WAV asset ID. Use expected_asset_revision to assign."),
+            "clip": optional("ID or null", Value::Null, "Ready sound asset ID. Use expected_asset_revision to assign."),
+            "bus": optional("ID", crate::audio_mixer::SFX_BUS, "Stable project audio bus ID. Missing buses route to Master."),
             "volume": optional("number", 1, "0..1"),
             "pitch": optional("number", 1, "0.1..3"),
             "looping": optional("boolean", false, "Repeat the clip."),
@@ -208,6 +209,7 @@ mod tests {
             Component::AudioListener,
             Component::AudioSource(crate::component_audio::AudioSource {
                 clip: Some("sound".into()),
+                bus: crate::audio_mixer::MUSIC_BUS.into(),
                 volume: 0.5,
                 pitch: 2.0,
                 looping: true,

@@ -34,7 +34,7 @@ pub(super) fn list() -> [Value; 2] {
         }
     });
     let audio = json!({
-    "clip":{"type":["string","null"]},"volume":{"type":"number"},"pitch":{"type":"number"},
+    "clip":{"type":["string","null"]},"bus":id,"volume":{"type":"number"},"pitch":{"type":"number"},
             "looping":{"type":"boolean"},"play_on_start":{"type":"boolean"},
             "spatial_blend":{"type":"number"},"min_distance":{"type":"number"},"max_distance":{"type":"number"},
             "rolloff":{"enum":["logarithmic","linear"]}

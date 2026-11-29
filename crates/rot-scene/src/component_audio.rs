@@ -1,4 +1,5 @@
 //! Authored audio settings, committed commands, and render-frame emitter poses.
+use crate::audio_mixer::SFX_BUS;
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy, TransformCameraPose};
 use crate::{validate_id, SceneError};
 use glam::{DMat4, DQuat, Vec3};
@@ -11,6 +12,14 @@ pub enum Rolloff {
     #[default]
     Logarithmic,
     Linear,
+}
+
+fn default_bus() -> String {
+    SFX_BUS.into()
+}
+
+fn is_default_bus(bus: &str) -> bool {
+    bus == SFX_BUS
 }
 
 fn one() -> f32 {
@@ -46,6 +55,8 @@ fn is_logarithmic(value: &Rolloff) -> bool {
 pub struct AudioSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<String>,
+    #[serde(default = "default_bus", skip_serializing_if = "is_default_bus")]
+    pub bus: String,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub volume: f32,
     #[serde(default = "one", skip_serializing_if = "is_one")]
@@ -68,6 +79,7 @@ impl Default for AudioSource {
     fn default() -> Self {
         Self {
             clip: None,
+            bus: default_bus(),
             volume: 1.0,
             pitch: 1.0,
             looping: false,
@@ -85,6 +97,7 @@ impl AudioSource {
         if let Some(clip) = &self.clip {
             validate_id(clip)?;
         }
+        validate_id(&self.bus)?;
         for (label, value, min, max) in [
             ("Volume", self.volume, 0.0, 1.0),
             ("Pitch", self.pitch, 0.1, 3.0),
@@ -265,4 +278,31 @@ pub enum SourceAction {
     SetPitch(f32),
     SetLooping(bool),
     OneShot(f32),
+}
+
+#[cfg(test)]
+mod mixer_tests {
+    use super::*;
+
+    #[test]
+    fn older_sources_default_to_sfx_and_custom_ids_round_trip() {
+        let source: AudioSource = serde_json::from_str(r#"{"clip":"bell"}"#).unwrap();
+        assert_eq!(source.bus, SFX_BUS);
+        assert!(serde_json::to_value(&source).unwrap().get("bus").is_none());
+
+        let source = AudioSource {
+            bus: "deleted-custom-bus".into(),
+            ..source
+        };
+        source.validate("source").unwrap();
+        let reopened: AudioSource =
+            serde_json::from_value(serde_json::to_value(&source).unwrap()).unwrap();
+        assert_eq!(reopened, source);
+        assert!(AudioSource {
+            bus: "invalid bus ID".into(),
+            ..source
+        }
+        .validate("source")
+        .is_err());
+    }
 }

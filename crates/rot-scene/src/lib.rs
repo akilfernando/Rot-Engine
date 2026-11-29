@@ -31,6 +31,7 @@ pub use draw_frame::{
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
 mod animation;
+pub mod audio_mixer;
 mod authoring;
 mod collider;
 pub mod component_audio;

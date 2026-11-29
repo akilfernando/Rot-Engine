@@ -1,5 +1,6 @@
 //! Project startup selection is independent of active document authority.
 use rot_app::creation::PlayerWindow;
+use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::input::InputSettings;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,8 @@ struct Settings {
     player: PlayerWindow,
     #[serde(default, skip_serializing_if = "InputSettings::is_default")]
     input: InputSettings,
+    #[serde(default, skip_serializing_if = "AudioMixerSettings::is_default")]
+    audio: AudioMixerSettings,
 }
 
 fn present_startup<'de, D: serde::Deserializer<'de>>(
@@ -1181,6 +1184,7 @@ impl Observation {
             startup_transition: Some(transition.clone()),
             player: self.player_window()?.clone(),
             input: self.input_settings()?,
+            audio: self.settings_value()?.audio,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1265,6 +1269,7 @@ impl Observation {
                         startup_transition: None,
                         player: self.player_window()?.clone(),
                         input: self.input_settings()?,
+                        audio: self.settings_value()?.audio,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1374,6 +1379,32 @@ impl Observation {
         })
     }
 
+    pub(super) fn audio_settings(&self) -> Result<AudioMixerSettings, String> {
+        let settings = self.settings_value()?.audio;
+        settings.validate().map_err(error)?;
+        Ok(settings)
+    }
+
+    pub(super) fn replace_audio_settings(
+        &self,
+        expected: &AudioMixerSettings,
+        audio: AudioMixerSettings,
+    ) -> Result<(), String> {
+        audio.validate().map_err(error)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.audio != *expected {
+                return Err(CHANGED.into());
+            }
+            if settings.audio == audio {
+                return Ok(());
+            }
+            settings.audio = audio;
+            self.publish_settings(&settings)
+        })
+    }
+
     fn settings_value(&self) -> Result<Settings, String> {
         self.settings
             .as_ref()
@@ -1414,6 +1445,7 @@ impl Observation {
             || settings.startup_transition.is_some()
             || !settings.player.is_default()
             || !settings.input.is_default()
+            || !settings.audio.is_default()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -1432,10 +1464,16 @@ impl Observation {
     pub(super) fn reset(&self) -> Result<(), String> {
         self.with_lock(|| {
             // Preserve independently published settings in a valid document.
-            let Settings { player, input, .. } = self.settings_value().unwrap_or_default();
+            let Settings {
+                player,
+                input,
+                audio,
+                ..
+            } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
                 player,
                 input,
+                audio,
                 ..Default::default()
             })
         })
@@ -1677,6 +1715,53 @@ mod tests {
             Some(("long-scene-name-000.scene.json", "long-scene-id-000"))
         );
         assert_eq!(hub.explicit_build_scenes().unwrap().unwrap().len(), 80);
+    }
+
+    #[test]
+    fn guarded_audio_updates_reopen_and_survive_unrelated_project_writes() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project.path().join(SETTINGS),
+            br#"{"player":{"title":"Older Project"},"input":{"gamepad_dead_zone":0.3}}"#,
+        )
+        .unwrap();
+        let directory = ProjectDirectory::capture(project.path()).unwrap();
+        let first = directory.observe().unwrap();
+        let default = AudioMixerSettings::default();
+        assert_eq!(first.audio_settings().unwrap(), default);
+        let mut audio = default.clone();
+        audio.buses[0].volume = 0.4;
+        first
+            .replace_audio_settings(&default, audio.clone())
+            .unwrap();
+        assert!(first
+            .replace_audio_settings(&default, audio.clone())
+            .is_err());
+        let current = directory.observe().unwrap();
+        let input = current.input_settings().unwrap();
+        assert_eq!(input.gamepad_dead_zone, 0.3);
+        current
+            .replace_input_settings(input, InputSettings::default())
+            .unwrap();
+        let current = directory.observe().unwrap();
+        assert_eq!(current.audio_settings().unwrap(), audio);
+        assert_eq!(
+            current.player_window().unwrap().title.as_deref(),
+            Some("Older Project")
+        );
+        assert!(current
+            .replace_audio_settings(&default, audio.clone())
+            .is_err());
+        current.reset().unwrap();
+        let current = directory.observe().unwrap();
+        assert_eq!(current.audio_settings().unwrap(), audio);
+        let mut invalid = audio.clone();
+        invalid.buses.clear();
+        assert!(current.replace_audio_settings(&audio, invalid).is_err());
+        assert_eq!(
+            directory.observe().unwrap().audio_settings().unwrap(),
+            audio
+        );
     }
 
     #[test]

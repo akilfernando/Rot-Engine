@@ -3,6 +3,7 @@
 use crate::{MeshMap, ResourceRoot, TextureMap};
 use rot_assets::TextureRole;
 use rot_scene::{
+    audio_mixer::AudioMixerSettings,
     component_scene::{self, Component, ComponentScene, Geometry},
     OpaqueMaterial, Scene, SceneError, Session, SoundAssetReferences,
 };
@@ -666,6 +667,8 @@ pub struct CreationManifest {
         skip_serializing_if = "rot_scene::input::InputSettings::is_default"
     )]
     pub input: rot_scene::input::InputSettings,
+    #[serde(default, skip_serializing_if = "AudioMixerSettings::is_default")]
+    pub audio: AudioMixerSettings,
     pub scene: String,
     #[serde(deserialize_with = "unique_meshes")]
     pub meshes: BTreeMap<String, String>,
@@ -854,6 +857,7 @@ impl CreationManifest {
         validate_title(&self.title)?;
         self.player.validate()?;
         self.input.validate().map_err(|error| error.to_string())?;
+        self.audio.validate().map_err(|error| error.to_string())?;
         match (self.version, self.tick_millis, self.tick_nanos) {
             (1..=4, Some(millis), None) if (1..=1000).contains(&millis) => {},
             (5..=VERSION, None, Some(nanos)) if (1_000_000..=1_000_000_000).contains(&nanos) => {},
@@ -1538,6 +1542,7 @@ mod tests {
         session.save(&scene_path).unwrap();
         write(&raw);
         let legacy = CreationManifest::load(&root).unwrap();
+        assert_eq!(legacy.audio, AudioMixerSettings::default());
         assert!(legacy.load_sounds(&root).unwrap().is_empty());
         legacy.load_session(&root).unwrap();
         raw["sounds"] = serde_json::json!({});
@@ -1810,6 +1815,7 @@ mod tests {
             version: NO_AUDIO_VERSION,
             title: "My creation 世界".into(),
             input: Default::default(),
+            audio: Default::default(),
             player: PlayerWindow::default(),
             scene: "scene.json".into(),
             meshes: [("marker".into(), "marker.obj".into())].into(),

@@ -208,6 +208,7 @@ use super::script_prefab_assets::ScriptPrefabs;
 struct BuildRequest {
     player: PlayerWindow,
     input: rot_scene::input::InputSettings,
+    audio: rot_scene::audio_mixer::AudioMixerSettings,
     bytes: Vec<u8>,
     lua_scene: Option<ComponentScene>,
     scene: RuntimeScene,
@@ -305,6 +306,7 @@ impl BuildRequest {
         Ok(Self {
             player: PlayerWindow::default(),
             input: Default::default(),
+            audio: Default::default(),
             bytes,
             lua_scene,
             scene,
@@ -536,6 +538,7 @@ impl BuildRequest {
             title: self.scene.scene().id.clone(),
             player: self.player,
             input: self.input,
+            audio: self.audio,
             scene: "scene.json".into(),
             meshes: BTreeMap::new(),
             mesh_normal_policies: BTreeMap::new(),
@@ -1470,15 +1473,18 @@ impl BuildUi {
                 let source = observation.saved.as_deref().unwrap_or(session);
                 let player = observation.observed.player_window()?.clone();
                 let input = observation.observed.input_settings()?;
+                let audio = observation.observed.audio_settings()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
                     request.player = player;
                     request.input = input;
+                    request.audio = audio.clone();
                     if let Some(transition) = &observation.transition {
                         let mut target = BuildRequest::capture(&transition.session, assets)
                             .map_err(|failure| {
                                 failure.at_transition_target(&transition.session.scene().id)
                             })?;
                         target.input = input;
+                        target.audio = audio.clone();
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
                             transition.action_id.clone(),
@@ -1513,6 +1519,7 @@ impl BuildUi {
                             if index > 0 && !reused_transition {
                                 let mut extra = BuildRequest::capture(scene, assets)?;
                                 extra.input = input;
+                                extra.audio = audio.clone();
                                 extra.run_lifecycle = false;
                                 requests.push((format!("scenes/{index}"), extra));
                             }
@@ -1924,6 +1931,14 @@ mod tests {
                 ("second.scene.json".into(), "second".into()),
             ])
             .unwrap();
+        let defaults = rot_scene::audio_mixer::AudioMixerSettings::default();
+        let mut audio = defaults.clone();
+        audio.buses[1].volume = 0.3;
+        project
+            .observe()
+            .unwrap()
+            .replace_audio_settings(&defaults, audio.clone())
+            .unwrap();
         let observed = project.observe().unwrap();
         let scenes = observed.explicit_build_scenes().unwrap();
         let saved = observed.load_startup().unwrap();
@@ -1948,8 +1963,10 @@ mod tests {
             serde_json::from_slice(&fs::read(output.join(SCENE_CATALOG_NAME)).unwrap()).unwrap();
         assert_eq!(catalog["scenes"][0]["scene_id"], "first");
         assert_eq!(catalog["scenes"][1]["scene_id"], "second");
-        assert!(output.join("app.json").is_file());
-        assert!(output.join("scenes/1/app.json").is_file());
+        for relative in ["", "scenes/1"] {
+            let root = rot_app::ResourceRoot::new(output.join(relative)).unwrap();
+            assert_eq!(CreationManifest::load(&root).unwrap().audio, audio);
+        }
     }
 
     #[test]
