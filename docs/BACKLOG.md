@@ -81,7 +81,7 @@ the gaps the user named in their own walkthrough.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [U-06](briefs/U-06.md) | Console opens source; Script Debugger panel | M | open |
+| [U-06](briefs/U-06.md) | Console opens source; Script Debugger panel | M | in progress — Codex, 2026-11-29 |
 | [U-EXIT](briefs/U-EXIT.md) | UI checklist on every surface, then the user's walkthrough | M | open |
 
 ### Play lane (Phase 4)
@@ -91,7 +91,7 @@ The packages below extend it in order.
 
 | Package | Outcome | Size | Status |
 | --- | --- | --- | --- |
-| [P4-12a](briefs/P4-12a.md) | `require`, random, time, `on_destroy`, destroy any object | M | open |
+| [P4-12a](briefs/P4-12a.md) | `require`, random, time, `on_destroy`, destroy any object | M | in progress — Codex, 2026-11-29 |
 | [P4-12b](briefs/P4-12b.md) | Declared script properties, references, tags, prefab spawn | M | open |
 | [P4-08a](briefs/P4-08a.md) | Mouse look, scroll, cursor lock, modifier keys | M | open |
 | [P4-08b](briefs/P4-08b.md) | Gamepad and runtime rebinding | M | open |
