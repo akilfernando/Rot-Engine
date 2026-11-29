@@ -367,17 +367,25 @@ fn event_fields(ui: &mut egui::Ui, state: &mut AnimatorState, clips: &[ClipChoic
                         Text::AnimatorEventName.plain(),
                         |ui, label| {
                             let mut name = event.name.clone();
+                            let width = (ui.available_width()
+                                - ui_kit::tokens::MIN_HIT
+                                - ui.spacing().item_spacing.x)
+                                .max(0.0);
                             let response = component_field::text(ui, &mut name, |edit| {
-                                edit.desired_width(ui_kit::tokens::CONTROL_HEIGHT * 2.5)
+                                edit.desired_width(width).clip_text(true)
                             })
                             .labelled_by(label);
                             if name != event.name {
                                 event.name = sanitize_animator_name(&name, &event.name);
                             }
-                            if ui
-                                .button("×")
-                                .on_hover_text(Text::AnimatorRemoveEvent.plain())
-                                .clicked()
+                            if ui_kit::icon_button(
+                                ui,
+                                "×",
+                                Text::AnimatorRemoveEvent.plain(),
+                                None,
+                                false,
+                            )
+                            .clicked()
                             {
                                 remove = Some(index);
                             }
