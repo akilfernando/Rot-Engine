@@ -91,6 +91,50 @@ impl SaveSession {
         }
     }
 
+    pub(super) fn settings(&mut self) -> SaveMap {
+        if self.store.is_none() {
+            return SaveMap::new();
+        }
+        match self.data(DEFAULT_SLOT) {
+            Ok(data) => data
+                .get(SETTINGS_KEY)
+                .and_then(Json::as_object)
+                .cloned()
+                .unwrap_or_default(),
+            Err(error) => {
+                self.warn(format!("Could not read saved settings: {error}."));
+                SaveMap::new()
+            }
+        }
+    }
+
+    pub(super) fn update_settings(&mut self, update: impl FnOnce(&mut SaveMap)) {
+        if self.store.is_none() {
+            return;
+        }
+        let mut settings = self.settings();
+        update(&mut settings);
+        let result = self.data(DEFAULT_SLOT).map(|data| {
+            let mut data = data.as_ref().clone();
+            if settings.is_empty() {
+                data.remove(SETTINGS_KEY);
+            } else {
+                data.insert(SETTINGS_KEY.into(), Json::Object(settings));
+            }
+            data
+        });
+        match result.and_then(|data| validate_size(&data).map(|()| data)) {
+            Ok(data) => self.commit([(DEFAULT_SLOT.into(), data)].into()),
+            Err(error) => self.warn(format!("Could not stage saved settings: {error}.")),
+        }
+    }
+
+    fn warn(&mut self, message: String) {
+        if !self.warnings.contains(&message) {
+            self.warnings.push(message);
+        }
+    }
+
     pub(super) fn flush(&mut self) -> Vec<String> {
         let mut warnings = std::mem::take(&mut self.warnings);
         let Some(store) = &self.store else {

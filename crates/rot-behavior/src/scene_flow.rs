@@ -1,7 +1,11 @@
 //! Committed Play session data and requests returned to the editor or player.
-use crate::lua_save::{self, SaveSession, SaveUpdates};
+use crate::{
+    lua_save::{self, SaveSession, SaveUpdates},
+    save_settings,
+};
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
+use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
 use rot_support::save_data::{SaveMap, SaveStore};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
@@ -18,6 +22,7 @@ pub struct SceneSession {
     current_file: Arc<str>,
     globals: Arc<GlobalGraph>,
     saves: Arc<SaveSession>,
+    previous_bindings: Option<Arc<SessionBindings>>,
     time_scale: f64,
     time: f64,
     mixer: Arc<AudioMixerState>,
@@ -31,6 +36,7 @@ impl SceneSession {
             current_file: current_file.into(),
             globals: Arc::default(),
             saves: Arc::default(),
+            previous_bindings: None,
             time_scale: 1.0,
             time: 0.0,
             mixer: Arc::default(),
@@ -81,12 +87,17 @@ impl SceneFlow {
         }
     }
 
-    pub(super) fn session_for(&self, current_file: String) -> SceneSession {
+    pub(super) fn session_for(
+        &self,
+        current_file: String,
+        previous_bindings: Arc<SessionBindings>,
+    ) -> SceneSession {
         SceneSession {
             entries: Arc::clone(&self.session.entries),
             current_file: current_file.into(),
             globals: self.globals.committed.borrow().clone(),
             saves: self.saves.borrow().clone(),
+            previous_bindings: Some(previous_bindings),
             time_scale: self.session.time_scale,
             time: self.session.time,
             mixer: self.session.mixer.clone(),
@@ -131,20 +142,74 @@ impl SceneFlow {
         }
     }
 
+    pub(super) fn seed_settings(&mut self, actions: ActionMap) -> SessionBindings {
+        let mut bindings = SessionBindings::new(actions);
+        let settings = Arc::make_mut(&mut self.saves.borrow_mut()).settings();
+        if !settings.is_empty() {
+            save_settings::apply(
+                &settings,
+                &mut Arc::make_mut(&mut self.session.mixer).settings,
+                &mut bindings,
+            );
+        }
+        if let Some(previous) = self.session.previous_bindings.take() {
+            bindings.inherit_compatible(&previous);
+        }
+        bindings
+    }
+
+    pub(super) fn commit_saved_bindings(
+        &self,
+        command: Option<&BindingCommand>,
+        change: Option<&BindingChange>,
+    ) {
+        if command == Some(&BindingCommand::Reset) {
+            Arc::make_mut(&mut self.saves.borrow_mut())
+                .update_settings(save_settings::reset_bindings);
+        } else if let Some(change) = change {
+            Arc::make_mut(&mut self.saves.borrow_mut()).update_settings(|settings| {
+                save_settings::set_binding(settings, &change.target.action, &change.bindings);
+            });
+        }
+    }
+
     pub(super) fn flush_saves(&self) -> Vec<String> {
         Arc::make_mut(&mut self.saves.borrow_mut()).flush()
     }
 
     pub(super) fn commit_saves(&self, writes: SceneWrites) {
-        if !writes.saves.is_empty() {
-            Arc::make_mut(&mut self.saves.borrow_mut()).commit(writes.saves);
+        self.commit_preferences(writes.saves, &writes.bus_volume);
+    }
+
+    fn commit_preferences(&self, updates: SaveUpdates, volumes: &HashMap<String, f32>) {
+        if !updates.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut()).commit(updates);
+        }
+        if volumes.is_empty() {
+            return;
+        }
+        let changed = self
+            .session
+            .mixer
+            .settings
+            .buses
+            .iter()
+            .filter_map(|bus| {
+                volumes
+                    .get(&bus.id)
+                    .filter(|volume| **volume != bus.volume)
+                    .map(|volume| (bus.id.clone(), *volume))
+            })
+            .collect::<Vec<_>>();
+        if !changed.is_empty() {
+            Arc::make_mut(&mut self.saves.borrow_mut()).update_settings(|settings| {
+                save_settings::set_volumes(settings, changed.into_iter());
+            });
         }
     }
 
     pub(super) fn commit(&mut self, mut writes: SceneWrites) {
-        if !writes.saves.is_empty() {
-            Arc::make_mut(&mut self.saves.borrow_mut()).commit(std::mem::take(&mut writes.saves));
-        }
+        self.commit_preferences(std::mem::take(&mut writes.saves), &writes.bus_volume);
         if let Some(scale) = writes.scale {
             self.session.time_scale = scale;
         }

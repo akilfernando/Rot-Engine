@@ -1,5 +1,6 @@
 //! Ordered session-only source slots. Each proposal is independent of the
 //! authored scene and can be applied after the simulation commits a tick.
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -8,7 +9,8 @@ use super::{
     PhysicalInput,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BindingSource {
     Key(InputKey),
     NegativeKey(InputKey),
@@ -68,6 +70,14 @@ pub struct CaptureTarget {
 pub enum BindingCommand {
     Capture(CaptureTarget),
     Reset,
+}
+
+/// An authored definition and the exact ordered slots captured against it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindingOverride {
+    authored: super::ActionDefinition,
+    sources: Vec<BindingSource>,
 }
 
 #[derive(Clone, Debug)]
@@ -141,7 +151,7 @@ impl SessionBindings {
                 .is_some_and(|sources| slot <= sources.len() + 1)
     }
 
-    pub(super) fn inherit_compatible(&mut self, previous: &Self) {
+    pub fn inherit_compatible(&mut self, previous: &Self) {
         for (id, sources) in &previous.slots {
             if self.authored.get(id) != previous.authored.get(id) {
                 continue;
@@ -155,6 +165,60 @@ impl SessionBindings {
                 self.effective = Some(actions);
                 self.slots.insert(id.clone(), sources.clone());
             }
+        }
+    }
+
+    pub fn saved_override(&self, action: &str) -> Option<BindingOverride> {
+        let sources = self.slots.get(action)?;
+        if self.reset().sources(action).as_ref() == Some(sources) {
+            return None;
+        }
+        Some(BindingOverride {
+            authored: self.authored.get(action)?.clone(),
+            sources: sources.clone(),
+        })
+    }
+
+    /// Apply a saved override only to the exact authored action it replaced.
+    pub fn restore_override(&mut self, action: &str, saved: BindingOverride) {
+        if self.authored.get(action) != Some(&saved.authored) {
+            return;
+        }
+        let Some(authored_sources) = self.reset().sources(action) else {
+            return;
+        };
+        if saved.sources.len() < authored_sources.len()
+            || saved
+                .sources
+                .iter()
+                .enumerate()
+                .any(|(index, source)| match *source {
+                    BindingSource::Key(key)
+                    | BindingSource::NegativeKey(key)
+                    | BindingSource::PositiveKey(key)
+                        if reserved(key) =>
+                    {
+                        authored_sources.get(index) != Some(source)
+                    }
+                    _ => false,
+                })
+        {
+            return;
+        }
+        let Some(kind) = rebuild(&saved.authored.kind, &saved.sources) else {
+            return;
+        };
+        let mut actions = self.actions().clone();
+        actions.insert(
+            action.to_owned(),
+            super::ActionDefinition {
+                kind,
+                label: saved.authored.label,
+            },
+        );
+        if super::validate_action_map(&actions).is_ok() {
+            self.effective = Some(actions);
+            self.slots.insert(action.to_owned(), saved.sources);
         }
     }
 

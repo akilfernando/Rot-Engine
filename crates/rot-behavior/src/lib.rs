@@ -61,6 +61,7 @@ mod component_topology;
 mod lua_component;
 mod lua_modules;
 mod lua_save;
+mod save_settings;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod physics;
@@ -311,7 +312,8 @@ pub struct Runtime {
 impl Runtime {
     /// Snapshot committed Play data for a prepared scene handoff.
     pub fn scene_session_for(&self, current_file: String) -> SceneSession {
-        self.scene_flow.session_for(current_file)
+        self.scene_flow
+            .session_for(current_file, self.input_bindings())
     }
 
     pub fn has_scene_request(&self) -> bool {

@@ -1,0 +1,66 @@
+//! The engine-owned mixer and binding preference domains within the default slot.
+use rot_scene::{
+    audio_mixer::AudioMixerSettings,
+    input::{BindingOverride, SessionBindings},
+};
+use rot_support::save_data::SaveMap;
+use serde_json::Value;
+
+const BINDINGS: &str = "bindings";
+const VOLUMES: &str = "volumes";
+
+pub(super) fn apply(
+    settings: &SaveMap,
+    mixer: &mut AudioMixerSettings,
+    bindings: &mut SessionBindings,
+) {
+    if let Some(volumes) = settings.get(VOLUMES).and_then(Value::as_object) {
+        for bus in &mut mixer.buses {
+            if let Some(value) = volumes
+                .get(&bus.id)
+                .and_then(Value::as_f64)
+                .filter(|value| (0.0..=1.0).contains(value))
+            {
+                bus.volume = value as f32;
+            }
+        }
+    }
+    if let Some(saved) = settings.get(BINDINGS).and_then(Value::as_object) {
+        for (action, value) in saved {
+            if let Ok(binding) = serde_json::from_value::<BindingOverride>(value.clone()) {
+                bindings.restore_override(action, binding);
+            }
+        }
+    }
+}
+
+pub(super) fn set_volumes(settings: &mut SaveMap, volumes: impl Iterator<Item = (String, f32)>) {
+    domain(settings, VOLUMES).extend(volumes.map(|(id, volume)| (id, Value::from(volume))));
+}
+
+pub(super) fn set_binding(settings: &mut SaveMap, action: &str, bindings: &SessionBindings) {
+    if let Some(binding) = bindings.saved_override(action) {
+        if let Ok(value) = serde_json::to_value(binding) {
+            domain(settings, BINDINGS).insert(action.into(), value);
+        }
+    } else if let Some(saved) = settings.get_mut(BINDINGS).and_then(Value::as_object_mut) {
+        saved.remove(action);
+        if saved.is_empty() {
+            settings.remove(BINDINGS);
+        }
+    }
+}
+
+pub(super) fn reset_bindings(settings: &mut SaveMap) {
+    settings.remove(BINDINGS);
+}
+
+fn domain<'a>(settings: &'a mut SaveMap, name: &str) -> &'a mut SaveMap {
+    let value = settings
+        .entry(name)
+        .or_insert_with(|| Value::Object(SaveMap::new()));
+    if !value.is_object() {
+        *value = Value::Object(SaveMap::new());
+    }
+    value.as_object_mut().expect("settings domain is an object")
+}

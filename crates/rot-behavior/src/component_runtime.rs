@@ -12,7 +12,7 @@ use rot_scene::component_scene::{
 };
 use rot_scene::input::{
     ActionFrame, ActionValue, BindingCommand, CursorSettings, InputDevices, MousePosition,
-    SessionBindings, ValidatedActionFrame,
+    ValidatedActionFrame,
 };
 use rot_scene::{
     Ambient, Authoring, BackgroundColor, BehaviorSource, BindingTarget, BlendedPoseScratch,
@@ -2277,6 +2277,9 @@ impl Engine {
             }
             runtime.draw_frame = draw;
         }
+        runtime
+            .scene_flow
+            .commit_saved_bindings(binding_command.as_ref(), None);
         if let Some(command) = binding_command {
             if command == BindingCommand::Reset {
                 runtime.input_bindings = Arc::new(runtime.input_bindings.reset());
@@ -2604,7 +2607,7 @@ impl Engine {
         let mut reset_cues = Vec::new();
         let mut reset_logs = Vec::new();
         let mut cursor = CursorSettings::default();
-        let input_bindings = Arc::new(SessionBindings::new(authoring.actions.clone()));
+        let mut input_bindings = Arc::new(scene_flow.seed_settings(authoring.actions.clone()));
         let mut binding_command = None;
         let reset_anim_states = Arc::new(animator_states.clone());
         if !scripts.is_empty() {
@@ -2834,6 +2837,10 @@ impl Engine {
                 reset_logs = callback.take_logs();
                 callback.cursor_writes().apply(&mut cursor);
                 binding_command = callback.take_binding_command();
+                scene_flow.commit_saved_bindings(binding_command.as_ref(), None);
+                if binding_command == Some(BindingCommand::Reset) {
+                    input_bindings = Arc::new(input_bindings.reset());
+                }
             }
             reset_cues = audio_cues.map_or_else(Vec::new, audio::CueTrial::take);
             reset_cues.retain(|cue| cue.position.is_some());
@@ -4404,6 +4411,9 @@ impl Engine {
         }
         runtime.query_observations = observations;
         cursor.apply(&mut runtime.cursor);
+        runtime
+            .scene_flow
+            .commit_saved_bindings(binding_command.as_ref(), devices.binding_change.as_ref());
         runtime.input_bindings = if binding_command == Some(BindingCommand::Reset) {
             Arc::new(binding_view.reset())
         } else {

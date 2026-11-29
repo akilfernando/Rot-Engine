@@ -2958,3 +2958,100 @@ fn lua_save_refuses_malformed_or_oversized_values_without_publishing() {
         assert!(!base.join("Validation").exists());
     }
 }
+
+#[test]
+fn save_settings_restore_before_start_carry_absent_actions_and_reset_only_bindings() {
+    use crate::SceneSession;
+    use rot_scene::input::{InputKey, KeyEventAccumulator};
+    use rot_support::save_data::SaveStore;
+    use serde_json::json;
+
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let store = SaveStore::for_game(&base, "Settings").unwrap();
+    let session =
+        || SceneSession::new(Vec::new(), "settings".into()).with_save_store(store.clone());
+    let mut game = empty_component_scene("settings");
+    game.objects.push(simple_object("actor", None));
+    game.actions = serde_json::from_value(json!({
+        "jump": {"kind":{"type":"button","keys":["space"],"gamepad_buttons":["south"]}}
+    }))
+    .unwrap();
+    attach_file_script(
+        &mut game,
+        "actor",
+        "controls",
+        "settings-code",
+        "Assets/Settings.lua",
+        r#"return {on_start = function(_, _, h)
+            assert(h.audio.bus_volume("Music") == 1)
+            h.audio.set_bus_volume("Music", .25)
+            h.capture_binding("jump", 2)
+            h.save.set("progress", 17)
+        end}"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut run = engine
+        .reset_component_with_session(&game, 0, false, session())
+        .unwrap();
+    let mut keys = KeyEventAccumulator::with_bindings(run.input_bindings()).unwrap();
+    keys.binding_command(run.take_binding_command().unwrap());
+    keys.key_event(InputKey::J, true);
+    let devices = keys.take_devices();
+    let frame = keys.take_snapshot().into_frame();
+    engine
+        .step_with_device_input(&mut run, &frame, None, &devices)
+        .unwrap();
+    assert!(run.flush_saves().is_empty());
+
+    let mut title = empty_component_scene("title");
+    title.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut title,
+        "actor",
+        "controls",
+        "settings-code",
+        "Assets/Settings.lua",
+        r#"return {on_start = function(_, _, h)
+            assert(h.audio.bus_volume("Music") == .25)
+            h.audio.set_bus_volume("Master", .5)
+        end}"#,
+        BTreeMap::new(),
+    );
+    let mut fresh = Engine::new(Limits::default()).unwrap();
+    let title_runtime = fresh
+        .reset_component_with_session(&title, 0, false, session())
+        .unwrap();
+    assert!(title_runtime.flush_saves().is_empty());
+
+    game.script_files.get_mut("settings-code").unwrap().text = r#"
+        return {on_start = function(_, _, h)
+            local slots = h.bindings("jump")
+            assert(slots[1] == "key:space" and slots[2] == "key:j")
+            assert(h.audio.bus_volume("Music") == .25 and h.audio.bus_volume("Master") == .5)
+            assert(h.save.get("progress") == 17)
+            h.reset_bindings()
+        end}
+    "#
+    .into();
+    let reset = fresh
+        .reset_component_with_session(
+            &game,
+            0,
+            false,
+            title_runtime.scene_session_for("settings".into()),
+        )
+        .unwrap();
+    assert_eq!(
+        reset.input_bindings().sources("jump").unwrap()[1].id(),
+        "gamepad:south"
+    );
+    assert!(reset.flush_saves().is_empty());
+    let data = store.load("default").unwrap().data;
+    assert_eq!(data["progress"], json!(17));
+    assert_eq!(
+        data["rot.settings"],
+        json!({"volumes": {"music": 0.25, "master": 0.5}})
+    );
+}

@@ -714,14 +714,19 @@ pub struct KeyEventAccumulator {
 
 impl KeyEventAccumulator {
     pub fn new(actions: ActionMap) -> Result<Self, SceneError> {
-        validate_action_map(&actions)?;
-        let edges = actions
+        Self::with_bindings(std::sync::Arc::new(SessionBindings::new(actions)))
+    }
+
+    pub fn with_bindings(bindings: std::sync::Arc<SessionBindings>) -> Result<Self, SceneError> {
+        validate_action_map(bindings.actions())?;
+        let edges = bindings
+            .actions()
             .iter()
             .filter(|(_, action)| matches!(action.kind, ActionKind::Button { .. }))
             .map(|(id, _)| (id.clone(), ButtonEdges::default()))
             .collect();
         Ok(Self {
-            bindings: std::sync::Arc::new(SessionBindings::new(actions)),
+            bindings,
             held: BTreeSet::new(),
             suppress_until_release: BTreeSet::new(),
             edges,
