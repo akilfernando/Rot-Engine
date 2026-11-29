@@ -1,11 +1,6 @@
 //! Read-only authored-scene consumer. The generic editor owns editing and persistence.
 
-use std::{
-    collections::BTreeMap,
-    path::Path,
-    sync::{mpsc, Arc},
-    time::Duration,
-};
+use std::{collections::BTreeMap, path::Path, sync::mpsc, time::Duration};
 
 use rot_app::audio::{Output as AudioOutput, OutputStatus};
 use rot_app::creation::StartupTransition;
@@ -209,7 +204,7 @@ pub struct GenericMotionLab {
     command_receipt: Option<rot_behavior::CommandReceipt>,
     hud_cache: HudCache,
     hud_controls: HudControls,
-    sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>,
+    sounds: rot_app::audio::Sounds,
     audio: AudioOutput,
     clips: rot_behavior::Clips,
     start_transition: Option<(ResourceRoot, StartupTransition)>,
@@ -676,7 +671,7 @@ impl GenericMotionLab {
         Ok(())
     }
 
-    pub fn set_sounds(&mut self, sounds: BTreeMap<String, Arc<rot_assets::AudioClip>>) {
+    pub fn set_sounds(&mut self, sounds: rot_app::audio::Sounds) {
         self.sounds = sounds;
         self.audio.stop();
     }
