@@ -10,10 +10,18 @@ use std::ops::RangeInclusive;
 
 use rot_scene::{component_scene::ProjectPlayerEdit, SceneError};
 
+#[derive(Default)]
+pub(super) enum HistoryChange {
+    #[default]
+    Other,
+    Input,
+    Audio,
+}
+
 pub(super) fn publish_history(
     project: Result<&ProjectDirectory, &String>,
     edit: &ProjectPlayerEdit,
-) -> Result<bool, SceneError> {
+) -> Result<HistoryChange, SceneError> {
     let observe = project
         .map_err(Clone::clone)
         .and_then(ProjectDirectory::observe);
@@ -30,7 +38,7 @@ pub(super) fn publish_history(
         observed
             .replace_build_scenes_profile(&before.build_scenes, &after.build_scenes)
             .map_err(SceneError::Invalid)?;
-        return Ok(false);
+        return Ok(HistoryChange::Other);
     }
     if let Ok(before) =
         serde_json::from_slice::<super::component_input_settings::InputProfile>(&edit.before)
@@ -41,13 +49,24 @@ pub(super) fn publish_history(
         observed
             .replace_input_settings(before.input, after.input)
             .map_err(SceneError::Invalid)?;
-        return Ok(true);
+        return Ok(HistoryChange::Input);
+    }
+    if let Ok(before) =
+        serde_json::from_slice::<super::component_audio_settings::AudioProfile>(&edit.before)
+    {
+        let after: super::component_audio_settings::AudioProfile =
+            serde_json::from_slice(&edit.after)
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        observed
+            .replace_audio_settings(&before.audio, after.audio)
+            .map_err(SceneError::Invalid)?;
+        return Ok(HistoryChange::Audio);
     }
     let before = decode(&edit.before)?;
     let after = decode(&edit.after)?;
     observed
         .replace_player_window(&before, after)
-        .map(|()| false)
+        .map(|()| HistoryChange::Other)
         .map_err(SceneError::Invalid)
 }
 

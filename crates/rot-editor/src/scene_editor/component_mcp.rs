@@ -280,6 +280,7 @@ impl ComponentWorkspace {
             });
             if offset == 0 {
                 result["project_startup"] = self.startup_context();
+                result["project_audio"] = self.inspect_project_audio();
                 result["display"] = json!(scene.display);
                 result["background"] = json!(scene.background);
                 result["sky"] = json!(scene.sky);
@@ -400,6 +401,7 @@ impl ComponentWorkspace {
                 .count()
             }
             "scene_undo" | "scene_redo" => 2,
+            "project_audio_edit" => 4,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
             _ => {
@@ -442,6 +444,14 @@ impl ComponentWorkspace {
                 "drafts_pending",
                 "Finish the pending editor change first.".into(),
             ));
+        }
+
+        if op == "project_audio_edit" {
+            let expected = args["expected_audio_fingerprint"]
+                .as_str()
+                .ok_or_else(invalid)?;
+            let edit = serde_json::from_value(args["edit"].clone()).map_err(|_| invalid())?;
+            return self.edit_project_audio(expected, edit);
         }
 
         if matches!(op, "behavior_action_set" | "behavior_action_remove") {
@@ -1858,6 +1868,7 @@ impl ComponentWorkspace {
             }
             let references = References {
                 revision: self.session.revision(),
+                audio: &self.audio_settings,
                 objects: &self.session.scene().objects,
                 assets: self.assets.as_ref(),
                 prefabs: &self.prefab_files,
@@ -2491,6 +2502,93 @@ mod tests {
         Scene, Session,
     };
 
+    #[test]
+    fn project_audio_edits_share_history_and_reject_crossed_profiles() {
+        use rot_scene::component_audio::AudioSource;
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let mut legacy = Scene::empty("audio-settings");
+        legacy
+            .objects
+            .push(rot_scene::Object::cube("speaker", None));
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "source".into(),
+            enabled: true,
+            kind: Component::AudioSource(AudioSource {
+                bus: "ambience".into(),
+                ..Default::default()
+            }),
+        });
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let inspect = |editor: &mut ComponentWorkspace| {
+            editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone()
+        };
+        let request = |observed: &Value, edit: Value| {
+            json!({
+                "expected_session_token":"session",
+                "expected_revision":observed["revision"],
+                "expected_audio_fingerprint":observed["project_audio"]["fingerprint"],
+                "edit":edit,
+            })
+        };
+        let observed = inspect(&mut editor);
+        assert_eq!(observed["project_audio"]["buses"][0]["id"], "master");
+        let add = request(
+            &observed,
+            json!({"action":"add","bus_id":"ambience","name":"Ambience"}),
+        );
+        assert_eq!(
+            editor.ai_command("session", "project_audio_edit", &add)["ok"],
+            true
+        );
+        assert_eq!(
+            editor.ai_command("session", "project_audio_edit", &add)["error"]["code"],
+            "stale_revision"
+        );
+        let observed = inspect(&mut editor);
+        let rename = request(
+            &observed,
+            json!({"action":"rename","bus_id":"ambience","name":"Rain"}),
+        );
+        assert_eq!(
+            editor.ai_command("session", "project_audio_edit", &rename)["ok"],
+            true
+        );
+        assert_eq!(editor.audio_settings.buses.last().unwrap().name, "Rain");
+        assert_eq!(
+            editor.session.scene().objects[0].components[0].kind,
+            scene.objects[0].components[0].kind
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.audio_settings.buses.last().unwrap().name, "Ambience");
+        editor.command(Action::Redo);
+        assert_eq!(editor.audio_settings.buses.last().unwrap().name, "Rain");
+        let observed = inspect(&mut editor);
+        let crossed = editor.startup_project.as_ref().unwrap().observe().unwrap();
+        let before = crossed.audio_settings().unwrap();
+        let mut after = before.clone();
+        after.buses[0].volume = 0.5;
+        crossed.replace_audio_settings(&before, after).unwrap();
+        let remove = request(&observed, json!({"action":"remove","bus_id":"ambience"}));
+        assert_eq!(
+            editor.ai_command("session", "project_audio_edit", &remove)["error"]["code"],
+            "stale_audio_profile"
+        );
+        let observed = inspect(&mut editor);
+        let remove = request(&observed, json!({"action":"remove","bus_id":"ambience"}));
+        assert_eq!(
+            editor.ai_command("session", "project_audio_edit", &remove)["ok"],
+            true
+        );
+        assert_eq!(editor.audio_settings.route("ambience"), "master");
+        assert_eq!(
+            editor.session.scene().objects[0].components[0].kind,
+            scene.objects[0].components[0].kind
+        );
+    }
     #[test]
     fn audio_clip_assignment_uses_audio_revision_and_survives_save_and_reopen() {
         let project = tempfile::tempdir().unwrap();

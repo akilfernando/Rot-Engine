@@ -104,6 +104,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "behavior_action_set",
     "behavior_action_remove",
     "scene_inspect",
+    "project_audio_edit",
     "scene_transform",
     "scene_model_place",
     "scene_prefab",

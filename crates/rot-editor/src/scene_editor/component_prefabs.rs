@@ -203,7 +203,8 @@ impl ComponentWorkspace {
     pub(super) fn prefab_history(&mut self, revision: u64, undo: bool) -> Result<u64, SceneError> {
         let mut published = None;
         let mut material_published = None;
-        let mut input_published = false;
+        use super::component_player::HistoryChange;
+        let mut project_change = HistoryChange::default();
         let root = project_directory(&self.path);
         let files = &self.prefab_files;
         let project = self.startup_project.as_ref();
@@ -229,7 +230,7 @@ impl ComponentWorkspace {
                                 .map_err(|error| SceneError::Invalid(error.to_string()))?;
                             return before.publish(&after, assets);
                         }
-                        input_published = super::component_player::publish_history(project, edit)?;
+                        project_change = super::component_player::publish_history(project, edit)?;
                         Ok(())
                     }
                     ProjectFileEdit::Material(edit) => {
@@ -244,8 +245,10 @@ impl ComponentWorkspace {
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
         self.startup_settings = None;
-        if input_published {
-            self.refresh_input_settings();
+        match project_change {
+            HistoryChange::Input => self.refresh_input_settings(),
+            HistoryChange::Audio => self.refresh_audio_settings(),
+            HistoryChange::Other => {}
         }
         if let Some(edit) = material_published {
             self.accept_material_history(edit);

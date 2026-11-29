@@ -197,6 +197,55 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 .as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 1024);
     }
+    if name == "project_audio_edit" {
+        let Some(map) = arguments.as_object() else {
+            return false;
+        };
+        let edit = &arguments["edit"];
+        let Some(fields) = edit.as_object() else {
+            return false;
+        };
+        let action = edit["action"].as_str();
+        let field = match action {
+            Some("add" | "rename") => &["action", "bus_id", "name"][..],
+            Some("remove") => &["action", "bus_id"],
+            Some("set_volume") => &["action", "bus_id", "volume"],
+            _ => return false,
+        };
+        return exact_keys(
+            map,
+            &[
+                "expected_session_token",
+                "expected_revision",
+                "expected_audio_fingerprint",
+                "edit",
+            ],
+            &[],
+        ) && arguments["expected_session_token"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty() && value.len() <= 256)
+            && canonical_u64(&arguments["expected_revision"])
+            && arguments["expected_audio_fingerprint"]
+                .as_str()
+                .is_some_and(|value| {
+                    value.len() == 64
+                        && value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+                })
+            && exact_keys(fields, field, &[])
+            && edit["bus_id"]
+                .as_str()
+                .is_some_and(|id| rot_scene::validate_id(id).is_ok())
+            && (!matches!(action, Some("add" | "rename"))
+                || edit["name"]
+                    .as_str()
+                    .is_some_and(|name| !name.trim().is_empty()))
+            && (action != Some("set_volume")
+                || edit["volume"]
+                    .as_f64()
+                    .is_some_and(|volume| (0.0..=1.0).contains(&volume)));
+    }
     if component_tools::supported(name) {
         return component_tools::valid(name, arguments);
     }
@@ -639,6 +688,7 @@ fn tools() -> Value {
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
+        ("project_audio_edit", "Add, rename, remove or change an audio bus volume in shared Undo. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("scene_inspect", "Inspect one page of at most 16 authored scene objects, session/revision and mutation guards. Start without offset; use next_offset for subsequent pages."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
         ("scene_primitive", "Set one object's built-in shape: sphere, capsule, triangular_prism, cylinder, plane or null for cube. Clears a mesh asset in the same Undo entry. Session/revision and pending-human-draft guards apply; preview unchanged."),
@@ -657,6 +707,17 @@ fn tools() -> Value {
             properties.insert("expected_session_token".into(), json!({"type":"string","minLength":1,"maxLength":256}));
             properties.insert("expected_revision".into(), decimal.clone());
             required.extend(["expected_session_token", "expected_revision"]);
+        }
+        if name == "project_audio_edit" {
+            let id = json!({"type":"string","minLength":1,"maxLength":128});
+            let name_field = json!({"type":"string","minLength":1});
+            properties.insert("expected_audio_fingerprint".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$"}));
+            properties.insert("edit".into(), json!({"oneOf":[
+                object_schema(json!({"action":{"enum":["add","rename"]},"bus_id":id,"name":name_field}),vec!["action","bus_id","name"]),
+                object_schema(json!({"action":{"const":"remove"},"bus_id":id}),vec!["action","bus_id"]),
+                object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"])
+            ]}));
+            required.extend(["expected_audio_fingerprint","edit"]);
         }
         if name == "scene_inspect" || name == "asset_inspect" {
             properties.insert("offset".into(), decimal.clone());
@@ -864,6 +925,10 @@ fn listed() -> Value {
             );
             *edits = object_schema(json!(properties), vec!["operation", "object_id"]);
         }
+        if name == "asset_import" {
+            // Exact extension and option combinations are in the full schema.
+            schema.as_object_mut().expect("tool schema").remove("allOf");
+        }
         if name == "scene_display_set" {
             // Advertise compact fog/post shapes; rot_tools describe exposes full bounds.
             if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
@@ -967,7 +1032,8 @@ impl Server {
         let Some(map) = arguments.as_object() else {
             return false;
         };
-        if !guarded(name)
+        if name == "project_audio_edit"
+            || !guarded(name)
             || SCENE_GUARDS
                 .iter()
                 .all(|(guard, _)| map.contains_key(*guard))
@@ -1994,6 +2060,7 @@ mod tests {
                 "scene_model_place",
                 "scene_prefab",
                 "scene_mesh",
+                "project_audio_edit",
                 "scene_inspect",
                 "scene_create",
                 "scene_primitive",

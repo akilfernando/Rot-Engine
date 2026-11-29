@@ -114,8 +114,10 @@ pub(super) fn handle(
     match args["action"].as_str() {
         Some("describe") if exact_keys(map, &["action", "name"], &[]) => {
             let mut schema = tool["inputSchema"].clone();
-            if let Some(required) = schema["required"].as_array_mut() {
-                required.retain(|key| !SCENE_GUARDS.iter().any(|(guard, _)| key == *guard));
+            if name != "project_audio_edit" {
+                if let Some(required) = schema["required"].as_array_mut() {
+                    required.retain(|key| !SCENE_GUARDS.iter().any(|(guard, _)| key == *guard));
+                }
             }
             json!({"ok":true,"result":{
                 "name":name,"description":tool_description(name),"inputSchema":schema,
@@ -136,6 +138,45 @@ pub(super) fn handle(
 mod tests {
     use super::*;
 
+    #[test]
+    fn project_audio_is_discoverable_and_requires_explicit_guards() {
+        let mut server = super::super::tests::ready();
+        let listed = handle(
+            &mut server,
+            &json!({"action":"list"}),
+            &mut |_, _| unreachable!(),
+        );
+        assert!(listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "project_audio_edit"));
+        let described = handle(
+            &mut server,
+            &json!({"action":"describe","name":"project_audio_edit"}),
+            &mut |_, _| unreachable!(),
+        );
+        assert!(described["result"]["inputSchema"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("expected_session_token")));
+        let mut args = json!({
+            "expected_revision":"0",
+            "expected_audio_fingerprint":"a".repeat(64),
+            "edit":{"action":"set_volume","bus_id":"music","volume":0.5},
+        });
+        let call =
+            |args: &Value| json!({"action":"call","name":"project_audio_edit","arguments":args});
+        let refused = handle(&mut server, &call(&args), &mut |_, _| unreachable!());
+        assert_eq!(refused["error"]["code"], "invalid_arguments");
+        args["expected_session_token"] = json!("session");
+        let forwarded = handle(&mut server, &call(&args), &mut |name, actual| {
+            assert_eq!(name, "project_audio_edit");
+            assert_eq!(actual, &args);
+            json!({"ok":true,"result":{}})
+        });
+        assert_eq!(forwarded["ok"], true);
+    }
     fn invoke(
         server: &mut Server,
         name: &str,

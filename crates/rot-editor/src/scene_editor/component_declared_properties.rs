@@ -166,6 +166,7 @@ pub(in crate::scene_editor) enum Reveal {
 
 pub(in crate::scene_editor) struct References<'a> {
     pub(in crate::scene_editor) revision: u64,
+    pub(in crate::scene_editor) audio: &'a rot_scene::audio_mixer::AudioMixerSettings,
     pub(in crate::scene_editor) objects: &'a [ObjectNode],
     pub(in crate::scene_editor) assets: Option<&'a AssetStore>,
     pub(in crate::scene_editor) prefabs: &'a BTreeMap<String, PrefabFile>,

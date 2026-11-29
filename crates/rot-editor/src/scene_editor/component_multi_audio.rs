@@ -1,8 +1,12 @@
 use super::{egui, ui_kit, Field, Number, SceneError, Text};
-use crate::scene_editor::component_workspace::component_audio::rolloff_label;
-use rot_scene::component_audio::{AudioSource, Rolloff};
+use crate::scene_editor::component_workspace::component_audio::{bus_name, rolloff_label};
+use rot_scene::{
+    audio_mixer::AudioMixerSettings,
+    component_audio::{AudioSource, Rolloff},
+};
 
 pub(super) struct Fields {
+    bus: Field<String>,
     volume: Number,
     pitch: Number,
     looping: Field<bool>,
@@ -16,6 +20,7 @@ pub(super) struct Fields {
 impl Fields {
     pub(super) fn new(source: &AudioSource) -> Self {
         Self {
+            bus: Field::new(source.bus.clone()),
             volume: Number::new(source.volume),
             pitch: Number::new(source.pitch),
             looping: Field::new(source.looping),
@@ -28,6 +33,7 @@ impl Fields {
     }
 
     pub(super) fn observe(&mut self, source: &AudioSource) {
+        self.bus.observe(&source.bus);
         self.volume.observe(source.volume);
         self.pitch.observe(source.pitch);
         self.looping.observe(&source.looping);
@@ -39,7 +45,8 @@ impl Fields {
     }
 
     pub(super) fn dirty(&self) -> bool {
-        self.volume.dirty()
+        self.bus.edit.is_some()
+            || self.volume.dirty()
             || self.pitch.dirty()
             || self.looping.edit.is_some()
             || self.play_on_start.edit.is_some()
@@ -49,7 +56,13 @@ impl Fields {
             || self.rolloff.edit.is_some()
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, audio: &AudioMixerSettings) -> bool {
+        self.bus.combo(
+            ui,
+            Text::AudioBus,
+            |id| bus_name(audio, id).to_owned(),
+            audio.buses.iter().map(|bus| bus.id.clone()),
+        );
         let mut edit = false;
         for (value, label) in [
             (&mut self.volume, Text::AudioVolume),
@@ -81,6 +94,7 @@ impl Fields {
     }
 
     pub(super) fn write(&self, source: &mut AudioSource) -> Result<(), SceneError> {
+        self.bus.write(&mut source.bus);
         source.volume = self.volume.write(source.volume, Text::AudioVolume)?;
         source.pitch = self.pitch.write(source.pitch, Text::AudioPitch)?;
         self.looping.write(&mut source.looping);

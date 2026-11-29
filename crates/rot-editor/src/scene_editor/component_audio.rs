@@ -10,6 +10,7 @@ use crate::{
 };
 use eframe::egui;
 use rot_scene::{
+    audio_mixer::AudioMixerSettings,
     component_audio::{AudioSource, Rolloff},
     component_scene::Component,
 };
@@ -38,6 +39,7 @@ pub(in crate::scene_editor) fn source_fields(
         source.clip = clip;
         component_field::note(ui, Text::AudioClip);
     }
+    bus_field(ui, &mut source.bus, references.audio);
     values(ui, source);
     audition.controls(
         ui,
@@ -51,6 +53,42 @@ pub(in crate::scene_editor) fn source_fields(
         Some(id),
     );
     reveal
+}
+
+pub(in crate::scene_editor) fn bus_name<'a>(audio: &'a AudioMixerSettings, id: &str) -> &'a str {
+    audio
+        .buses
+        .iter()
+        .find(|bus| bus.id == id)
+        .map_or(Text::AudioMissingBus.plain(), |bus| bus.name.as_str())
+}
+
+fn bus_field(ui: &mut egui::Ui, current: &mut String, audio: &AudioMixerSettings) {
+    let label = Text::AudioBus;
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let salt = "source-bus";
+        let focus = ComboFocus::capture(ui, salt);
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt(salt)
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(bus_name(audio, current))
+            .show_ui(ui, |ui| {
+                for bus in &audio.buses {
+                    if ui.selectable_label(*current == bus.id, &bus.name).clicked() {
+                        chosen = *current != bus.id;
+                        current.clone_from(&bus.id);
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id);
+        focus.restore(ui, &response, chosen);
+        if chosen {
+            component_field::note(ui, label);
+        }
+    });
 }
 
 pub(in crate::scene_editor) fn values(ui: &mut egui::Ui, source: &mut AudioSource) {

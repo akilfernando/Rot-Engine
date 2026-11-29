@@ -1594,6 +1594,7 @@ impl ComponentWorkspace {
                             let property_metadata = self.selected_script_metadata();
                             let references = super::component_declared_properties::References {
                                 revision: self.session.revision(),
+                                audio: &self.audio_settings,
                                 objects: &self.session.scene().objects,
                                 assets: self.assets.as_ref(),
                                 prefabs: &self.prefab_files,

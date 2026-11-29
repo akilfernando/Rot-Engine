@@ -10,15 +10,23 @@ pub(super) enum ProjectPage {
     #[default]
     Project,
     InputActions,
+    Audio,
     Player,
     Build,
 }
 impl ProjectPage {
-    const ALL: [Self; 4] = [Self::Project, Self::InputActions, Self::Player, Self::Build];
+    const ALL: [Self; 5] = [
+        Self::Project,
+        Self::InputActions,
+        Self::Audio,
+        Self::Player,
+        Self::Build,
+    ];
     fn label(self) -> &'static str {
         match self {
             Self::Project => "Project",
             Self::InputActions => "Input Actions",
+            Self::Audio => Text::AudioPage.plain(),
             Self::Player => Text::PlayerPage.plain(),
             Self::Build => "Build",
         }
@@ -79,7 +87,10 @@ pub(super) fn settings_window(
                 });
                 ui.separator();
                 ui.vertical(|ui| {
-                    if matches!(*page, ProjectPage::InputActions | ProjectPage::Build) {
+                    if matches!(
+                        *page,
+                        ProjectPage::InputActions | ProjectPage::Audio | ProjectPage::Build
+                    ) {
                         ui.spacing_mut().scroll = egui::style::ScrollStyle {
                             foreground_color: true,
                             ..egui::style::ScrollStyle::solid()

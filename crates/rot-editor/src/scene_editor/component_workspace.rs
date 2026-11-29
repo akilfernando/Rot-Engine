@@ -50,6 +50,8 @@ pub(super) mod component_collider;
 #[path = "component_collider_fit.rs"]
 mod component_collider_fit;
 
+#[path = "component_audio_settings.rs"]
+mod component_audio_settings;
 #[path = "component_build_scenes.rs"]
 mod component_build_scenes;
 #[path = "component_display.rs"]
@@ -396,6 +398,7 @@ pub(super) struct ComponentWorkspace {
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
+    audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
     gamepads: rot_app::Gamepads,
     gamepad_poll_frame: Option<u64>,
@@ -550,6 +553,12 @@ impl ComponentWorkspace {
         );
         let startup_project =
             super::project_startup::ProjectDirectory::capture(project_directory(&path));
+        let audio_settings = startup_project
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(super::project_startup::ProjectDirectory::observe)
+            .and_then(|observed| observed.audio_settings())
+            .unwrap_or_default();
         let mut runtime = RuntimeUi::default();
         if let Ok(input) = startup_project
             .as_ref()
@@ -625,6 +634,7 @@ impl ComponentWorkspace {
             startup_settings: None,
             player_settings: None,
             build_scenes_settings: None,
+            audio_settings,
             input_settings_observation: None,
             gamepads: Default::default(),
             gamepad_poll_frame: None,
@@ -2163,11 +2173,14 @@ impl ComponentWorkspace {
             .map_or_else(Default::default, |draft| {
                 draft.components(
                     ui,
-                    &self.meshes,
-                    &self.asset_browser,
-                    &self.session.scene().materials,
-                    &self.material_files,
+                    &super::component_multi::ComponentAssets {
+                        meshes: &self.meshes,
+                        browser: &self.asset_browser,
+                        materials: &self.session.scene().materials,
+                        material_files: &self.material_files,
+                    },
                     self.workspace.component_clipboard.as_ref(),
+                    &self.audio_settings,
                 )
             });
         submit |= fields.submit || fields.released;
@@ -3381,7 +3394,7 @@ impl ComponentWorkspace {
         };
         self.runtime.release_input(ctx);
         let pending = self.input_actions.pending();
-        if page != ProjectPage::Player
+        if !matches!(page, ProjectPage::Player | ProjectPage::Audio)
             && !pending
             && self.scene_picker.is_none()
             && !self.input_actions.capturing()
@@ -3395,7 +3408,7 @@ impl ComponentWorkspace {
             return;
         }
         let editable = self.input_action_editable();
-        if page == ProjectPage::Build && editable {
+        if matches!(page, ProjectPage::Build | ProjectPage::Audio) && editable {
             if let Some(action) = self.workspace.project_history_shortcut(ctx) {
                 self.command_from_ui(ctx, action);
             }
@@ -3417,6 +3430,12 @@ impl ComponentWorkspace {
                     if let Some(error) = &self.error {
                         ui.colored_label(editor_theme::colors(ui).error, error);
                     }
+                }
+                ProjectPage::Audio => {
+                    if self.project_settings != Some(ProjectPage::Audio) {
+                        self.refresh_audio_settings();
+                    }
+                    self.show_audio_settings(ui, editable);
                 }
                 ProjectPage::Build => {
                     self.show_build_scenes(ui, editable);
@@ -3455,7 +3474,7 @@ impl ComponentWorkspace {
             self.input_actions.cancel_capture();
             self.error = Some(Text::InputActionsCloseDraft.plain().into());
         }
-        if page == ProjectPage::Player
+        if matches!(page, ProjectPage::Player | ProjectPage::Audio)
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {

@@ -60,6 +60,11 @@ stream a short clip, or **Decompress On Load** to keep a longer clip ready
 in memory. The override follows the asset's `.rotmeta` file into other
 projects when you copy both files.
 
+In **Edit → Project Settings → Audio**, set the volume of **Master**,
+**Music**, **SFX** and **UI**, or add your own buses. The **Bus** field on
+an **Audio Source** chooses where it plays. Renaming a bus preserves its
+assignments. Sources assigned to a removed bus route to Master.
+
 Import a PCM16 WAV into **Assets**. Choose **Add Component → Audio Source**
 on the emitting object and select the WAV in **Audio Clip**. Use **Preview**
 to hear the clip with its current volume and pitch. **Play On Start** starts

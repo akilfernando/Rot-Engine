@@ -7,6 +7,7 @@ use super::component_workspace::asset_panel::Browser;
 use super::{component_field, component_menu};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
+use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{
     Component, ComponentInstance, Geometry, ObjectNode, RigidBodyType,
 };
@@ -347,6 +348,13 @@ enum Properties {
     EnabledOnly,
 }
 
+pub(super) struct ComponentAssets<'a> {
+    pub(super) meshes: &'a rot_app::MeshMap,
+    pub(super) browser: &'a Browser,
+    pub(super) materials: &'a BTreeMap<String, OpaqueMaterial>,
+    pub(super) material_files: &'a BTreeMap<String, rot_assets::MaterialFile>,
+}
+
 struct SharedComponent {
     label: Text,
     kind: std::mem::Discriminant<Component>,
@@ -529,12 +537,16 @@ impl SharedComponent {
     fn show(
         &mut self,
         ui: &mut egui::Ui,
-        meshes: &rot_app::MeshMap,
-        asset_browser: &Browser,
-        materials: &BTreeMap<String, OpaqueMaterial>,
-        material_files: &BTreeMap<String, rot_assets::MaterialFile>,
+        assets: &ComponentAssets<'_>,
         clipboard: Option<&ComponentInstance>,
+        mixer: &AudioMixerSettings,
     ) -> (TransformEdit, Option<ComponentMenu>) {
+        let ComponentAssets {
+            meshes,
+            browser: asset_browser,
+            materials,
+            material_files,
+        } = *assets;
         let mut edit = TransformEdit::default();
         let mut command = None;
         let name = self.label.plain();
@@ -707,7 +719,7 @@ impl SharedComponent {
                             .checkbox(ui, Text::ComponentContinuousCollision.plain());
                     }
                     Properties::GameUi(fields) => edit.submit |= fields.show(ui),
-                    Properties::Audio(fields) => edit.submit |= fields.show(ui),
+                    Properties::Audio(fields) => edit.submit |= fields.show(ui, mixer),
                     Properties::EnabledOnly => {}
                 }
             });
@@ -970,23 +982,14 @@ impl MultiInspector {
     pub(super) fn components(
         &mut self,
         ui: &mut egui::Ui,
-        meshes: &rot_app::MeshMap,
-        asset_browser: &Browser,
-        materials: &BTreeMap<String, OpaqueMaterial>,
-        material_files: &BTreeMap<String, rot_assets::MaterialFile>,
+        assets: &ComponentAssets<'_>,
         clipboard: Option<&ComponentInstance>,
+        mixer: &AudioMixerSettings,
     ) -> (TransformEdit, Option<ComponentMenu>) {
         let mut edit = TransformEdit::default();
         let mut menu = None;
         for component in &mut self.components {
-            let (field, chosen) = component.show(
-                ui,
-                meshes,
-                asset_browser,
-                materials,
-                material_files,
-                clipboard,
-            );
+            let (field, chosen) = component.show(ui, assets, clipboard, mixer);
             edit.merge(field);
             menu = menu.or(chosen);
         }
