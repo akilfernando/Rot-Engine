@@ -53,7 +53,12 @@ Triggers range from resting at zero to fully pressed at one.
 
 Read actions in Lua with `host.button(id)` and `host.axis(id)`. Mouse axes
 sum movement between fixed ticks. **Play Checks** can save and replay those
-fractional values in their input frames. A game can add persistent
+fractional values in their input frames. A check can replay up to 3,600
+fixed ticks (one minute at 60 Hz) in an isolated scene with the project's
+collision layers and matrix. Capture the scene identity again before saving
+the check after changing those settings. Add an **Object Enabled** assertion
+to check an object's final enabled flag, including changes made by Lua.
+A game can add persistent
 rebinding with `host.capture_binding(action, slot)`. Use
 `host.bindings(action)` to show the current controls and
 `host.reset_bindings()` to restore the authored controls.

@@ -1,5 +1,5 @@
 //! One isolated play-check job shared by the ordinary editor and native bridge.
-use super::component_workspace::ComponentWorkspace;
+use super::{component_workspace::ComponentWorkspace, project_startup::ProjectDirectory};
 use crate::strings::Text;
 use eframe::egui;
 use rot_app::creation::RuntimeScene;
@@ -25,7 +25,7 @@ use std::{
 };
 
 const RETAINED: usize = 8;
-const MAX_BYTES: usize = 64 * 1024;
+const FRAME_PAGE_SIZE: usize = 32;
 type CommandResult = Result<Value, (String, String)>;
 fn fail(code: &str, message: impl ToString) -> (String, String) {
     (
@@ -55,6 +55,7 @@ pub(super) struct Host {
     active: Option<Job>,
     receipts: VecDeque<Value>,
     draft: Option<PlayCheck>,
+    frame_page: usize,
     baseline: Option<Vec<u8>>,
     draft_path: Option<PathBuf>,
     message: String,
@@ -106,6 +107,7 @@ struct Snapshot {
     saved: SavedComponentPin,
     path: PathBuf,
     resources: Result<CheckResources, String>,
+    project: Result<ProjectDirectory, String>,
 }
 
 #[derive(Default)]
@@ -346,6 +348,9 @@ impl Host {
                 receipt["case_name"] = json!(case.name);
                 if self.draft_path.as_ref() == Some(&job.path) {
                     self.draft = Some(case);
+                    if job.kind == "load" {
+                        self.frame_page = 0;
+                    }
                     self.baseline = Some(bytes);
                 }
                 self.message = format!("Play check {} complete.", job.kind);
@@ -420,7 +425,7 @@ fn strip_details(value: &mut Value) {
     }
 }
 fn read_case(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    rot_assets::read_regular_file(path, MAX_BYTES).map_err(|e| e.to_string())
+    rot_assets::read_regular_file(path, check::MAX_CASE_BYTES).map_err(|e| e.to_string())
 }
 fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Completion, String> {
     let sidecar = check::sidecar_path(&snapshot.path);
@@ -446,6 +451,8 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         let CheckResources {
             assets, prefabs, ..
         } = snapshot.resources.as_ref().map_err(Clone::clone)?;
+        let project = snapshot.project.as_ref().map_err(Clone::clone)?;
+        let physics = project.read_physics_settings()?;
         prefabs.verify()?;
         let resource_hash = match assets {
             Some(assets) => assets
@@ -457,16 +464,22 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                 .map_err(|error| error.to_string())?,
             None => rot_assets::empty_resource_identity(),
         };
-        if prefabs.is_empty() {
-            return Ok(resource_hash);
-        }
-        use sha2::{Digest, Sha256};
-        let identities: Vec<_> = prefabs.identities().collect();
-        let input =
-            serde_json::to_vec(&(resource_hash, identities)).map_err(|error| error.to_string())?;
-        Ok(format!("{:x}", Sha256::digest(input)))
+        let resource_hash = if prefabs.is_empty() {
+            resource_hash
+        } else {
+            use sha2::{Digest, Sha256};
+            let identities: Vec<_> = prefabs.identities().collect();
+            let input = serde_json::to_vec(&(resource_hash, identities))
+                .map_err(|error| error.to_string())?;
+            format!("{:x}", Sha256::digest(input))
+        };
+        Ok((
+            check::component_resource_identity(resource_hash, &physics)?,
+            physics,
+            project,
+        ))
     })();
-    let resources = match resources {
+    let (resources, physics, project) = match resources {
         Ok(resources) => resources,
         Err(error) if matches!(work, Work::Run) => {
             return Ok(Completion::Refused {
@@ -528,15 +541,26 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                     None => Default::default(),
                 }
             };
-            let report = check::run_component_with_assets(
+            let report = check::run_component_with_resources(
                 runtime.scene(),
                 &case,
                 identity,
                 &clips,
-                meshes,
-                sound_durations,
+                check::ComponentResources {
+                    meshes,
+                    sound_durations,
+                    physics: physics.clone(),
+                },
                 cancel,
             );
+            if report.status != check::Status::Cancelled
+                && project.read_physics_settings().as_ref() != Ok(&physics)
+            {
+                return Ok(Completion::Refused {
+                    status: "stale",
+                    diagnostic: "Project collision settings changed during the check.".into(),
+                });
+            }
             Ok(Completion::Ran(report))
         }
         Work::Save(case, baseline) => {
@@ -580,6 +604,11 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                 .with_verified_saved(|| {
                     if cancel.load(Ordering::Acquire) {
                         return Err("Check save cancelled.".into());
+                    }
+                    if project.read_physics_settings()? != physics {
+                        return Err(
+                            "Project collision settings changed. Capture the scene again.".into(),
+                        );
                     }
                     if baseline.is_none() {
                         temporary
@@ -746,6 +775,7 @@ impl ComponentWorkspace {
             saved: pin,
             path: path.to_owned(),
             resources,
+            project: self.play_check_project(),
         })
     }
 
@@ -789,6 +819,7 @@ impl Host {
         self.page = Page::Results;
         if self.draft_path != path {
             self.draft = None;
+            self.frame_page = 0;
             self.baseline = None;
             self.edit_message.clear();
         }
@@ -816,6 +847,7 @@ impl Host {
             }],
         });
         self.baseline = None;
+        self.frame_page = 0;
         self.draft_path = path.map(std::path::Path::to_owned);
         self.page = Page::Edit;
         self.message = Text::PlayChecksNewCheckAddInput.plain().into();
@@ -909,7 +941,14 @@ impl Host {
                                     ))
                                     .id_salt("play_check_frames")
                                     .default_open(case.frames.len() <= 8)
-                                    .show(ui, |ui| edit_frames(ui, &mut case.frames, actions));
+                                    .show(ui, |ui| {
+                                        edit_frames(
+                                            ui,
+                                            &mut case.frames,
+                                            actions,
+                                            &mut self.frame_page,
+                                        )
+                                    });
                                     edit_expectations(ui, &mut case.expectations);
                                 } else {
                                     ui.label(Text::PlayChecksNoDraft.plain());
@@ -1070,9 +1109,45 @@ fn edit_frames(
     ui: &mut egui::Ui,
     frames: &mut Vec<ActionFrame>,
     actions: &rot_scene::input::ActionMap,
+    page: &mut usize,
 ) {
+    let pages = frames.len().div_ceil(FRAME_PAGE_SIZE).max(1);
+    *page = (*page).min(pages - 1);
+    if pages > 1 {
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    *page > 0,
+                    egui::Button::new(Text::PlayChecksPreviousFrames.plain()),
+                )
+                .clicked()
+            {
+                *page -= 1;
+            }
+            let mut displayed_page = *page + 1;
+            let label = ui.label(Text::PlayChecksFramePage.plain());
+            ui.add(egui::DragValue::new(&mut displayed_page).range(1..=pages))
+                .labelled_by(label.id);
+            *page = displayed_page - 1;
+            ui.label(format!("/ {pages}"));
+            if ui
+                .add_enabled(
+                    *page + 1 < pages,
+                    egui::Button::new(Text::PlayChecksNextFrames.plain()),
+                )
+                .clicked()
+            {
+                *page += 1;
+            }
+        });
+    }
     let mut remove = None;
-    for (index, frame) in frames.iter_mut().enumerate() {
+    for (index, frame) in frames
+        .iter_mut()
+        .enumerate()
+        .skip(*page * FRAME_PAGE_SIZE)
+        .take(FRAME_PAGE_SIZE)
+    {
         ui.push_id(("check_frame", index), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("Frame {}", index + 1));
@@ -1152,23 +1227,25 @@ fn edit_frames(
     ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled(
-                frames.len() < 120,
+                frames.len() < check::MAX_FRAMES,
                 egui::Button::new(Text::AddNeutralFrame.plain()),
             )
             .clicked()
         {
             frames.push(ActionFrame::default());
+            *page = (frames.len() - 1) / FRAME_PAGE_SIZE;
         }
         if ui
             .add_enabled(
-                !frames.is_empty() && frames.len() < 120,
+                !frames.is_empty() && frames.len() < check::MAX_FRAMES,
                 egui::Button::new(Text::DuplicateLastFrame.plain()),
             )
             .clicked()
         {
             frames.push(frames.last().unwrap().clone());
+            *page = (frames.len() - 1) / FRAME_PAGE_SIZE;
         }
-        ui.label(format!("{} / 120 frames", frames.len()));
+        ui.label(format!("{} / {}", frames.len(), check::MAX_FRAMES));
     });
 }
 fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
@@ -1183,6 +1260,7 @@ fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
                     .selected_text(match expectation.select {
                         Selection::Tick => Text::CompletedTick.plain(),
                         Selection::Translation { .. } => Text::ObjectLocalTranslation.plain(),
+                        Selection::ObjectEnabled { .. } => Text::ObjectEnabled.plain(),
                         Selection::State { .. } => Text::CreatorState.plain(),
                     })
                     .show_ui(ui, |ui| {
@@ -1222,6 +1300,24 @@ fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
                         }
                         if ui
                             .selectable_label(
+                                matches!(expectation.select, Selection::ObjectEnabled { .. }),
+                                Text::ObjectEnabled.plain(),
+                            )
+                            .clicked()
+                        {
+                            if !matches!(expectation.select, Selection::ObjectEnabled { .. }) {
+                                expectation.select = Selection::ObjectEnabled {
+                                    object_id: String::new(),
+                                };
+                                expectation.comparison = Comparison::Equals {
+                                    expected: StateValue::Bool(true),
+                                    tolerance: None,
+                                };
+                            }
+                            ui.close();
+                        }
+                        if ui
+                            .selectable_label(
                                 matches!(expectation.select, Selection::State { .. }),
                                 Text::CreatorState.plain(),
                             )
@@ -1245,9 +1341,10 @@ fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
             });
             match &mut expectation.select {
                 Selection::Tick => {}
-                Selection::Translation { object_id } => {
-                    ui.label(Text::ObjectId.plain());
-                    ui.add(egui::TextEdit::singleline(object_id).char_limit(64));
+                Selection::Translation { object_id } | Selection::ObjectEnabled { object_id } => {
+                    let label = ui.label(Text::ObjectId.plain());
+                    ui.add(egui::TextEdit::singleline(object_id).char_limit(128))
+                        .labelled_by(label.id);
                 }
                 Selection::State { binding_id, field } => {
                     ui.label(Text::ScriptAttachmentId.plain());
@@ -1427,6 +1524,9 @@ fn show_assertion(ui: &mut egui::Ui, row: &Value, passed: bool) {
             Text::ObjectLocalTranslation,
             vec![(Text::ObjectId, object_id)],
         ),
+        Selection::ObjectEnabled { object_id } => {
+            (Text::ObjectEnabled, vec![(Text::ObjectId, object_id)])
+        }
         Selection::State { binding_id, field } => (
             Text::CreatorState,
             vec![
@@ -1587,6 +1687,36 @@ mod tests {
                 ..
             }
         ));
+        let selector = text_rect(&shapes, "Creator State").center();
+        frame(
+            &ctx,
+            vec![egui::Event::PointerMoved(selector), click(selector, true)],
+            |ui| edit_expectations(ui, &mut expectations),
+        );
+        frame(&ctx, vec![click(selector, false)], |ui| {
+            edit_expectations(ui, &mut expectations)
+        });
+        let shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
+        let choice = text_rect(&shapes, "Object Enabled").center();
+        frame(
+            &ctx,
+            vec![egui::Event::PointerMoved(choice), click(choice, true)],
+            |ui| edit_expectations(ui, &mut expectations),
+        );
+        frame(&ctx, vec![click(choice, false)], |ui| {
+            edit_expectations(ui, &mut expectations)
+        });
+        assert!(matches!(
+            expectations[0].select,
+            Selection::ObjectEnabled { .. }
+        ));
+        assert!(matches!(
+            expectations[0].comparison,
+            Comparison::Equals {
+                expected: StateValue::Bool(true),
+                tolerance: None,
+            }
+        ));
         let ctx = egui::Context::default();
         let mut host = Host::default();
         host.new_play_check(None);
@@ -1727,6 +1857,7 @@ mod tests {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
                     resources: Ok(CheckResources::default()),
+                    project: ProjectDirectory::capture(path.parent().unwrap()),
                 },
                 work,
                 Arc::new(AtomicBool::new(false)),
@@ -1741,7 +1872,7 @@ mod tests {
             version: check::VERSION,
             name: "Flat storage".into(),
             identity,
-            frames: vec![ActionFrame::default(); check::MAX_FRAMES],
+            frames: vec![ActionFrame::default(); 120],
             expectations: vec![Expectation {
                 select: Selection::Translation {
                     object_id: "crate-639".into(),
@@ -1891,6 +2022,175 @@ mod tests {
     }
 
     #[test]
+    fn component_check_replays_a_long_filtered_probe_and_detects_project_collision_edits() {
+        use rot_scene::component_scene::{
+            ComponentInstance, ComponentScene, ComponentSession, ScriptSourceKind,
+        };
+        use rot_scene::{
+            physics_settings::PhysicsSettings, BehaviorBinding, BindingTarget, ColliderRole,
+            ColliderShape,
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("probe.scene.json");
+        let mut legacy = rot_scene::Scene::empty("probe");
+        legacy.objects.push(rot_scene::Object::cube("probe", None));
+        legacy.objects.push(rot_scene::Object::cube("floor", None));
+        legacy
+            .objects
+            .push(rot_scene::Object::cube("complete", None));
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        let mut physics = PhysicsSettings::default();
+        physics.set_layer_name(7, Some("Ground".into())).unwrap();
+        scene.objects[2].enabled = false;
+        scene.objects[1].transform.translation = [5.0, 0.0, 0.0];
+        scene.objects[1].set_layer_assignment(physics.assignment(7).unwrap());
+        scene.objects[1].components.push(ComponentInstance {
+            id: "floor-collider".into(),
+            enabled: true,
+            kind: Component::Collider {
+                role: ColliderRole::Blocker,
+                offset: [0.0; 3],
+                shape: ColliderShape::Box {
+                    half_extents: [0.5; 3],
+                },
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
+            },
+        });
+        let assets = root.path().join("Assets");
+        std::fs::create_dir(&assets).unwrap();
+        std::fs::write(
+            assets.join("probe.lua"),
+            r#"return {on_update = function(o, p, dt, h)
+                if h.frame() == 180 and h.raycast({0,0,0}, {1,0,0}, 10, {layers = {"Ground"}}) then
+                    assert(h.find("complete")):set_enabled(true)
+                end
+                return o
+            end}"#,
+        )
+        .unwrap();
+        let (store, _) = rot_assets::AssetStore::open_project(root.path()).unwrap();
+        let script = store.infos().next().unwrap().id.clone();
+        let unprofiled_resources = component_check_assets(&scene, Some(&store))
+            .unwrap()
+            .assets
+            .unwrap()
+            .resource_identity()
+            .unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "probe-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: Default::default(),
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("probe".into()),
+                    source_id: script,
+                    enabled: true,
+                    properties: Default::default(),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                },
+            },
+        });
+        scene.save_new(&path).unwrap();
+        let project = ProjectDirectory::capture(root.path()).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let ctx = egui::Context::default();
+        while editor.play_check_workspace().1.is_none() {
+            assert!(Instant::now() < deadline, "project assets did not load");
+            editor.poll_runtime(&ctx);
+            thread::sleep(Duration::from_millis(2));
+        }
+        let run = |work| {
+            execute(
+                editor.check_snapshot().unwrap(),
+                work,
+                Arc::new(AtomicBool::new(false)),
+            )
+        };
+        let capture = || {
+            let Completion::Captured(identity) = run(Work::Capture).unwrap() else {
+                panic!("expected capture");
+            };
+            identity
+        };
+        let default_identity = capture();
+        assert_eq!(default_identity.resources_sha256, unprofiled_resources);
+
+        project
+            .observe()
+            .unwrap()
+            .replace_physics_settings(&PhysicsSettings::default(), physics.clone())
+            .unwrap();
+        let identity = capture();
+        assert_eq!(default_identity.stale_fields(&identity), vec!["resources"]);
+        let mut case = PlayCheck {
+            format: check::FORMAT.into(),
+            version: check::VERSION,
+            name: "Find Ground on tick 180".into(),
+            identity,
+            frames: vec![ActionFrame::default(); 180],
+            expectations: vec![Expectation {
+                select: Selection::ObjectEnabled {
+                    object_id: "complete".into(),
+                },
+                comparison: Comparison::Equals {
+                    expected: StateValue::Bool(true),
+                    tolerance: None,
+                },
+            }],
+        };
+        let Completion::Saved(_, baseline) = run(Work::Save(Box::new(case.clone()), None)).unwrap()
+        else {
+            panic!("expected save");
+        };
+        let Completion::Ran(report) = run(Work::Run).unwrap() else {
+            panic!("expected report");
+        };
+        assert_eq!(report.status, check::Status::Passed, "{report:?}");
+        assert_eq!(report.completed_tick, 180);
+        assert_eq!(report.results[0].actual, Some(StateValue::Bool(true)));
+        assert!(!editor.play_check_workspace().0.scene().objects[2].enabled);
+
+        let mut edited = physics.clone();
+        edited.set_layer_name(7, Some("Walls".into())).unwrap();
+        edited.set_layer_name(8, Some("Ground".into())).unwrap();
+        project
+            .observe()
+            .unwrap()
+            .replace_physics_settings(&physics, edited)
+            .unwrap();
+        assert!(matches!(
+            run(Work::Run),
+            Ok(Completion::Refused {
+                status: "stale",
+                ..
+            })
+        ));
+        assert!(run(Work::Save(Box::new(case.clone()), Some(baseline.clone()))).is_err());
+        assert_eq!(std::fs::read(check::sidecar_path(&path)).unwrap(), baseline);
+
+        case.identity = capture();
+        assert_eq!(
+            report.identity.stale_fields(&case.identity),
+            vec!["resources"]
+        );
+        assert!(matches!(
+            run(Work::Save(Box::new(case), Some(baseline))).unwrap(),
+            Completion::Saved(..)
+        ));
+        let Completion::Ran(report) = run(Work::Run).unwrap() else {
+            panic!("expected report after re-pinning");
+        };
+        assert_eq!(report.status, check::Status::AssertionFailed, "{report:?}");
+        assert_eq!(report.results[0].actual, Some(StateValue::Bool(false)));
+    }
+
+    #[test]
     fn component_check_pins_saved_document_and_file_lua_without_rewriting_expectations() {
         use rot_scene::component_scene::{
             ComponentInstance, ComponentScene, ComponentSession, ScriptSourceKind,
@@ -1939,6 +2239,7 @@ mod tests {
             saved: session.saved_pin().unwrap(),
             path: path.clone(),
             resources: component_check_assets(session.scene(), Some(store)),
+            project: ProjectDirectory::capture(path.parent().unwrap()),
         };
         let run = |session: &ComponentSession, store: &rot_assets::AssetStore, work| {
             execute(
@@ -2033,6 +2334,7 @@ mod tests {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
                     resources: component_check_assets(session.scene(), Some(&store)),
+                    project: ProjectDirectory::capture(path.parent().unwrap()),
                 },
                 Work::Run,
                 Arc::new(AtomicBool::new(true))

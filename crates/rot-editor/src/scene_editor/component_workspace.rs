@@ -831,6 +831,12 @@ impl ComponentWorkspace {
         (&self.session, self.assets.as_ref())
     }
 
+    pub(super) fn play_check_project(
+        &self,
+    ) -> Result<super::project_startup::ProjectDirectory, String> {
+        self.startup_project.clone()
+    }
+
     pub(super) fn play_check_blocked(&self) -> bool {
         let blocked = self.clear_play_save_data_pending
             || self.close_pending

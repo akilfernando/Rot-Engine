@@ -401,6 +401,19 @@ impl Runtime {
             .find(|object| object.id == object_id)
             .map(|object| object.transform.translation)
     }
+    fn object_enabled(&self, object_id: &str) -> Option<bool> {
+        let world = self.component_world.as_ref()?;
+        let &index = world.object_indices.get(object_id)?;
+        Some(
+            world
+                .visual_overrides
+                .object_enabled
+                .get(&index)
+                .copied()
+                .unwrap_or(world.scene.objects[index].enabled),
+        )
+    }
+
     pub fn is_static_component(&self) -> bool {
         self.component_world
             .as_ref()

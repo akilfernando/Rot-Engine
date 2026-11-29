@@ -1,6 +1,6 @@
 //! Bounded, isolated fixed-step checks against a captured authored session.
 use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Runtime};
-use rot_scene::{input::ActionFrame, Session, StateValue};
+use rot_scene::{input::ActionFrame, physics_settings::PhysicsSettings, Session, StateValue};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,8 +15,9 @@ use std::{
 pub const FORMAT: &str = "rot-play-check";
 pub const VERSION: u32 = 1;
 pub const PACKAGED_PATH: &str = "resources/play-check.json";
-pub const MAX_CASE_BYTES: usize = 64 * 1024;
-pub const MAX_FRAMES: usize = 120;
+pub const MAX_CASE_BYTES: usize = 1024 * 1024;
+/// One minute at the standard fixed tick.
+pub const MAX_FRAMES: usize = 3600;
 pub const MAX_EXPECTATIONS: usize = 8;
 pub const MAX_EXPECTED_TEXT_BYTES: usize = 256;
 pub const MAX_RUN_TIME: Duration = Duration::from_secs(5);
@@ -128,6 +129,7 @@ pub struct Expectation {
 pub enum Selection {
     Tick,
     Translation { object_id: String },
+    ObjectEnabled { object_id: String },
     State { binding_id: String, field: String },
 }
 
@@ -162,7 +164,9 @@ impl PlayCheck {
             || self.expectations.is_empty()
             || self.expectations.len() > MAX_EXPECTATIONS
         {
-            return Err("play check requires 1..120 frames and 1..8 expectations".into());
+            return Err(format!(
+                "play check requires 1..{MAX_FRAMES} frames and 1..{MAX_EXPECTATIONS} expectations"
+            ));
         }
         if ![
             &self.identity.scene_sha256,
@@ -185,7 +189,7 @@ impl PlayCheck {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_CASE_BYTES {
-            return Err("play check exceeds 64 KiB".into());
+            return Err(format!("play check exceeds {MAX_CASE_BYTES} bytes"));
         }
         let case: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         case.validate()?;
@@ -196,7 +200,7 @@ impl PlayCheck {
         self.validate()?;
         let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
         if bytes.len() > MAX_CASE_BYTES {
-            return Err("play check exceeds 64 KiB".into());
+            return Err(format!("play check exceeds {MAX_CASE_BYTES} bytes"));
         }
         Ok(bytes)
     }
@@ -207,7 +211,9 @@ impl Expectation {
         let id = |value: &str| rot_scene::validate_id(value).map_err(|error| error.to_string());
         match &self.select {
             Selection::Tick => (),
-            Selection::Translation { object_id } => id(object_id)?,
+            Selection::Translation { object_id } | Selection::ObjectEnabled { object_id } => {
+                id(object_id)?;
+            }
             Selection::State { binding_id, field } => {
                 id(binding_id)?;
                 id(field)?;
@@ -237,10 +243,16 @@ impl Expectation {
                             && value.fract() == 0.
                             && tolerance.is_none() => {}
                     (Selection::Tick, _) => {
-                        return Err("tick requires an exact integer expectation in 0..=120".into())
+                        return Err(format!(
+                            "tick requires an exact integer expectation in 0..={MAX_FRAMES}"
+                        ));
                     }
                     (Selection::Translation { .. }, StateValue::Vec3(_))
+                    | (Selection::ObjectEnabled { .. }, StateValue::Bool(_))
                     | (Selection::State { .. }, _) => (),
+                    (Selection::ObjectEnabled { .. }, _) => {
+                        return Err("object enabled requires a boolean expectation".into())
+                    }
                     (Selection::Translation { .. }, _) => {
                         return Err("translation requires a vec3 expectation".into())
                     }
@@ -277,6 +289,9 @@ impl Expectation {
                     .iter()
                     .find(|object| object.id == *object_id)
                     .map(|object| StateValue::Vec3(object.transform.translation.map(f64::from)))
+            }
+            Selection::ObjectEnabled { object_id } => {
+                runtime?.object_enabled(object_id).map(StateValue::Bool)
             }
             Selection::State { binding_id, field } => {
                 runtime?.state().binding(binding_id)?.get(field).cloned()
@@ -421,6 +436,26 @@ pub fn run_component_with_meshes(
     )
 }
 
+/// Keep the v1 resource identity for the default project collision profile.
+pub fn component_resource_identity(
+    assets_sha256: String,
+    physics: &PhysicsSettings,
+) -> Result<String, String> {
+    if physics.is_default() {
+        return Ok(assets_sha256);
+    }
+    let bytes = serde_json::to_vec(&("rot-play-check-physics", assets_sha256, physics))
+        .map_err(|error| error.to_string())?;
+    Ok(hash(&bytes))
+}
+
+#[derive(Default)]
+pub struct ComponentResources {
+    pub meshes: crate::CollisionMeshes,
+    pub sound_durations: crate::SoundDurations,
+    pub physics: PhysicsSettings,
+}
+
 /// Run against the accepted mesh, animation and sound metadata used by Play.
 pub fn run_component_with_assets(
     scene: &rot_scene::component_scene::ComponentScene,
@@ -431,8 +466,31 @@ pub fn run_component_with_assets(
     sound_durations: crate::SoundDurations,
     cancel: Arc<AtomicBool>,
 ) -> Report {
+    run_component_with_resources(
+        scene,
+        case,
+        identity,
+        clips,
+        ComponentResources {
+            meshes,
+            sound_durations,
+            ..Default::default()
+        },
+        cancel,
+    )
+}
+
+/// Run against the accepted assets and project collision profile used by Play.
+pub fn run_component_with_resources(
+    scene: &rot_scene::component_scene::ComponentScene,
+    case: &PlayCheck,
+    identity: CheckIdentity,
+    clips: &crate::Clips,
+    resources: ComponentResources,
+    cancel: Arc<AtomicBool>,
+) -> Report {
     run_with_source(
-        CheckSource::Component(scene, clips, meshes, sound_durations),
+        CheckSource::Component(scene, clips, resources),
         case,
         Ok(identity),
         cancel,
@@ -444,8 +502,7 @@ enum CheckSource<'a> {
     Component(
         &'a rot_scene::component_scene::ComponentScene,
         &'a crate::Clips,
-        crate::CollisionMeshes,
-        crate::SoundDurations,
+        ComponentResources,
     ),
 }
 
@@ -498,7 +555,7 @@ fn run_with_source(
     }
     let actions = match &source {
         CheckSource::Behavior(session, _) => &session.authoring().actions,
-        CheckSource::Component(scene, _, _, _) => &scene.actions,
+        CheckSource::Component(scene, _, _) => &scene.actions,
     };
     for (index, frame) in case.frames.iter().enumerate() {
         if let Err(error) = frame.validate_only_against(actions) {
@@ -524,7 +581,7 @@ fn run_with_source(
         return report.finish(status, message);
     }
     let (scene, runtime) = match source {
-        CheckSource::Component(component_scene, clips, meshes, sound_durations) => {
+        CheckSource::Component(component_scene, clips, resources) => {
             let limits = Limits {
                 fixed_dt: Duration::from_nanos(current.tick_nanos).as_secs_f64(),
                 ..Limits::default()
@@ -534,12 +591,15 @@ fn run_with_source(
                 Err(failure) => return report.script_error(failure),
             };
             engine.set_clips(clips.clone());
-            engine.set_collision_meshes(meshes);
-            engine.set_sound_durations(sound_durations);
-            let mut runtime = match engine.reset_component(component_scene, 0) {
-                Ok(runtime) => runtime,
-                Err(failure) => return report.script_error(failure),
-            };
+            engine.set_collision_meshes(resources.meshes);
+            engine.set_sound_durations(resources.sound_durations);
+            let session = crate::SceneSession::new(Vec::new(), component_scene.id.clone())
+                .with_physics_settings(resources.physics);
+            let mut runtime =
+                match engine.reset_component_with_session(component_scene, 0, false, session) {
+                    Ok(runtime) => runtime,
+                    Err(failure) => return report.script_error(failure),
+                };
             for frame in &case.frames {
                 if let Some((status, message)) = stopped() {
                     return report.finish(status, message);
@@ -639,6 +699,73 @@ mod tests {
                 },
             }],
         }
+    }
+
+    #[test]
+    fn long_v1_checks_keep_strict_frame_tick_and_byte_bounds() {
+        let session = Session::new(Scene::demo()).unwrap();
+        let mut case = fixture(&session, vec![ActionFrame::default(); MAX_FRAMES]);
+        case.expectations[0].comparison = Comparison::Equals {
+            expected: StateValue::Number(MAX_FRAMES as f64),
+            tolerance: None,
+        };
+        let bytes = case.encode().unwrap();
+        let decoded = PlayCheck::decode(&bytes).unwrap();
+        assert_eq!(decoded.frames.len(), MAX_FRAMES);
+
+        case.frames.push(ActionFrame::default());
+        assert!(case.encode().unwrap_err().contains("frames"));
+        case.frames.pop();
+        case.expectations[0].comparison = Comparison::Equals {
+            expected: StateValue::Number((MAX_FRAMES + 1) as f64),
+            tolerance: None,
+        };
+        assert!(case.encode().unwrap_err().contains("tick"));
+
+        let mut unknown: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        unknown["extra"] = serde_json::Value::Bool(true);
+        assert!(PlayCheck::decode(&serde_json::to_vec(&unknown).unwrap())
+            .unwrap_err()
+            .contains("unknown field"));
+        let mut oversized = bytes;
+        oversized.resize(MAX_CASE_BYTES + 1, b' ');
+        assert!(PlayCheck::decode(&oversized)
+            .unwrap_err()
+            .contains("exceeds"));
+
+        let frame = ActionFrame(
+            ["a", "b", "c"]
+                .into_iter()
+                .map(|action| (action.repeat(128), ActionValue::Axis1d { value: 1.0 }))
+                .collect(),
+        );
+        let case = fixture(&session, vec![frame; MAX_FRAMES]);
+        assert!(case.encode().unwrap_err().contains("exceeds"));
+    }
+
+    #[test]
+    fn object_enabled_expectations_require_a_valid_id_and_exact_boolean() {
+        let mut expectation = Expectation {
+            select: Selection::ObjectEnabled {
+                object_id: "level-complete".into(),
+            },
+            comparison: Comparison::Equals {
+                expected: StateValue::Bool(true),
+                tolerance: None,
+            },
+        };
+        assert!(expectation.validate().is_ok());
+        expectation.comparison = Comparison::Equals {
+            expected: StateValue::Number(1.),
+            tolerance: None,
+        };
+        assert!(expectation.validate().unwrap_err().contains("boolean"));
+        expectation.comparison = Comparison::Range { min: 0., max: 1. };
+        assert!(expectation.validate().is_err());
+        expectation.select = Selection::ObjectEnabled {
+            object_id: "not a valid ID".into(),
+        };
+        assert!(expectation.validate().unwrap_err().contains("id requires"));
     }
 
     #[test]
