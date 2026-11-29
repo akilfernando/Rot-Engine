@@ -218,14 +218,6 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
         });
     }
     authored.objects[0].parent = Some("rig".into());
-    authored.objects[1].components.push(ComponentInstance {
-        id: "camera".into(),
-        enabled: true,
-        kind: Component::Camera {
-            priority: 0,
-            view: CameraView::transform_perspective(45.),
-        },
-    });
     authored.objects.push(ObjectNode {
         tags: Vec::new(),
         id: "rig".into(),
@@ -247,7 +239,19 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
         err.binding_id.as_deref() == Some("speaker") && err.message.contains("Cue confirm"),
         "{err:?}"
     );
-    authored.gameplay_camera = Some("camera".into());
+    authored.objects[1].components.push(ComponentInstance {
+        id: "camera".into(),
+        enabled: false,
+        kind: Component::Camera {
+            priority: 0,
+            view: CameraView::transform_perspective(45.),
+        },
+    });
+    let err = engine
+        .reset_component(&authored, 0)
+        .expect_err("disabled listener component");
+    assert_eq!(err.binding_id.as_deref(), Some("speaker"));
+    authored.objects[1].components.last_mut().unwrap().enabled = true;
     authored.objects[1].enabled = false;
     let err = engine
         .reset_component(&authored, 0)

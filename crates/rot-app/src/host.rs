@@ -84,7 +84,10 @@ fn run_host<A: Application>(
     {
         return Err("invalid application initial camera".into());
     }
-    if options.initial_camera.is_some() && app.content().has_player_camera() {
+    if options.initial_camera.is_some()
+        && app.content().has_player_camera()
+        && app.content().draw_frame().active_camera().is_none()
+    {
         return Err(
             "Remove legacy initial camera framing when the scene owns a player view".into(),
         );

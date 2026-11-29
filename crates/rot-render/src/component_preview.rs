@@ -746,7 +746,6 @@ mod tests {
                 },
             }],
         });
-        authored.gameplay_camera = Some("lens".into());
         let observed = project(&authored).unwrap().transform_camera().unwrap();
         assert!(Vec3::from(observed.eye).abs_diff_eq(Vec3::new(15., 10., 3.), 1e-5));
         assert!(Vec3::from(observed.forward).abs_diff_eq(-Vec3::Y, 1e-6));
@@ -767,6 +766,7 @@ mod tests {
             * glam::DMat3::from_rotation_x(f64::from(0.2_f32));
         assert!(Vec3::from(observed.forward).abs_diff_eq((-reference.z_axis).as_vec3(), 1e-6));
         assert!(Vec3::from(observed.up).abs_diff_eq(reference.y_axis.as_vec3(), 1e-6));
+        authored.gameplay_camera = Some("lens".into());
         authored.objects[0].enabled = false;
         assert!(!project(&authored).unwrap().has_player_camera());
         assert_eq!(authored.gameplay_camera.as_deref(), Some("lens"));

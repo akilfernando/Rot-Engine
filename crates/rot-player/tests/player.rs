@@ -532,3 +532,49 @@ fn packaged_player_switches_camera_from_lua_and_keeps_saved_priorities() {
         -12
     );
 }
+
+#[test]
+fn legacy_initial_framing_can_coexist_with_an_undesignated_camera() {
+    let directory = tempfile::tempdir().unwrap();
+    write_empty_package(directory.path(), "undesignated-camera");
+    let manifest_path = directory.path().join("app.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["initial_camera"] = json!({
+        "target":[0.0,0.0,0.0], "yaw":0.25, "pitch":0.5, "distance":8.0, "orthographic":false
+    });
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let scene_path = directory.path().join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&scene_path).unwrap()).unwrap();
+    document["scene"]["objects"] = json!([{
+        "id":"camera","name":"Camera","enabled":true,
+        "transform":Transform {translation:[1.0,2.0,3.0], ..Default::default()},
+        "components":[{"id":"lens","enabled":true,"type":"camera","view":{
+            "type":"transform_perspective","vertical_fov_degrees":45
+        }}]
+    }]);
+    let play = |document: &Value| {
+        fs::write(&scene_path, serde_json::to_vec(document).unwrap()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(&manifest_path)
+            .args(["--headless", "--ticks", "1"])
+            .output()
+            .unwrap()
+    };
+    let run = play(&document);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let report: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(report["player_view"]["eye"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(report["initial_camera"], manifest["initial_camera"]);
+
+    document["scene"]["gameplay_camera"] = json!("lens");
+    let rejected = play(&document);
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("Remove legacy initial camera framing")
+    );
+}
