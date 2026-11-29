@@ -9,6 +9,9 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_pause", "Pause between atomic ticks.", &["expected_run_id"]),
     ("behavior_runtime_step", "Queue one complete atomic fixed tick while paused. Omit all input fields for a neutral tick, or supply all four input fields to pin one frame to the exact run/map/ownership epoch/committed tick. Supplied input never becomes held native input. Playing, pending operations and physical input ownership reject without implicit pause; inspect the operation receipt before further work and never replay an unknown outcome.", &["expected_run_id"]),
     ("behavior_runtime_stop", "Cancel the inspected run immediately and return authored display; inspect asynchronous cleanup.", &["expected_run_id"]),
+    ("script_debugger_inspect", "Page through saved project breakpoints and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals. Offset selects the page of breakpoints or Lua value nodes.", &[]),
+    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel. Use an asset ID and a positive line number. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing.", &["operation","asset_id","line"]),
+    ("script_debugger_resume", "Step over one Lua line or continue the exact current Script Debugger stop. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
 ];
 const INPUT_FIELDS: &[&str] = &[
     "input_frame",
@@ -21,7 +24,10 @@ pub fn supported(name: &str) -> bool {
     TOOLS.iter().any(|tool| tool.0 == name)
 }
 fn read_only(name: &str) -> bool {
-    matches!(name, "behavior_runtime_inspect" | "behavior_runtime_state")
+    matches!(
+        name,
+        "behavior_runtime_inspect" | "behavior_runtime_state" | "script_debugger_inspect"
+    )
 }
 fn fields(name: &str) -> Option<Vec<&'static str>> {
     let mut required = TOOLS.iter().find(|tool| tool.0 == name)?.2.to_vec();
@@ -35,6 +41,8 @@ fn optional(name: &str) -> &'static [&'static str] {
         "behavior_runtime_inspect" => &["offset", "operation_id"],
         "behavior_runtime_state" => &["offset", "expected_commit_revision"],
         "behavior_runtime_step" => INPUT_FIELDS,
+        "script_debugger_inspect" => &["expected_run_id", "expected_stop_id", "offset"],
+        "script_debugger_breakpoint" => &["expected_source_hash", "enabled"],
         _ => &[],
     }
 }
@@ -85,13 +93,21 @@ fn shape(field: &str) -> Value {
         | "operation_id"
         | "offset"
         | "expected_tick"
-        | "expected_input_epoch" => {
+        | "expected_input_epoch"
+        | "expected_stop_id" => {
             json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20})
         }
-        "source_hash" | "schema_hash" | "expected_map_identity" => {
+        "source_hash" | "schema_hash" | "expected_map_identity" | "expected_source_hash" => {
             json!({"type":"string","pattern":"^[0-9a-f]{64}$"})
         }
         "input_frame" => input_frame_schema(),
+        "asset_id" => {
+            json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"})
+        }
+        "line" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":10}),
+        "enabled" => json!({"type":"boolean"}),
+        "operation" => json!({"enum":["set","remove"]}),
+        "mode" => json!({"enum":["step","continue"]}),
         _ => {
             json!({"type":"string","minLength":1,"maxLength":if field=="expected_session_token" {256}else{128}})
         }
@@ -108,6 +124,16 @@ pub fn list() -> Vec<Value> {
         if *name == "behavior_runtime_step" {
             let dependencies:Map<String,Value> = INPUT_FIELDS.iter().map(|field| ((*field).into(), json!(INPUT_FIELDS.iter().filter(|other| *other != field).collect::<Vec<_>>()))).collect();
             schema["dependentRequired"] = Value::Object(dependencies);
+        }
+        if *name == "script_debugger_inspect" {
+            schema["dependentRequired"] = json!({"expected_run_id":["expected_stop_id"],"expected_stop_id":["expected_run_id"]});
+        }
+        if *name == "script_debugger_breakpoint" {
+            schema["allOf"] = json!([{
+                "if":{"properties":{"operation":{"const":"set"}}},
+                "then":{"required":["enabled","expected_source_hash"]},
+                "else":{"not":{"anyOf":[{"required":["enabled"]},{"required":["expected_source_hash"]}]}}
+            }]);
         }
         json!({"name":name,"description":description,"inputSchema":schema,"annotations":{"readOnlyHint":read_only(name),"openWorldHint":false}})
     }).collect()
@@ -131,6 +157,17 @@ pub fn valid(name: &str, args: &Value) -> bool {
             return false;
         }
     }
+    if name == "script_debugger_inspect"
+        && args.contains_key("expected_run_id") != args.contains_key("expected_stop_id")
+    {
+        return false;
+    }
+    if name == "script_debugger_breakpoint" {
+        let set = args["operation"] == "set";
+        if set != args.contains_key("expected_source_hash") || set != args.contains_key("enabled") {
+            return false;
+        }
+    }
     args.iter().all(|(field, value)| {
         if !required.contains(&field.as_str()) && !optional(name).contains(&field.as_str()) {
             return false;
@@ -142,9 +179,27 @@ pub fn valid(name: &str, args: &Value) -> bool {
             | "offset"
             | "operation_id"
             | "expected_tick"
-            | "expected_input_epoch" => super::canonical_u64(value),
+            | "expected_input_epoch"
+            | "expected_stop_id" => super::canonical_u64(value),
+            "line" => {
+                super::canonical_u64(value)
+                    && value
+                        .as_str()
+                        .and_then(|line| line.parse::<u32>().ok())
+                        .is_some_and(|line| line > 0)
+            }
+            "enabled" => value.is_boolean(),
+            "operation" => matches!(value.as_str(), Some("set" | "remove")),
+            "mode" => matches!(value.as_str(), Some("step" | "continue")),
+            "asset_id" => value.as_str().is_some_and(|id| {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            }),
             "input_frame" => valid_input_frame(value),
-            "source_hash" | "schema_hash" | "expected_map_identity" => {
+            "source_hash" | "schema_hash" | "expected_map_identity" | "expected_source_hash" => {
                 value.as_str().is_some_and(|s| {
                     s.len() == 64
                         && s.bytes()
@@ -167,6 +222,62 @@ pub fn valid(name: &str, args: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_debugger_is_discoverable_and_forwards_guarded_control() {
+        let mut server = super::super::tests::ready();
+        let request = |args: Value| {
+            serde_json::to_vec(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":args}}))
+            .unwrap()
+        };
+        let discover = server
+            .handle(&request(json!({"action":"list"})), |_, _| {
+                panic!("local discovery")
+            })
+            .unwrap();
+        let definitions = &discover["result"]["structuredContent"]["result"]["tools"];
+        assert!(definitions
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "script_debugger_breakpoint"));
+
+        let args = json!({"operation":"set","asset_id":"turn","line":"5","enabled":true,
+            "expected_source_hash":"ab".repeat(32),"expected_session_token":"session","expected_revision":"2"});
+        let name = "script_debugger_breakpoint";
+        assert!(valid(name, &args));
+        let reject = json!({"ok":false,"error":{"code":"stale_source_hash","message":"Inspect the current Lua asset."}});
+        let response = server
+            .handle(
+                &request(json!({"action":"call","name":name,"arguments":args})),
+                |forwarded, arguments| {
+                    assert_eq!(forwarded, name);
+                    assert_eq!(arguments, &args);
+                    reject.clone()
+                },
+            )
+            .unwrap();
+        assert_eq!(response["result"]["structuredContent"], reject);
+
+        let mut invalid = args;
+        for (field, value) in [
+            ("line", json!("0")),
+            ("line", json!(5)),
+            ("operation", json!("remove")),
+            ("asset_id", json!("Assets/turn.lua")),
+        ] {
+            let original = std::mem::replace(&mut invalid[field], value);
+            assert!(!valid(name, &invalid), "{field}");
+            invalid[field] = original;
+        }
+        assert!(!valid(
+            "script_debugger_inspect",
+            &json!({
+                "expected_session_token":"session", "expected_revision":"2", "expected_stop_id":"3"
+            })
+        ));
+    }
 
     // Unique adapter boundary: input pins are all-or-none, frames are bounded
     // before forwarding, and neutral legacy Step is not silently rewritten.

@@ -6033,6 +6033,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn script_debugger_steps_a_live_project_and_console_opens_error_source() {
+        use serde_json::json;
         use std::{
             fs,
             os::unix::fs::PermissionsExt,
@@ -6060,6 +6061,7 @@ mod tests {
         .unwrap();
         let mut assets = rot_assets::AssetStore::open(root).unwrap();
         assets.import("turn", script).unwrap();
+        let hash = assets.asset_info("turn").unwrap().hash.clone().unwrap();
         let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let owner_id = scene.objects[0].id.clone();
         scene.objects[0].components.push(ComponentInstance {
@@ -6118,6 +6120,31 @@ mod tests {
                 .as_ref()
                 .is_some_and(|assets| assets.ready_script("turn").is_some())
         });
+        let mut point = json!({"expected_session_token":"scene","expected_revision":editor.session.revision().to_string(),
+            "operation":"set","asset_id":"turn","line":"99","enabled":true,"expected_source_hash":"0".repeat(64)});
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_breakpoint", &point)["error"]["code"],
+            "stale_source_hash"
+        );
+        point["expected_source_hash"] = hash.into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_breakpoint", &point)["result"]["changed"],
+            true
+        );
+        let mut debugger_args = json!({"expected_session_token":"scene","expected_revision":editor.session.revision().to_string()});
+        let report = editor.ai_command("scene", "script_debugger_inspect", &debugger_args);
+        assert_eq!(report["result"]["breakpoints"].as_array().unwrap().len(), 2);
+        point["operation"] = "remove".into();
+        let args = point.as_object_mut().unwrap();
+        args.remove("enabled");
+        args.remove("expected_source_hash");
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_breakpoint", &point)["result"]["changed"],
+            true
+        );
+        let report = editor.ai_command("scene", "script_debugger_inspect", &debugger_args);
+        assert_eq!(report["result"]["breakpoints"].as_array().unwrap().len(), 1);
+
         editor.command(Action::ScriptDebugger);
         editor.command(Action::Play);
         drive(&mut editor, &|editor| {
@@ -6136,7 +6163,24 @@ mod tests {
         ));
         assert!(editor.pane_visible(Pane::ScriptDebugger));
 
-        editor.command(Action::DebugStep);
+        let report = editor.ai_command("scene", "script_debugger_inspect", &debugger_args);
+        assert_eq!(report["result"]["stop"]["path"], script);
+        debugger_args["expected_run_id"] = report["result"]["run_id"].clone();
+        debugger_args["expected_stop_id"] = report["result"]["stop"]["stop_id"].clone();
+        let mut local_args = debugger_args.clone();
+        local_args["offset"] = amount.node.to_string().into();
+        let page = editor.ai_command("scene", "script_debugger_inspect", &local_args);
+        assert_eq!(
+            page["result"]["nodes"][0]["value"],
+            json!({"kind":"integer","value":"7"})
+        );
+
+        debugger_args["mode"] = "step".into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_resume", &debugger_args)["result"]
+                ["accepted"],
+            true
+        );
         drive(&mut editor, &|editor| {
             editor
                 .runtime
@@ -6144,7 +6188,24 @@ mod tests {
                 .is_some_and(|next| next.stop != stop.stop)
         });
         assert_eq!(editor.runtime.debug_snapshot().unwrap().line, Some(6));
-        editor.command(Action::DebugContinue);
+        debugger_args["mode"] = "continue".into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_resume", &debugger_args)["error"]["code"],
+            "stale_stop"
+        );
+        debugger_args["expected_stop_id"] = editor
+            .runtime
+            .debug_snapshot()
+            .unwrap()
+            .stop
+            .get()
+            .to_string()
+            .into();
+        assert_eq!(
+            editor.ai_command("scene", "script_debugger_resume", &debugger_args)["result"]
+                ["accepted"],
+            true
+        );
         drive(&mut editor, &|editor| editor.runtime.diagnostic.is_some());
         let log = editor
             .console

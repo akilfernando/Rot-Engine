@@ -20,6 +20,18 @@ pub(super) struct DebugUi {
     settings_pending: bool,
     resume_pending: Option<(RunKey, rot_behavior::debug::StopId, Resume)>,
 }
+fn debugger_request_error(error: DebugRequestError) -> String {
+    match error {
+        DebugRequestError::Busy => "runtime_busy".into(),
+        DebugRequestError::StaleKey => "stale_run".into(),
+        DebugRequestError::Unavailable
+        | DebugRequestError::Backend(rot_behavior::debug::DebugError::StaleStop) => {
+            "stale_stop".into()
+        }
+        _ => error.to_string(),
+    }
+}
+
 struct Receipt {
     id: u64,
     key: RunKey,
@@ -169,6 +181,9 @@ impl RuntimeUi {
         if points != self.debug.editor_points {
             self.debug.editor_points = points;
             self.debug.settings_pending = true;
+            if let Some(ctx) = &self.context {
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -229,6 +244,92 @@ impl RuntimeUi {
                 _ => self.debug.resume_pending = None,
             }
         }
+    }
+
+    pub(crate) fn script_debugger_summary(&self) -> Result<Value, String> {
+        let Some(worker) = &self.worker else {
+            return Ok(json!({"run_id":null,"stop":null}));
+        };
+        let key = worker.current_key();
+        let stop = worker.debug_stop(key).map_err(debugger_request_error)?;
+        let stop = stop.as_deref().map(|stop| self.script_stop_summary(stop));
+        Ok(json!({"run_id":self.reported_run_id(key, self.frame.as_ref()),"stop":stop}))
+    }
+
+    fn script_stop_summary(&self, stop: &StopSnapshot) -> Value {
+        let project = self.project_script_source(&stop.source_id);
+        json!({
+            "stop_id":stop.stop.get().to_string(), "source_id":stop.source_id,
+            "asset_id":project.map(|source| &source.asset_id),
+            "path":project.map(|source| &source.source),
+            "source_hash":stop.source_hash, "line":stop.line.map(|line|line.to_string()),
+            "reason":stop.reason
+        })
+    }
+
+    fn exact_script_stop(&self, args: &Value) -> Result<(RunKey, Arc<StopSnapshot>), String> {
+        let worker = self.worker.as_ref().ok_or("stale_run")?;
+        let key = worker.current_key();
+        if args["expected_run_id"].as_str() != Some(&self.reported_run_id(key, self.frame.as_ref()))
+        {
+            return Err("stale_run".into());
+        }
+        let stop = worker
+            .debug_stop(key)
+            .map_err(debugger_request_error)?
+            .ok_or("stale_stop")?;
+        if input_number(&args["expected_stop_id"]) != Some(stop.stop.get()) {
+            return Err("stale_stop".into());
+        }
+        Ok((key, stop))
+    }
+
+    pub(crate) fn script_stop_page(&self, args: &Value, offset: usize) -> Result<Value, String> {
+        let (key, stop) = self.exact_script_stop(args)?;
+        let limit = args
+            .get("limit")
+            .and_then(input_number)
+            .unwrap_or(16)
+            .clamp(1, 16) as usize;
+        let nodes: Vec<_> = stop
+            .nodes
+            .iter()
+            .enumerate()
+            .skip(offset)
+            .take(limit)
+            .map(|(index, node)| json!({"id":index.to_string(),"value":node_wire(node)}))
+            .collect();
+        let mut page = self.script_stop_summary(&stop);
+        page["run_id"] = json!(self.reported_run_id(key, self.frame.as_ref()));
+        page["binding_id"] = json!(stop.binding_id);
+        page["object_id"] = json!(stop.object_id);
+        page["commit_revision"] = json!(stop.commit_revision.to_string());
+        page["attempted_commit_revision"] = json!(stop.attempted_commit_revision.to_string());
+        page["committed_tick"] = json!(stop.committed_tick.to_string());
+        page["attempted_tick"] = json!(stop.attempted_tick.to_string());
+        page["frames"] = json!(stop.frames.iter().map(frame_wire).collect::<Vec<_>>());
+        page["nodes"] = json!(nodes);
+        page["node_count"] = json!(stop.nodes.len());
+        page["truncated"] = json!(stop.truncated);
+        page["next_offset"] =
+            json!((offset.saturating_add(limit) < stop.nodes.len())
+                .then(|| (offset + limit).to_string()));
+        Ok(page)
+    }
+
+    pub(crate) fn resume_script_stop(
+        &mut self,
+        args: &Value,
+        resume: Resume,
+    ) -> Result<Value, String> {
+        let (key, stop) = self.exact_script_stop(args)?;
+        self.worker
+            .as_ref()
+            .unwrap()
+            .debug_resume(key, stop.stop, resume)
+            .map_err(debugger_request_error)?;
+        self.cancel_control_focus();
+        Ok(json!({"accepted":true,"resumed_stop_id":stop.stop.get().to_string()}))
     }
 
     pub(crate) fn current_run(&self) -> Option<RunKey> {
@@ -722,45 +823,18 @@ impl RuntimeUi {
                 "button_id":button_id,"status":"queued"}),
             );
         }
-        if op.starts_with("behavior_debug_") {
-            let stop = self.debug_snapshot().ok_or("stale_stop")?;
-            if args["expected_stop_id"].as_str() != Some(&stop.stop.get().to_string()) {
-                return Err("stale_stop".into());
-            }
-            if op == "behavior_debug_inspect" {
-                let limit = args
-                    .get("limit")
-                    .and_then(Value::as_str)
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(16)
-                    .clamp(1, 16);
-                let nodes: Vec<_> = stop
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .skip(offset)
-                    .take(limit)
-                    .map(|(index, node)| json!({"id":index.to_string(),"value":node_wire(node)}))
-                    .collect();
-                return Ok(
-                    json!({"run_id":current.map(run_id),"stop_id":stop.stop.get().to_string(),"source_id":stop.source_id,"source_hash":stop.source_hash,"binding_id":stop.binding_id,"object_id":stop.object_id,"line":stop.line.map(|line|line.to_string()),"commit_revision":stop.commit_revision.to_string(),"attempted_commit_revision":stop.attempted_commit_revision.to_string(),"committed_tick":stop.committed_tick.to_string(),"attempted_tick":stop.attempted_tick.to_string(),"reason":stop.reason,"frames":stop.frames.iter().map(frame_wire).collect::<Vec<_>>(),"nodes":nodes,"node_count":stop.nodes.len(),"truncated":stop.truncated,"next_offset":(offset.saturating_add(limit)<stop.nodes.len()).then(||offset.saturating_add(limit).to_string())}),
-                );
-            }
-            self.worker
-                .as_ref()
-                .unwrap()
-                .debug_resume(
-                    current.unwrap(),
-                    stop.stop,
-                    if op == "behavior_debug_next" {
-                        Resume::Next
-                    } else {
-                        Resume::Continue
-                    },
-                )
-                .map_err(|error| error.to_string())?;
-            self.cancel_control_focus();
-            return Ok(json!({"accepted":true,"resumed_stop_id":stop.stop.get().to_string()}));
+        if op == "behavior_debug_inspect" {
+            return self.script_stop_page(args, offset);
+        }
+        if matches!(op, "behavior_debug_next" | "behavior_debug_continue") {
+            return self.resume_script_stop(
+                args,
+                if op == "behavior_debug_next" {
+                    Resume::Next
+                } else {
+                    Resume::Continue
+                },
+            );
         }
         if self.debug.active.is_some()
             && !matches!(op, "behavior_runtime_stop" | "behavior_runtime_reset")

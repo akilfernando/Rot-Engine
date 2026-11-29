@@ -20,6 +20,11 @@ impl ComponentWorkspace {
     ) -> Value {
         let result = if matches!(
             op,
+            "script_debugger_inspect" | "script_debugger_breakpoint" | "script_debugger_resume"
+        ) {
+            self.ai_debugger(token, op, args)
+        } else if matches!(
+            op,
             "behavior_runtime_inspect"
                 | "hud_activate"
                 | "behavior_runtime_state"
