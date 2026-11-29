@@ -313,17 +313,27 @@ impl ComponentWorkspace {
                         .selected_text(prefs.game_aspect.label(size))
                         .width(54.0)
                         .show_ui(ui, |ui| {
+                            let mut submitted = false;
                             for aspect in GameAspect::ALL {
-                                ui.selectable_value(
-                                    &mut prefs.game_aspect,
-                                    aspect,
-                                    aspect.label(size),
-                                );
+                                submitted |= ui
+                                    .selectable_value(
+                                        &mut prefs.game_aspect,
+                                        aspect,
+                                        aspect.label(size),
+                                    )
+                                    .clicked();
                             }
-                        })
-                        .response
-                        .on_hover_text(Text::GameAspect.plain());
-                    editor_theme::paint_focus_ring(ui, &aspect);
+                            if submitted {
+                                ui.close();
+                                ui.ctx().request_repaint();
+                            }
+                            submitted
+                        });
+                    let response = aspect.response.on_hover_text(Text::GameAspect.plain());
+                    if aspect.inner == Some(true) {
+                        response.request_focus();
+                    }
+                    editor_theme::paint_focus_ring(ui, &response);
                     for (value, label, hint) in [
                         (
                             &mut self.game_view.navigation.show_stats,
