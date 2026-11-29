@@ -54,7 +54,7 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 761 Rust tests and 27 Python runner tests. The
+- The full gate passed 771 Rust tests and 27 Python runner tests. The
   default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
 - The MCP smoke covers edit, screenshot and Undo. The screenshot waits for
@@ -78,6 +78,9 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
   runs. The settling period reached 4.20 ms p95.
 - In the native Inspector, Enter committed Capsule friction in one revision.
   An AI client saw that value, and shared Undo restored the previous value.
+- In an isolated Linux desktop, Focus Game Controls acquired input, Escape
+  released it, and Exit handled Cancel and Discard with unsaved edits. Help
+  opened the published nine-page guide in a private Firefox profile.
 - The editor shell in both themes at 1280×800, 1920×1080 and 960×1080.
   App-scoped Tab input reached the menus, toolbar, panels and status bar.
 
