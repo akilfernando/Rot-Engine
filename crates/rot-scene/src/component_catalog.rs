@@ -1,0 +1,278 @@
+//! Wire fields for the Script and Add Component references served by rot_tools.
+//! Required means the scene reader needs the value, even if the editor normally supplies it.
+use serde::Serialize;
+use serde_json::{json, Value};
+
+pub const COMPONENT_TYPES: &[&str] = &[
+    "animator",
+    "camera",
+    "character_controller",
+    "collider",
+    "joint",
+    "light",
+    "mesh_renderer",
+    "rigid_body",
+    "script",
+    "skin",
+];
+pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere"];
+
+fn required(kind: &str, range: &str) -> Value {
+    json!({"kind": kind, "required": true, "range": range})
+}
+
+fn optional(kind: &str, default: impl Serialize, range: &str) -> Value {
+    json!({"kind": kind, "default": default, "range": range})
+}
+
+pub fn catalog() -> Value {
+    let coordinates = "Each axis -10000..10000 local units";
+    let flags = "X, Y, Z";
+    let mut catalog = json!({
+        "mesh_renderer": {
+            "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
+            "tint": required("RGBA", "Four numbers in 0..1"),
+            "material": optional("ID or null", Value::Null, "Existing scene material")
+        },
+        "script": {
+            "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 properties. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
+            "source_kind": optional("enum or null", Value::Null, "asset for a Lua asset; omit for embedded or baked source"),
+            "movement": optional("enum", "ordinary", "ordinary or kinematic_sphere (file-backed only)")
+        },
+        "collider": {
+            "role": required("enum", "blocker or sensor"),
+            "offset": required("vec3", coordinates),
+            "shape": required("object", "{type:box, half_extents:[x,y,z]} or {type:sphere, radius:r}; dimensions 0.001..1000")
+        },
+        "camera": {
+            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°.")
+        },
+        "animator": {
+            "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
+            "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
+            "playback_speed": optional("number", 1, "Positive and finite"),
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}]}; up to 256 states, 256 parameters and 2048 transitions")
+        },
+        "light": {
+            "color": required("RGB", "Three numbers in 0..1"),
+            "intensity": required("number", "0..16"),
+            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard|high for directional.")
+        },
+        "rigid_body": {
+            "body_type": optional("enum", "dynamic", "dynamic, kinematic or static; one body per object, mutually exclusive with character_controller"),
+            "mass": optional("number", 1, "0.001..1000000"),
+            "linear_damping": optional("number", 0, "0..1000"),
+            "angular_damping": optional("number", 0.05, "0..1000"),
+            "gravity_scale": optional("number", 1, "-100..100"),
+            "lock_translation": optional("boolean[3]", [false; 3], flags),
+            "lock_rotation": optional("boolean[3]", [false; 3], flags),
+            "ccd": optional("boolean", false, "true enables continuous collision detection")
+        },
+        "joint": {
+            "kind": optional("enum", "fixed", "fixed, hinge, slider, ball or spring"),
+            "connected_body": optional("ID or null", Value::Null, "Other body object ID, or null to anchor to the world"),
+            "anchor": optional("vec3", [0; 3], coordinates),
+            "connected_anchor": optional("vec3", [0; 3], coordinates),
+            "axis": optional("vec3", [0, 1, 0], "Finite; squared length greater than 1e-8"),
+            "limits": optional("number[2] or null", Value::Null, "Finite ordered [min,max]"),
+            "rest_length": optional("number", 1, "0..10000"),
+            "stiffness": optional("number", 10, "0..1000000"),
+            "damping": optional("number", 1, "0..1000000"),
+            "collide_connected": optional("boolean", false, "true allows the connected bodies to collide")
+        },
+        "character_controller": {
+            "radius": optional("number", 0.4, "0.05..100; one controller per object, mutually exclusive with rigid_body"),
+            "height": optional("number", 1.8, "0.1..200 and at least twice the radius"),
+            "offset": optional("vec3", [0; 3], coordinates),
+            "slope_limit_degrees": optional("number", 45, "0..89"),
+            "step_height": optional("number", 0.35, "0..10"),
+            "skin_width": optional("number", 0.02, "0.001..1"),
+            "snap_to_ground": optional("number", 0.2, "0..10")
+        },
+        "skin": {
+            "joints": required("ID array", "1..256 existing joint object IDs in palette order; one skin per object"),
+            "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
+        }
+    });
+    for (name, fields) in catalog.as_object_mut().unwrap() {
+        fields["id"] = required(
+            "ID",
+            "Unique across scene components; 1..128 ASCII letters, digits, '-', '_' or '.'",
+        );
+        fields["enabled"] = required("boolean", "true or false");
+        fields["type"] = required("enum", name);
+    }
+    catalog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::component_scene::{
+        AnimatorStart, CameraView, Component, ComponentInstance, Geometry, JointKind,
+        RigidBodyType, ScriptMovement, ScriptSourceKind,
+    };
+    use crate::{
+        AnimationBinding, AnimatorState, AnimatorStateMachine, BehaviorBinding, BindingTarget,
+        ColliderRole, ColliderShape, LightKind, LocalShadow,
+    };
+    use std::collections::BTreeSet;
+
+    // Construct every field explicitly. A new variant requires a match arm; a new
+    // field requires a fixture value even when serde would omit its default.
+    fn instance(kind: Component) -> ComponentInstance {
+        let id = match &kind {
+            Component::Animator { .. } => "animator",
+            Component::Camera { .. } => "camera",
+            Component::CharacterController { .. } => "character_controller",
+            Component::Collider { .. } => "collider",
+            Component::Joint { .. } => "joint",
+            Component::Light { .. } => "light",
+            Component::MeshRenderer { .. } => "mesh_renderer",
+            Component::RigidBody { .. } => "rigid_body",
+            Component::Script { .. } => "script",
+            Component::Skin { .. } => "skin",
+        };
+        ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        }
+    }
+
+    #[test]
+    fn component_catalog_matches_serialized_fields_and_defaults() {
+        let kinds = [
+            Component::Animator {
+                binding: AnimationBinding {
+                    clip: "idle".into(),
+                    looping: true,
+                    targets: [("Root".into(), "joint".into())].into(),
+                },
+                start_playback: AnimatorStart::OnButtonPress {
+                    action_id: "jump".into(),
+                },
+                playback_speed: 2.,
+                state_machine: Some(AnimatorStateMachine {
+                    entry_state: "Idle".into(),
+                    parameters: Default::default(),
+                    states: vec![AnimatorState {
+                        name: "Idle".into(),
+                        clip: "idle".into(),
+                        looping: true,
+                        speed: 2.,
+                    }],
+                    transitions: vec![],
+                }),
+            },
+            Component::Camera {
+                view: CameraView::transform_perspective(60.),
+            },
+            Component::CharacterController {
+                radius: 0.5,
+                height: 2.,
+                offset: [1.; 3],
+                slope_limit_degrees: 30.,
+                step_height: 0.1,
+                skin_width: 0.05,
+                snap_to_ground: 0.4,
+            },
+            Component::Collider {
+                role: ColliderRole::Sensor,
+                offset: [1.; 3],
+                shape: ColliderShape::Sphere { radius: 1. },
+            },
+            Component::Joint {
+                kind: JointKind::Hinge,
+                connected_body: Some("other".into()),
+                anchor: [1.; 3],
+                connected_anchor: [-1.; 3],
+                axis: [1., 0., 0.],
+                limits: Some([-1., 1.]),
+                rest_length: 2.,
+                stiffness: 3.,
+                damping: 4.,
+                collide_connected: true,
+            },
+            Component::Light {
+                color: [0.5; 3],
+                intensity: 2.,
+                kind: LightKind::Point {
+                    range: 8.,
+                    shadow: LocalShadow::default(),
+                },
+            },
+            Component::MeshRenderer {
+                geometry: Geometry::Imported {
+                    asset: "mesh".into(),
+                },
+                tint: [0.5; 4],
+                material: Some("mat".into()),
+            },
+            Component::RigidBody {
+                body_type: RigidBodyType::Kinematic,
+                mass: 2.,
+                linear_damping: 0.1,
+                angular_damping: 0.2,
+                gravity_scale: -1.,
+                lock_translation: [true; 3],
+                lock_rotation: [true; 3],
+                ccd: true,
+            },
+            Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("cube".into()),
+                    source_id: "motion".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                    state_defaults: Default::default(),
+                    commands: Default::default(),
+                },
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: ScriptMovement::KinematicSphere,
+            },
+            Component::Skin {
+                joints: vec!["joint".into()],
+                inverse_bind_matrices: vec![glam::Mat4::IDENTITY.to_cols_array()],
+            },
+        ];
+        let catalog = catalog();
+        let mut seen = BTreeSet::new();
+        for component in kinds.map(instance) {
+            let wire = serde_json::to_value(&component).unwrap();
+            assert_eq!(wire["type"], component.id);
+            let fields = catalog[&component.id].as_object().unwrap();
+            let encoded = wire.as_object().unwrap();
+            assert_eq!(
+                fields.keys().collect::<Vec<_>>(),
+                encoded.keys().collect::<Vec<_>>(),
+                "{}",
+                component.id
+            );
+            seen.insert(component.id);
+            for (name, field) in fields {
+                let mut absent = wire.clone();
+                absent.as_object_mut().unwrap().remove(name);
+                let omitted = serde_json::from_value::<ComponentInstance>(absent.clone());
+                if let Some(default) = field.get("default") {
+                    absent[name] = default.clone();
+                    let explicit: ComponentInstance = serde_json::from_value(absent).unwrap();
+                    assert_eq!(
+                        omitted.unwrap(),
+                        explicit,
+                        "{}.{name} default",
+                        wire["type"]
+                    );
+                } else {
+                    assert_eq!(field["required"], true);
+                    assert!(omitted.is_err(), "{}.{name} required", wire["type"]);
+                }
+            }
+        }
+        assert!(seen
+            .iter()
+            .map(String::as_str)
+            .eq(COMPONENT_TYPES.iter().copied()));
+        assert!(seen.iter().eq(catalog.as_object().unwrap().keys()));
+    }
+}
