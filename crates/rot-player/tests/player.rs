@@ -578,3 +578,260 @@ fn legacy_initial_framing_can_coexist_with_an_undesignated_camera() {
         String::from_utf8_lossy(&rejected.stderr).contains("Remove legacy initial camera framing")
     );
 }
+
+fn write_scene_script(root: &Path, text: &str) {
+    let path = root.join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    document["scene"]["script_files"] = json!({"flow": {
+        "asset_id": "flow", "path": "flow.lua", "text": text
+    }});
+    document["scene"]["objects"] = json!([{
+        "id":"controller", "name":"Controller", "enabled":true, "transform": Transform::default(),
+        "components":[{"id":"script","enabled":true,"type":"script","binding":{
+            "object_id":"controller","source_id":"flow","enabled":true,"properties":{}
+        }}]
+    }]);
+    fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
+}
+
+#[test]
+fn packaged_script_load_reload_and_quit_keep_committed_session() {
+    use rot_app::creation::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let target = root.join("scenes/1");
+    fs::create_dir_all(&target).unwrap();
+    write_empty_package(root, "source");
+    write_empty_package(&target, "destination");
+    write_scene_script(
+        root,
+        r#"return {on_update=function(o,p,dt,h)
+        h.globals.score = {value=7}
+        h.load_scene("level-two")
+        h.globals.score.value = 8
+        h.set_time_scale(0.5)
+    end}"#,
+    );
+    write_scene_script(
+        &target,
+        r#"return {on_start=function(o,p,h)
+        assert(h.globals.score.value == 8 and h.time_scale() == 0.5)
+        if h.globals.reloaded then h.log("reloaded"); h.quit()
+        else h.globals.reloaded=true; h.reload_scene() end
+    end}"#,
+    );
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "source".into(),
+            file: "title.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "destination".into(),
+            file: "level-two.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    fs::write(
+        root.join(SCENE_CATALOG_NAME),
+        serde_json::to_vec(&catalog).unwrap(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+        .arg("--creation")
+        .arg(root.join("app.json"))
+        .args(["--headless", "--ticks", "20"])
+        .output()
+        .unwrap();
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{logs}");
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["scene_id"], "destination");
+    assert_eq!(result["host_tick"], "2");
+    assert_eq!(result["tick"], "0");
+    assert_eq!(logs.matches("[Script][controller] reloaded").count(), 1);
+}
+
+#[test]
+#[ignore = "release timing; run on an idle machine with --release --ignored --nocapture"]
+fn measure_scripted_load_of_5000_renderers() {
+    use rot_app::{
+        creation::{BuildScene, CreationManifest, SceneCatalog},
+        Application, ResourceRoot, Runtime,
+    };
+    use rot_player::player::PlayerApp;
+    use rot_scene::component_scene::{Component, ComponentInstance, Geometry, ObjectNode};
+    use std::time::{Duration, Instant};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("scenes/1");
+    fs::create_dir_all(&target).unwrap();
+    write_empty_package(tmp.path(), "source");
+    write_scene_script(
+        tmp.path(),
+        "return {on_update=function(o,p,dt,h) h.load_scene('destination') end}",
+    );
+    write_empty_package(&target, "destination");
+    let mut scene =
+        ComponentScene::from_legacy(&Session::new(Scene::empty("destination")).unwrap()).unwrap();
+    scene.objects = (0..5000)
+        .map(|i| ObjectNode {
+            id: format!("cube-{i}"),
+            name: format!("Cube {i}"),
+            enabled: true,
+            parent: None,
+            tags: vec![],
+            transform: Default::default(),
+            components: vec![ComponentInstance {
+                id: format!("mesh-{i}"),
+                enabled: true,
+                kind: Component::MeshRenderer {
+                    geometry: Geometry::Cube,
+                    tint: [1.; 4],
+                    material: None,
+                },
+            }],
+        })
+        .collect();
+    fs::remove_file(target.join("scene.json")).unwrap();
+    scene.save_new(target.join("scene.json")).unwrap();
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "source".into(),
+            file: "source.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "destination".into(),
+            file: "destination.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    let root = ResourceRoot::new(tmp.path()).unwrap();
+    let manifest = CreationManifest::load(&root).unwrap();
+    let dt = manifest.tick_duration();
+    for trial in 1..=5 {
+        let scene = manifest.load_runtime_scene(&root).unwrap().into_scene();
+        let mut app = PlayerApp::from_component_scene(
+            "Source".into(),
+            scene,
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.set_catalog(root.clone(), catalog.clone());
+        app.prepare_start_on_worker();
+        let mut runtime = Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        runtime.set_running(true);
+        let started = Instant::now();
+        runtime.advance(dt).unwrap();
+        let mut worst = started.elapsed();
+        assert!(runtime.app().start_transition_pending());
+        while runtime.app().start_transition_pending() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(1));
+            let frame = Instant::now();
+            runtime.advance(dt).unwrap();
+            worst = worst.max(frame.elapsed());
+        }
+        assert_eq!(runtime.app().content().scene().id, "destination");
+        assert_eq!(runtime.app().runtime_tick(), Some(0));
+        println!(
+            "trial {trial}, 5000 cube renderers, worst host advance {worst:?}, wall {:?}",
+            started.elapsed()
+        );
+        assert!(
+            worst < Duration::from_millis(16),
+            "trial {trial}: {worst:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "set ROT_CANOPY_BUILD to the moved native File → Build output"]
+fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
+    use rot_app::{
+        creation::{CreationManifest, SceneCatalog},
+        Application, ResourceRoot, Runtime,
+    };
+    use rot_player::player::PlayerApp;
+    use rot_scene::input::InputKey;
+    let root =
+        ResourceRoot::new(std::env::var_os("ROT_CANOPY_BUILD").expect("ROT_CANOPY_BUILD")).unwrap();
+    let startup = CreationManifest::load(&root)
+        .unwrap()
+        .load_runtime_scene(&root)
+        .unwrap();
+    let catalog = SceneCatalog::load(&root, &startup.scene().id)
+        .unwrap()
+        .unwrap();
+    let level = catalog
+        .scenes
+        .iter()
+        .find(|s| s.file == "level-1.scene.json")
+        .unwrap();
+    let (resources, manifest, scene) = level.load_destination(&root).unwrap();
+    let dt = manifest.tick_duration();
+    let mut app = PlayerApp::from_component_scene(
+        manifest.title.clone(),
+        scene.into_scene(),
+        manifest.load_meshes(&resources).unwrap(),
+        manifest.load_textures(&resources).unwrap(),
+        dt,
+    )
+    .unwrap();
+    app.set_sounds(manifest.load_sounds(&resources).unwrap());
+    app.set_clips(
+        rot_behavior::decode_clips(&manifest.load_animations(&resources).unwrap()).unwrap(),
+    );
+    app.set_input_settings(manifest.input);
+    app.set_catalog(root, catalog);
+    let mut game = Runtime::new(app, dt).unwrap();
+    game.reset().unwrap();
+    game.app_mut()
+        .action_input(true, &[(InputKey::W, true)])
+        .unwrap();
+    let mut jumps = [-1.8, -7.4, -13.0].into_iter().peekable();
+    let mut prior = (false, false, false, false);
+    for _ in 0..600 {
+        let [x, _, z] = game.app().object_translation("player").unwrap();
+        let target_x = if z > -7.5 {
+            0.
+        } else if z > -12.7 {
+            1.25
+        } else {
+            -0.55
+        };
+        let current = (
+            x < target_x - 0.10,
+            x > target_x + 0.10,
+            jumps.next_if(|threshold| z <= *threshold).is_some(),
+            z < -18.6,
+        );
+        for (key, next, prev) in [
+            (InputKey::D, current.0, prior.0),
+            (InputKey::A, current.1, prior.1),
+            (InputKey::Space, current.2, prior.2),
+            (InputKey::W, !current.3, !prior.3),
+        ] {
+            if next != prev {
+                game.app_mut().action_input(true, &[(key, next)]).unwrap();
+            }
+        }
+        prior = current;
+        game.step().unwrap();
+        if game.app().scene_id() == "fern-ravine" {
+            assert!(jumps.peek().is_none());
+            assert_eq!(game.app().runtime_tick(), Some(0));
+            return;
+        }
+    }
+    panic!(
+        "Flag did not load Fern Ravine, last position {:?}",
+        game.app().object_translation("player")
+    );
+}

@@ -7,11 +7,11 @@ use std::{
 };
 
 use rot_app::audio::{Output as AudioOutput, OutputStatus};
-use rot_app::creation::StartupTransition;
+use rot_app::creation::{BuildScene, SceneCatalog, StartupTransition};
 use rot_app::hud::{paint_hud, HudPresentationMode};
 use rot_app::ResourceRoot;
 use rot_app::{egui, Application, Content, MeshMap, Step, TextureMap};
-use rot_behavior::{Diagnostic, Engine, Limits, Runtime};
+use rot_behavior::{Diagnostic, Engine, Limits, Runtime, SceneRequest, SceneSession};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::hud::{resolve_hud, HudCache, ResolvedHud};
 use rot_scene::input::{
@@ -26,7 +26,14 @@ use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
 use hud_controls::HudControls;
 
+#[derive(Clone)]
+enum Destination {
+    Startup(StartupTransition),
+    Listed(BuildScene),
+}
+
 struct StartTarget {
+    file: Option<String>,
     scene: Box<ComponentScene>,
     authoring: Authoring,
     content: Content,
@@ -36,8 +43,11 @@ struct StartTarget {
 }
 
 impl StartTarget {
-    fn load(root: &ResourceRoot, route: &StartupTransition, dt: Duration) -> Result<Self, String> {
-        let (resources, manifest, runtime_scene) = route.load_destination(root)?;
+    fn load(root: &ResourceRoot, route: &Destination, dt: Duration) -> Result<Self, String> {
+        let (resources, manifest, runtime_scene) = match route {
+            Destination::Startup(route) => route.load_destination(root)?,
+            Destination::Listed(entry) => entry.load_destination(root)?,
+        };
         if manifest.tick_duration() != dt {
             return Err("Start Transition scenes require the same fixed tick duration.".into());
         }
@@ -51,6 +61,10 @@ impl StartTarget {
         let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).map_err(|e| e.to_string())?;
         let content = Content::from_component_frame(frame, meshes, textures)?;
         Ok(Self {
+            file: match route {
+                Destination::Listed(entry) => Some(entry.file.clone()),
+                Destination::Startup(_) => None,
+            },
             scene,
             authoring,
             content,
@@ -92,6 +106,10 @@ pub struct PlayerApp {
     audio: AudioOutput,
     clips: rot_behavior::Clips,
     start_transition: Option<(ResourceRoot, StartupTransition)>,
+    catalog: Option<(ResourceRoot, Arc<SceneCatalog>)>,
+    initial_session: Option<SceneSession>,
+    queued_load: Option<String>,
+    quit: bool,
     asynchronous_start: bool,
     pending_start: Option<mpsc::Receiver<Result<StartTarget, String>>>,
     host_tick_origin: u64,
@@ -157,6 +175,10 @@ impl PlayerApp {
             audio: AudioOutput::default(),
             clips: rot_behavior::Clips::new(),
             start_transition: None,
+            catalog: None,
+            initial_session: None,
+            queued_load: None,
+            quit: false,
             asynchronous_start: false,
             pending_start: None,
             host_tick_origin: 0,
@@ -174,8 +196,26 @@ impl PlayerApp {
         self.start_transition = Some((root, route));
     }
 
+    pub fn set_catalog(&mut self, root: ResourceRoot, catalog: SceneCatalog) {
+        self.catalog = Some((root, Arc::new(catalog)));
+    }
+
+    pub fn has_scene_routes(&self) -> bool {
+        self.has_start_transition()
+            || self
+                .catalog
+                .as_ref()
+                .is_some_and(|(_, catalog)| catalog.scenes.len() > 1)
+    }
+
+    pub fn quit_requested(&self) -> bool {
+        self.quit
+    }
+
     pub fn has_start_transition(&self) -> bool {
-        self.start_transition.is_some()
+        self.start_transition
+            .as_ref()
+            .is_some_and(|(_, route)| route.source_scene_id == self.scene.id)
     }
 
     pub fn prepare_start_on_worker(&mut self) {
@@ -254,7 +294,7 @@ impl PlayerApp {
     }
 
     fn start_error(reason: String) -> String {
-        format!("Start Transition failed. {reason} Restore the destination package and Reset.")
+        format!("Scene transition failed. {reason} Restore the destination package and Reset.")
     }
 
     fn start_transition(&mut self, host_tick: u64) -> Result<(), String> {
@@ -262,15 +302,24 @@ impl PlayerApp {
             .start_transition
             .as_ref()
             .expect("transition press matched");
+        self.prepare_destination(root.clone(), Destination::Startup(route.clone()), host_tick)
+    }
+
+    fn prepare_destination(
+        &mut self,
+        root: ResourceRoot,
+        route: Destination,
+        host_tick: u64,
+    ) -> Result<(), String> {
         if !self.asynchronous_start {
             let target =
-                StartTarget::load(root, route, self.fixed_dt).map_err(Self::start_error)?;
+                StartTarget::load(&root, &route, self.fixed_dt).map_err(Self::start_error)?;
             return self
                 .commit_start_transition(target, host_tick)
                 .map_err(Self::start_error);
         }
         let (send, receive) = mpsc::sync_channel(1);
-        let (root, route, dt) = (root.clone(), route.clone(), self.fixed_dt);
+        let dt = self.fixed_dt;
         std::thread::Builder::new()
             .name("rot-start-transition".into())
             .spawn(move || {
@@ -316,6 +365,15 @@ impl PlayerApp {
             target.content,
             self.fixed_dt,
         )?;
+        candidate.catalog = self.catalog.clone();
+        candidate.asynchronous_start = self.asynchronous_start;
+        candidate.start_transition = self.start_transition.clone();
+        candidate.host_running = self.host_running;
+        let file = target
+            .file
+            .or_else(|| candidate.current_file())
+            .unwrap_or_else(|| candidate.scene.id.clone());
+        candidate.initial_session = self.runtime.as_ref().map(|r| r.scene_session_for(file));
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
@@ -341,6 +399,50 @@ impl PlayerApp {
         Ok(())
     }
 
+    fn current_file(&self) -> Option<String> {
+        let (_, catalog) = self.catalog.as_ref()?;
+        catalog
+            .scenes
+            .iter()
+            .find(|s| s.scene_id == self.scene.id)
+            .map(|s| s.file.clone())
+    }
+
+    fn collect_scene_request(&mut self) {
+        match self.runtime.as_mut().and_then(Runtime::take_scene_request) {
+            Some(SceneRequest::Quit) => self.quit = true,
+            Some(SceneRequest::Load(file)) => self.queued_load = Some(file),
+            None => {}
+        }
+    }
+
+    fn consume_scene_request(&mut self, host_tick: u64) -> Result<bool, String> {
+        self.collect_scene_request();
+        match self.queued_load.take() {
+            None => Ok(self.quit),
+            Some(file) => {
+                let destination = self
+                    .catalog
+                    .as_ref()
+                    .and_then(|(root, catalog)| {
+                        let entry = catalog.scenes.iter().find(|entry| entry.file == file)?;
+                        Some((root.clone(), Destination::Listed(entry.clone())))
+                    })
+                    .or_else(|| {
+                        // Older Start Button targets may exist outside an explicit build list.
+                        // They can reload themselves without exposing an unlisted load alias.
+                        let (root, route) = self.start_transition.as_ref()?;
+                        (route.target_scene_id == self.scene.id && file == self.scene.id)
+                            .then(|| (root.clone(), Destination::Startup(route.clone())))
+                    })
+                    .ok_or_else(|| format!("Missing packaged scene {file:?}"))?;
+                self.live_step_committed();
+                self.prepare_destination(destination.0, destination.1, host_tick)?;
+                Ok(true)
+            }
+        }
+    }
+
     pub fn diagnostic(&self) -> Option<&Diagnostic> {
         self.diagnostic.as_ref()
     }
@@ -348,6 +450,10 @@ impl PlayerApp {
     pub fn set_input_settings(&mut self, settings: InputSettings) {
         self.input_settings = settings;
         self.action_keys.set_settings(settings);
+    }
+
+    pub fn object_translation(&self, id: &str) -> Option<[f32; 3]> {
+        self.runtime.as_ref()?.object_translation(id)
     }
 
     pub fn runtime_tick(&self) -> Option<u64> {
@@ -571,7 +677,7 @@ impl PlayerApp {
         let Some(runtime) = self.runtime.as_mut() else {
             return Ok(());
         };
-        let was_paused = runtime.ui_session().paused;
+        let was_paused = runtime.ui_session().paused || runtime.time_scale() == 0.0;
         let result = self
             .engine
             .as_mut()
@@ -581,7 +687,7 @@ impl PlayerApp {
             return Ok(());
         }
         let runtime = self.runtime.as_mut().expect("active runtime");
-        let paused = runtime.ui_session().paused;
+        let paused = runtime.ui_session().paused || runtime.time_scale() == 0.0;
         if was_paused != paused {
             self.action_keys.cancel();
             self.audio.pause(!self.host_running || paused);
@@ -594,6 +700,7 @@ impl PlayerApp {
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
+        self.collect_scene_request();
         self.live_step_committed();
         Ok(())
     }
@@ -665,6 +772,8 @@ impl Application for PlayerApp {
 
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
+        self.queued_load = None;
+        self.quit = false;
         self.host_tick_origin = 0;
         self.scene_switch_pending_presentation = false;
         self.pending_start = None;
@@ -690,11 +799,28 @@ impl Application for PlayerApp {
             });
             self.engine = Some(self.report(result)?);
         }
+        let session = self.initial_session.take().or_else(|| {
+            let (_, catalog) = self.catalog.as_ref()?;
+            let file = self.current_file()?;
+            Some(SceneSession::new(
+                catalog
+                    .scenes
+                    .iter()
+                    .map(|s| (s.file.clone(), s.scene_id.clone()))
+                    .collect(),
+                file,
+            ))
+        });
         let engine = self.engine.as_mut().expect("initialized engine");
         engine.set_clips(self.clips.clone());
         engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
-        let result = engine.reset_component_with_gamepad(&self.scene, 0, self.gamepad_connected);
+        let result = match session {
+            Some(session) => {
+                engine.reset_component_with_session(&self.scene, 0, self.gamepad_connected, session)
+            }
+            None => engine.reset_component_with_gamepad(&self.scene, 0, self.gamepad_connected),
+        };
         let mut candidate = self.report(result)?;
         keys.set_settings(self.input_settings);
         keys.gamepad_frame(&GamepadFrame {
@@ -708,6 +834,7 @@ impl Application for PlayerApp {
         self.content.set_behavior_draw_frame(candidate.draw_frame());
         self.hud_cache.clear();
         self.runtime = Some(candidate);
+        self.collect_scene_request();
         self.audio.reset(self.sounds.clone());
         self.audio.pause(true);
         self.run_epoch = next_epoch;
@@ -724,8 +851,13 @@ impl Application for PlayerApp {
 
     fn playback_changed(&mut self, playing: bool) {
         self.host_running = playing;
-        self.audio
-            .pause(!playing || self.game_ui_session().is_some_and(|ui| ui.paused));
+        self.audio.pause(
+            !playing
+                || self
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|r| r.ui_session().paused || r.time_scale() == 0.0),
+        );
         if playing {
             self.live_step_committed();
         }
@@ -738,8 +870,9 @@ impl Application for PlayerApp {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
-        self.audio
-            .pause(!self.host_running || runtime.ui_session().paused);
+        self.audio.pause(
+            !self.host_running || runtime.ui_session().paused || runtime.time_scale() == 0.0,
+        );
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
         if let Some(batch) = runtime.audio_batch() {
@@ -785,6 +918,9 @@ impl Application for PlayerApp {
     }
 
     fn game_ui_session(&self) -> Option<&rot_scene::game_ui::UiSession> {
+        if self.queued_load.is_some() || self.pending_start.is_some() {
+            return None;
+        }
         self.runtime.as_ref().map(Runtime::ui_session)
     }
 
@@ -846,8 +982,9 @@ impl Application for PlayerApp {
             .as_mut()
             .map(Runtime::take_ui_effect)
             .unwrap_or_default();
-        effect.start &= self.start_transition.is_some() && self.pending_start.is_none();
+        effect.start &= self.has_start_transition() && self.pending_start.is_none();
         self.ui_start |= effect.start;
+        effect.quit |= self.quit;
         effect
     }
 
@@ -862,6 +999,11 @@ impl Application for PlayerApp {
         painter: &egui::Painter,
         rect: egui::Rect,
     ) -> Result<(), String> {
+        if self.quit {
+            painter
+                .ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         let frame = self.content.draw_frame();
         self.audio.frame(frame, std::time::Instant::now());
         if !frame.ui().is_some_and(|ui| ui.has_buttons()) {
@@ -970,7 +1112,10 @@ impl Application for PlayerApp {
             self.runtime
                 .as_ref()
                 .map_or_else(CursorSettings::default, |runtime| {
-                    if runtime.ui_session().paused || self.has_game_ui_buttons() {
+                    if runtime.ui_session().paused
+                        || runtime.time_scale() == 0.0
+                        || self.has_game_ui_buttons()
+                    {
                         CursorSettings::default()
                     } else {
                         runtime.cursor_settings()
@@ -1003,6 +1148,9 @@ impl Application for PlayerApp {
         if self.pending_start.is_some() {
             return self.poll_start_transition(step.tick);
         }
+        if self.quit || self.consume_scene_request(step.tick)? {
+            return Ok(());
+        }
         let local_tick = step
             .tick
             .checked_sub(self.host_tick_origin)
@@ -1025,7 +1173,7 @@ impl Application for PlayerApp {
             runtime.merge_hud_action(&mut input);
         }
         if std::mem::take(&mut self.ui_start) || self.start_transition.as_ref().is_some_and(|(_, route)| {
-            matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
+            self.scene.id == route.source_scene_id && matches!(input.0.get(&route.action_id), Some(ActionValue::Button(state)) if state.pressed)
         }) {
             return self.start_transition(step.tick);
         }
@@ -1052,6 +1200,7 @@ impl Application for PlayerApp {
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
         self.diagnostic = None;
+        self.consume_scene_request(step.tick)?;
         Ok(())
     }
 
@@ -1260,16 +1409,18 @@ mod tests {
             egui::Key::Escape,
             rot_scene::game_ui::UiInput::Menu,
         );
-        assert!(runtime.app().game_ui_session().unwrap().paused);
+        assert_eq!(runtime.app().runtime.as_ref().unwrap().time_scale(), 0.0);
         assert!(runtime.app().has_game_ui_buttons());
+        let before = runtime.app().object_translation("player");
         runtime.step().unwrap();
-        assert_eq!(runtime.tick(), 0);
+        assert_eq!(runtime.tick(), 1);
+        assert_eq!(runtime.app().object_translation("player"), before);
         menu_key(
             &mut runtime,
             egui::Key::Enter,
             rot_scene::game_ui::UiInput::Click("pause-resume".into()),
         );
-        assert!(!runtime.app().game_ui_session().unwrap().paused);
+        assert_eq!(runtime.app().runtime.as_ref().unwrap().time_scale(), 1.0);
         assert!(!runtime.app().has_game_ui_buttons());
 
         // Walk off the start, wait for the respawn, then run and jump north.
@@ -1327,7 +1478,7 @@ mod tests {
             }
         }
         let game = runtime.app().runtime.as_ref().unwrap();
-        assert_eq!(runtime.app().runtime_tick(), Some(600));
+        assert_eq!(runtime.app().runtime_tick(), Some(601));
         let [x, y, z] = game.object_translation("player").unwrap();
         assert!(
             x.abs() < 0.05 && (y - 0.35).abs() < 0.06 && (-7.9..-4.4).contains(&z),

@@ -17,6 +17,9 @@ use std::{
     time::Duration,
 };
 
+mod catalog;
+pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
+
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";
 pub const NO_AUDIO_VERSION: u32 = 5;

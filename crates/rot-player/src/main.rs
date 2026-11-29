@@ -257,7 +257,7 @@ fn headless_runtime(
     commands_path: Option<&Path>,
     hud_activations_path: Option<&Path>,
 ) -> Result<HeadlessRun, String> {
-    let frames = if app.has_start_transition() {
+    let frames = if app.has_scene_routes() {
         read_action_frames(path, ticks)?
     } else {
         read_input_frames(path, ticks, app.authored_actions())?
@@ -266,7 +266,6 @@ fn headless_runtime(
     let mut hud_activations = read_hud_activations(hud_activations_path, ticks)?
         .into_iter()
         .peekable();
-    let supplied = frames.len();
     let mut frames = frames.into_iter();
     let mut runtime = Runtime::new(app, dt)?;
     runtime.reset()?;
@@ -282,13 +281,20 @@ fn headless_runtime(
         &mut hud_activation_receipts,
     )?;
     let mut last_supplied = serde_json::Value::Null;
+    let mut supplied = 0u64;
+    let mut neutral = 0u64;
     for _ in 0..ticks {
+        if runtime.app().quit_requested() {
+            break;
+        }
         if let Some(frame) = frames.next() {
             let expected_tick = runtime.tick();
             player::step_with_input(&mut runtime, expected_tick, frame)?;
             last_supplied = input_observation(runtime.app());
+            supplied += 1;
         } else {
             runtime.step()?;
+            neutral += 1;
         }
         activate_scheduled_hud(
             &mut runtime,
@@ -299,7 +305,7 @@ fn headless_runtime(
     let input = serde_json::json!({
         "origin": if supplied == 0 { "neutral" } else { "programmatic" },
         "supplied_frames": supplied,
-        "neutral_tail_ticks": ticks - supplied as u64,
+        "neutral_tail_ticks": neutral,
         "last_committed_input": input_observation(runtime.app()),
         "last_committed_supplied_input": last_supplied,
     });
@@ -374,7 +380,11 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     let manifest = CreationManifest::load(&root)?;
     let tick_duration = manifest.tick_duration();
     let scene = manifest.load_runtime_scene(&root)?;
+    use rot_app::creation::SceneCatalog;
+    let catalog = SceneCatalog::load(&root, &scene.scene().id)?;
     let transition = rot_app::creation::StartupTransition::load(&root, &scene)?;
+    let catalog = catalog
+        .unwrap_or_else(|| SceneCatalog::from_startup(&scene.scene().id, transition.as_ref()));
     let meshes = manifest.load_meshes(&root)?;
     let textures = manifest.load_textures(&root)?;
     let mut app = PlayerApp::from_component_scene(
@@ -389,14 +399,15 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_clips(rot_behavior::decode_clips(
         &manifest.load_animations(&root)?,
     )?);
-    let routed = transition.is_some();
+    let routed = transition.is_some() || catalog.scenes.len() > 1;
+    app.set_catalog(root.clone(), catalog);
     if let Some(route) = transition {
         app.set_start_transition(root, route);
     }
     if options.headless {
         app.route_script_logs_to_stderr();
         if app.is_static_component()
-            && ((!app.has_start_transition()
+            && ((!app.has_scene_routes()
                 && (options.input_frames.is_some() || options.hud_activations.is_some()))
                 || options.commands.is_some())
         {
@@ -480,9 +491,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         );
         Ok(())
     } else {
-        if routed {
-            app.prepare_start_on_worker();
-        }
+        app.prepare_start_on_worker();
         rot_app::run_with_deferred_scene_renderer(
             app,
             HostOptions {
