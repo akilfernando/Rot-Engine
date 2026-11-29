@@ -187,6 +187,7 @@ class Editor:
     def __init__(self, binary, out, scene=None, lease=120, env=None, foreground=False, prefs=None,
                  in_place=False):
         self.binary = Path(binary).resolve(strict=True)
+        self.binary_stat = self.binary.stat()
         self.out = Path(out).absolute()  # the compositor starts the editor from its own cwd
         self.out.mkdir(parents=True, exist_ok=True)
         self.run = self.out / "run"
@@ -270,7 +271,8 @@ class Editor:
         if not self.pid:
             return
         try:
-            if Path(f"/proc/{self.pid}/exe").resolve() == self.binary:
+            # A rebuild may unlink the executable while an owned editor is running.
+            if os.path.samestat(Path(f"/proc/{self.pid}/exe").stat(), self.binary_stat):
                 os.kill(self.pid, 15)
                 for _ in range(20):
                     time.sleep(0.1)
