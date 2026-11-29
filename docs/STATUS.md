@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Camera switching is in progress. See the [backlog](BACKLOG.md).
+The [editor walkthrough](briefs/U-EXIT.md) awaits the user. Next in Play is spatial audio. See the [backlog](BACKLOG.md).
 
 ## What a creator can do today
 
@@ -34,9 +34,8 @@ Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
 and the component fields, defaults and ranges through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Game previews the player camera at the chosen aspect ratio. Play can maximize
-Game, and Stop restores the previous view. Switch to Scene during Play to
-inspect the running world with the editor camera.
+Game previews the highest-priority enabled camera. Lua can cut or blend to
+a moving camera. Canopy Crossing blends to the overlook at the flag.
 The toolbar gives quick access to Play, layouts and AI Connection, and the
 status bar opens Console from its warning and error counts. Double-click
 a Lua error to open its file and line. The Script Debugger and approved AI
@@ -46,18 +45,16 @@ with the sticks or keyboard and mouse, jump with South or Space, and use F4
 to rebind Jump for the session. Collect ten coins across four islands. Lua can declare Inspector fields, reference objects and assets,
 find tagged objects and spawn complete prefab hierarchies.
 
-How far each area is from Unity and Unreal is in the
-[scorecard](PARITY-PLAN.md#2-where-we-are): of 32 areas, one is solid,
-fourteen are usable, eight are prototypes and nine do not exist yet.
+See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-29
 
-- The full gate passed 797 Rust tests and 28 Python runner tests. The
+- The full gate passed 804 Rust tests and 28 Python runner tests. The
   default run skipped 23 opt-in tests.
 - `python3 scripts/check.py --gpu` on the RTX 4060: 10 of 10 pass.
-- The MCP smoke verified edits, screenshots and Undo. A real Codex client saved
-  mouse, modifier, gamepad button and stick bindings. The relocated sample
-  replayed movement, jump, orbit, zoom and sprint.
+- A real Codex client set, undid and saved camera priority. Reopening confirmed
+  the active camera. A relocated Build switched to the goal camera. Game rendered
+  intermediate poses between ticks and followed both moving endpoints.
 - Virtual controllers exercised all 14 buttons and six axes in the Linux player.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
@@ -67,8 +64,10 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
-  limits: 10,000 logic scripts 1.560 ms p50 and transform writes 1.766 ms
+  limits: 10,000 logic scripts 1.592 ms p50 and transform writes 1.772 ms
   p50. The full 1,000-rigid-body step took 0.70 ms p50.
+  With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
+  frame took 0.156 µs, up from 0.138 µs.
   The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
   Scrubbing a field across that selection took 1.46–1.49 ms p95.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
@@ -103,7 +102,7 @@ fourteen are usable, eight are prototypes and nine do not exist yet.
 ## Installed on this machine
 
 The **Rot Engine** desktop launcher runs the Linux release built from
-`edc0d93a` on 2026-11-29. The installed editor, player and MCP adapter match
+`091b6998` on 2026-11-29. The installed editor, player and MCP adapter match
 the release binaries. Run `python3 scripts/install_local.py --rollback` to
 restore the previous installation. The debug `rot-mcp` and `rot-editor`
 under `target/debug/` were built from the trunk on 2026-11-29.
