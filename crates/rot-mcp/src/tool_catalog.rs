@@ -101,7 +101,11 @@ pub(super) fn handle(
                 "content":include_str!("../../../docs/LUA-API.md")})
         } else {
             json!({"name":name,"components":rot_scene::component_catalog::catalog(),
-                "object_fields":{"tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"}}})
+            "object_fields":{
+                "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
+                "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",
+                         "choices":"scene_inspect project_physics.layer_names"}
+            }})
         };
         return json!({"ok":true,"result":result});
     }
@@ -210,6 +214,10 @@ mod tests {
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
             assert_eq!(refused["error"]["code"], "invalid_arguments");
         }
+        let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
+        let layer = &components["result"]["object_fields"]["layer"];
+        assert_eq!(layer["default"], "Default");
+        assert_eq!(layer["edit"], "scene_components_edit set_layer");
         let lua = catalog(json!({"action":"describe","name":LUA_TOPIC}));
         assert_eq!(lua["result"]["format"], "markdown");
         let reference = lua["result"]["content"].as_str().unwrap();

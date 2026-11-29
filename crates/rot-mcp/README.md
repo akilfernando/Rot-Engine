@@ -580,6 +580,20 @@ Use `value: null` to remove the number. A number-only change requires no asset
 revision pin. The operation retains all other properties, including cues and
 sensor bindings. Property names are unique within a Script component.
 
+### Object collision layers
+
+The first unfiltered `scene_inspect` page includes `project_physics`.
+`layer_names` lists all 32 slots in order, with `null` for unnamed slots.
+Each `collision_masks` entry is a 32-bit unsigned integer whose set bits
+identify the slots that collide with that row's slot. Object inspection
+reports the effective layer name, including `Default` for legacy objects
+and objects assigned to a deleted layer.
+
+Use the current scene guards with `scene_components_edit`. Set the exact
+layer name from `project_physics.layer_names` in each edit, for example
+`{"operation":"set_layer","object_id":"cart","layer":"Ground Cover"}`.
+A batch shares the editor's Undo history.
+
 ### Copy local Transform channels
 
 In v23, inspect the scene for exact IDs and revision, then call

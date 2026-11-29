@@ -1877,7 +1877,12 @@ mod tests {
             edit_fields["value"]["type"],
             json!(["number", "boolean", "array", "null"])
         );
-        for operation in ["aim_spot_at_object", "aim_directional_at_object"] {
+        assert_eq!(edit_fields["layer"]["type"], "string");
+        for operation in [
+            "aim_spot_at_object",
+            "aim_directional_at_object",
+            "set_layer",
+        ] {
             assert!(edit_fields["operation"]["enum"]
                 .as_array()
                 .unwrap()

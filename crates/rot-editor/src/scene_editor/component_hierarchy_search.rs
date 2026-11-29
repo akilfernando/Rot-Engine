@@ -401,6 +401,7 @@ impl ComponentWorkspace {
             [None, None] if offset == 0 => {}
             _ => return Err(invalid()),
         }
+        let physics = self.observed_physics_settings().ok();
         let scene = self.session.scene();
         let objects = &scene.objects;
         self.hierarchy_search_index
@@ -415,6 +416,7 @@ impl ComponentWorkspace {
                     "id":object.id, "name":object.name, "parent_id":object.parent,
                     "parent_path":path, "parent_path_truncated":truncated, "enabled":object.enabled,
                     "transform":object.transform, "component_count":object.components.len(),
+                    "layer":physics.as_ref().and_then(|settings| super::mcp::effective_layer_name(settings, object)),
                 }));
             }
             total += 1;

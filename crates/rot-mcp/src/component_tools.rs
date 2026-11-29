@@ -117,6 +117,7 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"set_script_text"},"object_id":id,"component_id":id,"name":id,"value":{"type":["string","null"],"maxLength":1024}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","sound"]},"value":{"anyOf":[id,{"type":"null"}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
         object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
+        object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":{"type":"string","minLength":1,"maxLength":128,"description":"Exact layer name from scene_inspect project_physics."}}),vec!["operation","object_id","layer"]),
         object_schema(json!({"operation":{"const":"set_enabled"},"object_id":id,"component_id":id,"enabled":{"type":"boolean"}}),vec!["operation","object_id","component_id","enabled"])
     ]});
     [
@@ -298,6 +299,15 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                             })
                                         })
                                 }
+                                Some("set_layer") => {
+                                    exact_keys(op, &["operation", "object_id", "layer"], &[])
+                                        && edit["layer"].as_str().is_some_and(|name| {
+                                            !name.is_empty()
+                                                && name.len() <= 128
+                                                && name.trim() == name
+                                                && !name.chars().any(char::is_control)
+                                        })
+                                }
                                 Some("set_enabled") => {
                                     exact_keys(
                                         op,
@@ -331,6 +341,39 @@ mod tests {
                 }}]
             })
         ));
+    }
+
+    #[test]
+    fn collision_layer_wire_accepts_exact_names() {
+        let mut request = json!({
+            "expected_session_token":"session", "expected_revision":"1",
+            "edits":[{"operation":"set_layer","object_id":"body","layer":"Ground Cover"}]
+        });
+        let check = |args: &Value| valid("scene_components_edit", args);
+        assert!(check(&request));
+        for layer in [
+            json!(null),
+            json!(7),
+            json!(""),
+            json!(" Ground"),
+            json!("Bad\nName"),
+        ] {
+            request["edits"][0]["layer"] = layer;
+            assert!(!check(&request));
+        }
+        let [_, edit] = list();
+        let variants = edit["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let layer = variants
+            .iter()
+            .find(|variant| variant["properties"]["operation"]["const"] == "set_layer")
+            .unwrap();
+        assert_eq!(
+            layer["required"],
+            json!(["operation", "object_id", "layer"])
+        );
+        assert_eq!(layer["properties"]["layer"]["type"], "string");
     }
 
     #[test]

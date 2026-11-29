@@ -409,6 +409,14 @@ impl ProjectDirectory {
         Ok((filename.to_owned(), session.scene().id.clone()))
     }
 
+    #[cfg(unix)]
+    pub(super) fn read_physics_settings(&self) -> Result<PhysicsSettings, String> {
+        let mut observed = Observation::rooted(&self.root, Some(&self.identity))?;
+        observed.settings = observed.read_settings()?;
+        observed.verify_root()?;
+        observed.physics_settings()
+    }
+
     pub(crate) fn observe(&self) -> Result<Observation, String> {
         Observation::read_expected(&self.root, Some(&self.identity))
     }

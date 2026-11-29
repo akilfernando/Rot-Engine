@@ -7,6 +7,7 @@ use rot_scene::component_scene::{
     Component, ComponentInstance, Geometry, ObjectNode, PrefabFields, PrefabProperty,
     ScriptSourceKind,
 };
+use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
 use rot_scene::{Primitive, SceneError, Transform, TransformRequest};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -234,6 +235,7 @@ impl ComponentWorkspace {
                 .map_or(Some(0), decimal)
                 .and_then(|value| usize::try_from(value).ok())
                 .ok_or_else(invalid)?;
+            let physics = self.observed_physics_settings();
             let scene = self.session.scene();
             let linked: HashMap<_, _> = scene
                 .prefabs
@@ -253,6 +255,7 @@ impl ComponentWorkspace {
                     let mut result = json!({
                         "id":object.id, "name":object.name, "enabled":object.enabled,
                         "parent_id":object.parent, "transform":object.transform,
+                        "layer":physics.as_ref().ok().and_then(|settings| effective_layer_name(settings, object)),
                         "component_count":object.components.len(),
                     });
                     if !object.tags.is_empty() {
@@ -281,6 +284,16 @@ impl ComponentWorkspace {
             if offset == 0 {
                 result["project_startup"] = self.startup_context();
                 result["project_audio"] = self.inspect_project_audio();
+                result["project_physics"] = match physics {
+                    Ok(settings) => {
+                        let layer_names: [_; LAYER_COUNT] =
+                            std::array::from_fn(|index| settings.name(index as u8));
+                        let collision_masks: [_; LAYER_COUNT] =
+                            std::array::from_fn(|index| settings.mask(index as u8));
+                        json!({"layer_names":layer_names,"collision_masks":collision_masks})
+                    }
+                    Err((_, message)) => json!({"error":message}),
+                };
                 result["display"] = json!(scene.display);
                 result["background"] = json!(scene.background);
                 result["sky"] = json!(scene.sky);
@@ -1534,6 +1547,14 @@ impl ComponentWorkspace {
         )
     }
 
+    pub(super) fn observed_physics_settings(&self) -> Result<PhysicsSettings, CommandError> {
+        self.startup_project
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|project| project.read_physics_settings())
+            .map_err(|message| ("physics_settings_unavailable", message))
+    }
+
     fn inspect_components(&self, args: &Value) -> Result<Value, CommandError> {
         let map = args.as_object().ok_or_else(invalid_component_arguments)?;
         if map
@@ -1554,6 +1575,11 @@ impl ComponentWorkspace {
             .enumerate()
             .find(|(_, object)| object.id == id)
             .ok_or_else(object_not_found)?;
+        let physics = self.observed_physics_settings();
+        let layer = physics
+            .as_ref()
+            .ok()
+            .and_then(|settings| effective_layer_name(settings, object));
         let instance = self
             .session
             .scene()
@@ -1585,7 +1611,8 @@ impl ComponentWorkspace {
                     "This component exceeds the detail response limit.".into(),
                 ));
             }
-            let mut response = json!({"object_id":id,"tags":object.tags,"component":component});
+            let mut response =
+                json!({"object_id":id,"tags":object.tags,"layer":layer,"component":component});
             if let Some(instance) = instance {
                 response["prefab_instance"] = instance;
             }
@@ -1810,7 +1837,7 @@ impl ComponentWorkspace {
             summary
         }).collect();
         let mut response = json!({
-            "object_id":id, "tags":object.tags, "components":components, "component_count":object.components.len(),
+            "object_id":id, "tags":object.tags, "layer":layer, "components":components, "component_count":object.components.len(),
             "next_offset":(rest.len() > components.len()).then(|| (offset + components.len()).to_string())
         });
         if let Some(instance) = instance {
@@ -1917,6 +1944,7 @@ impl ComponentWorkspace {
             .collect();
         let mut changed = Vec::new();
         let mut indices = HashMap::new();
+        let physics = std::cell::LazyCell::new(|| self.observed_physics_settings());
         for edit in edits {
             let id = edit["object_id"]
                 .as_str()
@@ -1945,7 +1973,19 @@ impl ComponentWorkspace {
                 }
             };
             let fields = &edit["component"];
-            if let Some(property) = action.script_property()? {
+            if let ComponentEdit::SetLayer { layer, .. } = action {
+                let settings = physics.as_ref().map_err(Clone::clone)?;
+                let assignment = settings
+                    .layer_by_name(&layer)
+                    .and_then(|slot| settings.assignment(slot))
+                    .ok_or_else(|| {
+                        (
+                            "layer_not_found",
+                            format!("Collision layer {layer:?} is unavailable. Read project_physics from scene_inspect."),
+                        )
+                    })?;
+                changed[index].set_layer_assignment(assignment);
+            } else if let Some(property) = action.script_property()? {
                 self.apply_script_property(&mut changed[index], property, asset_revision)?;
             } else {
                 action.apply(
@@ -2136,6 +2176,13 @@ fn single_renderer_geometry(
 use super::component_declared_properties::{ReferenceKind, References};
 use rot_scene::PropertyValue;
 
+pub(super) fn effective_layer_name<'a>(
+    settings: &'a PhysicsSettings,
+    object: &ObjectNode,
+) -> Option<&'a str> {
+    settings.name(settings.effective_layer(object.layer_assignment()))
+}
+
 type CommandError = (&'static str, String);
 
 fn assets_unavailable() -> CommandError {
@@ -2235,6 +2282,11 @@ enum ComponentEdit {
     SetTags {
         object_id: String,
         tags: Vec<String>,
+    },
+    SetLayer {
+        #[serde(rename = "object_id")]
+        _object_id: String,
+        layer: String,
     },
     SetEnabled {
         object_id: String,
@@ -2344,6 +2396,7 @@ impl ComponentEdit {
         speed_explicit: bool,
     ) -> Result<(), CommandError> {
         let object_id = match &self {
+            Self::SetLayer { .. } => unreachable!("layer handled with project settings"),
             Self::Add { object_id, .. }
             | Self::Replace { object_id, .. }
             | Self::SetScriptNumber { object_id, .. }
@@ -2423,6 +2476,7 @@ impl ComponentEdit {
                 unreachable!("script property handled with project metadata")
             }
             Self::SetTags { tags, .. } => object.tags = tags,
+            Self::SetLayer { .. } => unreachable!("layer handled with project settings"),
             Self::SetEnabled {
                 component_id,
                 enabled,
@@ -2554,6 +2608,141 @@ mod tests {
                 .id,
             "sparks"
         );
+    }
+
+    #[test]
+    fn mcp_collision_layers_use_project_names_and_share_history_and_save() {
+        use rot_scene::component_scene::PrefabSource;
+        use rot_scene::physics_settings::LayerAssignment;
+
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let mut legacy = Scene::empty("collision-layers");
+        legacy.objects.push(rot_scene::Object::cube("body", None));
+        let scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let request = |revision: u64, edits: Value| {
+            json!({"expected_session_token":"session","expected_revision":revision.to_string(),
+                   "edits":edits})
+        };
+
+        let legacy = editor.ai_command("session", "scene_inspect", &json!({}));
+        assert_eq!(legacy["result"]["objects"][0]["layer"], "Default");
+        assert_eq!(
+            legacy["result"]["project_physics"]["layer_names"][0],
+            "Default"
+        );
+        assert_eq!(
+            legacy["result"]["project_physics"]["collision_masks"][0],
+            u32::MAX
+        );
+
+        let directory = editor.startup_project.as_ref().unwrap().clone();
+        let observed = directory.observe().unwrap();
+        let defaults = observed.physics_settings().unwrap();
+        let mut settings = defaults.clone();
+        settings
+            .set_layer_name(7, Some("Obstacles".into()))
+            .unwrap();
+        settings.set_layer_name(7, None).unwrap();
+        settings
+            .set_layer_name(7, Some("Ground Cover".into()))
+            .unwrap();
+        settings.set_collision(0, 7, false).unwrap();
+        observed
+            .replace_physics_settings(&defaults, settings.clone())
+            .unwrap();
+
+        let before = editor.ai_command("session", "scene_inspect", &json!({}));
+        let physics = &before["result"]["project_physics"];
+        assert_eq!(physics["layer_names"][7], "Ground Cover");
+        assert_eq!(physics["collision_masks"][0], u32::MAX & !(1 << 7));
+        assert_eq!(physics["collision_masks"][7], u32::MAX & !1);
+        let continuation = editor.ai_command("session", "scene_inspect", &json!({"offset":"1"}));
+        assert!(continuation["result"].get("project_physics").is_none());
+
+        let bad = request(
+            0,
+            json!([
+                {"operation":"set_tags","object_id":"body","tags":["test"]},
+                {"operation":"set_layer","object_id":"body","layer":"Obstacles"}
+            ]),
+        );
+        let reply = editor.ai_command("session", "scene_components_edit", &bad);
+        assert_eq!(reply["error"]["code"], "layer_not_found", "{reply}");
+        assert_eq!(editor.session.scene(), &scene);
+
+        let assign = request(
+            0,
+            json!([
+                {"operation":"set_layer","object_id":"body","layer":"Ground Cover"}
+            ]),
+        );
+        let reply = editor.ai_command("session", "scene_components_edit", &assign);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let stamped = settings.assignment(7).unwrap();
+        assert_ne!(stamped.layer_generation, 0);
+        assert_eq!(
+            editor.session.scene().objects[0].layer_assignment(),
+            stamped
+        );
+        let stale = editor.ai_command("session", "scene_components_edit", &assign);
+        assert_eq!(stale["error"]["code"], "stale_revision", "{stale}");
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"body"}),
+        );
+        assert_eq!(inspected["result"]["layer"], "Ground Cover");
+
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+        editor.command(Action::Redo);
+
+        let source = PrefabSource::from_selection(editor.session.scene(), "body").unwrap();
+        editor
+            .session
+            .place_prefab(
+                editor.session.revision(),
+                "floor".into(),
+                source.content_hash().unwrap(),
+                &source,
+                "linked",
+                Transform::default(),
+                None,
+            )
+            .unwrap();
+        let clear = request(
+            editor.session.revision(),
+            json!([
+                {"operation":"set_layer","object_id":"linked","layer":"Default"}
+            ]),
+        );
+        let reply = editor.ai_command("session", "scene_components_edit", &clear);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(
+            editor.session.scene().prefabs["linked"].parts["body"].layer_override,
+            Some(LayerAssignment::default())
+        );
+        assert!(editor.save());
+        let reopened = ComponentSession::open(&path).unwrap();
+        assert_eq!(reopened.scene(), editor.session.scene());
+
+        let observed = directory.observe().unwrap();
+        let mut reused = settings.clone();
+        reused.set_layer_name(7, None).unwrap();
+        reused.set_layer_name(7, Some("Pickup".into())).unwrap();
+        observed
+            .replace_physics_settings(&settings, reused)
+            .unwrap();
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"body"}),
+        );
+        assert_eq!(inspected["result"]["layer"], "Default");
     }
 
     #[test]
