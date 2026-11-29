@@ -827,6 +827,11 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
         if game.app().scene_id() == "fern-ravine" {
             assert!(jumps.peek().is_none());
             assert_eq!(game.app().runtime_tick(), Some(0));
+            let hud = game.app().content().draw_frame().ui().unwrap();
+            assert_eq!(
+                hud.overrides["hud-coins-ui_text"].text.as_deref(),
+                Some("Coins: 10 / 30")
+            );
             return;
         }
     }

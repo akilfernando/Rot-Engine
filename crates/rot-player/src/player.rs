@@ -671,6 +671,9 @@ impl PlayerApp {
         event: rot_scene::game_ui::UiInput,
         devices: rot_scene::input::InputDevices,
     ) -> Result<(), String> {
+        if self.queued_load.is_some() || self.pending_start.is_some() || self.quit {
+            return Ok(());
+        }
         if event == rot_scene::game_ui::UiInput::CancelCapture {
             self.action_keys.cancel_capture();
         }
