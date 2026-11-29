@@ -65,6 +65,14 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::Play);
                     self.menu_action(ui, Action::Pause);
                     self.menu_action(ui, Action::Step);
+                    ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
+                        let stopped = self.runtime.debug_snapshot().is_some();
+                        ui.add_enabled_ui(!blocked && stopped, |ui| {
+                            self.menu_action(ui, Action::DebugContinue);
+                            self.menu_action(ui, Action::DebugStep);
+                            self.menu_action(ui, Action::DebugStop);
+                        });
+                    });
                     ui.separator();
                     self.menu_action(ui, Action::ProjectSettings);
                     self.menu_action(ui, Action::InputActions);

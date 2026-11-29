@@ -841,6 +841,7 @@ editor_text! {
     // Runtime Debug
     AddBreakpoint => "Add Breakpoint",
     BreakpointScript => "Breakpoint Script",
+    DebuggerMenu => "Debug",
     DebuggerChooseScript => "Choose Script",
     DebuggerBreakpointLine => "Breakpoint Line",
     DebuggerBreakpoints => "Breakpoints",
