@@ -865,241 +865,242 @@ impl ComponentWorkspace {
         let response = egui::Modal::new(egui::Id::unique("component_material"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                let width = if matches!(draft.intent, Intent::MakeUnique(_)) {
-                    460.
-                } else {
-                    360.
-                };
-                ui.set_width(ui.available_width().min(width));
-                ui.heading(match &draft.intent {
-                    Intent::Create => Text::MaterialNew.plain(),
-                    Intent::Edit(_) => Text::MaterialEdit.plain(),
-                    Intent::EditAsset { .. } => Text::MaterialEditAsset.plain(),
-                    Intent::MakeUnique(_) => Text::MaterialMakeUnique.plain(),
-                });
-                let asset_source = match &draft.intent {
-                    Intent::Edit(id) => self.material_files.get(id).map(|file| file.source.as_str()),
-                    Intent::EditAsset { source, .. } => Some(source.as_str()),
-                    Intent::Create | Intent::MakeUnique(_) => None,
-                };
-                if let Some(source) = asset_source {
-                    ui.weak(Text::MaterialAssetBacked.plain().replace("{path}", source));
-                }
-                if let Some(scope) = &draft.copy_scope {
-                    ui.add(egui::Label::new(scope).truncate())
-                        .on_hover_text(scope);
-                } else {
-                    ui.label(if draft.affected == 1 {
-                        Text::MaterialAffectsOne.plain().to_owned()
-                    } else {
-                        Text::MaterialAffectsMany
-                            .plain()
-                            .replace("{count}", &draft.affected.to_string())
-                    });
-                }
-                let mut name = draft.value.name.clone().unwrap_or_default();
-                ui_kit::property_row_with_label(ui, Text::ComponentName.plain(), |ui, label| {
-                    let width = ui.available_width();
-                    let original = name.clone();
-                    let edit = component_field::text(ui, &mut name, |field| field.desired_width(width))
-                        .labelled_by(label);
-                    name_submitted = edit.lost_focus();
-                    if original != name {
-                        component_field::note(ui, Text::ComponentName);
-                    }
-                    if draft.opened_frame.is_none() {
-                        edit.request_focus();
-                        draft.opened_frame = Some(frame);
-                    }
-                });
-                draft.value.name = (!name.is_empty()).then_some(name);
-                ui_kit::property_row_with_label(ui, Text::ComponentTint.plain(), |ui, label| {
-                    let mut color = draft.value.tint;
-                    if ui
-                        .color_edit_button_rgb(&mut color)
-                        .labelled_by(label)
-                        .changed()
-                    {
-                        draft.value.tint = color;
-                        component_field::note(ui, Text::ComponentTint);
-                    }
-                });
-                ui_kit::property_row_with_label(ui, Text::EmissionColor.plain(), |ui, label| {
-                    let mut color = draft.value.emission_color;
-                    if ui
-                        .color_edit_button_rgb(&mut color)
-                        .labelled_by(label)
-                        .changed()
-                    {
-                        draft.value.emission_color = color;
-                        component_field::note(ui, Text::EmissionColor);
-                    }
-                });
-                ui_kit::property_row_with_label(ui, Text::DoubleSided.plain(), |ui, label| {
-                    ui.checkbox(&mut draft.value.double_sided, "")
-                        .labelled_by(label)
-                        .on_hover_text(Text::DoubleSidedDetail.plain());
-                });
-                ui_kit::property_row_with_label(ui, Text::AlphaMode.plain(), |ui, label| {
-                    egui::ComboBox::from_id_salt("alpha_mode")
-                        .selected_text(match draft.value.alpha_mode {
-                            rot_scene::AlphaMode::Opaque => Text::AlphaOpaque.plain(),
-                            rot_scene::AlphaMode::Mask => Text::AlphaMask.plain(),
-                            rot_scene::AlphaMode::Blend => Text::AlphaBlend.plain(),
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut draft.value.alpha_mode,
-                                rot_scene::AlphaMode::Opaque,
-                                Text::AlphaOpaque.plain(),
-                            );
-                            ui.selectable_value(
-                                &mut draft.value.alpha_mode,
-                                rot_scene::AlphaMode::Mask,
-                                Text::AlphaMask.plain(),
-                            );
-                            ui.selectable_value(
-                                &mut draft.value.alpha_mode,
-                                rot_scene::AlphaMode::Blend,
-                                Text::AlphaBlend.plain(),
-                            );
-                        })
-                        .response
-                        .labelled_by(label);
-                });
-                if draft.value.alpha_mode != rot_scene::AlphaMode::Opaque {
-                    ui_kit::property_row_with_label(ui, Text::Opacity.plain(), |ui, label| {
-                        component_field::number(ui, &mut draft.value.opacity, Text::Opacity, 0.01, 0.0..=1.0).labelled_by(label);
-                    });
-                }
-                if draft.value.alpha_mode == rot_scene::AlphaMode::Mask {
-                    ui_kit::property_row_with_label(ui, Text::AlphaCutoff.plain(), |ui, label| {
-                        component_field::number(ui, &mut draft.value.alpha_cutoff, Text::AlphaCutoff, 0.01, 0.0..=1.0).labelled_by(label);
-                    });
-                }
-                material_uv_row(ui, Text::TextureTiling, &mut draft.value.uv_tiling);
-                material_uv_row(ui, Text::TextureOffset, &mut draft.value.uv_offset);
-                ui_kit::property_row_with_label(ui, Text::Wrap.plain(), |ui, label| {
-                    egui::ComboBox::from_id_salt("texture_wrap")
-                        .selected_text(match draft.value.address {
-                            TextureAddress::Repeat => Text::Repeat.plain(),
-                            TextureAddress::Clamp => Text::Clamp.plain(),
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut draft.value.address,
-                                TextureAddress::Repeat,
-                                Text::Repeat.plain(),
-                            );
-                            ui.selectable_value(
-                                &mut draft.value.address,
-                                TextureAddress::Clamp,
-                                Text::Clamp.plain(),
-                            );
-                        })
-                        .response
-                        .labelled_by(label)
-                        .on_hover_text(Text::MaterialUiFilterAndWrapAffect.plain());
-                });
-                texture_choice(
-                    ui,
-                    Text::BaseColorSrgb,
-                    &mut draft.value.base_color_texture,
-                    &draft.base_colors,
-                );
-                texture_choice(
-                    ui,
-                    Text::EmissiveMapSrgb,
-                    &mut draft.value.emissive_texture,
-                    &draft.emissive_maps,
-                );
-                ui_kit::property_row_with_label(
-                    ui,
-                    Text::ComponentMaterialResponse.plain(),
-                    |ui, label| {
-                        let mut legacy = draft.value.response.is_legacy();
-                        egui::ComboBox::from_id_salt("surface_response")
-                            .selected_text(if legacy {
-                                Text::Diffuse.plain()
-                            } else {
-                                Text::Nonmetallic.plain()
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut legacy, true, Text::Diffuse.plain());
-                                ui.selectable_value(&mut legacy, false, Text::Nonmetallic.plain());
-                            })
-                            .response
-                            .labelled_by(label);
-                        if legacy != draft.value.response.is_legacy() {
-                            draft.value.response = if legacy {
-                                MaterialResponse::LegacyDiffuse
-                            } else {
-                                MaterialResponse::dielectric()
-                            };
+                ui.set_width(ui.available_width().min(460.0));
+                let available = ctx.content_rect().height() - 110.0;
+                egui::ScrollArea::vertical()
+                    .max_height(available.max(80.0))
+                    .show(ui, |ui| {
+                        ui.heading(match &draft.intent {
+                            Intent::Create => Text::MaterialNew.plain(),
+                            Intent::Edit(_) => Text::MaterialEdit.plain(),
+                            Intent::EditAsset { .. } => Text::MaterialEditAsset.plain(),
+                            Intent::MakeUnique(_) => Text::MaterialMakeUnique.plain(),
+                        });
+                        let asset_source = match &draft.intent {
+                            Intent::Edit(id) => self.material_files.get(id).map(|file| file.source.as_str()),
+                            Intent::EditAsset { source, .. } => Some(source.as_str()),
+                            Intent::Create | Intent::MakeUnique(_) => None,
+                        };
+                        if let Some(source) = asset_source {
+                            ui.weak(Text::MaterialAssetBacked.plain().replace("{path}", source));
                         }
-                    },
-                );
-                texture_choice(
-                    ui,
-                    Text::RoughnessMapLinear,
-                    &mut draft.value.roughness_texture,
-                    &draft.roughness_maps,
-                );
-                let mapped = draft.value.roughness_texture.is_some();
-                if let MaterialResponse::Dielectric { roughness } = &mut draft.value.response {
-                    let field_text = if mapped {
-                        Text::RoughnessMultiplier
-                    } else {
-                        Text::Roughness
-                    };
-                    ui_kit::property_row_with_label(ui, field_text.plain(), |ui, label| {
-                        component_field::number(ui, roughness, field_text, 0.01, 0.08..=1.0).labelled_by(label);
+                        if let Some(scope) = &draft.copy_scope {
+                            ui.add(egui::Label::new(scope).truncate())
+                                .on_hover_text(scope);
+                        } else {
+                            ui.label(if draft.affected == 1 {
+                                Text::MaterialAffectsOne.plain().to_owned()
+                            } else {
+                                Text::MaterialAffectsMany
+                                    .plain()
+                                    .replace("{count}", &draft.affected.to_string())
+                            });
+                        }
+                        let mut name = draft.value.name.clone().unwrap_or_default();
+                        ui_kit::property_row_with_label(ui, Text::ComponentName.plain(), |ui, label| {
+                            let width = ui.available_width();
+                            let original = name.clone();
+                            let edit = component_field::text(ui, &mut name, |field| field.desired_width(width))
+                                .labelled_by(label);
+                            name_submitted = edit.lost_focus();
+                            if original != name {
+                                component_field::note(ui, Text::ComponentName);
+                            }
+                            if draft.opened_frame.is_none() {
+                                edit.request_focus();
+                                draft.opened_frame = Some(frame);
+                            }
+                        });
+                        draft.value.name = (!name.is_empty()).then_some(name);
+                        ui_kit::property_row_with_label(ui, Text::ComponentTint.plain(), |ui, label| {
+                            let mut color = draft.value.tint;
+                            if ui
+                                .color_edit_button_rgb(&mut color)
+                                .labelled_by(label)
+                                .changed()
+                            {
+                                draft.value.tint = color;
+                                component_field::note(ui, Text::ComponentTint);
+                            }
+                        });
+                        ui_kit::property_row_with_label(ui, Text::EmissionColor.plain(), |ui, label| {
+                            let mut color = draft.value.emission_color;
+                            if ui
+                                .color_edit_button_rgb(&mut color)
+                                .labelled_by(label)
+                                .changed()
+                            {
+                                draft.value.emission_color = color;
+                                component_field::note(ui, Text::EmissionColor);
+                            }
+                        });
+                        ui_kit::property_row_with_label(ui, Text::DoubleSided.plain(), |ui, label| {
+                            ui.checkbox(&mut draft.value.double_sided, "")
+                                .labelled_by(label)
+                                .on_hover_text(Text::DoubleSidedDetail.plain());
+                        });
+                        ui_kit::property_row_with_label(ui, Text::AlphaMode.plain(), |ui, label| {
+                            egui::ComboBox::from_id_salt("alpha_mode")
+                                .selected_text(match draft.value.alpha_mode {
+                                    rot_scene::AlphaMode::Opaque => Text::AlphaOpaque.plain(),
+                                    rot_scene::AlphaMode::Mask => Text::AlphaMask.plain(),
+                                    rot_scene::AlphaMode::Blend => Text::AlphaBlend.plain(),
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut draft.value.alpha_mode,
+                                        rot_scene::AlphaMode::Opaque,
+                                        Text::AlphaOpaque.plain(),
+                                    );
+                                    ui.selectable_value(
+                                        &mut draft.value.alpha_mode,
+                                        rot_scene::AlphaMode::Mask,
+                                        Text::AlphaMask.plain(),
+                                    );
+                                    ui.selectable_value(
+                                        &mut draft.value.alpha_mode,
+                                        rot_scene::AlphaMode::Blend,
+                                        Text::AlphaBlend.plain(),
+                                    );
+                                })
+                                .response
+                                .labelled_by(label);
+                        });
+                        if draft.value.alpha_mode != rot_scene::AlphaMode::Opaque {
+                            ui_kit::property_row_with_label(ui, Text::Opacity.plain(), |ui, label| {
+                                component_field::number(ui, &mut draft.value.opacity, Text::Opacity, 0.01, 0.0..=1.0).labelled_by(label);
+                            });
+                        }
+                        if draft.value.alpha_mode == rot_scene::AlphaMode::Mask {
+                            ui_kit::property_row_with_label(ui, Text::AlphaCutoff.plain(), |ui, label| {
+                                component_field::number(ui, &mut draft.value.alpha_cutoff, Text::AlphaCutoff, 0.01, 0.0..=1.0).labelled_by(label);
+                            });
+                        }
+                        material_uv_row(ui, Text::TextureTiling, &mut draft.value.uv_tiling);
+                        material_uv_row(ui, Text::TextureOffset, &mut draft.value.uv_offset);
+                        ui_kit::property_row_with_label(ui, Text::Wrap.plain(), |ui, label| {
+                            egui::ComboBox::from_id_salt("texture_wrap")
+                                .selected_text(match draft.value.address {
+                                    TextureAddress::Repeat => Text::Repeat.plain(),
+                                    TextureAddress::Clamp => Text::Clamp.plain(),
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut draft.value.address,
+                                        TextureAddress::Repeat,
+                                        Text::Repeat.plain(),
+                                    );
+                                    ui.selectable_value(
+                                        &mut draft.value.address,
+                                        TextureAddress::Clamp,
+                                        Text::Clamp.plain(),
+                                    );
+                                })
+                                .response
+                                .labelled_by(label)
+                                .on_hover_text(Text::MaterialUiFilterAndWrapAffect.plain());
+                        });
+                        texture_choice(
+                            ui,
+                            Text::BaseColorSrgb,
+                            &mut draft.value.base_color_texture,
+                            &draft.base_colors,
+                        );
+                        texture_choice(
+                            ui,
+                            Text::EmissiveMapSrgb,
+                            &mut draft.value.emissive_texture,
+                            &draft.emissive_maps,
+                        );
+                        ui_kit::property_row_with_label(
+                            ui,
+                            Text::ComponentMaterialResponse.plain(),
+                            |ui, label| {
+                                let mut legacy = draft.value.response.is_legacy();
+                                egui::ComboBox::from_id_salt("surface_response")
+                                    .selected_text(if legacy {
+                                        Text::Diffuse.plain()
+                                    } else {
+                                        Text::Nonmetallic.plain()
+                                    })
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut legacy, true, Text::Diffuse.plain());
+                                        ui.selectable_value(&mut legacy, false, Text::Nonmetallic.plain());
+                                    })
+                                    .response
+                                    .labelled_by(label);
+                                if legacy != draft.value.response.is_legacy() {
+                                    draft.value.response = if legacy {
+                                        MaterialResponse::LegacyDiffuse
+                                    } else {
+                                        MaterialResponse::dielectric()
+                                    };
+                                }
+                            },
+                        );
+                        texture_choice(
+                            ui,
+                            Text::RoughnessMapLinear,
+                            &mut draft.value.roughness_texture,
+                            &draft.roughness_maps,
+                        );
+                        let mapped = draft.value.roughness_texture.is_some();
+                        if let MaterialResponse::Dielectric { roughness } = &mut draft.value.response {
+                            let field_text = if mapped {
+                                Text::RoughnessMultiplier
+                            } else {
+                                Text::Roughness
+                            };
+                            ui_kit::property_row_with_label(ui, field_text.plain(), |ui, label| {
+                                component_field::number(ui, roughness, field_text, 0.01, 0.08..=1.0).labelled_by(label);
+                            });
+                            ui_kit::property_row_with_label(ui, Text::Metallic.plain(), |ui, label| {
+                                component_field::number(ui, &mut draft.value.metallic, Text::Metallic, 0.01, 0.0..=1.0).labelled_by(label);
+                            });
+                            texture_choice(
+                                ui,
+                                Text::MetallicMapLinear,
+                                &mut draft.value.metallic_texture,
+                                &draft.metallic_maps,
+                            );
+                            texture_choice(
+                                ui,
+                                Text::NormalMapLinear,
+                                &mut draft.value.normal_texture,
+                                &draft.normal_maps,
+                            );
+                            ui_kit::property_row_with_label(ui, Text::NormalScale.plain(), |ui, label| {
+                                component_field::number(ui, &mut draft.value.normal_scale, Text::NormalScale, 0.01, 0.0..=2.0).labelled_by(label);
+                            });
+                            texture_choice(
+                                ui,
+                                Text::OcclusionMapLinear,
+                                &mut draft.value.occlusion_texture,
+                                &draft.occlusion_maps,
+                            );
+                            ui_kit::property_row_with_label(
+                                ui,
+                                Text::OcclusionStrength.plain(),
+                                |ui, label| {
+                                    component_field::number(ui, &mut draft.value.occlusion_strength, Text::OcclusionStrength, 0.01, 0.0..=1.0).labelled_by(label);
+                                },
+                            );
+                        }
+                        if let Some(error) = &draft.error {
+                            ui.colored_label(editor_theme::colors(ui).error, error);
+                        }
                     });
-                    ui_kit::property_row_with_label(ui, Text::Metallic.plain(), |ui, label| {
-                        component_field::number(ui, &mut draft.value.metallic, Text::Metallic, 0.01, 0.0..=1.0).labelled_by(label);
-                    });
-                    texture_choice(
-                        ui,
-                        Text::MetallicMapLinear,
-                        &mut draft.value.metallic_texture,
-                        &draft.metallic_maps,
-                    );
-                    texture_choice(
-                        ui,
-                        Text::NormalMapLinear,
-                        &mut draft.value.normal_texture,
-                        &draft.normal_maps,
-                    );
-                    ui_kit::property_row_with_label(ui, Text::NormalScale.plain(), |ui, label| {
-                        component_field::number(ui, &mut draft.value.normal_scale, Text::NormalScale, 0.01, 0.0..=2.0).labelled_by(label);
-                    });
-                    texture_choice(
-                        ui,
-                        Text::OcclusionMapLinear,
-                        &mut draft.value.occlusion_texture,
-                        &draft.occlusion_maps,
-                    );
-                    ui_kit::property_row_with_label(
-                        ui,
-                        Text::OcclusionStrength.plain(),
-                        |ui, label| {
-                            component_field::number(ui, &mut draft.value.occlusion_strength, Text::OcclusionStrength, 0.01, 0.0..=1.0).labelled_by(label);
-                        },
-                    );
-                }
-                if let Some(error) = &draft.error {
-                    ui.colored_label(editor_theme::colors(ui).error, error);
-                }
                 let can_save_as_asset = matches!(&draft.intent, Intent::Edit(id) if !self.material_files.contains_key(id))
                     && self.assets.is_some()
                     && !self.assets_loading();
                 let show_save_as_asset =
                     matches!(&draft.intent, Intent::Edit(id) if !self.material_files.contains_key(id));
-                ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let create = creating && editor_theme::primary_button(ui, match draft.intent {
                         Intent::MakeUnique(_) => Text::MaterialMakeUnique,
                         _ => Text::MaterialNew,
                     }.plain()).clicked();
+                    let done = ui.button(if creating { Text::ComponentCancel } else { Text::ComponentCloseEditor }.plain()).clicked();
                     let save_asset = show_save_as_asset
                         && ui
                             .add_enabled(
@@ -1107,7 +1108,6 @@ impl ComponentWorkspace {
                                 egui::Button::new(Text::MaterialSaveAsAsset.plain()),
                             )
                             .clicked();
-                    let done = ui.button(if creating { Text::ComponentCancel } else { Text::ComponentCloseEditor }.plain()).clicked();
                     (create, done, save_asset, component_field::take_label(ui))
                 })
                 .inner

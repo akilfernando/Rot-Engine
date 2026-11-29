@@ -2299,7 +2299,11 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
             );
             ui_kit::property_row(ui, Text::CameraAspectRatio.plain(), |ui| {
                 if let Some(ratio) = lens.aspect_ratio {
-                    ui.label(format!("{ratio}"));
+                    ui.label(egui::emath::format_with_decimals_in_range(
+                        f64::from(ratio),
+                        0..=3,
+                    ))
+                    .on_hover_text(ratio.to_string());
                 } else {
                     ui.label(Text::CameraViewportAdaptive.plain());
                 }
@@ -2430,60 +2434,45 @@ pub(super) fn rigid_body_fields(
         focus.restore(ui, &response.response, selected);
         response.response.labelled_by(label);
     });
-    match body_type {
-        RigidBodyType::Dynamic => {
-            submit |= number_field(
-                ui,
-                Text::ComponentMass,
-                mass,
-                0.05,
-                0.001..=1_000_000.0,
-                Text::ComponentMass,
-            );
-            submit |= number_field(
-                ui,
-                Text::ComponentLinearDamping,
-                linear_damping,
-                0.01,
-                0.0..=1_000.0,
-                Text::ComponentLinearDamping,
-            );
-            submit |= number_field(
-                ui,
-                Text::ComponentAngularDamping,
-                angular_damping,
-                0.01,
-                0.0..=1_000.0,
-                Text::ComponentAngularDamping,
-            );
-            submit |= number_field(
-                ui,
-                Text::ComponentGravityScale,
-                gravity_scale,
-                0.05,
-                -100.0..=100.0,
-                Text::ComponentGravityScale,
-            );
-            axis_lock_row(ui, Text::ComponentFreezePosition, lock_translation);
-            axis_lock_row(ui, Text::ComponentFreezeRotation, lock_rotation);
-            ui_kit::property_row_with_label(
-                ui,
-                Text::ComponentContinuousCollision.plain(),
-                |ui, label| {
-                    ui.checkbox(ccd, "").labelled_by(label);
-                },
-            );
-        }
-        RigidBodyType::Kinematic => {
-            ui_kit::property_row_with_label(
-                ui,
-                Text::ComponentContinuousCollision.plain(),
-                |ui, label| {
-                    ui.checkbox(ccd, "").labelled_by(label);
-                },
-            );
-        }
-        RigidBodyType::Static => {}
+    if *body_type == RigidBodyType::Dynamic {
+        submit |= number_field(
+            ui,
+            Text::ComponentMass,
+            mass,
+            0.05,
+            0.001..=1_000_000.0,
+            Text::ComponentMass,
+        );
+        submit |= number_field(
+            ui,
+            Text::ComponentLinearDamping,
+            linear_damping,
+            0.01,
+            0.0..=1_000.0,
+            Text::ComponentLinearDamping,
+        );
+        submit |= number_field(
+            ui,
+            Text::ComponentAngularDamping,
+            angular_damping,
+            0.01,
+            0.0..=1_000.0,
+            Text::ComponentAngularDamping,
+        );
+        submit |= number_field(
+            ui,
+            Text::ComponentGravityScale,
+            gravity_scale,
+            0.05,
+            -100.0..=100.0,
+            Text::ComponentGravityScale,
+        );
+        axis_lock_row(ui, Text::ComponentFreezePosition, lock_translation);
+        axis_lock_row(ui, Text::ComponentFreezeRotation, lock_rotation);
+    }
+    if *body_type != RigidBodyType::Static {
+        let label = Text::ComponentContinuousCollision.plain();
+        ui.checkbox(ccd, label).on_hover_text(label);
     }
     submit
 }
