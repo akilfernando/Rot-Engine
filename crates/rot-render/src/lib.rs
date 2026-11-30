@@ -2530,24 +2530,38 @@ fn render_draw_scene(
                 _ => None,
             })
     };
+    let shadow_enabled = shadow.is_some() || !lighting.local_shadow_casters.is_empty();
     let PreparedDraws {
         groups,
         particles,
         culled_objects,
         triangles,
         debug_sources,
-    } = build_draw_groups(
-        &draw,
-        scene,
-        meshes,
-        textures,
-        selected,
-        navigation.selection_feedback,
-        view_projection,
-        camera_eye_mode,
-        shadow.is_some() || !lighting.local_shadow_casters.is_empty(),
-        navigation.frame_debugger.is_some(),
-    );
+    } = if navigation.frame_debugger.is_some() {
+        build_draw_groups_for_capture(
+            &draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            navigation.selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+        )
+    } else {
+        build_draw_groups::<false>(
+            &draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            navigation.selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+        )
+    };
     let draw_rect = player_content.unwrap_or(rect);
     if paint_bars {
         ui.painter().rect_filled(rect, 0., egui::Color32::BLACK);
@@ -2688,8 +2702,10 @@ struct ParticleDraws {
     transparent: Vec<particles::TransparentDraw>,
 }
 
+#[cold]
+#[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn build_draw_groups(
+fn build_draw_groups_for_capture(
     draw: &DrawScene<'_>,
     scene: &Scene,
     meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
@@ -2699,7 +2715,31 @@ fn build_draw_groups(
     view_projection: Mat4,
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
-    capture_sources: bool,
+) -> PreparedDraws {
+    build_draw_groups::<true>(
+        draw,
+        scene,
+        meshes,
+        textures,
+        selected,
+        selection_feedback,
+        view_projection,
+        camera_eye_mode,
+        shadow_enabled,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_draw_groups<const CAPTURE: bool>(
+    draw: &DrawScene<'_>,
+    scene: &Scene,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    selected: &[&str],
+    selection_feedback: bool,
+    view_projection: Mat4,
+    camera_eye_mode: [f32; 4],
+    shadow_enabled: bool,
 ) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
     let mut mesh_bounds: BTreeMap<&str, Option<(Vec3, Vec3)>> = BTreeMap::new();
@@ -2707,10 +2747,10 @@ fn build_draw_groups(
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
     let mut grouped = BTreeMap::new();
-    let mut source_groups = capture_sources.then(BTreeMap::new);
+    let mut source_groups = CAPTURE.then(BTreeMap::new);
     let source_objects =
-        capture_sources.then(|| draw.objects().map(|(object, _)| object).collect::<Vec<_>>());
-    let mut source_order = capture_sources.then(Vec::new);
+        CAPTURE.then(|| draw.objects().map(|(object, _)| object).collect::<Vec<_>>());
+    let mut source_order = CAPTURE.then(Vec::new);
     let mut blended = Vec::new();
     let mut triangles = 0u64;
     let eye_vec = Vec3::from_slice(&camera_eye_mode[..3]);
@@ -2967,9 +3007,13 @@ fn build_draw_groups(
             ));
         } else {
             let group_key = (key, primitive, binding, double_sided, alpha_mode);
-            if let Some(source_groups) = &mut source_groups {
+            if CAPTURE {
                 let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
-                    source_groups.entry(group_key).or_default();
+                    source_groups
+                        .as_mut()
+                        .expect("armed draw sources")
+                        .entry(group_key)
+                        .or_default();
                 if visible {
                     visible_sources.push(order_idx);
                 } else {
@@ -2990,23 +3034,29 @@ fn build_draw_groups(
         }
     }
     let mut offset = 0;
-    let mut groups: Vec<DrawGroup> = grouped
-        .into_iter()
-        .map(|(key, (mut group, shadow_only))| {
-            if let (Some(sources), Some(order)) = (&mut source_groups, &mut source_order) {
-                if let Some((visible, shadow)) = sources.remove(&key) {
-                    order.extend(visible);
-                    order.extend(shadow);
-                }
-            }
-            let visible_len = group.instances.len() as u32;
-            group.instances.extend(shadow_only);
-            group.visible_range = offset..offset + visible_len;
-            group.range = offset..offset + group.instances.len() as u32;
-            offset = group.range.end;
-            group
-        })
-        .collect();
+    let mut finish_group = |(mut group, shadow_only): (DrawGroup, Vec<Instance>)| {
+        let visible_len = group.instances.len() as u32;
+        group.instances.extend(shadow_only);
+        group.visible_range = offset..offset + visible_len;
+        group.range = offset..offset + group.instances.len() as u32;
+        offset = group.range.end;
+        group
+    };
+    let mut groups: Vec<DrawGroup> = if CAPTURE {
+        let sources = source_groups.as_mut().expect("armed draw sources");
+        let order = source_order.as_mut().expect("armed draw order");
+        grouped
+            .into_iter()
+            .map(|(key, group)| {
+                let (visible, shadow) = sources.remove(&key).expect("sources for each group");
+                order.extend(visible);
+                order.extend(shadow);
+                finish_group(group)
+            })
+            .collect()
+    } else {
+        grouped.into_values().map(finish_group).collect()
+    };
     use particles::TransparentDraw;
     let particle_draws =
         particles::draws(draw.particles.map(Arc::as_ref), textures, transparent_depth);
@@ -3015,8 +3065,11 @@ fn build_draw_groups(
     if !blended.is_empty() {
         blended.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         for (depth, order_idx, key, primitive, binding, double_sided, mesh, instance) in blended {
-            if let Some(order) = &mut source_order {
-                order.push(order_idx);
+            if CAPTURE {
+                source_order
+                    .as_mut()
+                    .expect("armed draw order")
+                    .push(order_idx);
             }
             // Mesh Hierarchy order and particle snapshot order both remain stable at ties.
             while particle_cursor
@@ -3070,7 +3123,9 @@ fn build_draw_groups(
         draws: particle_draws,
         transparent,
     });
-    let debug_sources = source_order.zip(source_objects).map(|(order, objects)| {
+    let debug_sources = if CAPTURE {
+        let order = source_order.expect("armed draw order");
+        let objects = source_objects.expect("armed draw objects");
         let mut intern = BTreeMap::<&str, Arc<str>>::new();
         let mut used = 0usize;
         let mut sources = Vec::new();
@@ -3092,8 +3147,10 @@ fn build_draw_groups(
                     .map(|id| intern.entry(id).or_insert_with(|| id.into()).clone()),
             });
         }
-        Arc::from(sources)
-    });
+        Some(Arc::from(sources))
+    } else {
+        None
+    };
     PreparedDraws {
         groups,
         particles,
@@ -5984,7 +6041,7 @@ mod tests {
             culled_objects: culled_no_shadow,
             triangles,
             ..
-        } = build_draw_groups(
+        } = build_draw_groups::<false>(
             &draw,
             &scene,
             &BTreeMap::new(),
@@ -5993,7 +6050,6 @@ mod tests {
             true,
             projection * view,
             camera.eye_mode(),
-            false,
             false,
         );
         assert_eq!(culled_no_shadow, 2);
@@ -6008,7 +6064,7 @@ mod tests {
             culled_objects: culled_shadow,
             triangles: triangles_shadow,
             ..
-        } = build_draw_groups(
+        } = build_draw_groups::<false>(
             &draw,
             &scene,
             &BTreeMap::new(),
@@ -6018,7 +6074,6 @@ mod tests {
             projection * view,
             camera.eye_mode(),
             true,
-            false,
         );
         assert_eq!(culled_shadow, 2);
         assert_eq!(triangles_shadow, 12);
@@ -6028,6 +6083,34 @@ mod tests {
         assert_eq!(shadow_groups[0].instances.len(), 2);
         // Culled selected object must not flag selection highlight in its instance.
         assert_eq!(shadow_groups[0].instances[1].response[3], 0.0);
+
+        let armed = build_draw_groups_for_capture(
+            &draw,
+            &scene,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &["culled-opaque"],
+            true,
+            projection * view,
+            camera.eye_mode(),
+            true,
+        );
+        assert_eq!(armed.culled_objects, culled_shadow);
+        assert_eq!(armed.triangles, triangles_shadow);
+        assert_eq!(armed.groups.len(), shadow_groups.len());
+        assert_eq!(
+            armed.groups[0].visible_range,
+            shadow_groups[0].visible_range
+        );
+        assert_eq!(armed.groups[0].range, shadow_groups[0].range);
+        assert_eq!(
+            bytemuck::cast_slice::<_, u8>(&armed.groups[0].instances),
+            bytemuck::cast_slice::<_, u8>(&shadow_groups[0].instances),
+        );
+        let sources = armed.debug_sources.unwrap();
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].object.as_ref(), scene.objects[0].id);
+        assert_eq!(sources[1].object.as_ref(), "culled-opaque");
     }
     use super::*;
     #[test]
