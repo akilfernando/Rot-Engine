@@ -189,8 +189,17 @@ impl Listener {
     }
 
     pub fn try_accept(&self) -> io::Result<Option<Stream>> {
+        self.try_accept_with(|pipe| Stream::new(pipe, true))
+    }
+
+    fn try_accept_with(
+        &self,
+        initialize: impl FnOnce(DuplexPipeStream<Bytes>) -> io::Result<Stream>,
+    ) -> io::Result<Option<Stream>> {
         match self.0.accept() {
-            Ok(pipe) => Stream::new(pipe, true).map(Some),
+            // The listener already has a replacement instance. Reject only the
+            // accepted pipe if its stream setup fails, e.g. if the peer exits.
+            Ok(pipe) => Ok(initialize(pipe).ok()),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
             Err(error) => Err(error),
         }
@@ -343,6 +352,37 @@ fn permission_denied(message: &'static str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_pipe_rejects_failed_peer_setup_without_stopping_listener() {
+        let mut nonce = [0; 32];
+        unpredictable_bytes(&mut nonce).unwrap();
+        let name = nonce.map(|byte| format!("{byte:02x}")).join("");
+        let listener = Listener::bind(&name).unwrap();
+        let sibling = Stream::connect(&name).unwrap();
+        let sibling_server = listener.try_accept().unwrap().unwrap();
+
+        let rejected = Stream::connect(&name).unwrap();
+        assert!(listener
+            .try_accept_with(|pipe| {
+                assert_eq!(pipe.client_process_id().unwrap(), std::process::id());
+                Err(permission_denied("Windows pipe peer already exited"))
+            })
+            .unwrap()
+            .is_none());
+
+        let timeout = Duration::from_secs(2);
+        let mut byte = [0];
+        assert_eq!(rejected.read_with_timeout(&mut byte, timeout).unwrap(), 0);
+
+        let next = Stream::connect(&name).unwrap();
+        let next_server = listener.try_accept().unwrap().unwrap();
+        for (client, server) in [(&sibling, &sibling_server), (&next, &next_server)] {
+            client.write_with_timeout(b"x", timeout).unwrap();
+            assert_eq!(server.read_with_timeout(&mut byte, timeout).unwrap(), 1);
+            assert_eq!(&byte, b"x");
+        }
+    }
 
     #[test]
     fn windows_pipe_verifies_identity_and_exchanges_bytes() {
