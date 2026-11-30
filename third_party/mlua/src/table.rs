@@ -1148,7 +1148,7 @@ impl Table {
         Ok(())
     }
 
-    #[cfg(feature = "lua54")]
+    #[cfg(feature = "lua55")]
     #[inline(always)]
     unsafe fn read_raw_vec3(
         state: *mut ffi::lua_State,
@@ -1180,7 +1180,7 @@ impl Table {
         Ok(out)
     }
 
-    #[cfg(feature = "lua54")]
+    #[cfg(feature = "lua55")]
     #[inline]
     unsafe fn vec3_has_only_indices_1_to_3(state: *mut ffi::lua_State, vec_idx: c_int) -> bool {
         ffi::lua_pushnil(state);
@@ -1196,7 +1196,7 @@ impl Table {
         true
     }
 
-    #[cfg(feature = "lua54")]
+    #[cfg(feature = "lua55")]
     #[inline]
     unsafe fn write_raw_vec3(
         state: *mut ffi::lua_State,
@@ -1233,7 +1233,7 @@ impl Table {
 
     /// Reads `1..=count` raw `{ translation, rotation, scale }` transform tables directly
     /// from Lua without intermediate `Table`/`Value` allocations.
-    #[cfg(feature = "lua54")]
+    #[cfg(feature = "lua55")]
     pub fn read_pose_batch(
         &self,
         k_tr: &crate::LuaString,
@@ -1309,7 +1309,7 @@ impl Table {
 
     /// Writes `1..=poses.len()` raw `{ translation, rotation, scale }` transform tables directly
     /// in Lua, updating existing clean 3-element tables in-place or replacing corrupted ones.
-    #[cfg(feature = "lua54")]
+    #[cfg(feature = "lua55")]
     pub fn write_pose_batch(
         &self,
         k_tr: &crate::LuaString,

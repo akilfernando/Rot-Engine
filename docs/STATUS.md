@@ -22,8 +22,8 @@ Phase 5A adds Windows support and binary builds.
 
 Create scenes, object hierarchies and prefabs. Import OBJ, glTF, PNG, JPEG, TGA,
 Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR materials, lights, shadows, sky,
-fog and post-processing. Attach Lua scripts with shared modules, coroutines,
-events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
+fog and post-processing. Attach Lua 5.5.1 scripts with shared modules,
+coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation, test live in Play and export a Windows or Linux game.
 Undo History shows editor and AI edits. AI Connection lists recent edits.

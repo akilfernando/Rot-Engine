@@ -1267,7 +1267,7 @@ fn tooling_files(authoring: &Authoring) -> Result<GeneratedTooling, FilesError> 
         )
     })
     .collect::<BTreeMap<_, _>>();
-    let config = serde_json::json!({"runtime":{"version":"Lua 5.4","builtin":builtins},"workspace":{"library":["types"],"checkThirdParty":false},"diagnostics":{"libraryFiles":"Disable"}});
+    let config = serde_json::json!({"runtime":{"version":"Lua 5.5","builtin":builtins},"workspace":{"library":["types"],"checkThirdParty":false},"diagnostics":{"libraryFiles":"Disable"}});
     let bytes =
         serde_json::to_vec_pretty(&config).map_err(|e| error(ErrorKind::Invalid, e.to_string()))?;
     if bytes.len() > MAX_CONFIG_BYTES {
@@ -2144,7 +2144,7 @@ mod tests {
         assert!(host.contains("binding_state fun(binding_id:string,name:string)"));
         let config: serde_json::Value =
             serde_json::from_slice(&fs::read(&output.config).unwrap()).unwrap();
-        assert_eq!(config["runtime"]["version"], "Lua 5.4");
+        assert_eq!(config["runtime"]["version"], "Lua 5.5");
         assert_eq!(config["workspace"]["library"], serde_json::json!(["types"]));
         for name in ["basic", "math", "io", "os", "package", "debug"] {
             assert_eq!(config["runtime"]["builtin"][name], "disable");

@@ -293,9 +293,13 @@ impl Output {
             return;
         };
         if self.device.is_none() {
-            let Ok(mut device) = Device::open(self.guard.clone()) else {
-                self.unavailable = true;
-                return;
+            let mut device = match Device::open(self.guard.clone()) {
+                Ok(device) => device,
+                Err(error) => {
+                    self.unavailable = true;
+                    log::warn!(target: "rot_audio", "Audio output unavailable: {error}");
+                    return;
+                }
             };
             device.set_mixer(&self.mixer, self.hard_paused, self.game_paused);
             device.frame(self.frame.as_ref(), self.listener);

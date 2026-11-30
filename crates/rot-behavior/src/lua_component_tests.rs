@@ -2041,6 +2041,8 @@ fn clock_and_random_replay_and_lifecycle_removes_only_live_objects() {
         cancel.store(false, Ordering::SeqCst);
         sequences.push(rng);
     }
+    // The previous bundled Lua 5.4.9 produced these draws after the default Play seed (0, 0).
+    assert_eq!(sequences[0], [962.0, 521.0, 940.0, 790.0, 176.0]);
     assert_eq!(sequences[0], sequences[1]);
 }
 
