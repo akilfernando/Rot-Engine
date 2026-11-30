@@ -18,6 +18,8 @@ use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 mod audio;
 #[path = "component_multi_ui.rs"]
 mod game_ui;
+#[path = "component_multi_light.rs"]
+mod light;
 
 struct Field<T> {
     common: Option<T>,
@@ -101,15 +103,19 @@ impl<T: PartialEq> Field<T> {
 }
 
 impl Field<bool> {
-    fn checkbox(&mut self, ui: &mut egui::Ui, label: impl Into<egui::WidgetText>) {
+    fn checkbox(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: impl Into<egui::WidgetText>,
+    ) -> egui::Response {
         let current = self.current().copied();
         let mut checked = current.unwrap_or(false);
-        if ui
-            .add(egui::Checkbox::new(&mut checked, label).indeterminate(current.is_none()))
-            .changed()
-        {
+        let response =
+            ui.add(egui::Checkbox::new(&mut checked, label).indeterminate(current.is_none()));
+        if response.changed() {
             self.set(checked);
         }
+        response
     }
 }
 
@@ -345,6 +351,7 @@ enum Properties {
     RigidBody(Box<RigidBodyFields>),
     GameUi(Box<game_ui::Fields>),
     Audio(Box<audio::Fields>),
+    Light(Box<light::Fields>),
     Particles(Box<component_particles::MultiFields>),
     EnabledOnly,
 }
@@ -419,6 +426,13 @@ impl SharedComponent {
             Component::AudioSource(source) => {
                 Properties::Audio(Box::new(audio::Fields::new(source)))
             }
+            Component::Light {
+                color,
+                intensity,
+                kind,
+            } => light::Fields::new(*color, *intensity, kind)
+                .map(|fields| Properties::Light(Box::new(fields)))
+                .unwrap_or(Properties::EnabledOnly),
             Component::ParticleSystem(system) => {
                 Properties::Particles(Box::new(component_particles::MultiFields::new(system)))
             }
@@ -499,6 +513,16 @@ impl SharedComponent {
             }
             (Properties::GameUi(fields), kind) => fields.observe(kind),
             (Properties::Audio(fields), Component::AudioSource(source)) => fields.observe(source),
+            (
+                Properties::Light(fields),
+                Component::Light {
+                    color,
+                    intensity,
+                    kind,
+                },
+            ) => {
+                fields.observe(*color, *intensity, kind);
+            }
             (Properties::Particles(fields), Component::ParticleSystem(system)) => {
                 fields.observe(system)
             }
@@ -540,6 +564,7 @@ impl SharedComponent {
                 }
                 Properties::GameUi(fields) => fields.dirty(),
                 Properties::Audio(fields) => fields.dirty(),
+                Properties::Light(fields) => fields.dirty(),
                 Properties::Particles(fields) => fields.dirty(),
                 Properties::EnabledOnly => false,
             }
@@ -732,6 +757,7 @@ impl SharedComponent {
                     }
                     Properties::GameUi(fields) => edit.submit |= fields.show(ui),
                     Properties::Audio(fields) => edit.submit |= fields.show(ui, mixer),
+                    Properties::Light(fields) => edit.submit |= fields.show(ui),
                     Properties::Particles(fields) => edit.submit |= fields.show(ui, assets.texture_store),
                     Properties::EnabledOnly => {}
                 }
@@ -842,6 +868,16 @@ impl SharedComponent {
             }
             (Properties::GameUi(fields), kind) => fields.write(kind)?,
             (Properties::Audio(fields), Component::AudioSource(source)) => fields.write(source)?,
+            (
+                Properties::Light(fields),
+                Component::Light {
+                    color,
+                    intensity,
+                    kind,
+                },
+            ) => {
+                fields.write(color, intensity, kind)?;
+            }
             (Properties::Particles(fields), Component::ParticleSystem(system)) => {
                 fields.write(system)
             }

@@ -26,6 +26,10 @@ when the project opens.
   and `4× MSAA`. Switch viewport shading modes (`Lit`, `Wireframe`, `Normals`,
   `Roughness`, `Metallic`, `Albedo`, `AO`, `Depth`, `Clusters`, `Cascades`)
   from the viewport toolbar or `Alt+2..5`.
+  To edit both gallery spots, select **Hero Spot Light** and Ctrl-click
+  **Alcove Spot Light** (Command-click on macOS). Enter `+=2` in their shared
+  **Range** field to change 14 and 12 to 16 and 14 while keeping their
+  distinct colors and cone angles. Undo once to restore the starting ranges.
 - **Standalone.** From the title scene, choose **File → Build…** and select
   a Linux output folder. Run `application` from that folder and click
   **Start**. Click the Game view, then hold **Space** to slide the

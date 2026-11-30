@@ -537,6 +537,154 @@ fn multi_object_field_commits_on_tab_as_one_transaction() {
     });
 }
 
+#[test]
+fn shared_spot_range_is_relative_saveable_and_atomic() {
+    use rot_scene::{LightKind, LocalShadow};
+
+    let mut rig = Rig::new(|scene| {
+        for (object, (id, color, range, inner_degrees, outer_degrees)) in
+            scene.objects.iter_mut().zip([
+                ("hero-spot-light", [1.0, 0.95, 0.86], 14.0, 16.0, 34.0),
+                ("alcove-spot-light", [1.0, 0.74, 0.38], 12.0, 14.0, 32.0),
+            ])
+        {
+            object.components = vec![ComponentInstance {
+                id: id.into(),
+                enabled: true,
+                kind: Component::Light {
+                    color,
+                    intensity: 14.0,
+                    kind: LightKind::Spot {
+                        range,
+                        inner_degrees,
+                        outer_degrees,
+                        shadow: LocalShadow {
+                            enabled: true,
+                            depth_bias_texels: 1.2,
+                            normal_bias_texels: 1.5,
+                        },
+                    },
+                },
+            }];
+        }
+    });
+    rig.editor.selection = ["left".to_owned(), "center".to_owned()].into();
+    rig.editor.rebuild_draft();
+    rig.frame(vec![]);
+    let before = rig.editor.session.scene().clone();
+
+    rig.type_in(Text::SpotInnerAngle, "33");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 0);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert!(rig
+        .editor
+        .inspector_error
+        .as_deref()
+        .is_some_and(|error| error.contains("0 <= inner < outer <= 90")));
+
+    rig.type_in(Text::Range, "42");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 0);
+    assert_eq!(rig.editor.session.scene(), &before);
+
+    let mut expected = before.clone();
+    for (object, new_range) in expected.objects.iter_mut().zip([16.0, 14.0]) {
+        let Component::Light {
+            kind: LightKind::Spot { range, .. },
+            ..
+        } = &mut object.components[0].kind
+        else {
+            panic!("expected spot light");
+        };
+        *range = new_range;
+    }
+    rig.type_in(Text::Range, "+=2");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    rig.assert_change(before, Text::Range.plain(), |scene| {
+        assert_eq!(scene, &expected)
+    });
+    rig.editor.command(Action::Redo);
+    assert_eq!(rig.editor.session.scene(), &expected);
+}
+
+#[test]
+fn shared_point_fields_show_only_applicable_controls() {
+    let mut rig = Rig::new(|scene| {
+        for (object, id) in scene.objects[..2].iter_mut().zip(["point-a", "point-b"]) {
+            object.components = vec![AddComponent::Light.instance(id.into())];
+        }
+        let Component::Light {
+            color,
+            kind: rot_scene::LightKind::Point { shadow, .. },
+            ..
+        } = &mut scene.objects[1].components[0].kind
+        else {
+            unreachable!()
+        };
+        *color = [0.2, 0.4, 0.8];
+        shadow.enabled = true;
+        shadow.normal_bias_texels = 0.4;
+    });
+    rig.editor.selection = ["left".to_owned(), "center".to_owned()].into();
+    rig.editor.rebuild_draft();
+    rig.frame(vec![]);
+    let before = rig.editor.session.scene().clone();
+
+    for field in [Text::Intensity, Text::Range, Text::Color, Text::Shadows] {
+        assert!(component_field::test_field(&rig.ctx, field).is_some());
+    }
+    for field in [
+        Text::SpotInnerAngle,
+        Text::SpotOuterAngle,
+        Text::ComponentShadowDepthBias,
+        Text::ComponentShadowNormalOffset,
+    ] {
+        assert!(component_field::test_field(&rig.ctx, field).is_none());
+    }
+    for field in [Text::Color, Text::ComponentAdvancedShadows] {
+        let id = component_field::test_field(&rig.ctx, field).unwrap();
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+        rig.frame(vec![]);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(rig.editor.session.revision(), 0);
+        assert_eq!(rig.editor.session.scene(), &before);
+        if field == Text::Color {
+            assert!(egui::Popup::is_any_open(&rig.ctx));
+            rig.key(egui::Key::Escape);
+            rig.frame(vec![]);
+        }
+    }
+    for field in [
+        Text::ComponentShadowDepthBias,
+        Text::ComponentShadowNormalOffset,
+    ] {
+        assert!(component_field::test_field(&rig.ctx, field).is_some());
+    }
+
+    let id = component_field::test_field(&rig.ctx, Text::Shadows).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    rig.frame(vec![]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let mut expected = before.clone();
+    let Component::Light {
+        kind: rot_scene::LightKind::Point { shadow, .. },
+        ..
+    } = &mut expected.objects[0].components[0].kind
+    else {
+        unreachable!()
+    };
+    shadow.enabled = true;
+    rig.assert_change(before, Text::Shadows.plain(), |scene| {
+        assert_eq!(scene, &expected)
+    });
+}
+
 fn keyboard_enabled(kind: Component) {
     let mut rig = Rig::new(|scene| {
         scene.objects[0].components.push(ComponentInstance {
