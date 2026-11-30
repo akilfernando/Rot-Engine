@@ -99,8 +99,6 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Installed on this machine
 
-The **Rot Engine** desktop launcher runs the Linux release built from
-`570fa99d` on 2026-11-30. The three installed binaries match
-the release binaries. Run `python3 scripts/install_local.py --rollback` to
-restore the previous installation. The debug `rot-mcp` and `rot-editor`
-under `target/debug/` were rebuilt on 2026-11-29.
+The **Rot Engine** launcher runs editor `2a6f40ba` with the Phase 4 MCP
+adapter and player (`570fa99d`). Run `python3 scripts/install_local.py
+--rollback` to restore the previous installation.
