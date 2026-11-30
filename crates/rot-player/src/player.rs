@@ -820,6 +820,23 @@ impl Drop for PlayerApp {
     }
 }
 
+fn canvas_rect(
+    frame: &rot_scene::SceneDrawFrame,
+    rect: egui::Rect,
+    ctx: &egui::Context,
+) -> egui::Rect {
+    // The host supplies the primary rectangle for a split presentation.
+    if frame.has_screen_camera_outputs() {
+        return rect;
+    }
+    rot_app::blended_game_camera(frame, ctx)
+        .or_else(|| frame.transform_camera())
+        .and_then(|camera| camera.aspect_ratio)
+        .map_or(rect, |aspect| {
+            rot_app::hud::game_ui_viewport(rect, ctx.pixels_per_point(), aspect)
+        })
+}
+
 impl Application for PlayerApp {
     fn content(&self) -> &Content {
         &self.content
@@ -1018,13 +1035,7 @@ impl Application for PlayerApp {
             return Ok(Default::default());
         };
         let frame = self.content.draw_frame();
-        let camera =
-            rot_app::blended_game_camera(frame, ui.ctx()).or_else(|| frame.transform_camera());
-        let screen = camera
-            .and_then(|camera| camera.aspect_ratio)
-            .map_or(rect, |aspect| {
-                rot_app::hud::game_ui_viewport(rect, ui.ctx().pixels_per_point(), aspect)
-            });
+        let screen = canvas_rect(frame, rect, ui.ctx());
         let input = self.ui_navigation.interact(
             ui,
             screen,
@@ -1081,13 +1092,7 @@ impl Application for PlayerApp {
             self.ui_navigation.hide_buttons();
         }
         if let Some(canvas) = frame.ui() {
-            let camera = rot_app::blended_game_camera(frame, painter.ctx())
-                .or_else(|| frame.transform_camera());
-            let screen = camera
-                .and_then(|camera| camera.aspect_ratio)
-                .map_or(rect, |aspect| {
-                    rot_app::hud::game_ui_viewport(rect, painter.ctx().pixels_per_point(), aspect)
-                });
+            let screen = canvas_rect(frame, rect, painter.ctx());
             self.ui_painter.paint_with_navigation(
                 painter,
                 screen,

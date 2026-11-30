@@ -153,9 +153,10 @@ impl ComponentWorkspace {
         let camera = draw.and_then(|frame| {
             rot_app::blended_game_camera(frame, &ctx).or_else(|| frame.transform_camera())
         });
-        let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
-        let valid = draw.is_some_and(has_game_camera) && content.is_positive();
-        if !valid && self.game_view.navigation.frame_debugger.is_some() {
+        let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
+        let valid =
+            draw.is_some_and(|frame| split || has_game_camera(frame)) && output.is_positive();
+        if (!valid || split) && self.game_view.navigation.frame_debugger.is_some() {
             self.frame_debugger.unavailable();
         }
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
@@ -187,6 +188,16 @@ impl ComponentWorkspace {
             &mut self.game_view.navigation,
         );
         surface.set_transform_camera(camera);
+        let primary = if split {
+            draw.and_then(|frame| rot_render::game_camera_content(frame, surface.rect, dpi, camera))
+        } else {
+            Some(aspect_rect(
+                output,
+                dpi,
+                camera.and_then(|camera| camera.aspect_ratio),
+            ))
+        };
+        let content = primary.unwrap_or(output);
         let game_locked = self.runtime.input_cursor_locked();
         let ui_source = frame.as_ref().map(|frame| {
             (
@@ -201,10 +212,12 @@ impl ComponentWorkspace {
         }
         let mut hud_owns = false;
         let mut keep_game_keyboard = false;
-        if let Some(frame) = frame
-            .as_ref()
-            .filter(|_| valid && !game_locked && !self.game_view.ui_navigation.owns_pointer())
-        {
+        if let Some(frame) = frame.as_ref().filter(|_| {
+            valid
+                && primary.is_some()
+                && !game_locked
+                && !self.game_view.ui_navigation.owns_pointer()
+        }) {
             let (hud_input, error) = hud_interaction::interact(
                 &mut viewport_ui,
                 hud_interaction::HudViewport {
@@ -248,7 +261,7 @@ impl ComponentWorkspace {
                 &mut viewport_ui,
                 content,
                 keyboard,
-                active && !game_locked && !hud_owns,
+                active && primary.is_some() && !game_locked && !hud_owns,
             );
             claim_game_ui = game_input.pointer || game_input.keyboard;
         }
@@ -260,7 +273,7 @@ impl ComponentWorkspace {
 
         let response = surface.response.clone();
         let interaction = draw.filter(|_| valid).map(|draw| {
-            rot_render::render_viewport_draw_frame(
+            rot_render::render_game_draw_frame(
                 &mut viewport_ui,
                 draw,
                 &[],
@@ -288,7 +301,7 @@ impl ComponentWorkspace {
             && response.clicked()
             && response
                 .interact_pointer_pos()
-                .is_some_and(|pointer| content.contains(pointer));
+                .is_some_and(|pointer| primary.is_some_and(|rect| rect.contains(pointer)));
         let requested = self.focus_game_requested && playing && frame.is_some() && !runtime_blocked;
         if keep_game_keyboard || requested || click || claim_game_ui {
             response.request_focus();
@@ -303,7 +316,10 @@ impl ComponentWorkspace {
             &ctx,
             &response,
             runtime_blocked,
-            (playing && !hud_owns).then_some(content.intersect(viewport_ui.clip_rect())),
+            !split || primary.is_some(),
+            primary
+                .filter(|_| playing && !hud_owns)
+                .map(|rect| rect.intersect(viewport_ui.clip_rect())),
         );
         if requested && (!has_actions || self.runtime.input_owned()) {
             self.focus_game_requested = false;

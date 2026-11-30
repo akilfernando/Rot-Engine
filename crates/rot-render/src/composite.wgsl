@@ -208,3 +208,7 @@ fn displayed_color(uv: vec2<f32>) -> vec4<f32> {
         color.rgb * 12.92, color.rgb <= vec3<f32>(0.0031308));
     return vec4<f32>(gamma, color.a);
 }
+
+@fragment fn fs_black() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}

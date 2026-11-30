@@ -630,6 +630,7 @@ impl<A: Application> Host<A> {
         if !self.development {
             panel = panel.frame(egui::Frame::NONE);
         }
+        let mut game_pointer_region = true;
         panel.show(root, |ui| {
             if can_render {
                 self.navigation.player_view = self.runtime.app().content().has_player_camera()
@@ -643,12 +644,24 @@ impl<A: Application> Host<A> {
                         ui, app.content().scene(), selected.as_slice(), &mut self.navigation,
                     )
                 };
+                let content = self.runtime.app().content();
+                let draw = content.draw_frame();
+                let split = draw.has_screen_camera_outputs();
+                let primary = if split {
+                    let camera = crate::blended_game_camera(draw, ctx).or_else(|| content.transform_camera());
+                    rot_render::game_camera_content(draw, surface.rect, ctx.pixels_per_point(), camera)
+                } else {
+                    Some(surface.rect)
+                };
+                if primary.is_none() {
+                    self.native_action_input.apply_cursor(Default::default());
+                }
                 let grabbed = self.native_action_input.locked();
                 let game_focus = self.action_surface.filter(|_| self.action_control_owned);
-                let ownership = if grabbed || self.runtime.app().game_ui_owns_pointer() {
+                let ownership = if grabbed || primary.is_none() || self.runtime.app().game_ui_owns_pointer() {
                     Ok(crate::ViewportInputOwnership::default())
                 } else {
-                    self.runtime.app_mut().viewport_interaction_with_game_focus(ui, surface.rect, game_focus)
+                    self.runtime.app_mut().viewport_interaction_with_game_focus(ui, primary.unwrap_or(surface.rect), game_focus)
                 };
                 let ownership = match ownership {
                     Ok(ownership) => ownership,
@@ -673,6 +686,8 @@ impl<A: Application> Host<A> {
                     });
                 let mut claim_game_ui = can_claim_surface
                     && (surface.response.clicked()
+                        && (!split || surface.response.interact_pointer_pos()
+                            .is_some_and(|pointer| primary.is_some_and(|rect| rect.contains(pointer))))
                         || self.game_ui_needs_focus && !ctx.egui_wants_keyboard_input());
                 if game_ui && self.error.is_none() && ctx.input(|input| input.focused)
                     && !egui::Popup::is_any_open(ctx)
@@ -689,7 +704,8 @@ impl<A: Application> Host<A> {
                         })))
                         || auto_focus;
                     let result = self.runtime.app_mut().viewport_game_ui(
-                        ui, surface.rect, owns_focus && !ownership.keyboard, !grabbed && !ownership.pointer, self.gamepad_frame.as_mut(),
+                        ui, primary.unwrap_or(surface.rect), owns_focus && !ownership.keyboard,
+                        primary.is_some() && !grabbed && !ownership.pointer, self.gamepad_frame.as_mut(),
                     );
                     match result {
                         Ok(input) => game_input = input,
@@ -704,13 +720,17 @@ impl<A: Application> Host<A> {
                 if effect.quit { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 surface.input_owned = ownership.pointer || ownership.keyboard || grabbed || game_input.pointer || game_input.keyboard;
                 self.action_content_rect = if native_pointer && !ownership.pointer {
-                    let content = self.runtime.app().content();
-                    let camera = crate::blended_game_camera(content.draw_frame(), ctx)
-                        .or_else(|| content.transform_camera());
-                    match camera.and_then(|camera| camera.aspect_ratio) {
-                        Some(aspect) => rot_render::transform_camera_viewport(surface.rect, ctx.pixels_per_point(), aspect)
-                            .map(|(rect, _)| rect.intersect(ui.clip_rect())),
-                        None => Some(surface.rect.intersect(ui.clip_rect())),
+                    if split {
+                        primary.map(|rect| rect.intersect(ui.clip_rect()))
+                    } else {
+                        let content = self.runtime.app().content();
+                        let camera = crate::blended_game_camera(content.draw_frame(), ctx)
+                            .or_else(|| content.transform_camera());
+                        match camera.and_then(|camera| camera.aspect_ratio) {
+                            Some(aspect) => rot_render::transform_camera_viewport(surface.rect, ctx.pixels_per_point(), aspect)
+                                .map(|(rect, _)| rect.intersect(ui.clip_rect())),
+                            None => Some(surface.rect.intersect(ui.clip_rect())),
+                        }
                     }
                 } else {
                     None
@@ -730,7 +750,7 @@ impl<A: Application> Host<A> {
                         self.report(advanced);
                     }
                 }
-                let viewport = {
+                let (viewport, split) = {
                     let app = self.runtime.app();
                     let content = app.content();
                     let selected = app.selected();
@@ -742,7 +762,8 @@ impl<A: Application> Host<A> {
                         surface.allow_solid_sdr();
                     }
                     let crate::ContentScene::Behavior(scene) = &content.scene;
-                    rot_render::render_viewport_draw_frame(
+                    let split = scene.has_screen_camera_outputs();
+                    let viewport = rot_render::render_game_draw_frame(
                         ui,
                         scene,
                         selected.as_slice(),
@@ -750,8 +771,10 @@ impl<A: Application> Host<A> {
                         content.textures(),
                         &mut self.navigation,
                         surface,
-                    )
+                    );
+                    (viewport, split)
                 };
+                game_pointer_region = !split || viewport.player_content.is_some();
                 if self.metrics.is_none() && viewport.receipt.scene_callback_queued() {
                     // Eframe prepares queued callbacks after this UI pass. Use
                     // the current committed scene, including start transitions.
@@ -764,7 +787,7 @@ impl<A: Application> Host<A> {
                 }
                 if self.runtime.app().keyboard_actions().is_some() {
                     self.action_surface = Some(viewport.response.id);
-                    self.action_surface_rect = Some(viewport.rect);
+                    self.action_surface_rect = if split { viewport.player_content } else { Some(viewport.rect) };
                     // The activation button is outside the viewport. Request
                     // focus only after its real Response has processed that click.
                     if claim_game_ui && !self.action_control_owned {
@@ -801,8 +824,13 @@ impl<A: Application> Host<A> {
                         });
                     }
                 }
-                let painter = ui.painter().with_clip_rect(viewport.rect);
-                let overlay = self.runtime.app_mut().viewport_overlay(&painter, viewport.rect);
+                let overlay_rect = if split {
+                    viewport.player_content.unwrap_or(viewport.rect)
+                } else {
+                    viewport.rect
+                };
+                let painter = ui.painter().with_clip_rect(overlay_rect);
+                let overlay = self.runtime.app_mut().viewport_overlay(&painter, overlay_rect);
                 self.report(overlay);
                 if let Some(id) = viewport.picked {
                     self.runtime.app_mut().select(&id);
@@ -813,7 +841,11 @@ impl<A: Application> Host<A> {
                 );
             }
         });
-        if self.action_control_owned && self.runtime.is_running() && self.error.is_none() {
+        if game_pointer_region
+            && self.action_control_owned
+            && self.runtime.is_running()
+            && self.error.is_none()
+        {
             self.native_action_input.apply_cursor(
                 self.runtime
                     .app()
@@ -1315,8 +1347,10 @@ mod tests {
             );
             assert_eq!(raw.focused, focused);
             if crossed_focus {
-                assert!(host.runtime.app().action_cancels > cancels_before,
-                    "raw hook must cancel the application's separate latch before egui/UI processing");
+                assert!(
+                    host.runtime.app().action_cancels > cancels_before,
+                    "raw hook must cancel the application's separate latch before egui/UI processing"
+                );
                 assert!(!host.action_control_owned && !host.runtime.app().action_owned);
             }
             let mut output = ctx.run_ui(raw, |ui| {

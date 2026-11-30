@@ -187,6 +187,14 @@ impl SceneDrawFrame {
         self.active_camera.as_deref()
     }
 
+    pub fn has_screen_camera_outputs(&self) -> bool {
+        self.primary_viewport().is_some()
+            || self
+                .camera_outputs()
+                .iter()
+                .any(|camera| matches!(camera.output.as_ref(), CameraOutput::Viewport { .. }))
+    }
+
     pub fn primary_viewport(&self) -> Option<([f32; 4], i32)> {
         self.primary_viewport
     }
