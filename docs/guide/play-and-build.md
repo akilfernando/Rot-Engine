@@ -99,6 +99,18 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
    (**Ctrl+B**) and a new output folder. Windows builds use the Windows
    editor and the matching `rot-player.exe` beside it.
 
+For a source-built Windows x64 editor and player, use a native MSVC Rust
+toolchain. This recipe links the C runtime into the Windows executables.
+
+```powershell
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --release --locked --target x86_64-pc-windows-msvc -p rot-editor -p rot-player
+```
+
+Run `rot-editor.exe` from `target/x86_64-pc-windows-msvc/release` with the
+matching player beside it. The game machine needs a graphics driver with
+Vulkan support.
+
 A script can load a listed scene by its name or filename with
 `host.load_scene("level-2.scene.json")`. Use `host.reload_scene()` to
 restart the current scene. Keep session values such as the score in
