@@ -4,14 +4,20 @@ mod private_dir;
 pub use private_dir::{FileStamp, PrivateDir};
 
 use interprocess::os::windows::{
-    named_pipe::{pipe_mode::Bytes, DuplexPipeStream, PipeListener, PipeListenerOptions},
+    named_pipe::{
+        pipe_mode::{Bytes, Messages},
+        DuplexPipeStream, PipeListener, PipeListenerOptions, PipeMode,
+    },
     security_descriptor::SecurityDescriptor,
 };
 use std::{
     fs::OpenOptions,
     io::{self, Read, Write},
     num::NonZeroU8,
-    os::windows::{fs::OpenOptionsExt, io::OwnedHandle},
+    os::windows::{
+        fs::OpenOptionsExt,
+        io::{AsHandle, OwnedHandle},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -125,6 +131,11 @@ fn win_error(error: co::ERROR) -> io::Error {
     io::Error::from_raw_os_error(error.raw() as i32)
 }
 
+// Nonblocking message-type pipes accept a whole message or no bytes. Bound
+// each write below the configured queue size and read as a byte stream.
+const PIPE_WRITE_CHUNK: usize = 4096;
+const PIPE_BUFFER_SIZE: u32 = 16 * 1024;
+
 pub struct Listener(PipeListener<Bytes, Bytes>);
 
 impl Listener {
@@ -136,6 +147,11 @@ impl Listener {
         let descriptor = SecurityDescriptor::deserialize(&sddl)?;
         PipeListenerOptions::new()
             .path(path.as_str())
+            // PeekNamedPipe reports idle vs closed on a message-type pipe.
+            // DuplexPipeStream<Bytes> still reads it in byte mode.
+            .mode(PipeMode::Messages)
+            .input_buffer_size_hint(PIPE_BUFFER_SIZE)
+            .output_buffer_size_hint(PIPE_BUFFER_SIZE)
             .security_descriptor(Some(descriptor))
             .accept_remote(false)
             .inheritable(false)
@@ -157,6 +173,7 @@ impl Listener {
 
 pub struct Stream {
     pipe: DuplexPipeStream<Bytes>,
+    peek: DuplexPipeStream<Messages>,
     peer: Peer,
 }
 
@@ -193,7 +210,12 @@ impl Stream {
                 "Windows pipe peer changed during connection",
             ));
         }
-        Ok(Self { pipe, peer })
+        // A duplicate handle exposes PeekNamedPipe without changing the byte
+        // mode shared by both handles or initiating I/O on the peek wrapper.
+        let peek = DuplexPipeStream::<Messages>::try_from(pipe.as_handle().try_clone_to_owned()?)
+            .map_err(io::Error::from)?;
+        peek.assume_flushed();
+        Ok(Self { pipe, peek, peer })
     }
 
     pub fn peer(&self) -> &Peer {
@@ -204,30 +226,43 @@ impl Stream {
         if bytes.is_empty() {
             return Ok(0);
         }
-        let no_data = Some(co::ERROR::NO_DATA.raw() as i32);
         poll(timeout, || match (&self.pipe).read(bytes) {
-            // PIPE_NOWAIT maps a connected but empty pipe to ERROR_NO_DATA.
-            Err(error) if error.raw_os_error() == no_data && self.peer.alive() => Ok(None),
-            Err(error) if error.raw_os_error() == no_data => Ok(Some(0)),
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(Some(0)),
+            // The byte wrapper collapses ERROR_NO_DATA and broken pipe to
+            // the same result. Peek distinguishes a live empty queue from EOF.
+            Ok(0) => self.confirm_eof(),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
             result => result.map(Some),
         })
     }
 
+    fn confirm_eof(&self) -> io::Result<Option<usize>> {
+        match self.peek.peek_msg_len() {
+            Ok(_) if self.peer.alive() => Ok(None),
+            Ok(_) => Ok(Some(0)),
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(Some(0)),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Sends the entire buffer within one deadline, including partial writes.
     pub fn write_with_timeout(&self, mut bytes: &[u8], timeout: Duration) -> io::Result<()> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        poll(timeout, || match (&self.pipe).write(bytes) {
-            Ok(written) => {
-                bytes = &bytes[written..];
-                Ok(bytes.is_empty().then_some(()))
+        let start = Instant::now();
+        let mut remaining = timeout;
+        while !bytes.is_empty() {
+            let chunk = &bytes[..bytes.len().min(PIPE_WRITE_CHUNK)];
+            let written = poll(remaining, || match (&self.pipe).write(chunk) {
+                Ok(0) => Ok(None),
+                Ok(written) => Ok(Some(written)),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+                Err(error) => Err(error),
+            })?;
+            bytes = &bytes[written..];
+            remaining = timeout.saturating_sub(start.elapsed());
+            if !bytes.is_empty() && remaining.is_zero() {
+                return Err(pipe_timeout());
             }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(error),
-        })
+        }
+        Ok(())
     }
 }
 
@@ -265,13 +300,14 @@ fn poll<T>(
         }
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Windows pipe operation timed out",
-            ));
+            return Err(pipe_timeout());
         }
         thread::sleep(remaining.min(Duration::from_millis(2)));
     }
+}
+
+fn pipe_timeout() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "Windows pipe operation timed out")
 }
 
 fn permission_denied(message: &'static str) -> io::Error {
@@ -320,7 +356,26 @@ mod tests {
             assert_eq!(reader.read_with_timeout(&mut bytes, timeout).unwrap(), 5);
             assert_eq!(&bytes, payload);
         }
+        let payload = [0x5a; PIPE_WRITE_CHUNK + 1];
+        client.write_with_timeout(&payload, timeout).unwrap();
+        let mut received = [0; PIPE_WRITE_CHUNK + 1];
+        let mut offset = 0;
+        while offset < received.len() {
+            let count = server
+                .read_with_timeout(&mut received[offset..], timeout)
+                .unwrap();
+            assert_ne!(count, 0);
+            offset += count;
+        }
+        assert_eq!(received, payload);
+
         drop(client);
         assert_eq!(server.read_with_timeout(&mut bytes, timeout).unwrap(), 0);
+        drop(server);
+
+        let client = Stream::connect(&name).unwrap();
+        let server = listener.try_accept().unwrap().unwrap();
+        drop(server);
+        assert_eq!(client.read_with_timeout(&mut bytes, timeout).unwrap(), 0);
     }
 }
