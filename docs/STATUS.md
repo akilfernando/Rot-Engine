@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-30. The plan was reviewed against the code on 2026-11-27.
+Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
 Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -35,8 +35,8 @@ AI apps discover the [Lua API](LUA-API.md) and component fields through `rot_too
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
-Audio can stream from disk, use mixer buses and cook as FLAC. Particle Systems have an edit preview and Lua controls.
-Profiler records frames and Lua calls.
+Audio supports streaming, mixer buses and FLAC cooking. Preview and script particle effects.
+Assets previews models and materials. Profiler records frames and Lua calls.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
 with controller or keyboard and mouse. Jump with South or Space and rebind
 with F4. Collect 30 coins across three courses. Lua exposes Inspector fields,
@@ -46,7 +46,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 941 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 946 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 12 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
