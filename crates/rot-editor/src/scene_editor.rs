@@ -30,6 +30,7 @@ mod material_commands;
 mod model_placement;
 mod nonvisual;
 mod palette;
+#[cfg(unix)]
 mod persistence_commands;
 mod play_checks;
 mod player_view;
@@ -51,10 +52,10 @@ use eframe::{
     egui_wgpu::{WgpuSetup, WgpuSetupCreateNew},
 };
 use rot_scene::component_scene::{ComponentSession, FORMAT_VERSION};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use serde_json::json;
 use serde_json::Value;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use std::time::Duration;
 use std::{
     path::PathBuf,
@@ -180,25 +181,26 @@ pub struct SceneEditor {
     render: Option<eframe::egui_wgpu::RenderState>,
     metrics: Option<rot_render::MetricsHandle>,
     generation: u64,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     connection_authority: Option<crate::bridge::Authority>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     connection_incarnation: String,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     connection_generation: String,
     /// Listen for AI apps whenever a scene is open.
     ai_listen: bool,
     ai_listen_retry: Option<Instant>,
     ai_listen_scene: Option<PathBuf>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     ai_trust: connection::TrustUi,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     ai_apps: connection::AppsDialog,
     ai_status: ai_indicator::AiStatus,
     /// Since when an AI request has waited for the creator's input to finish.
     ai_wait: Option<Instant>,
     ai_connection_requested: bool,
     retired_connection_receipts: std::collections::VecDeque<Value>,
+    #[cfg(unix)]
     save_grant: Option<persistence_commands::SaveGrant>,
     recovery: crate::recovery_ui::RecoveryUi,
     recovered_component: Option<crate::recovery::Journal>,
@@ -220,25 +222,26 @@ impl SceneEditor {
             render: None,
             metrics: None,
             generation: GENERATION.fetch_add(1, Ordering::Relaxed),
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             connection_authority: None,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             connection_incarnation: crate::connection::unpredictable()
                 .expect("editor incarnation entropy unavailable"),
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             connection_generation: crate::connection::unpredictable()
                 .expect("project generation entropy unavailable"),
             ai_listen: false,
             ai_listen_retry: None,
             ai_listen_scene: None,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             ai_trust: Default::default(),
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             ai_apps: Default::default(),
             ai_status: Default::default(),
             ai_wait: None,
             ai_connection_requested: false,
             retired_connection_receipts: Default::default(),
+            #[cfg(unix)]
             save_grant: None,
             recovery,
             recovered_component: None,
@@ -272,7 +275,7 @@ impl SceneEditor {
         "Rot Engine".into()
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn ai_scene_path(&self) -> Option<&std::path::Path> {
         self.component
             .as_ref()
@@ -635,7 +638,7 @@ impl SceneEditor {
                 }
             }
         };
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             next.connection_incarnation = self.connection_incarnation.clone();
             next.ai_listen = self.ai_listen;
@@ -678,7 +681,7 @@ impl SceneEditor {
 struct Host {
     editor: SceneEditor,
     input: nonvisual::InputGate,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     bridge: Option<crate::bridge::Bridge>,
 }
 
@@ -695,7 +698,7 @@ impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             if raw.viewport().close_requested() && !component.surface_edit_pending() {
                 self.disconnect_adapter();
             }
@@ -726,7 +729,7 @@ impl eframe::App for Host {
             self.editor.recovery_frame(ui.ctx());
             return;
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if self.editor.component.is_some() {
             self.native_connection_ui(ui);
             self.ai_prompt_ui(ui.ctx());
@@ -742,9 +745,9 @@ impl eframe::App for Host {
             if std::mem::take(&mut component.recovery_requested) {
                 self.editor.recovery.show_picker();
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             let revoke = std::mem::take(&mut component.revoke_ai_connection);
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             if std::mem::take(&mut component.request_connection) {
                 self.editor.ai_connection_requested = true;
                 ui.ctx().request_repaint();
@@ -752,7 +755,7 @@ impl eframe::App for Host {
             if document.is_some() {
                 self.editor.workspace = component.take_workspace();
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             if revoke {
                 self.disconnect_adapter();
             }
@@ -879,7 +882,7 @@ fn run_host(component: Option<(PathBuf, Box<ComponentSession>)>) -> Result<(), S
             Ok(Box::new(Host {
                 editor,
                 input: Default::default(),
-                #[cfg(unix)]
+                #[cfg(any(unix, windows))]
                 bridge: None,
             }))
         }),

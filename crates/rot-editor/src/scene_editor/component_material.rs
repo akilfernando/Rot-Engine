@@ -259,7 +259,7 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn changes_textured_binding(
         &self,
         previous: &ObjectNode,
@@ -1326,7 +1326,7 @@ fn copy_display_name(scene: &ComponentScene, source: &str, name: Option<&str>) -
         .expect("bounded scene material names")
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl ComponentWorkspace {
     pub(super) fn material_command(
         &mut self,

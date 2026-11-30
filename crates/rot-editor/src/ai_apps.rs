@@ -136,12 +136,13 @@ pub fn entry(adapter: &Path, typed: bool) -> Value {
 
 /// The `rot-mcp` beside this editor, else the one on the program path.
 pub fn adapter(machine: &Machine) -> PathBuf {
+    let name = format!("rot-mcp{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
         .ok()
-        .map(|exe| exe.with_file_name("rot-mcp"))
+        .map(|exe| exe.with_file_name(&name))
         .filter(|p| p.is_file())
-        .or_else(|| machine.program("rot-mcp"))
-        .unwrap_or_else(|| PathBuf::from("rot-mcp"))
+        .or_else(|| machine.program(&name))
+        .unwrap_or_else(|| PathBuf::from(name))
 }
 
 /// What Copy Configuration puts on the clipboard.
@@ -407,8 +408,12 @@ fn with_rot_table(text: &str, adapter: &Path) -> String {
     }
     // Codex passes MCP servers only the environment it is told to; rot-mcp
     // needs these to find the editor and the trusted-apps file.
+    #[cfg(windows)]
+    let env_vars = r#"["LOCALAPPDATA", "USERPROFILE"]"#;
+    #[cfg(not(windows))]
+    let env_vars = r#"["XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"]"#;
     text.push_str(&format!(
-        "[mcp_servers.{NAME}]\ncommand = {}\nenv_vars = [\"XDG_RUNTIME_DIR\", \"XDG_CONFIG_HOME\"]\n",
+        "[mcp_servers.{NAME}]\ncommand = {}\nenv_vars = {env_vars}\n",
         toml_string(&adapter.to_string_lossy())
     ));
     text
@@ -435,7 +440,7 @@ pub fn add_to_project(
     Ok(written)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

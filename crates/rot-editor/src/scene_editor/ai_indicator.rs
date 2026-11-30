@@ -20,7 +20,7 @@ pub(super) struct AiStatus {
 }
 
 impl AiStatus {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn indicator(&self, ui: &mut egui::Ui, shortcut: &str) -> egui::Response {
         use crate::strings::Text;
 
@@ -110,7 +110,7 @@ impl SceneEditor {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl Host {
     /// Copy the connection state into the indicator and act on Disconnect.
     pub(super) fn refresh_ai_status(&mut self) {

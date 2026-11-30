@@ -3,6 +3,7 @@
 //! nothing else.
 use super::*;
 use crate::strings::Text;
+#[cfg(unix)]
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -20,6 +21,7 @@ pub(in crate::scene_editor) struct TrustUi {
     /// The connection the prompt is showing for, and since when.
     shown: Option<((String, u32), Instant)>,
     /// The connection that already received its save grant.
+    #[cfg(unix)]
     granted: Option<(String, u32)>,
     /// One line for the Rot connection panel, such as a failed write.
     pub(in crate::scene_editor) notice: String,
@@ -35,6 +37,7 @@ impl Default for TrustUi {
             cache: None,
             denied: Vec::new(),
             shown: None,
+            #[cfg(unix)]
             granted: None,
             notice: String::new(),
         }
@@ -179,6 +182,7 @@ impl Host {
 
     /// An app the creator allowed may save the open scene inside its folder.
     /// Done once per approved connection.
+    #[cfg(unix)]
     pub(in crate::scene_editor) fn grant_trusted_app(&mut self) {
         let Some(owner) = self
             .bridge
@@ -272,7 +276,7 @@ impl Host {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

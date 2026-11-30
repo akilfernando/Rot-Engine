@@ -226,7 +226,7 @@ impl ComponentWorkspace {
         path: std::path::PathBuf,
         session: rot_scene::component_scene::ComponentSession,
     ) -> OpenedScene {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.revoke_ai_connection = true;
         }

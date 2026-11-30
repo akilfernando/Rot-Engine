@@ -31,7 +31,7 @@ impl Host {
         if self.editor.close_ready_to_exit {
             return;
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.poll_connection(ctx);
         // The preceding eframe paint attempt has submitted its uploads, even
         // when surface acquisition failed. Hidden logic can retire GPU owners.
@@ -59,7 +59,7 @@ impl Host {
             component.poll_runtime(ctx);
             #[cfg(target_os = "linux")]
             component.poll_build();
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             component.retire_ai_capture();
             if !self.input.human_pending && !self.editor.recovery.open {
                 self.service_bridge(ctx);
@@ -69,18 +69,18 @@ impl Host {
     }
 
     pub(super) fn service_bridge(&mut self, ctx: &egui::Context) {
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let _ = ctx;
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.poll_connection(ctx);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.keep_listening(ctx);
         #[cfg(unix)]
         self.grant_trusted_app();
         if self.input.bridge_serviced || self.input.close_requested {
             return;
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if self.input.human_pending && !self.ai_waited_enough(ctx) {
             return;
         }
@@ -94,13 +94,13 @@ impl Host {
                 self.editor.ai_status.paused,
             );
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.dispatch_ai_requests(ctx);
     }
 
     /// While the creator is mid-gesture or typing, an AI request waits up to a
     /// second; then it runs (and is refused if a drag is still going).
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn ai_waited_enough(&mut self, ctx: &egui::Context) -> bool {
         if self.bridge.as_mut().and_then(|b| b.waiting()).is_none() {
             self.editor.ai_wait = None;
@@ -119,7 +119,7 @@ impl Host {
 
     /// Serve AI requests: several per frame while they keep arriving, within a
     /// few milliseconds.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn dispatch_ai_requests(&mut self, ctx: &egui::Context) {
         let budget = std::time::Instant::now() + std::time::Duration::from_millis(4);
         let mut served = 0;
@@ -144,8 +144,11 @@ impl Host {
         }
     }
 
-    #[cfg(unix)]
-    fn dispatch_one_ai_request(&mut self, ctx: &egui::Context) {
+    #[cfg(any(unix, windows))]
+    fn dispatch_one_ai_request(
+        &mut self,
+        #[cfg_attr(windows, allow(unused_variables))] ctx: &egui::Context,
+    ) {
         if let Some(bridge) = &mut self.bridge {
             let authority = bridge.authority();
             let bridge_approved = bridge.approved();
@@ -160,17 +163,20 @@ impl Host {
                     lease.respond(json!({"ok":false,"error":{"code":"scene_unavailable","message":"Open a scene before sending scene commands."}}));
                     return;
                 };
-                let grant = self.editor.save_grant.as_ref();
                 if !ai_indicator::read_only(op) && bridge_approved {
                     self.editor.ai_status.last_edit = Some(std::time::Instant::now());
                 }
-                if op == "scene_save" {
-                    component.dispatch_save(ctx, &token, args, grant, lease);
-                    return;
-                }
-                if op == "scene_persistence_inspect" {
-                    lease.respond(component.inspect_persistence(&token, &args, grant));
-                    return;
+                #[cfg(unix)]
+                {
+                    let grant = self.editor.save_grant.as_ref();
+                    if op == "scene_save" {
+                        component.dispatch_save(ctx, &token, args, grant, lease);
+                        return;
+                    }
+                    if op == "scene_persistence_inspect" {
+                        lease.respond(component.inspect_persistence(&token, &args, grant));
+                        return;
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 if super::component_workspace::asset_writes::supported(op) {

@@ -344,7 +344,7 @@ impl ComponentWorkspace {
         true
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn inspect_hierarchy_search(
         &mut self,
         token: &str,

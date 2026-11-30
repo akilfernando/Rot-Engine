@@ -4,7 +4,7 @@ use rot_scene::{
     component_scene::{Component, ObjectNode},
     AnimationBinding, AnimatorStateMachine,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -150,7 +150,7 @@ pub(super) fn validate_binding(
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) fn observe(
     store: Option<&AssetStore>,
     binding: &AnimationBinding,

@@ -2,6 +2,7 @@
 use super::*;
 use crate::behavior_worker::Operation;
 use crate::console::Level;
+#[cfg(target_os = "linux")]
 use crate::strings::tr;
 use crate::ui_kit::tokens::*;
 
@@ -182,7 +183,7 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::PreviousPanel);
                     self.menu_action(ui, Action::FocusRuntime);
                     ui.separator();
-                    #[cfg(unix)]
+                    #[cfg(any(unix, windows))]
                     self.menu_action(ui, Action::AiConnection);
                     self.menu_action(ui, Action::PlayChecks);
                     self.menu_action(ui, Action::RecoveryCheckpoints);
@@ -359,7 +360,7 @@ impl ComponentWorkspace {
                             editor_theme::paint_focus_ring(ui, &layout);
                         },
                     );
-                    #[cfg(unix)]
+                    #[cfg(any(unix, windows))]
                     if let Some(ai) = ai {
                         if ai
                             .indicator(ui, &self.workspace.shortcut_hint(Action::AiConnection))
@@ -368,7 +369,7 @@ impl ComponentWorkspace {
                             self.command_from_ui(ui.ctx(), Action::AiConnection);
                         }
                     }
-                    #[cfg(not(unix))]
+                    #[cfg(not(any(unix, windows)))]
                     let _ = ai;
                 });
             });

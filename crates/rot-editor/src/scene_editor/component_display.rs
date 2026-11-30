@@ -670,7 +670,7 @@ impl ComponentWorkspace {
             return;
         }
         self.display_draft = Some(self.display_values());
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.invalidate_display_capture();
     }
 
@@ -705,7 +705,7 @@ impl ComponentWorkspace {
             if let Ok(preview) = &mut self.preview {
                 preview.set_display(display, background, sky, fog, post_process);
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             self.invalidate_display_capture();
             self.observe_runtime();
         }
@@ -885,7 +885,7 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn display_command(
         &mut self,
         token: &str,

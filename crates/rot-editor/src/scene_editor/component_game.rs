@@ -347,7 +347,7 @@ impl ComponentWorkspace {
         }
         self.runtime.paint_play_border(ui, rect);
 
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         return interaction.map(|view| {
             self.capture_viewport(
                 ui,
@@ -360,7 +360,7 @@ impl ComponentWorkspace {
                 },
             )
         });
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         interaction.map(|_| ())
     }
 

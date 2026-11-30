@@ -1839,7 +1839,7 @@ fn validate_action(source: &ComponentScene, action: &str) -> Result<(), String> 
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_json::Value {
     serde_json::json!({
         "status": "ready",
@@ -1852,7 +1852,7 @@ pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_jso
     })
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) fn context(
     project: Result<&ProjectDirectory, &str>,
     path: &Path,

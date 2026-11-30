@@ -1,16 +1,16 @@
 //! Exact-owner native binding UI; client registration remains separately fail-closed.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod native;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod prompt;
 use super::*;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use crate::strings::Text;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) use prompt::TrustUi;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod apps_ui;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) use apps_ui::AppsDialog;
 
 // Bounded CP2 consent seam; native wiring is a subsequent integration slice.
@@ -30,32 +30,35 @@ mod tests;
 
 impl SceneEditor {
     pub(super) fn revoke_connection(&mut self) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if let Some(component) = &mut self.component {
             component.clear_ai_capture();
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if let Some(authority) = &self.connection_authority {
             authority.revoke();
         }
-        self.save_grant = None;
+        #[cfg(unix)]
+        {
+            self.save_grant = None;
+        }
     }
 
     pub(super) fn connection_draining(&self) -> bool {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.connection_authority
                 .as_ref()
                 .is_some_and(crate::bridge::Authority::draining)
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             false
         }
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 // These explicit local owner APIs are CP2's integration seam, not MCP tools.
 #[allow(dead_code)]
 impl Host {
@@ -82,10 +85,14 @@ impl Host {
             // Refresh the record after Save As or when AI apps are turned off,
             // but never while an adapter holds the connection.
             let stale = editor.ai_listen_scene.as_deref() != editor.ai_scene_path();
+            #[cfg(unix)]
+            let save_granted = editor.save_grant.is_some();
+            #[cfg(windows)]
+            let save_granted = false;
             if (stale || !allowed)
                 && bridge.pending_owner().is_none()
                 && bridge.authority().live()
-                && editor.save_grant.is_none()
+                && !save_granted
             {
                 bridge.disconnect();
             }

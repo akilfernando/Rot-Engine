@@ -2,7 +2,7 @@
 use super::*;
 use rot_behavior::debug::{Breakpoint, Resume, StopId, StopSnapshot, ValueNode};
 use serde::{Deserialize, Serialize};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
@@ -116,7 +116,7 @@ impl ComponentWorkspace {
         Ok(true)
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn ai_debugger(
         &mut self,
         token: &str,

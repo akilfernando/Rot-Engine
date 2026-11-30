@@ -63,7 +63,7 @@ fn padded_mark(ui: &mut egui::Ui, size: f32, padding: egui::Margin) {
 
 /// The mushroom, tinted, as a clickable control. `label` names it for
 /// screen readers and the tooltip.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn connection_indicator(ui: &mut egui::Ui, tint: egui::Color32, label: &str) -> egui::Response {
     use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON_TOOLBAR};
     let button = ui.add(
@@ -102,7 +102,7 @@ pub fn connection_indicator(ui: &mut egui::Ui, tint: egui::Color32, label: &str)
     button
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn idle_tint(ui: &egui::Ui) -> egui::Color32 {
     if ui.visuals().dark_mode {
         egui::Color32::from_gray(151)

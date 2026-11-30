@@ -1,17 +1,18 @@
 //! Native authoring frontend. egui paints through wgpu's Vulkan backend only.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod ai_apps;
 mod behavior_files;
 mod behavior_ui;
 mod behavior_worker;
 mod branding;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod bridge;
 // Shared wire primitives; each binary uses only its own side.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[allow(unused_imports)]
 use rot_support::{connection, discovery, trust};
 mod console;
+#[cfg(unix)]
 mod directory_grant;
 mod editor_theme;
 mod focus;

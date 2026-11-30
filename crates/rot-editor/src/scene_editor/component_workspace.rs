@@ -120,16 +120,16 @@ pub(super) mod viewport_transform;
 use glam::DMat4;
 use viewport_transform::TransformTool;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "component_capture.rs"]
 mod capture;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 type PaintedViewport = ();
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use capture::PaintedViewport;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "component_mcp.rs"]
 mod mcp;
 
@@ -416,7 +416,7 @@ pub(super) struct ComponentWorkspace {
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
     pub(super) play_checks: super::play_checks::Host,
     input_actions: crate::input_ui::InputUi,
@@ -510,11 +510,11 @@ pub(super) struct ComponentWorkspace {
     about_requested: bool,
     url_request: Option<&'static str>,
     pub(super) recovery_requested: bool,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     capture: capture::ComponentCapture,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) request_connection: bool,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) revoke_ai_connection: bool,
 }
 
@@ -662,7 +662,7 @@ impl ComponentWorkspace {
             start_target: None,
             scene_picker: None,
             startup_project,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             startup_context_cache: Default::default(),
             play_checks: Default::default(),
             input_actions: Default::default(),
@@ -778,11 +778,11 @@ impl ComponentWorkspace {
             about_requested: false,
             url_request: None,
             recovery_requested: false,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             capture: Default::default(),
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             request_connection: false,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             revoke_ai_connection: false,
         };
         if let Some(assets) = editor.assets.take() {
@@ -1057,12 +1057,12 @@ impl ComponentWorkspace {
         &self.workspace
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn ai_workspace(&mut self) -> &mut Workspace {
         &mut self.workspace
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn ai_listening_allowed(&self) -> bool {
         self.workspace.prefs.allow_ai_connections
     }
@@ -1163,7 +1163,7 @@ impl ComponentWorkspace {
         self.clear_animation_preview();
         self.inspector_scrub = None;
         self.transform_tool.invalidate_target();
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.capture.epoch += 1;
         }
@@ -1446,7 +1446,7 @@ impl ComponentWorkspace {
         self.transform_tool.cancel();
         self.collider_tool.cancel();
         self.transform_tool.invalidate_target();
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.capture.epoch += 1;
         }
@@ -2726,7 +2726,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::AiConnection => {
-                #[cfg(unix)]
+                #[cfg(any(unix, windows))]
                 {
                     self.request_connection = true;
                 }
@@ -3120,7 +3120,7 @@ impl ComponentWorkspace {
         if std::mem::take(&mut self.navigation.capture_camera_requested) {
             self.begin_camera_capture();
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let painted = (!moving).then(|| {
             self.capture_viewport(
                 ui,
@@ -3129,7 +3129,7 @@ impl ComponentWorkspace {
                 capture::CaptureCamera::Scene(self.navigation.camera),
             )
         });
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let painted = (!moving).then_some(());
         if !blocked && !moving {
             if let Some(asset) =
@@ -3257,7 +3257,7 @@ impl ComponentWorkspace {
         self.runtime.input_raw_focus(ctx, raw);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn release_input(&mut self, ctx: &egui::Context) {
         self.runtime.release_input(ctx);
     }
@@ -3983,7 +3983,7 @@ impl ComponentWorkspace {
             let dirty = self.session.is_dirty();
             match picker.show(&ctx, dirty) {
                 Some(SceneChoice::Browse) => {
-                    #[cfg(unix)]
+                    #[cfg(any(unix, windows))]
                     {
                         self.revoke_ai_connection = true;
                     }
@@ -4000,7 +4000,7 @@ impl ComponentWorkspace {
                     Ok(path) => {
                         if !save || self.save() {
                             if !save || path != self.path {
-                                #[cfg(unix)]
+                                #[cfg(any(unix, windows))]
                                 {
                                     self.finish_capture_frame(&ctx, None);
                                     self.revoke_ai_connection = true;
@@ -4090,7 +4090,7 @@ impl ComponentWorkspace {
                 self.browser = Default::default();
                 self.error = None;
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             self.finish_capture_frame(&ctx, None);
             return opened;
         }
@@ -4119,9 +4119,9 @@ impl ComponentWorkspace {
                     }
                 });
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.finish_capture_frame(&ctx, viewport);
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let _ = viewport;
         None
     }
@@ -4169,7 +4169,7 @@ mod tests {
         assert!(outside_cache.is_file() && path.is_file());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn duplicate_shares_selection_and_undo_between_editor_and_mcp() {
         let folder = tempfile::tempdir().unwrap();
@@ -4220,7 +4220,7 @@ mod tests {
         assert_eq!(editor.session.scene(), &scene);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
     fn group_selection_shares_editor_and_mcp_guards_and_history() {
         let folder = tempfile::tempdir().unwrap();

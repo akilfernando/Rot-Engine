@@ -113,7 +113,7 @@ impl ComponentWorkspace {
             first_frame: true,
             error: None,
         });
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.invalidate_display_capture();
     }
 

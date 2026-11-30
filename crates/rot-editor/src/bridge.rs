@@ -1,7 +1,12 @@
 //! Explicit opt-in, same-user local bridge. Never owns mutable editor state.
 use crate::connection::{self, Locator};
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -29,6 +34,12 @@ struct RequestState {
 /// One lock orders revocation against final publication authorization.
 #[derive(Clone)]
 pub struct Authority(Arc<Mutex<AuthorityState>>);
+#[cfg(unix)]
+type EndpointIdentity = (u64, u64);
+#[cfg(windows)]
+type EndpointIdentity = connection::LocatorFile;
+type EndpointRecord = (Locator, PathBuf, EndpointIdentity);
+
 struct AuthorityState {
     live: bool,
     approved: bool,
@@ -41,18 +52,38 @@ struct AuthorityState {
     requests: usize,
     listener_owned: bool,
     receipts: std::collections::VecDeque<Value>,
-    endpoint: Option<(Locator, std::path::PathBuf, u64, u64)>,
+    endpoint: Option<EndpointRecord>,
+    #[cfg(windows)]
+    trust: Option<PathBuf>,
 }
 impl AuthorityState {
     fn admitted(&self) -> bool {
-        self.live && self.approved && self.endpoint_valid()
+        self.live && self.approved && self.endpoint_valid() && self.trust_valid()
+    }
+    fn trust_valid(&self) -> bool {
+        // A DACL change can leave the last-write time unchanged. Reopen the
+        // private store for application requests and at publication/readback.
+        #[cfg(windows)]
+        if self.remembered {
+            return self.trust.as_deref().zip(self.client.as_ref()).is_some_and(
+                |(path, (name, token))| crate::trust::Store::load(path).allowed(name, token),
+            );
+        }
+        true
     }
     fn endpoint_valid(&self) -> bool {
         self.endpoint
             .as_ref()
-            .is_none_or(|(locator, path, dev, ino)| locator.validate_file(path, *dev, *ino).is_ok())
+            .is_none_or(|record| validate_record(record).is_ok())
     }
 }
+fn validate_record((locator, path, identity): &EndpointRecord) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return locator.validate_file(path, identity.0, identity.1);
+    #[cfg(windows)]
+    locator.validate_file(path, *identity)
+}
+
 impl Authority {
     #[cfg(test)]
     pub(crate) fn test_approved() -> Self {
@@ -72,6 +103,8 @@ impl Authority {
             listener_owned: false,
             receipts: Default::default(),
             endpoint: None,
+            #[cfg(windows)]
+            trust: None,
         })))
     }
     pub fn revoke(&self) {
@@ -97,6 +130,7 @@ impl Authority {
     /// Async operations acknowledge preparation separately. Their final
     /// publication still races revocation through the same lease gate.
     #[cfg(test)]
+    #[cfg(any(target_os = "linux", all(test, unix)))]
     pub fn authorize_publication(&self) -> Option<CommitLease> {
         let (pending, state, _) = new_pending_authorized(
             json!({}),
@@ -135,7 +169,7 @@ pub struct CommitLease {
 #[derive(Debug)]
 pub struct Expired;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn new_pending(
     request: Value,
     deadline: Instant,
@@ -379,11 +413,13 @@ pub mod browser;
 
 /// Where an endpoint's `<stem>.sock` and `<stem>.json` live. A private test
 /// directory is removed with the endpoint; the shared discovery directory is not.
+#[cfg(unix)]
 struct EndpointDir {
     path: std::path::PathBuf,
     stem: String,
     remove: bool,
 }
+#[cfg(unix)]
 impl EndpointDir {
     fn path(&self) -> &std::path::Path {
         &self.path
@@ -392,6 +428,7 @@ impl EndpointDir {
         self.path.join(format!("{}.{extension}", self.stem))
     }
 }
+#[cfg(unix)]
 impl From<tempfile::TempDir> for EndpointDir {
     fn from(directory: tempfile::TempDir) -> Self {
         Self {
@@ -407,19 +444,23 @@ pub struct Bridge {
     receiver: mpsc::Receiver<Pending>,
     /// A request taken off the queue to look at, not yet dispatched.
     next: Option<Pending>,
+    #[cfg(unix)]
     directory: EndpointDir,
+    #[cfg(windows)]
+    locator_path: PathBuf,
     nonce: String,
     authority: Authority,
     stop: Arc<AtomicBool>,
     wake: mpsc::SyncSender<()>,
     worker: Option<JoinHandle<()>>,
+    #[cfg(unix)]
     locator: Option<Locator>,
 }
 
 impl Bridge {
     /// Creates an unbound listener, never project authority. The Host owns the
     /// incarnation/generation; every Connect gets a new never-reused locator.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn start(ctx: egui::Context) -> std::io::Result<Self> {
         Self::start_for(
             ctx,
@@ -427,6 +468,7 @@ impl Bridge {
             connection::unpredictable()?,
         )
     }
+    #[cfg(unix)]
     pub fn start_for(
         ctx: egui::Context,
         incarnation: String,
@@ -441,8 +483,23 @@ impl Bridge {
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         Self::start_at(ctx, directory.into(), incarnation, generation, None)
     }
-    /// Listen where `rot-mcp` finds running editors: `<directory>/<pid>.sock`
-    /// with a `<pid>.json` record naming the project folder and scene.
+    #[cfg(windows)]
+    pub fn start_for(
+        ctx: egui::Context,
+        incarnation: String,
+        generation: String,
+    ) -> std::io::Result<Self> {
+        Self::start_windows(
+            ctx,
+            &crate::discovery::directory(),
+            incarnation,
+            generation,
+            None,
+        )
+    }
+
+    /// Listen where `rot-mcp` finds running editors with a private record naming
+    /// the project folder and scene.
     pub fn start_discoverable(
         ctx: egui::Context,
         incarnation: String,
@@ -451,31 +508,60 @@ impl Bridge {
         scene: Option<&std::path::Path>,
         trust: Option<std::path::PathBuf>,
     ) -> std::io::Result<Self> {
-        crate::discovery::prepare(directory)?;
-        let endpoint = EndpointDir {
-            path: directory.to_path_buf(),
-            stem: std::process::id().to_string(),
-            remove: false,
-        };
-        // Files under this process ID belong to an exited editor that reused it
-        // or to this editor's own retired endpoint.
-        for extension in ["sock", "json"] {
-            let _ = std::fs::remove_file(endpoint.file(extension));
-        }
         let scene = scene.and_then(|s| s.canonicalize().ok());
         let project = scene.as_ref().and_then(|s| s.parent()).map(Into::into);
-        Self::start_at(
+        let advertised = Advertised {
+            project,
+            scene,
+            trust,
+        };
+        #[cfg(unix)]
+        {
+            crate::discovery::prepare(directory)?;
+            let endpoint = EndpointDir {
+                path: directory.to_path_buf(),
+                stem: std::process::id().to_string(),
+                remove: false,
+            };
+            // Files under this process ID belong to an exited editor that reused
+            // it or to this editor's own retired endpoint.
+            for extension in ["sock", "json"] {
+                let _ = std::fs::remove_file(endpoint.file(extension));
+            }
+            Self::start_at(ctx, endpoint, incarnation, generation, Some(advertised))
+        }
+        #[cfg(windows)]
+        Self::start_windows(ctx, directory, incarnation, generation, Some(advertised))
+    }
+
+    #[cfg(windows)]
+    fn start_windows(
+        ctx: egui::Context,
+        directory: &Path,
+        incarnation: String,
+        generation: String,
+        discovery: Option<Advertised>,
+    ) -> std::io::Result<Self> {
+        let (mut endpoint, listener) =
+            connection::Endpoint::bind(directory, incarnation, generation, discovery.is_some())?;
+        let (project, scene, trust) =
+            discovery.map_or((None, None, None), |a| (a.project, a.scene, a.trust));
+        endpoint.publish(project, scene)?;
+        let locator = endpoint.locator().clone();
+        let path = endpoint.path().to_path_buf();
+        let identity = endpoint
+            .identity()
+            .ok_or_else(|| std::io::Error::other("missing locator identity"))?;
+        Self::spawn(
             ctx,
-            endpoint,
-            incarnation,
-            generation,
-            Some(Advertised {
-                project,
-                scene,
-                trust,
-            }),
+            (locator, path, identity),
+            trust,
+            move || listener.try_accept(),
+            move || endpoint.validate(),
         )
     }
+
+    #[cfg(unix)]
     fn start_at(
         ctx: egui::Context,
         directory: EndpointDir,
@@ -505,17 +591,50 @@ impl Bridge {
         file.write_all(&serde_json::to_vec(&locator)?)?;
         use std::os::unix::fs::MetadataExt;
         let file_identity = (file.metadata()?.dev(), file.metadata()?.ino());
+        let record = (locator.clone(), locator_path, file_identity);
+        let worker_record = record.clone();
+        let cleanup = SocketCleanup { locator, path };
+        Self::spawn(
+            ctx,
+            record,
+            trust,
+            move || match listener.accept() {
+                Ok((stream, _)) => Ok(Some(stream)),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+                Err(error) => Err(error),
+            },
+            move || {
+                let _keep_socket = &cleanup;
+                validate_record(&worker_record)
+            },
+            directory,
+        )
+    }
+
+    fn spawn(
+        ctx: egui::Context,
+        record: EndpointRecord,
+        trust: Option<PathBuf>,
+        accept: impl Fn() -> std::io::Result<Option<connection::Stream>> + Send + 'static,
+        validate: impl Fn() -> std::io::Result<()> + Send + 'static,
+        #[cfg(unix)] directory: EndpointDir,
+    ) -> std::io::Result<Self> {
+        let locator = record.0.clone();
+        #[cfg(windows)]
+        let locator_path = record.1.clone();
         // One adapter sends one request at a time; the room is for bursts.
         let (sender, receiver) = mpsc::sync_channel(QUEUE);
         let (wake, wake_receiver) = mpsc::sync_channel(1);
         let authority = Authority::new();
-        authority.0.lock().unwrap().listener_owned = true;
-        authority.0.lock().unwrap().endpoint = Some((
-            locator.clone(),
-            locator_path.clone(),
-            file_identity.0,
-            file_identity.1,
-        ));
+        {
+            let mut state = authority.0.lock().unwrap();
+            state.listener_owned = true;
+            state.endpoint = Some(record);
+            #[cfg(windows)]
+            {
+                state.trust = trust.clone();
+            }
+        }
         let worker_authority = authority.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
@@ -524,22 +643,17 @@ impl Bridge {
         let worker = std::thread::Builder::new().name("rot-mcp-owner".into()).spawn(move || {
             let run = || -> std::io::Result<()> {
                 while !worker_stop.load(Ordering::Acquire) && worker_authority.live() {
-                    worker_locator.validate_file(&locator_path, file_identity.0, file_identity.1)?;
-                    let (mut stream, _) = match listener.accept() {
-                        Ok(connection) => connection,
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            let _ = wake_receiver.recv_timeout(connection::POLL);
-                            continue;
-                        }
-                        Err(e) => return Err(e),
+                    validate()?;
+                    let Some(mut stream) = accept()? else {
+                        let _ = wake_receiver.recv_timeout(connection::POLL);
+                        continue;
                     };
-                    let (uid, pid) = connection::peer(&stream)?;
-                    if uid != worker_locator.uid { continue; }
+                    let Ok(pid) = connection::peer_pid(&stream) else { continue; };
                     let mut framing = connection::Framing::default();
                     let hello_deadline = Instant::now() + connection::DEADLINE;
                     let hello = loop {
                         if worker_stop.load(Ordering::Acquire) || !worker_authority.live() { return Ok(()); }
-                        worker_locator.validate_file(&locator_path, file_identity.0, file_identity.1)?;
+                        validate()?;
                         if let Some(value) = framing.poll(&mut stream)? { break value; }
                         if Instant::now() >= hello_deadline { return Ok(()); }
                     };
@@ -554,6 +668,7 @@ impl Bridge {
                     let owner = hello["hello"].as_str().unwrap().to_string();
                     // An app the creator chose Allow Always for connects
                     // without a prompt. Read the store before taking the lock.
+                    #[cfg(unix)]
                     let mut store_seen = trust.as_deref().and_then(crate::trust::Store::modified);
                     let remembered = client.as_ref().zip(trust.as_ref())
                         .is_some_and(|((name, token), store)| crate::trust::Store::load(store).allowed(name, token));
@@ -570,8 +685,14 @@ impl Bridge {
                     // A single persistent owner socket. EOF, protocol failure or
                     // stop retires the whole connection; there is no takeover.
                     while !worker_stop.load(Ordering::Acquire) && worker_authority.live() {
-                        worker_locator.validate_file(&locator_path, file_identity.0, file_identity.1)?;
+                        validate()?;
                         let Some(request) = framing.poll(&mut stream)? else { continue; };
+                        #[cfg(windows)]
+                        if !worker_authority.0.lock().is_ok_and(|state| state.trust_valid()) {
+                            worker_authority.revoke();
+                            let _ = connection::send(&mut stream, &denied("trust_revoked"));
+                            return Ok(());
+                        }
                         if request == json!({"wire":connection::WIRE,"bind":owner}) {
                             let approved = worker_authority.authorized();
                             let reply = if approved { json!({"binding":worker_locator.binding(),"capability":capability}) }
@@ -581,6 +702,7 @@ impl Bridge {
                         }
                         // Revoke elsewhere (another editor, or the file) ends
                         // an Allow Always connection at its next call.
+                        #[cfg(unix)]
                         if let (Some(store), Some((name, token))) = (&trust, &client) {
                             let modified = crate::trust::Store::modified(store);
                             if modified != store_seen {
@@ -607,6 +729,8 @@ impl Bridge {
                         ctx.request_repaint();
                         loop {
                             if let Some(reply) = state.take_reply_or_expire() {
+                                #[cfg(windows)]
+                                if !worker_authority.authorized() { return Ok(()); }
                                 let reply = if serde_json::to_vec(&reply).map_or(true, |v| v.len() as u64 >= LIMIT) { denied("response_too_large") } else { reply };
                                 connection::send(&mut stream, &reply)?;
                                 break;
@@ -615,16 +739,7 @@ impl Bridge {
                             if worker_stop.load(Ordering::Acquire) || !worker_authority.live() { return Ok(()); }
                             // Detect owner EOF even while preparation/publication
                             // is pending, without admitting pipelined requests.
-                            use std::io::Read;
-                            stream.set_nonblocking(true)?;
-                            let mut byte = [0];
-                            let probe = stream.read(&mut byte);
-                            stream.set_nonblocking(false)?;
-                            match probe {
-                                Ok(_) => return Ok(()),
-                                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
-                                Err(e) => return Err(e),
-                            }
+                            if owner_sent_data_or_closed(&mut stream)? { return Ok(()); }
                             let _ = result.recv_timeout(connection::POLL);
                         }
                     }
@@ -634,21 +749,24 @@ impl Bridge {
             };
             let _ = run();
             worker_authority.revoke();
-            drop(listener);
-            // Only our original private endpoint is eligible for unlinking.
-            if worker_locator.validate_socket(&path).is_ok() { let _ = std::fs::remove_file(&path); }
+            drop(accept);
+            drop(validate);
             ctx.request_repaint();
         })?;
         Ok(Self {
             browser: None,
             receiver,
             next: None,
+            #[cfg(unix)]
             directory,
+            #[cfg(windows)]
+            locator_path,
             nonce: locator.incarnation.clone(),
             authority,
             stop,
             wake,
             worker: Some(worker),
+            #[cfg(unix)]
             locator: Some(locator),
         })
     }
@@ -668,7 +786,10 @@ impl Bridge {
             .unwrap_or_default()
     }
     pub fn locator_path(&self) -> std::path::PathBuf {
-        self.directory.file("json")
+        #[cfg(unix)]
+        return self.directory.file("json");
+        #[cfg(windows)]
+        self.locator_path.clone()
     }
     pub fn pending_owner(&self) -> Option<(String, u32)> {
         self.authority.0.lock().ok()?.owner.clone()
@@ -699,7 +820,7 @@ impl Bridge {
         true
     }
     /// Bounded pending slot; neither selection nor transport can grant authority.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn request_browser(&mut self, request: browser::BrowserRequest) -> &'static str {
         if !self.authority.live()
             || request.id.len() != 64
@@ -727,7 +848,7 @@ impl Bridge {
             pairing.deny();
         }
     }
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn browser_authorized(&self, request: &browser::BrowserRequest) -> bool {
         self.approved()
             && self
@@ -754,26 +875,27 @@ impl Bridge {
             }
         }
         let retired = self.worker.is_none() && !self.authority.live() && !self.authority.draining();
+        #[cfg(unix)]
         if retired {
-            self.cleanup_endpoint();
+            self.cleanup_job().run();
         }
         retired
     }
 
     fn cleanup_job(&self) -> EndpointCleanup {
         EndpointCleanup {
+            #[cfg(unix)]
             directory: self.directory.path().to_path_buf(),
+            #[cfg(unix)]
             socket: self.directory.file("sock"),
+            #[cfg(unix)]
             remove_directory: self.directory.remove,
+            #[cfg(unix)]
             locator: self.locator.clone(),
             authority: self.authority.clone(),
         }
     }
-    fn cleanup_endpoint(&self) {
-        self.cleanup_job().run();
-    }
-
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn dispatch_command(&mut self, handle: impl FnOnce(&str, &str, Value) -> Value) -> bool {
         self.dispatch_request(|nonce, operation, arguments, lease| {
             lease.run_immediate(|| handle(nonce, operation, arguments));
@@ -836,14 +958,34 @@ impl Bridge {
     }
 }
 
+#[cfg(unix)]
+struct SocketCleanup {
+    locator: Locator,
+    path: PathBuf,
+}
+
+#[cfg(unix)]
+impl Drop for SocketCleanup {
+    fn drop(&mut self) {
+        if self.locator.validate_socket(&self.path).is_ok() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 struct EndpointCleanup {
+    #[cfg(unix)]
     directory: std::path::PathBuf,
+    #[cfg(unix)]
     socket: std::path::PathBuf,
+    #[cfg(unix)]
     remove_directory: bool,
+    #[cfg(unix)]
     locator: Option<Locator>,
     authority: Authority,
 }
 impl EndpointCleanup {
+    #[cfg(unix)]
     fn run(&self) {
         use std::os::unix::fs::MetadataExt;
         let Some(locator) = &self.locator else {
@@ -860,7 +1002,7 @@ impl EndpointCleanup {
             let _ = std::fs::remove_file(&self.socket);
         }
         if let Ok(state) = self.authority.0.lock() {
-            if let Some((_, path, dev, ino)) = &state.endpoint {
+            if let Some((_, path, (dev, ino))) = &state.endpoint {
                 if std::fs::symlink_metadata(path)
                     .is_ok_and(|meta| meta.is_file() && meta.dev() == *dev && meta.ino() == *ino)
                 {
@@ -876,6 +1018,8 @@ impl EndpointCleanup {
         if let Ok(mut state) = self.authority.0.lock() {
             state.listener_owned = false;
         }
+        // The listener worker owns and retires the Windows endpoint.
+        #[cfg(unix)]
         self.run();
     }
 }
@@ -900,8 +1044,31 @@ impl Drop for Bridge {
                 });
             }
         } else {
+            #[cfg(unix)]
             cleanup.run();
         }
+    }
+}
+
+fn owner_sent_data_or_closed(stream: &mut connection::Stream) -> std::io::Result<bool> {
+    use std::io::ErrorKind;
+    let mut byte = [0];
+    #[cfg(unix)]
+    let probe = {
+        use std::io::Read;
+        stream.set_nonblocking(true)?;
+        let probe = stream.read(&mut byte);
+        stream.set_nonblocking(false)?;
+        probe
+    };
+    #[cfg(windows)]
+    let probe = stream.read_with_timeout(&mut byte, Duration::ZERO);
+    match probe {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            Ok(false)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -928,7 +1095,7 @@ fn denied(code: &str) -> Value {
     json!({"ok":false,"error":{"code":code,"message":"Unapproved, retired or incompatible owner transport; no automatic replay."}})
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn queued_test_bridge(
     request: Value,
     deadline: Instant,
@@ -953,7 +1120,7 @@ pub(crate) fn queued_test_bridge(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn preparing_test_lease(
     deadline: Instant,
 ) -> (RequestLease, impl FnMut() -> Option<Value>) {
@@ -962,7 +1129,7 @@ pub(crate) fn preparing_test_lease(
     (pending.lease, move || state.take_reply_or_expire())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn owned_test_lease(
     deadline: Instant,
 ) -> (RequestLease, impl FnMut() -> Option<Value>, Authority) {
@@ -976,7 +1143,7 @@ pub(crate) fn owned_test_lease(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
     use std::io::BufReader;
@@ -1392,11 +1559,15 @@ pub(crate) mod tests {
         ] {
             let mut locator: Locator = serde_json::from_slice(&record).unwrap();
             (locator.pid, locator.started, locator.project) = (pid, started, Some(project.clone()));
-            std::fs::write(
-                directory.join(format!("{pid}.json")),
-                serde_json::to_vec(&locator).unwrap(),
-            )
-            .unwrap();
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(directory.join(format!("{pid}.json")))
+                .unwrap()
+                .write_all(&serde_json::to_vec(&locator).unwrap())
+                .unwrap();
         }
         let running = crate::discovery::list(&directory);
         assert_eq!(running.len(), 2);

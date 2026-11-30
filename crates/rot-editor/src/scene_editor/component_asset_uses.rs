@@ -4,14 +4,14 @@ use crate::{editor_theme, strings::Text, ui_kit::tokens::ROW_HEIGHT};
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus};
 use rot_scene::component_scene::{Component, ComponentScene, ScriptSourceKind};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const PAGE_SIZE: usize = 16;
 
 #[derive(Clone, Copy)]
@@ -27,7 +27,7 @@ enum Slot {
 }
 
 impl Slot {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn wire(self) -> &'static str {
         match self {
             Self::BaseColor => "base_color",
@@ -272,7 +272,7 @@ impl ComponentWorkspace {
         self.asset_uses.as_ref().expect("asset uses")
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn inspect_asset_uses(
         &mut self,
         token: &str,

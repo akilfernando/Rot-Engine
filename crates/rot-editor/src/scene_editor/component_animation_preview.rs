@@ -116,7 +116,7 @@ pub(super) struct AnimationPreview {
     clip_id: String,
     source: PreviewSource,
     events: Vec<AnimatorEvent>,
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
     model_hash: String,
     clip: Clip,
     channels: Vec<(usize, usize)>,
@@ -421,7 +421,7 @@ impl AnimationPreview {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn observation(&self) -> serde_json::Value {
         serde_json::json!({
             "owner_id":self.owner_id, "component_id":self.component_id,
@@ -659,7 +659,7 @@ impl ComponentWorkspace {
         if self.animation_preview.take().is_none() {
             return false;
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.invalidate_display_capture();
         true
     }
@@ -739,7 +739,7 @@ impl ComponentWorkspace {
             true
         };
         if changed {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             self.invalidate_display_capture();
         }
         Ok(changed)
@@ -770,7 +770,7 @@ impl ComponentWorkspace {
         let mut preview = AnimationPreview::prepare(self, owner, component, source)?;
         preview.seek(phase * f64::from(preview.clip.duration()))?;
         self.animation_preview = Some(preview);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.invalidate_display_capture();
         Ok(true)
     }

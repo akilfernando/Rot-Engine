@@ -280,7 +280,7 @@ impl ComponentWorkspace {
             opened_frame: None,
             error: None,
         });
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.invalidate_display_capture();
     }
 
@@ -374,7 +374,7 @@ impl ComponentWorkspace {
         Ok(next)
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(super) fn create_camera_from_painted_orthographic(
         &mut self,
         revision: u64,
