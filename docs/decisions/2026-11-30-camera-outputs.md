@@ -6,7 +6,7 @@
   drawable. An explicit viewport can participate in that selection or
   render independently. Its normalized rectangle starts at the bottom
   left. Convert shared edges to physical pixels with the same rounding
-  rule. Order opaque regions by priority and stable camera ID.
+  rule. Order opaque regions by authored order and stable camera ID.
 - The gameplay camera still supplies Lua's active camera and its blend.
   Resolve the active destination's output rectangle for each frame.
   Simulation, audio, and gameplay input each advance once. Keep Canvas
