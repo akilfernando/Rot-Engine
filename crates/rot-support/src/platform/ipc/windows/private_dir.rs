@@ -64,7 +64,8 @@ impl PrivateDir {
             pins.last().expect("at least the root is pinned"),
             &user_sid,
             false,
-        )?;
+        )
+        .map_err(|error| acl_context(&path, error))?;
         path.push(name);
 
         let created = if create {
@@ -84,7 +85,7 @@ impl PrivateDir {
         if created {
             protect(&mut dir, &user_sid, true)?;
         }
-        check_acl(&dir, &user_sid, true)?;
+        check_acl(&dir, &user_sid, true).map_err(|error| acl_context(&path, error))?;
         pins.push(dir);
         Ok(Self {
             path,
@@ -104,7 +105,8 @@ impl PrivateDir {
             .read(true)
             .open(self.path.join(name))?;
         check_type(&file, false)?;
-        check_acl(&file, &self.user_sid, true)?;
+        check_acl(&file, &self.user_sid, true)
+            .map_err(|error| acl_context(&self.path.join(name), error))?;
         Ok(file)
     }
 
@@ -118,7 +120,8 @@ impl PrivateDir {
             .open(self.path.join(name))?;
         check_type(&file, false)?;
         protect(&mut file, &self.user_sid, false)?;
-        check_acl(&file, &self.user_sid, true)?;
+        check_acl(&file, &self.user_sid, true)
+            .map_err(|error| acl_context(&self.path.join(name), error))?;
         Ok(file)
     }
 
@@ -135,7 +138,8 @@ impl PrivateDir {
             .write(true)
             .open(self.path.join(name))?;
         check_type(&file, false)?;
-        check_acl(&file, &self.user_sid, true)?;
+        check_acl(&file, &self.user_sid, true)
+            .map_err(|error| acl_context(&self.path.join(name), error))?;
         file.lock()?;
         Ok(file)
     }
@@ -336,6 +340,10 @@ fn protect(file: &mut File, user: &str, directory: bool) -> io::Result<()> {
     )
 }
 
+fn acl_context(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
 fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
     let invalid = || permission_denied("Windows IPC path is not private to the current user");
     let descriptor = GetSecurityInfo(
@@ -347,7 +355,7 @@ fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
     let trusted =
         |sid: &OsStr| sid == user || (!private && (sid == SYSTEM || sid == ADMINISTRATORS));
     if !trusted(&owner) {
-        return Err(invalid());
+        return Err(permission_denied("unexpected Windows IPC path owner"));
     }
     let acl = descriptor.dacl().ok_or_else(invalid)?;
     if private {
@@ -356,7 +364,9 @@ fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
             SecurityInformation::Dacl,
         )?;
         if !sddl.to_string_lossy().starts_with("D:P") {
-            return Err(invalid());
+            return Err(permission_denied(
+                "Windows IPC path has an unprotected DACL",
+            ));
         }
     }
     for index in 0..acl.len() {
@@ -368,7 +378,7 @@ fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
                 let creator_only =
                     !private && sid == CREATOR_OWNER && ace.flags().contains(AceFlags::InheritOnly);
                 if !trusted(&sid) && !creator_only {
-                    return Err(invalid());
+                    return Err(permission_denied("unexpected Windows IPC access grant"));
                 }
             }
             _ => return Err(invalid()),
