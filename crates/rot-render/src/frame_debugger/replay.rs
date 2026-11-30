@@ -237,6 +237,16 @@ pub(crate) fn draw_mesh(
     pipelines: &ScenePipelines,
     group: &crate::DrawGroup,
 ) {
+    draw_mesh_range(pass, r, pipelines, group, group.visible_range.clone());
+}
+
+pub(crate) fn draw_mesh_range(
+    pass: &mut wgpu::RenderPass<'_>,
+    r: &Resources,
+    pipelines: &ScenePipelines,
+    group: &crate::DrawGroup,
+    range: std::ops::Range<u32>,
+) -> u32 {
     pass.set_bind_group(1, r.materials.bind(&group.binding), &[]);
     let mesh = r.builtins.group_mesh(group, &r.meshes);
     pass.set_pipeline(pipelines.for_mesh(mesh, group.double_sided, group.alpha_mode));
@@ -251,7 +261,8 @@ pub(crate) fn draw_mesh(
     );
     pass.set_vertex_buffer(3, mesh.skin.as_ref().unwrap_or(&r.default_skin).slice(..));
     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..mesh.count, 0, group.visible_range.clone());
+    pass.draw_indexed(0..mesh.count, 0, range);
+    mesh.count
 }
 
 pub(crate) fn draw_grid(

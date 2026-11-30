@@ -17,6 +17,9 @@ mod khronos_probe;
 mod lighting_gpu;
 mod material_gpu;
 mod mesh_lod;
+mod occlusion;
+#[cfg(test)]
+mod occlusion_probe;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
@@ -223,6 +226,14 @@ pub struct Metrics {
     pub draw_calls: usize,
     pub instance_capacity_bytes: u64,
     pub culled_objects: usize,
+    /// Projectable instances tested against current-frame occluders.
+    pub occlusion_candidates: usize,
+    /// Frustum-visible instances omitted from the color pass by occlusion.
+    pub occlusion_culled: usize,
+    /// Mesh instances submitted to the color pass after visibility culling.
+    pub color_submitted_instances: usize,
+    /// Mesh indices submitted to the color pass, including instancing.
+    pub color_submitted_indices: u64,
     pub instance_uploads: u64,
     pub instance_upload_bytes: u64,
     pub last_frame_instance_upload_bytes: u64,
@@ -3736,6 +3747,7 @@ struct Resources {
     post: post_gpu::PostGpu,
     particles: Option<particles::ParticleGpu>,
     builtin_appearance: bool,
+    occlusion_enabled: bool,
     instances: wgpu::Buffer,
     instance_uploads: instancing::InstanceUploadTracker,
     instance_layout: wgpu::BindGroupLayout,
@@ -4017,6 +4029,7 @@ impl Resources {
             post,
             particles: None,
             builtin_appearance: true,
+            occlusion_enabled: std::env::var("ROT_DISABLE_OCCLUSION").as_deref() != Ok("1"),
             instances,
             instance_uploads: instancing::InstanceUploadTracker::default(),
             instance_layout,
@@ -5161,25 +5174,46 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         let texture_uploads = r.materials.prepare_plan(device, queue, material_plan);
         let (mesh_uploads, mesh_upload_bytes) = mesh_plan.apply(device, &mut r.meshes);
         r.asset_metrics();
-        let instance_count = self
-            .groups
-            .iter()
-            .map(|group| group.instances.len())
-            .sum::<usize>();
-        r.ensure_instance_capacity(device, instance_count);
+        let (instance_count, visible_count) = self.groups.iter().fold((0, 0), |counts, group| {
+            (
+                counts.0 + group.instances.len(),
+                counts.1 + group.visible_range.len(),
+            )
+        });
+        let color_ranges = if r.occlusion_enabled
+            && r.builtin_appearance
+            && effective_mode == ShadingMode::Lit
+            && self.receipt.0.debugger.is_none()
+        {
+            occlusion::prepare(
+                r,
+                &self.groups,
+                self.camera,
+                size,
+                instance_count,
+                &device.limits(),
+            )
+        } else {
+            occlusion::ColorRanges::default()
+        };
+        let total_instances = instance_count + color_ranges.appended.len();
+        r.ensure_instance_capacity(device, total_instances);
         if !self.skin_matrices.is_empty() {
             r.ensure_skin_capacity(device, self.skin_matrices.len());
             let raw: Vec<[f32; 16]> = self.skin_matrices.iter().map(Mat4::to_cols_array).collect();
             queue.write_buffer(&r.skin_matrices, 0, bytemuck::cast_slice(&raw));
         }
-        let upload_refs: Vec<(&[Instance], u32)> = self
+        let mut upload_refs: Vec<(&[Instance], u32)> = self
             .groups
             .iter()
             .map(|group| (group.instances.as_slice(), group.range.start))
             .collect();
+        if !color_ranges.appended.is_empty() {
+            upload_refs.push((&color_ranges.appended, instance_count as u32));
+        }
         let (instance_uploads, instance_upload_bytes) =
             r.instance_uploads
-                .sync(&upload_refs, instance_count, |offset, bytes| {
+                .sync(&upload_refs, total_instances, |offset, bytes| {
                     queue.write_buffer(&r.instances, offset, bytes);
                 });
         queue.write_buffer(&r.camera, 0, bytemuck::cast_slice(&self.camera));
@@ -5321,6 +5355,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         } else {
             &r.pipeline
         };
+        let mut indexed_draws = 0;
+        let mut color_instances = 0;
+        let mut color_indices = 0;
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Rot Engine 3D scene"),
@@ -5347,16 +5384,21 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            use frame_debugger::replay::{bind_scene, draw_grid, draw_mesh, ColorOp};
-            let draw_group =
+            use frame_debugger::replay::{bind_scene, draw_grid, draw_mesh_range, ColorOp};
+            let mut draw_group =
                 |pass: &mut wgpu::RenderPass<'_>,
                  idx: usize,
                  color_ops: &mut Option<frame_debugger::Trace<ColorOp>>| {
                     let group = &self.groups[idx];
-                    if group.visible_range.is_empty() {
+                    let range = color_ranges.range(idx, group);
+                    if range.is_empty() {
                         return;
                     }
-                    draw_mesh(pass, r, pipelines, group);
+                    let instances = range.len();
+                    let indices = draw_mesh_range(pass, r, pipelines, group, range);
+                    indexed_draws += 1;
+                    color_instances += instances;
+                    color_indices += u64::from(indices) * instances as u64;
                     if let Some(ops) = color_ops {
                         ops.push(ColorOp::Mesh(idx));
                     }
@@ -5637,23 +5679,19 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         metrics.shadow_detail_limited = shadow.detail_limited;
         metrics.shadow_precision_limited = shadow.precision_limited;
         metrics.texture_bytes = r.materials.bytes();
-        metrics.draw_calls = self
-            .groups
-            .iter()
-            .filter(|group| !group.visible_range.is_empty())
-            .count()
+        metrics.draw_calls = indexed_draws
             + usize::from(self.show_editor_grid)
             + self
                 .particles
                 .as_ref()
                 .filter(|_| particles_ready)
                 .map_or(0, |particles| particles.draws.len());
-        metrics.objects = self
-            .groups
-            .iter()
-            .map(|group| group.visible_range.len())
-            .sum();
+        metrics.objects = visible_count;
+        metrics.color_submitted_instances = color_instances;
         metrics.culled_objects = self.culled_objects;
+        metrics.occlusion_candidates = color_ranges.candidates;
+        metrics.occlusion_culled = color_ranges.culled;
+        metrics.color_submitted_indices = color_indices;
         metrics.instance_uploads += instance_uploads;
         metrics.instance_upload_bytes += instance_upload_bytes;
         metrics.last_frame_instance_upload_bytes = instance_upload_bytes;

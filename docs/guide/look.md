@@ -52,4 +52,12 @@ nearby available level if an alternate is missing. Colliders keep using
 the original geometry. Renderers with an enabled **Skin** also keep the
 base geometry at every distance.
 
+## Compare occlusion culling
+
+In the built-in **Lit** view, large opaque cubes can hide meshes behind
+them. The renderer checks the current view and keeps drawing geometry
+when coverage is uncertain. Picking and shadow casting still use the
+scene geometry. To compare a view with culling disabled, launch the
+editor or player with `ROT_DISABLE_OCCLUSION=1`.
+
 Next, [write a script](scripting.md).
