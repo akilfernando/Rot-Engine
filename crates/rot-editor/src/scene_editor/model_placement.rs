@@ -18,6 +18,7 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
         double_sided: source.double_sided,
         uv_tiling: source.uv_tiling,
         uv_offset: source.uv_offset,
+        base_color_render_texture: None,
         base_color_texture: source.base_color_texture.clone(),
         roughness_texture: source.roughness_texture.clone(),
         metallic_texture: source.metallic_texture.clone(),

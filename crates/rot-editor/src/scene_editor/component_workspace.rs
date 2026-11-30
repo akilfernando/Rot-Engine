@@ -494,6 +494,7 @@ pub(super) struct ComponentWorkspace {
     component_picker: component_inspector::ComponentPicker,
     component_menu_picker: component_inspector::ComponentPicker,
     inspector_error: Option<String>,
+    rejected_camera_output_revision: Option<u64>,
     error: Option<String>,
     console: crate::console::Console,
     pub(super) profiler: super::profiler::Profiler,
@@ -774,6 +775,7 @@ impl ComponentWorkspace {
             component_picker: Default::default(),
             component_menu_picker: Default::default(),
             inspector_error: None,
+            rejected_camera_output_revision: None,
             error: None,
             console: crate::console::Console::default(),
             profiler: Default::default(),
@@ -1218,6 +1220,7 @@ impl ComponentWorkspace {
     }
 
     fn rebuild_draft(&mut self) {
+        self.rejected_camera_output_revision = None;
         self.transform_tool.cancel_surface();
         self.inspector_error = None;
         self.clear_animation_preview();
@@ -1596,6 +1599,9 @@ impl ComponentWorkspace {
         if self.viewport_edit_active() || self.surface_edit_pending() {
             return false;
         }
+        if self.rejected_camera_output_revision.is_some() {
+            return true;
+        }
         if !self.inspector_changed() {
             self.inspector_error = None;
             return true;
@@ -1642,11 +1648,36 @@ impl ComponentWorkspace {
             .or_else(|| component_field::take_label(ui))
             .or_else(|| self.inspector_change_label())
             .unwrap_or(Text::ComponentProperties);
+        self.rejected_camera_output_revision = None;
         if self.apply() {
             self.session.label_edit(revision, label.plain());
         } else {
             let warning = self.inspector_error.take();
+            let rejected = self.draft.take();
             self.rebuild_draft();
+            if let (Some(rejected), Some(draft)) = (
+                rejected.filter(|object| self.selection.contains(&object.id)),
+                &mut self.draft,
+            ) {
+                for candidate in rejected.components {
+                    let Component::Camera { output, .. } = candidate.kind else {
+                        continue;
+                    };
+                    if let Some(Component::Camera {
+                        output: committed, ..
+                    }) = draft
+                        .components
+                        .iter_mut()
+                        .find(|component| component.id == candidate.id)
+                        .map(|component| &mut component.kind)
+                    {
+                        if *committed != output {
+                            *committed = output;
+                            self.rejected_camera_output_revision = Some(revision);
+                        }
+                    }
+                }
+            }
             self.inspector_error = warning;
         }
         ui.ctx().request_repaint();

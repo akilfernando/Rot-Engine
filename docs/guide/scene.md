@@ -61,6 +61,28 @@ Select an object with a **Camera** component to see its view in the
 uses the active gameplay camera. **Stats** appears above the Game image so
 you can read it alongside the authored HUD.
 
+## Split Game or show a camera on a monitor
+
+To split **Game**, set **Camera → Output** to **Viewport** on both cameras.
+For two side-by-side views, start with **X** and **Y** at 0, **Width** at
+0.5 and **Height** at 1. Then set the right camera's **X** to 0.5. The
+coordinates start at the bottom left and scale with the Game window.
+Keep **Primary** on for the gameplay camera and turn it off for the
+independent camera. Higher **Order** draws on top where rectangles overlap.
+**Automatic** uses the full Game view when the camera is selected by
+gameplay priority. If the camera already has **Prefer on Tie** set,
+use **Clear Preference** before giving it an independent output.
+
+For a monitor, add a separate camera and set its **Output** to **Render
+Texture**. Keep its generated name or enter a unique name. It starts at
+512×512 pixels and keeps that size when the window resizes. In its
+**Exclude Object** picker, choose the monitor object. In the monitor
+material, choose the camera's named target under **Base Color Map**.
+An exclusion removes that object's geometry and shadows from the camera.
+Add children separately when they draw their own geometry. If the editor
+reports a cycle, exclude the display objects that would make a camera
+sample its own image, directly or through another camera.
+
 ## Reuse the assembly as a prefab
 
 1. Right-click the assembly's root in **Hierarchy** and choose **Save as

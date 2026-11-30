@@ -5369,6 +5369,7 @@ mod tests {
                 enabled: true,
                 kind: Component::Camera {
                     priority: 0,
+                    output: None,
                     view: CameraView::transform_perspective(60.0),
                 },
             }],
@@ -5942,6 +5943,7 @@ mod tests {
                 enabled: true,
                 kind: Component::Camera {
                     priority: 0,
+                    output: None,
                     view: CameraView::transform_perspective(50.0),
                 },
             }],
@@ -6582,6 +6584,7 @@ mod tests {
                     enabled: true,
                     kind: Component::Camera {
                         priority: 0,
+                        output: None,
                         view: CameraView::transform_perspective(45.0),
                     },
                 },

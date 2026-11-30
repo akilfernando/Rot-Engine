@@ -4,17 +4,17 @@ use serde_json::{json, Map, Value};
 const TOOLS: &[(&str, &str, &[&str])] = &[
     (
         "material_inspect",
-        "Read a bounded page of scene-owned opaque material definitions including authored response/roughness and both texture slots, shared-user counts and separate texture-role/readiness/UV diagnostics, plus authored scene display/exposure. Only legacy scenes include separately labeled last-prepared viewport feedback, which may be stale. If a human material edit is pending, pending_material reports its intent, object_id, any known material_id or source_material_id, and affected_object_count. Listed materials show committed settings. Reports scene session/revision and asset_revision (string0 without a catalog); no image bytes, source bodies or filesystem access. Optional canonical-string offset and limit1..16; default limit16.",
+        "Read a bounded page of scene-owned opaque material definitions including response, imported maps and camera render texture, shared-user counts and separate texture-role/readiness/UV diagnostics, plus authored scene display/exposure. Only legacy scenes include separately labeled last-prepared viewport feedback, which may be stale. If a human material edit is pending, pending_material reports its intent, object_id, any known material_id or source_material_id, and affected_object_count. Listed materials show committed settings. Reports scene session/revision and asset_revision (string0 without a catalog); no image bytes, source bodies or filesystem access. Optional canonical-string offset and limit1..16; default limit16.",
         &[],
     ),
     (
         "scene_material_set",
-        "Create or replace an opaque PBR material. Edits share across users; assign_object_id assigns to one object (component_id disambiguates). Texture slots require matching ready imports and complete UVs; omitted/null optional map slots clear.",
+        "Create or replace an opaque PBR material. Edits share across users; assign_object_id assigns to one object (component_id disambiguates). Imported maps require ready assets. For a named Camera output, set base_color_render_texture and pass null for base_color_texture. Textured meshes need complete UVs.",
         &["material_id", "material"],
     ),
     (
         "scene_material_assign",
-        "Assign a scene-owned material to one object, or null to clear its assignment. Retains object tint; new textured assignments require ready texture content and complete UVs. In v23, component_id selects an exact Mesh Renderer. Requires inspected scene and asset identities and clean human drafts. Unsaved, one shared Undo entry. Source imports/refresh remain outside scene Undo.",
+        "Assign a scene-owned material to one object, or null to clear its assignment. Retains object tint; imported maps require ready content, and textured meshes need complete UVs. In v23, component_id selects an exact Mesh Renderer. Requires inspected scene and asset identities and clean human drafts. Unsaved, one shared Undo entry. Source imports/refresh remain outside scene Undo.",
         &["object_id", "material_id"],
     ),
     (
@@ -114,6 +114,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "normal_scale":{"type":"number","minimum":0,"maximum":2},
                 "occlusion_strength":{"type":"number","minimum":0,"maximum":1},
                 "base_color_texture":id_schema(true),
+                "base_color_render_texture":id_schema(true),
                 "roughness_texture":id_schema(true),
                 "metallic_texture":id_schema(true),
                 "normal_texture":id_schema(true),
@@ -181,6 +182,7 @@ fn valid_material(value: &Value) -> bool {
         &[
             "name",
             "response",
+            "base_color_render_texture",
             "roughness_texture",
             "metallic_texture",
             "normal_texture",
@@ -242,6 +244,11 @@ fn valid_material(value: &Value) -> bool {
             .into_iter()
             .all(|key| material.get(key).is_none_or(valid_uv_pair))
         && material.get("double_sided").is_none_or(Value::is_boolean)
+        && material
+            .get("base_color_render_texture")
+            .is_none_or(|target| {
+                target.is_null() || (valid_id(target) && material["base_color_texture"].is_null())
+            })
         && (material["base_color_texture"].is_null() || valid_id(&material["base_color_texture"]))
         && material["filter"]
             .as_str()

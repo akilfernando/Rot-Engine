@@ -42,6 +42,8 @@ struct MaterialFields {
     #[serde(default)]
     base_color_texture: Option<String>,
     #[serde(default)]
+    base_color_render_texture: Option<crate::camera_output::RenderTextureName>,
+    #[serde(default)]
     roughness_texture: Option<String>,
     #[serde(default)]
     metallic_texture: Option<String>,
@@ -89,6 +91,7 @@ impl From<MaterialFields> for OpaqueMaterial {
             occlusion_strength: fields.occlusion_strength,
             double_sided: fields.double_sided,
             base_color_texture: fields.base_color_texture,
+            base_color_render_texture: fields.base_color_render_texture,
             roughness_texture: fields.roughness_texture,
             metallic_texture: fields.metallic_texture,
             normal_texture: fields.normal_texture,
@@ -175,6 +178,7 @@ mod tests {
             normal_scale: 1.4,
             occlusion_strength: 0.75,
             double_sided: true,
+            base_color_render_texture: None,
             base_color_texture: Some("bronze-albedo".into()),
             roughness_texture: Some("bronze-rough".into()),
             metallic_texture: Some("bronze-metal".into()),

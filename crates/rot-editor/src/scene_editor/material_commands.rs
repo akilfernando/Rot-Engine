@@ -101,6 +101,7 @@ pub(super) fn material(
                 &[
                     "name",
                     "response",
+                    "base_color_render_texture",
                     "roughness_texture",
                     "metallic_texture",
                     "normal_texture",
@@ -231,6 +232,8 @@ pub(super) fn material(
         } else {
             Some(id(&map["base_color_texture"])?.into())
         },
+        base_color_render_texture: optional_slot("base_color_render_texture")?
+            .map(rot_scene::camera_output::RenderTextureName),
         roughness_texture: optional_slot("roughness_texture")?,
         metallic_texture: optional_slot("metallic_texture")?,
         normal_texture: optional_slot("normal_texture")?,

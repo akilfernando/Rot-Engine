@@ -547,6 +547,7 @@ impl RuntimeUi {
         ctx: &egui::Context,
         response: &egui::Response,
         blocked: bool,
+        allow_pointer: bool,
         game_content: Option<egui::Rect>,
     ) {
         self.input_control.surface = Some((response.id, response.rect));
@@ -638,6 +639,11 @@ impl RuntimeUi {
             return;
         }
         self.input_control.last_frame = Some(frame);
+        if !allow_pointer {
+            self.input_control
+                .native
+                .apply_cursor(CursorSettings::default());
+        }
         let previous_position = self.input_control.native.mouse_position();
         let pending_motion = self.input_control.pending_motion.take();
         let mut events = self.input_control.native.frame(ctx, game_content);
@@ -709,7 +715,7 @@ impl RuntimeUi {
             self.input_control.native.apply_cursor(
                 self.frame
                     .as_ref()
-                    .filter(|frame| frame.key == lease.key)
+                    .filter(|frame| allow_pointer && frame.key == lease.key)
                     .map_or_else(CursorSettings::default, |frame| frame.cursor),
             );
             Ok(())
@@ -1134,7 +1140,7 @@ mod tests {
                     surface_center.set(surface.rect.center());
                     // S-05: clicking the running game view claims the keyboard.
                     runtime.input_control_click(&ctx, false, true, surface.clicked());
-                    runtime.input_finish(&ctx, &surface, false, None);
+                    runtime.input_finish(&ctx, &surface, false, true, None);
                     if discard && ctx.current_pass_index() == 0 {
                         ctx.request_discard("control activation replay");
                     }

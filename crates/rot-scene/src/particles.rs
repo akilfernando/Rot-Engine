@@ -254,6 +254,7 @@ pub struct DrawParticle {
 
 #[derive(Clone, Debug)]
 pub struct DrawParticleSystem {
+    pub owner_id: Option<std::sync::Arc<str>>,
     pub start: usize,
     pub count: usize,
     pub center: [f32; 3],

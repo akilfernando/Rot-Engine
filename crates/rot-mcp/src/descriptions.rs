@@ -30,7 +30,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_redo", "Redo the last undone scene change."),
     ("scene_group_create", "Create an empty group or group member_ids, preserving world poses in one Undo."),
     ("scene_reparent", "Reparent or reorder object_ids while preserving world poses and selection order."),
-    ("material_inspect", "List committed materials, textures, users and display settings. A pending_material summary, when present, reports a human edit's intent, IDs and affected object count."),
+    ("material_inspect", "List materials, texture sources, users and display settings. pending_material summarizes any open human edit."),
     ("scene_material_set", "Set a shared material. assign_object_id assigns a new material; component_id selects an exact Mesh Renderer."),
     ("scene_material_assign", "Assign or clear a material on an object or specific Mesh Renderer component_id."),
     ("scene_material_copy", "Copy one material into a new ID and assign it to assign_object_id and component_id in one Undo (Make Unique)."),

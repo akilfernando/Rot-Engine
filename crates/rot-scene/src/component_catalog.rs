@@ -103,7 +103,8 @@ pub fn catalog() -> Value {
         },
         "camera": {
             "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°."),
-            "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled priority supplies Game. Ties prefer gameplay_camera, then the first camera in Hierarchy order.")
+            "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order."),
+            "output": optional("object or null", Value::Null, "{type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection.")
         },
         "animator": {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
@@ -296,6 +297,11 @@ mod tests {
             },
             Component::Camera {
                 priority: 5,
+                output: Some(crate::camera_output::CameraOutput::Viewport {
+                    rect: [0.0, 0.0, 0.5, 1.0],
+                    primary: true,
+                    order: -1,
+                }),
                 view: CameraView::transform_perspective(60.),
             },
             Component::CharacterController {

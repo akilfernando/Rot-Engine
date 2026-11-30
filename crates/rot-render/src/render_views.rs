@@ -1,19 +1,25 @@
 //! GPU state that can differ between callbacks recorded into one submission.
 use super::*;
+use camera_presentation::{Presentation, PresentationGpu};
+use camera_texture::{CameraTextureBank, TexturePackets};
 
 pub(super) struct Resources {
     pub shared: SharedResources,
     pub views: [Option<ViewResources>; ViewKey::COUNT],
     pub retired: [Option<RetiredView>; ViewKey::COUNT],
-    pub callbacks: [Option<Arc<SceneCallback>>; ViewKey::COUNT],
+    callbacks: [Option<RegisteredCallback>; ViewKey::COUNT],
+    pub presentations: [Option<PresentationGpu>; ViewKey::COUNT],
+    pub camera_textures: [Option<CameraTextureBank>; ViewKey::COUNT],
     pub screen: Option<egui_wgpu::ScreenDescriptor>,
     pub frame: Option<u64>,
     claimed: [bool; ViewKey::COUNT],
-    next_generation: u64,
+    pub(super) next_generation: u64,
 }
 
 pub(super) struct RetiredView {
-    pub _resources: ViewResources,
+    _view: Option<ViewResources>,
+    _presentation: Option<PresentationGpu>,
+    _camera_textures: Option<CameraTextureBank>,
     pub done: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -46,6 +52,8 @@ impl Resources {
             views,
             retired: std::array::from_fn(|_| None),
             callbacks: std::array::from_fn(|_| None),
+            presentations: std::array::from_fn(|_| None),
+            camera_textures: std::array::from_fn(|_| None),
             screen: None,
             frame: None,
             claimed: [false; ViewKey::COUNT],
@@ -444,9 +452,40 @@ impl ViewResources {
     }
 }
 
-pub(super) struct ViewportCallback(pub Arc<SceneCallback>);
+#[derive(Clone)]
+pub(super) enum RegisteredCallback {
+    Scene(Arc<SceneCallback>),
+    TexturedScene(Arc<SceneCallback>, Arc<TexturePackets>),
+    Presentation(Arc<Presentation>),
+}
 
-impl egui_wgpu::CallbackTrait for ViewportCallback {
+impl RegisteredCallback {
+    fn identity(&self) -> (&FrameReceipt, &egui::Context) {
+        match self {
+            Self::Scene(callback) | Self::TexturedScene(callback, _) => {
+                (&callback.receipt, &callback.context)
+            }
+            Self::Presentation(callback) => (&callback.receipt, &callback.context),
+        }
+    }
+
+    fn scenes(&self) -> impl Iterator<Item = &SceneCallback> + Clone {
+        let (scene, presentation, producers) = match self {
+            Self::Scene(callback) => (Some(callback.as_ref()), None, None),
+            Self::TexturedScene(callback, producers) => {
+                (Some(callback.as_ref()), None, Some(producers.as_ref()))
+            }
+            Self::Presentation(callback) => (None, Some(callback.as_ref()), None),
+        };
+        producers
+            .into_iter()
+            .flat_map(TexturePackets::scenes)
+            .chain(presentation.into_iter().flat_map(Presentation::scenes))
+            .chain(scene)
+    }
+}
+
+impl egui_wgpu::CallbackTrait for RegisteredCallback {
     fn prepare(
         &self,
         _device: &wgpu::Device,
@@ -455,9 +494,12 @@ impl egui_wgpu::CallbackTrait for ViewportCallback {
         _encoder: &mut wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        self.0.reset();
+        match self {
+            Self::Scene(callback) | Self::TexturedScene(callback, _) => callback.reset(),
+            Self::Presentation(callback) => callback.receipt.reset(),
+        }
         if let Some(resources) = resources.get_mut::<Resources>() {
-            resources.register(self.0.clone(), screen);
+            resources.register(self.clone(), screen);
         }
         Vec::new()
     }
@@ -481,7 +523,12 @@ impl egui_wgpu::CallbackTrait for ViewportCallback {
         pass: &mut wgpu::RenderPass<'static>,
         resources: &egui_wgpu::CallbackResources,
     ) {
-        self.0.paint(info, pass, resources);
+        match self {
+            Self::Scene(callback) | Self::TexturedScene(callback, _) => {
+                callback.paint(info, pass, resources)
+            }
+            Self::Presentation(callback) => callback.paint(pass, resources),
+        }
     }
 }
 
@@ -504,7 +551,7 @@ impl SceneCallback {
     ) -> Vec<wgpu::CommandBuffer> {
         self.reset();
         if let Some(resources) = resources.get_mut::<Resources>() {
-            if resources.claim(self) {
+            if resources.claim(&self.receipt, &self.context) {
                 let start = Instant::now();
                 let pending = resources.shared.prepare_assets(device, queue, [self]);
                 resources.encode_view(self, device, queue, screen, encoder, pending, start);
@@ -522,9 +569,12 @@ impl Resources {
             if visible.contains(&key) || self.retired[index].is_some() {
                 continue;
             }
-            let Some(resources) = self.views[index].take() else {
+            let view = self.views[index].take();
+            let presentation = self.presentations[index].take();
+            let camera_textures = self.camera_textures[index].take();
+            if view.is_none() && presentation.is_none() && camera_textures.is_none() {
                 continue;
-            };
+            }
             let done = Arc::new(AtomicBool::new(false));
             let completion = done.clone();
             let ctx = ctx.clone();
@@ -533,7 +583,9 @@ impl Resources {
                 ctx.request_repaint();
             });
             self.retired[index] = Some(RetiredView {
-                _resources: resources,
+                _view: view,
+                _presentation: presentation,
+                _camera_textures: camera_textures,
                 done,
             });
         }
@@ -568,15 +620,15 @@ impl Resources {
         self.retired.iter().any(Option::is_some)
     }
 
-    fn claim(&mut self, callback: &SceneCallback) -> bool {
-        let frame = callback.context.cumulative_frame_nr();
+    fn claim(&mut self, receipt: &FrameReceipt, context: &egui::Context) -> bool {
+        let frame = context.cumulative_frame_nr();
         if self.frame != Some(frame) {
             self.frame = Some(frame);
             self.claimed.fill(false);
             self.callbacks.fill(None);
             self.screen = None;
         }
-        let key = callback.receipt.view_key().index();
+        let key = receipt.view_key().index();
         if std::mem::replace(&mut self.claimed[key], true) {
             self.shared.metrics[key]
                 .lock()
@@ -587,9 +639,10 @@ impl Resources {
         true
     }
 
-    fn register(&mut self, callback: Arc<SceneCallback>, screen: &egui_wgpu::ScreenDescriptor) {
-        if self.claim(&callback) {
-            let key = callback.receipt.view_key();
+    fn register(&mut self, callback: RegisteredCallback, screen: &egui_wgpu::ScreenDescriptor) {
+        let (receipt, context) = callback.identity();
+        if self.claim(receipt, context) {
+            let key = receipt.view_key();
             self.callbacks[key.index()] = Some(callback);
             self.screen = Some(egui_wgpu::ScreenDescriptor {
                 size_in_pixels: screen.size_in_pixels,
@@ -609,11 +662,59 @@ impl Resources {
         };
         let callbacks = std::mem::replace(&mut self.callbacks, std::array::from_fn(|_| None));
         let mut start = Instant::now();
-        let pending =
-            self.shared
-                .prepare_assets(device, queue, callbacks.iter().flatten().map(Arc::as_ref));
+        let pending = self.shared.prepare_assets(
+            device,
+            queue,
+            callbacks
+                .iter()
+                .flatten()
+                .flat_map(RegisteredCallback::scenes),
+        );
         for callback in callbacks.into_iter().flatten() {
-            self.encode_view(&callback, device, queue, &screen, encoder, pending, start);
+            match callback {
+                RegisteredCallback::Scene(callback) => {
+                    let index = callback.receipt.view_key().index();
+                    self.presentations[index] = None;
+                    self.camera_textures[index] = None;
+                    self.encode_view(&callback, device, queue, &screen, encoder, pending, start);
+                }
+                RegisteredCallback::TexturedScene(callback, packets) => {
+                    let key = callback.receipt.view_key();
+                    let index = key.index();
+                    self.presentations[index] = None;
+                    if self.retired[index].is_none() {
+                        CameraTextureBank::encode(
+                            &mut self.camera_textures[index],
+                            &packets,
+                            key,
+                            callback.receipt.0.view_content_epoch,
+                            &mut self.next_generation,
+                            &mut self.shared,
+                            device,
+                            queue,
+                            &screen,
+                            encoder,
+                            MAX_TARGET_BYTES,
+                            pending,
+                        );
+                        if let Some(bank) = &mut self.camera_textures[index] {
+                            if !pending {
+                                bank.prepare_materials(
+                                    device,
+                                    &mut self.shared.materials,
+                                    &callback,
+                                );
+                            }
+                            bank.finish_frame();
+                        }
+                    }
+                    self.encode_view(&callback, device, queue, &screen, encoder, pending, start);
+                    self.shared.materials.camera_bindings.clear();
+                }
+                RegisteredCallback::Presentation(callback) => {
+                    callback.encode(self, device, queue, &screen, encoder, pending, start);
+                }
+            }
             start = Instant::now();
         }
     }
@@ -653,6 +754,7 @@ impl Resources {
             view,
             pending,
             start,
+            None,
         );
     }
 }

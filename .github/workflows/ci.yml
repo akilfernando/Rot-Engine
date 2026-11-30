@@ -200,4 +200,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $loader target/debug/vulkan-1.dll
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
+          "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
+
+      - name: Check Game camera outputs on Windows Vulkan
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Rust invokes the test executable from target/debug/deps. Put the
+          # runner loader beside it, ahead of the system DLL in the search order.
+          Copy-Item $env:ROT_VULKAN_LOADER target/debug/deps/vulkan-1.dll
+          $output = cargo test --locked -p rot-render -- --ignored --nocapture game_camera_presentation_gpu_probe named_camera_texture_gpu_probe 2>&1
+          $code = $LASTEXITCODE
+          $output | Out-Host
+          if ($code -ne 0) { exit $code }
+          $log = $output | Out-String
+          if ($log -notmatch 'game_camera_presentation_gpu_probe \.\.\. ok' -or
+              $log -notmatch 'named_camera_texture_gpu_probe \.\.\. ok') {
+            throw 'Both Windows camera Vulkan probes must run.'
+          }

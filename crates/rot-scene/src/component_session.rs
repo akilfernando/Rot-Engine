@@ -2525,6 +2525,7 @@ mod tests {
             component(
                 "rig-camera",
                 Component::Camera {
+                    output: None,
                     priority: 0,
                     view: CameraView::Orbit(PlayerView {
                         anchor: PlayerAnchor::Follow {
@@ -2682,6 +2683,7 @@ mod tests {
                 kind: Component::Camera {
                     view: view.clone().into(),
                     priority: 0,
+                    output: None,
                 },
             }],
         };

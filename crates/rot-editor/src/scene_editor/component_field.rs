@@ -114,6 +114,7 @@ pub(super) trait FieldNumber:
 impl FieldNumber for f32 {}
 impl FieldNumber for f64 {}
 impl FieldNumber for i32 {}
+impl FieldNumber for u32 {}
 
 pub(super) fn number<N: FieldNumber>(
     ui: &mut egui::Ui,

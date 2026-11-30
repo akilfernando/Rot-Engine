@@ -40,9 +40,15 @@ pub struct ComponentPreview {
     skin: Option<Box<PreviewSkin>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
-    transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
-    active_camera: Option<rot_scene::ActiveCamera>,
+    cameras: Option<Arc<PreviewCameras>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
+}
+
+#[derive(Debug)]
+struct PreviewCameras {
+    transform: Option<rot_scene::component_scene::TransformCameraPose>,
+    active: Option<rot_scene::ActiveCamera>,
+    outputs: Option<Arc<[rot_scene::camera_output::CameraOutputView]>>,
 }
 
 fn view_projection((view, projection): CameraMatrices) -> Mat4 {
@@ -68,15 +74,19 @@ impl ComponentPreview {
     }
 
     pub fn has_player_camera(&self) -> bool {
-        self.transform_camera.is_some() || self.scene.player_view.is_some()
+        self.transform_camera().is_some() || self.scene.player_view.is_some()
     }
 
     pub fn transform_camera(&self) -> Option<rot_scene::component_scene::TransformCameraPose> {
-        self.transform_camera
+        self.cameras
+            .as_deref()
+            .and_then(|cameras| cameras.transform)
     }
 
     pub fn active_camera(&self) -> Option<&rot_scene::ActiveCamera> {
-        self.active_camera.as_ref()
+        self.cameras
+            .as_deref()
+            .and_then(|cameras| cameras.active.as_ref())
     }
 
     pub fn static_hud(&self) -> Option<(&rot_scene::hud::Hud, &rot_scene::hud::ResolvedHud)> {
@@ -292,7 +302,13 @@ impl ComponentPreview {
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
             skin_ranges: self.skin.as_deref().map_or(&[][..], |s| &s.skin_ranges),
             unpickable: (!self.unpickable.is_empty()).then_some(&self.unpickable),
-            transform_camera: self.transform_camera,
+            transform_camera: self.transform_camera(),
+            camera_outputs: self
+                .cameras
+                .as_deref()
+                .and_then(|cameras| cameras.outputs.as_deref())
+                .unwrap_or_default(),
+            excluded_objects: &[],
         }
     }
 
@@ -734,6 +750,7 @@ pub fn project_editor_with_world(
             skin_ranges,
         }))
     };
+    let camera_outputs = component_scene.camera_texture_outputs(&hierarchy, &world)?;
     Ok((
         ComponentPreview {
             static_hud: (component_scene.hud.enabled
@@ -753,9 +770,15 @@ pub fn project_editor_with_world(
             skin,
             unpickable,
             light_budget_exceeded,
-            transform_camera,
-            active_camera: selection
-                .map(|camera| rot_scene::ActiveCamera::from_selection(component_scene, camera)),
+            cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {
+                Arc::new(PreviewCameras {
+                    transform: transform_camera,
+                    outputs: camera_outputs,
+                    active: selection.map(|camera| {
+                        rot_scene::ActiveCamera::from_selection(component_scene, camera)
+                    }),
+                })
+            }),
         },
         world,
     ))
@@ -847,6 +870,7 @@ mod tests {
                 enabled: true,
                 kind: Component::Camera {
                     priority: 0,
+                    output: None,
                     view: CameraView::transform_perspective(45.),
                 },
             }],
@@ -1106,6 +1130,8 @@ mod tests {
             lod_rows: None,
             unpickable: None,
             transform_camera: None,
+            camera_outputs: &[],
+            excluded_objects: &[],
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

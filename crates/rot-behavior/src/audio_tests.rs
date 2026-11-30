@@ -248,6 +248,7 @@ fn positional_cue_uses_same_commit_grouped_emitter_and_moving_camera() {
         enabled: false,
         kind: Component::Camera {
             priority: 0,
+            output: None,
             view: CameraView::transform_perspective(45.),
         },
     });

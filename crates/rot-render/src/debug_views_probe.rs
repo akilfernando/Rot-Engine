@@ -594,6 +594,7 @@ fn frame_debugger_gpu_probe() {
                     color: [0.2, 0.9, 0.3, 0.7],
                 }],
                 systems: vec![rot_scene::particles::DrawParticleSystem {
+                    owner_id: None,
                     start: 0,
                     count: 1,
                     center: [1.0, 0.2, 0.75],
@@ -601,7 +602,7 @@ fn frame_debugger_gpu_probe() {
                     blend: rot_scene::particles::ParticleBlend::Alpha,
                 }],
             });
-            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), |_| 0.0);
+            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), &[], |_| 0.0);
             let callback = SceneCallback {
                 receipt: FrameReceipt::scene_callback(
                     ViewKey::Scene,
