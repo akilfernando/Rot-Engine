@@ -39,12 +39,12 @@ fn decode_tga(bytes: &[u8], role: TextureRole) -> Result<Texture, AssetError> {
     if header[17] & 0xc0 != 0 {
         return Err(error("interleaved TGA is unsupported"));
     }
-    let stores_alpha = tga_straight_alpha(bytes, header[17] & 0xf == 8)?;
+    let (pixel_window, stores_alpha) = tga_pixel_window(bytes, header[17] & 0xf == 8)?;
     let width = u32::from(u16::from_le_bytes([header[12], header[13]]));
     let height = u32::from(u16::from_le_bytes([header[14], header[15]]));
     let format = TextureFormat::for_role(role);
     chain_bytes(width, height, format)?;
-    validate_tga_pixel_extent(bytes, header, width as usize * height as usize)?;
+    validate_tga_pixel_extent(pixel_window, header, width as usize * height as usize)?;
     let decoder =
         TgaDecoder::new(Cursor::new(bytes)).map_err(|e| error(format!("TGA header: {e}")))?;
     let color = decoder.color_type();
@@ -135,29 +135,51 @@ fn validate_tga_pixel_extent(
     Ok(())
 }
 
-fn tga_straight_alpha(bytes: &[u8], descriptor_alpha: bool) -> Result<bool, AssetError> {
-    let Some(footer) = bytes.len().checked_sub(26).map(|start| &bytes[start..]) else {
-        return Ok(descriptor_alpha);
+fn tga_pixel_window(bytes: &[u8], descriptor_alpha: bool) -> Result<(&[u8], bool), AssetError> {
+    let Some(start) = bytes.len().checked_sub(26) else {
+        return Ok((bytes, descriptor_alpha));
     };
+    let (body, footer) = bytes.split_at(start);
     if &footer[8..] != b"TRUEVISION-XFILE.\0" {
-        return Ok(descriptor_alpha);
+        return Ok((bytes, descriptor_alpha));
     }
-    let offset = u32::from_le_bytes(footer[..4].try_into().expect("TGA footer offset")) as usize;
-    if offset == 0 {
-        return Ok(descriptor_alpha);
+    let offset =
+        |field: &[u8]| u32::from_le_bytes(field.try_into().expect("TGA footer offset")) as usize;
+    let developer = offset(&footer[4..8]);
+    let mut pixel_end = start;
+    if developer != 0 {
+        let directory = body
+            .get(developer..)
+            .filter(|directory| directory.len() >= 2 && developer >= 18)
+            .ok_or_else(|| error("invalid TGA developer directory"))?;
+        let entries = usize::from(u16::from_le_bytes([directory[0], directory[1]]));
+        if directory.len() < 2 + entries * 10 {
+            return Err(error("invalid TGA developer directory"));
+        }
+        pixel_end = developer;
     }
-    let extension = bytes[..bytes.len() - 26]
-        .get(offset..offset.saturating_add(495))
-        .filter(|data| data[..2] == 495u16.to_le_bytes())
-        .ok_or_else(|| error("invalid TGA extension area"))?;
-    match extension[494] {
-        0 | 1 => Ok(false),
-        2 | 3 => Ok(descriptor_alpha),
-        4 => Err(error(
-            "premultiplied TGA alpha is unsupported; export straight alpha",
-        )),
-        _ => Err(error("unsupported TGA alpha interpretation")),
-    }
+
+    let extension = offset(&footer[..4]);
+    let alpha = if extension == 0 {
+        descriptor_alpha
+    } else {
+        let data = body
+            .get(extension..extension.saturating_add(495))
+            .filter(|data| extension >= 18 && data[..2] == 495u16.to_le_bytes())
+            .ok_or_else(|| error("invalid TGA extension area"))?;
+        pixel_end = pixel_end.min(extension);
+        match data[494] {
+            0 | 1 => false,
+            2 | 3 => descriptor_alpha,
+            4 => {
+                return Err(error(
+                    "premultiplied TGA alpha is unsupported; export straight alpha",
+                ))
+            }
+            _ => return Err(error("unsupported TGA alpha interpretation")),
+        }
+    };
+    Ok((&body[..pixel_end], alpha))
 }
 
 fn decode_hdr(bytes: &[u8], role: TextureRole) -> Result<Texture, AssetError> {
@@ -355,6 +377,33 @@ mod tests {
                 .0
                 .iter()
                 .all(|p| p[3] == 255));
+        }
+    }
+
+    #[test]
+    fn tga_footer_and_extension_cannot_complete_truncated_pixels() {
+        for (extension, developer) in [(false, false), (true, false), (false, true)] {
+            let mut bytes = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 32, 0x28];
+            bytes.extend([30, 20, 10, 255]); // Only one pixel for the two-pixel header.
+            let extra_start = bytes.len() as u32;
+            if extension {
+                bytes.extend(495u16.to_le_bytes());
+                bytes.extend([0; 492]);
+                bytes.push(3); // Straight alpha.
+            }
+            if developer {
+                bytes.extend([0; 2]); // No directory entries.
+            }
+            bytes.extend((if extension { extra_start } else { 0 }).to_le_bytes());
+            bytes.extend((if developer { extra_start } else { 0 }).to_le_bytes());
+            bytes.extend(b"TRUEVISION-XFILE.\0");
+            let error =
+                decode_texture_source(TextureSourceFormat::Tga, &bytes, TextureRole::BaseColor)
+                    .unwrap_err();
+            assert!(
+                error.to_string().contains("truncated TGA pixels"),
+                "{error}"
+            );
         }
     }
 
