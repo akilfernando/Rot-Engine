@@ -1,0 +1,21 @@
+[package]
+name = "rot-lua-vs-luau"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+lua54 = ["mlua/lua54", "mlua/vendored"]
+luau = ["mlua/luau"]
+luau-jit = ["luau", "mlua/luau-jit"]
+
+[dependencies]
+mlua = { version = "=0.12.2", path = "../../third_party/mlua" }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.149"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
