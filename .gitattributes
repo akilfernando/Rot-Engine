@@ -8,3 +8,9 @@ packaging/licenses/*.txt -text
 
 # Raw AA captures retain the tool's terminating blank line verbatim.
 docs/evidence/m8-aa-*.txt whitespace=-blank-at-eof
+
+# Canopy's saved Play Check pins raw scene and resource bytes across checkouts.
+examples/rot-platformer/*.scene.json text eol=lf
+examples/rot-platformer/Assets/**/*.lua text eol=lf
+examples/rot-platformer/Assets/**/*.prefab text eol=lf
+examples/rot-platformer/Assets/**/*.obj text eol=lf

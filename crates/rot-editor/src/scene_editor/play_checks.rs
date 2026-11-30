@@ -1596,6 +1596,40 @@ mod tests {
     use super::*;
     use rot_scene::Session;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn canopy_saved_flag_check_matches_current_content() {
+        let sample =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+        let scratch = tempfile::tempdir().unwrap();
+        let project = scratch.path().join("Canopy Crossing");
+        crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+        let path = project.join("level-1.scene.json");
+        let session = rot_scene::component_scene::ComponentSession::open(&path).unwrap();
+        let (assets, issues) = rot_assets::AssetStore::open_project(&project).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let run = |work| {
+            execute(
+                Snapshot {
+                    saved: session.saved_pin().unwrap(),
+                    path: path.clone(),
+                    resources: component_check_assets(session.scene(), Some(&assets)),
+                    project: ProjectDirectory::capture(&project),
+                },
+                work,
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        };
+        let Completion::Loaded(case, _) = run(Work::Load) else {
+            panic!("expected to load the saved Level 1 Play Check");
+        };
+        let Completion::Captured(identity) = run(Work::Capture) else {
+            panic!("expected to capture the current Level 1 identity");
+        };
+        assert_eq!(case.identity, identity);
+    }
+
     #[test]
     fn result_header_and_committed_dropdowns_stay_visible() {
         fn frame(
