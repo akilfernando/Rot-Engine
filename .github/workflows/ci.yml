@@ -200,4 +200,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $loader target/debug/vulkan-1.dll
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
+          (Resolve-Path target/debug).Path >> $env:GITHUB_PATH
+
+      - name: Check Game camera outputs on Windows Vulkan
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          $output = cargo test --locked -p rot-render game_camera_presentation_gpu_probe -- --ignored --nocapture 2>&1
+          $code = $LASTEXITCODE
+          $output | Out-Host
+          if ($code -ne 0) { exit $code }
+          if (($output | Out-String) -notmatch 'game_camera_presentation_gpu_probe \.\.\. ok') {
+            throw 'The Windows split-screen Vulkan probe did not run.'
+          }
