@@ -101,7 +101,7 @@ the reviewer's proposed implementation sequence.
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
-| [P5A-13](briefs/P5A-13.md) | Author and render mesh LOD groups | Scale | open |
+| [P5A-13](briefs/P5A-13.md) | Author and render mesh LOD groups | Scale | in progress — Sol, 2026-11-30 |
 | [P5A-14](briefs/P5A-14.md) | Cull fully occluded meshes conservatively | Scale | open |
 | [P5A-15](briefs/P5A-15.md) | Draw Scene, Game and camera preview together | Scale | open |
 | [P5A-16](briefs/P5A-16.md) | Render split-screen cameras and render textures | Scale | open |
