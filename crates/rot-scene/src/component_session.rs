@@ -1151,6 +1151,16 @@ impl ComponentSession {
                 }
             }
         }
+        // A clip can contain paste IDs from another document or a prior Cut.
+        for &(object, _) in sources {
+            used.insert(object.id.as_str());
+            used.extend(
+                object
+                    .components
+                    .iter()
+                    .map(|component| component.id.as_str()),
+            );
+        }
         let mut fresh = (1_u64..)
             .map(|n| format!("{prefix}-{n}"))
             .filter(|id| !used.contains(id.as_str()));
@@ -1216,6 +1226,10 @@ impl ComponentSession {
                         Component::Skin { joints, .. } => {
                             joints.iter_mut().for_each(remap);
                         }
+                        Component::Joint {
+                            connected_body: Some(id),
+                            ..
+                        } => remap(id),
                         _ => {}
                     }
                 }

@@ -16,10 +16,17 @@ Start with the **Basic 3D** project from [Getting started](getting-started.md).
    by name when the list grows.
 
 With a Hierarchy object row or the Scene view focused, use **Ctrl+C** to
-copy, **Ctrl+X** to cut, and **Ctrl+V** to paste in the same scene. Use
+copy, **Ctrl+X** to cut, and **Ctrl+V** to paste. Use
 **Command** in place of **Ctrl** on macOS. Copy and Cut include children
 and components. Undo reverses each Cut or Paste in one step. To change
 the bindings, open **Edit → Keyboard Shortcuts**.
+
+To reuse a self-contained hierarchy, copy it, open another scene in the same
+project, and choose **Edit → Paste** or press your Paste shortcut. Built-in
+meshes, plain UI and references to objects copied together can travel with
+the hierarchy. Scripts, animators, asset or material dependencies, named
+render textures and references to objects outside the copy block the whole
+paste. The error identifies the first object and dependency to address.
 
 ## Position the assembly
 

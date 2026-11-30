@@ -1,0 +1,124 @@
+//! Dependency restrictions for pasting objects into another live document.
+
+use crate::strings::Text;
+use rot_scene::audio_mixer::SFX_BUS;
+use rot_scene::camera_output::CameraOutput;
+use rot_scene::component_scene::{CameraView, Component, Geometry, ObjectClip};
+use std::collections::HashSet;
+
+pub(super) fn validate(clip: &ObjectClip) -> Result<(), String> {
+    let ids: HashSet<_> = clip
+        .objects()
+        .iter()
+        .map(|object| object.id.as_str())
+        .collect();
+    for object in clip.objects() {
+        for component in &object.components {
+            if let Some(dependency) = unsupported(&component.kind, &ids) {
+                let summary = Text::ObjectPasteBlocked
+                    .plain()
+                    .replace("{name}", &object.name);
+                return Err(format!("{summary} {dependency}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
+    let outside = |id: &str, field: Text| {
+        (!ids.contains(id)).then(|| {
+            Text::ObjectPasteExternalReference
+                .plain()
+                .replace("{field}", field.plain())
+                .replace("{id}", id)
+        })
+    };
+    let clear = |id: &str, field: Text| {
+        Text::ObjectPasteClearDependency
+            .plain()
+            .replace("{field}", field.plain())
+            .replace("{id}", id)
+    };
+    let remove = |component: Text| {
+        Text::ObjectPasteRemoveComponent
+            .plain()
+            .replace("{component}", component.plain())
+    };
+    match component {
+        Component::AudioSource(source) => {
+            if let Some(clip) = &source.clip {
+                Some(clear(clip, Text::ObjectPasteAudioClip))
+            } else if source.bus != SFX_BUS {
+                Some(
+                    Text::ObjectPasteDefaultBus
+                        .plain()
+                        .replace("{id}", &source.bus),
+                )
+            } else {
+                None
+            }
+        }
+        Component::ParticleSystem(particles) => particles
+            .texture
+            .as_ref()
+            .map(|id| clear(id, Text::ObjectPasteParticleTexture)),
+        Component::UiImage(image) => image
+            .texture
+            .as_ref()
+            .map(|id| clear(id, Text::ObjectPasteImageTexture)),
+        Component::Camera { view, output, .. } => {
+            match output {
+                Some(CameraOutput::Texture { name, .. }) => {
+                    return Some(
+                        Text::ObjectPasteCameraTexture
+                            .plain()
+                            .replace("{id}", &name.0),
+                    );
+                }
+                None | Some(CameraOutput::Viewport { .. }) => {}
+            }
+            match view {
+                CameraView::Orbit(view) => view
+                    .followed_target()
+                    .and_then(|id| outside(id, Text::ObjectPasteOrbitTarget)),
+                CameraView::Transform(_) => None,
+            }
+        }
+        Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
+        Component::Script { .. } => Some(remove(Text::ComponentScript)),
+        Component::MeshRenderer {
+            geometry,
+            material,
+            lod_levels,
+            ..
+        } => {
+            if let Some(id) = material {
+                return Some(clear(id, Text::ObjectPasteMaterial));
+            }
+            std::iter::once(geometry)
+                .chain(lod_levels.iter().map(|level| &level.geometry))
+                .find_map(|geometry| match geometry {
+                    Geometry::Imported { asset } => {
+                        Some(Text::ObjectPasteImportedMesh.plain().replace("{id}", asset))
+                    }
+                    Geometry::Cube | Geometry::Primitive { .. } => None,
+                })
+        }
+        Component::Joint { connected_body, .. } => connected_body
+            .as_deref()
+            .and_then(|id| outside(id, Text::ObjectPasteJointTarget)),
+        Component::Skin { joints, .. } => joints
+            .iter()
+            .find_map(|id| outside(id, Text::ComponentSkin)),
+        Component::AudioListener
+        | Component::UiCanvas(_)
+        | Component::UiRect(_)
+        | Component::UiText(_)
+        | Component::UiButton(_)
+        | Component::Light { .. }
+        | Component::Collider { .. }
+        | Component::RigidBody { .. }
+        | Component::CharacterController { .. } => None,
+    }
+}
