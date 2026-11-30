@@ -49,6 +49,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
+- The stock 50,000-object editor scene ran at 90–99 fps with 15.1 ms work p95.
 - Split cameras passed in the editor and relocated Linux builds. 996 Rust,
   28 Python and 17 Vulkan checks. Hosted Windows passed both camera probes.
 - Linux and hosted Windows passed two-adapter approval, Undo and revocation.
@@ -70,9 +71,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
   Wayland confirmed cursor lock and release in Play and both player window modes.
-- In ten focused release runs loading 5,000 cube renderers, the worst main-thread
-  frame used 10.70 ms CPU (16 ms budget). The longest interval between
-  presents was 26.71 ms at 60 Hz.
+- Ten focused 5,000-object release loads peaked at 10.70 ms CPU and 26.71 ms
+  between presents at 60 Hz.
 - Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
   five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
