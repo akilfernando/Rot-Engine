@@ -1,0 +1,55 @@
+name: Scripting runtime qualification
+
+on:
+  push:
+    branches: [experiment/runtime-qualification]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripting-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.runtime }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: Lua 5.4.9
+            features: lua54,vm-canonical-pose-experiment
+            benchmark: lua54,vm-canonical-pose-experiment,watchdog-experiment
+          - runtime: Luau 0.748
+            features: luau-native-experiment,vm-canonical-pose-experiment,luau-guarded-interrupt-experiment,luau-default-deadline-experiment
+            benchmark: luau-native-experiment,vm-canonical-pose-experiment,luau-guarded-interrupt-experiment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup default 1.99.1
+      - name: Verify portable script replay and result oracles
+        shell: pwsh
+        env:
+          ROT_FEATURES: ${{ matrix.benchmark }}
+        run: |
+          cargo run --locked -p rot-behavior --example compare_step --no-default-features --features "$env:ROT_FEATURES" -- --qualification --objects 1000 --verify-only --require-guards --qualification-timeout-ms 250 --warmup 2 --frames 8
+      - name: Build the native Windows player
+        shell: pwsh
+        env:
+          ROT_FEATURES: ${{ matrix.features }}
+        run: cargo build --locked -p rot-player --no-default-features --features "$env:ROT_FEATURES"
+      - name: Reopen a relocated project build twice and verify its script state
+        shell: pwsh
+        env:
+          ROT_FEATURES: ${{ matrix.features }}
+        run: |
+          $env:ROT_QUALIFICATION_PLAYER = Join-Path $PWD "target/debug/rot-player.exe"
+          cargo test --locked -p rot-editor --no-default-features --features "$env:ROT_FEATURES" generic_script_project_replays_after_relocation -- --ignored --nocapture
