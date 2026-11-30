@@ -143,6 +143,8 @@ jobs:
         run: |
           cargo test -p rot-editor --locked portable_folder_build_preserves_existing_destinations
           cargo test -p rot-editor --locked folder_publication_refuses_late_competitors
+          cargo test -p rot-assets --locked audio_cooks_are_selective_reproducible_and_pin_accepted_sources
+          cargo test -p rot-editor --locked build_loads_streamed_music_from_relocated_package
 
       - name: Check gamepad action routing on Windows
         if: steps.setup.outputs.scope != 'docs'

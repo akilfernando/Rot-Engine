@@ -102,7 +102,6 @@ the reviewer's proposed implementation sequence.
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-05](briefs/P5A-05.md) | Ship a clean game window with build settings | Ship | open |
-| [P5A-09](briefs/P5A-09.md) | Cook compressed audio and expose import settings | Assets | in progress — Sol, 2026-11-30 |
 | [P5A-10](briefs/P5A-10.md) | Record CPU, GPU and memory frames in a Profiler | Tools | open |
 | [P5A-11](briefs/P5A-11.md) | Find slow Lua callbacks in the Profiler | Tools | open |
 | [P5A-12](briefs/P5A-12.md) | Inspect a frame’s render passes and draws | Tools | open |
@@ -136,6 +135,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
   `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`, `P4-07b`, `P4-10b`, `P4-10c`, `P4-13`, `P4-14`, `P4-EXIT`.
-- **Phase 5A:** `P5A-01`, `P5A-02`, `P5A-03`, `P5A-06`, `P5A-07`, `P5A-08`.
+- **Phase 5A:** `P5A-01`, `P5A-02`, `P5A-03`, `P5A-06`, `P5A-07`, `P5A-08`, `P5A-09`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06, U-EXIT.
