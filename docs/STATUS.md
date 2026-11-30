@@ -20,14 +20,14 @@ Phase 5A adds Windows support and binary builds.
 
 ## What a creator can do today
 
-Create scenes, object hierarchies and prefabs. Import OBJ, glTF, PNG, JPEG, TGA,
+Create scenes, hierarchies and prefabs. Copy, Cut and Paste objects by keyboard. Import OBJ, glTF, PNG, JPEG, TGA,
 Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR materials, lights, shadows, sky,
 fog and post-processing. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation, test live in Play and export a Windows or Linux game.
-Undo History shows editor and AI edits. AI Connection lists independently
-approved apps and attributes each app's edits.
+Undo History shows editor and AI edits. AI Connection lists approved apps
+and attributes edits.
 Use `rot_tools` to discover
 the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
 [creator guide](guide/README.md).
@@ -50,7 +50,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Checked on 2026-11-30
 
 - The stock 50,000-object editor scene ran at 90–99 fps with 15.1 ms work p95.
-- Split cameras passed in the editor and relocated Linux builds. 997 Rust,
+- Split cameras passed in the editor and relocated Linux builds. 998 Rust,
   28 Python and 17 Vulkan checks. Hosted Windows passed both camera probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
