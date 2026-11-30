@@ -106,5 +106,12 @@ restart the current scene. Keep session values such as the score in
 
 You can move the whole build folder to another machine with the same OS
 and a Vulkan-capable graphics driver. The built game runs independently
-of the editor. Next, [connect an AI app](ai.md)
-if you want to edit the same project alongside it.
+of the editor.
+
+The Windows CI replay checks the moved folder and its saves without a display.
+The hosted Windows window check uses software Vulkan. The runner has no
+physical controller or audio endpoint. Gamepad routing tests inject input
+events. Device input and stereo output require a separate Windows check.
+
+Next, [connect an AI app](ai.md) if you want to edit the same project
+alongside it.

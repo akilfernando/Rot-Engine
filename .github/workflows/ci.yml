@@ -144,6 +144,11 @@ jobs:
           cargo test -p rot-editor --locked portable_folder_build_preserves_existing_destinations
           cargo test -p rot-editor --locked folder_publication_refuses_late_competitors
 
+      - name: Check gamepad action routing on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-scene --locked gamepad_dead_zone_clamps_with_keys_and_reconnects_without_stale_input
+
       - name: Play a relocated Canopy build on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: pwsh
