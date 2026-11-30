@@ -100,7 +100,7 @@ impl ComponentWorkspace {
                     ui.weak(
                         Text::AiActivityRevision
                             .plain()
-                            .replace("{revision}", &entry.edit.creation_revision.to_string()),
+                            .replace("{number}", &entry.edit.creation_revision.to_string()),
                     );
                     ui.weak(if entry.applied(&self.session) {
                         Text::AiActivityApplied.plain()

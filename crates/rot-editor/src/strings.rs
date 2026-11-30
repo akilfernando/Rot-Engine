@@ -1397,7 +1397,7 @@ editor_text! {
     AiActivityBack => "Connection Settings",
     AiActivityEmpty => "No Recent AI Edits",
     AiActivityApp => "AI app",
-    AiActivityRevision => "Revision {revision}",
+    AiActivityRevision => "Edit #{number}",
     AiActivityApplied => "Applied",
     AiActivityUndone => "Undone",
     AiActivityTargetUnavailable => "{id} (Unavailable)",
