@@ -366,6 +366,8 @@ struct Measurement {
     objects: usize,
     attachments_per_object: usize,
     sampled_commit_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_host_call_probe: Option<serde_json::Value>,
     profiled_update_calls: usize,
     callback_oracle: Vec<CallbackCounts>,
     final_tick: u64,
@@ -401,6 +403,7 @@ fn measure(
     warmup: u32,
     frames: u32,
     verify_only: bool,
+    probe_native: bool,
     timeout: Option<Duration>,
 ) -> Result<Measurement> {
     let scene = scene(fixture, count);
@@ -411,6 +414,12 @@ fn measure(
     let wall_start = (!verify_only).then(Instant::now);
     let start = (!verify_only).then(Instant::now);
     let mut engine = Engine::new(limits)?;
+    #[cfg(feature = "luau-experiment")]
+    let execution_probe = probe_native
+        .then(|| engine.install_native_execution_probe())
+        .transpose()?;
+    #[cfg(not(feature = "luau-experiment"))]
+    assert!(!probe_native);
     #[cfg(feature = "watchdog-experiment")]
     engine.set_qualification_timeout(timeout);
     #[cfg(not(feature = "watchdog-experiment"))]
@@ -511,6 +520,50 @@ fn measure(
             &fixture.expected_callbacks(count, frame),
         )?);
     }
+    #[cfg(feature = "luau-experiment")]
+    let native_host_call_probe = if let Some(probe) = execution_probe {
+        let counts = probe.counts();
+        let ticks = u64::from(total + profile_frames);
+        let objects = u64::try_from(count)?;
+        let (frame_calls, exchange_calls) = if matches!(fixture, Fixture::Mixed) {
+            let haulers = objects.div_ceil(4);
+            let exchanges = (objects + 2) / 4;
+            let warehouses = (objects + 1) / 4;
+            (
+                ticks * (haulers + exchanges) + (ticks / 2) * warehouses,
+                ticks * exchanges,
+            )
+        } else {
+            let calls = ticks * objects * u64::try_from(fixture.attachments())?;
+            (calls, calls)
+        };
+        let mut native_active = 0;
+        for (name, expected) in [
+            ("frame", frame_calls),
+            ("dt", exchange_calls),
+            ("time_scale", exchange_calls),
+        ] {
+            let entry = &counts[name];
+            let observed = entry.interpreted + entry.native_code_inactive + entry.native_active;
+            if entry.missing_frame != 0 || observed != expected {
+                return Err(format!(
+                    "{name}: expected {expected} host call frames, observed {observed}; missing {}",
+                    entry.missing_frame
+                )
+                .into());
+            }
+            native_active += entry.native_active;
+        }
+        let native_observed = native_active > 0;
+        if native_observed != cfg!(feature = "luau-native-experiment") {
+            return Err(format!("unexpected active native frame count {native_active}").into());
+        }
+        Some(serde_json::to_value(counts)?)
+    } else {
+        None
+    };
+    #[cfg(not(feature = "luau-experiment"))]
+    let native_host_call_probe = None;
     let profiled_update_calls = callback_oracle[0].update;
     let budget_p50_ns = (count == 10_000
         && matches!(fixture, Fixture::ShippingLogic | Fixture::ShippingTransform))
@@ -524,6 +577,7 @@ fn measure(
         objects: count,
         attachments_per_object: fixture.attachments(),
         sampled_commit_count: frames,
+        native_host_call_probe,
         profiled_update_calls,
         callback_oracle,
         final_tick,
@@ -590,6 +644,7 @@ fn main() -> Result<()> {
     let mut explicit_fixture = None;
     let mut qualification = false;
     let mut verify_only = false;
+    let mut probe_native = false;
     let mut require_guards = false;
     let mut timeout_ms = None;
     while let Some(arg) = args.next() {
@@ -613,10 +668,11 @@ fn main() -> Result<()> {
                 );
             }
             "--verify-only" => verify_only = true,
+            "--probe-native" => probe_native = true,
             "--help" => {
                 println!(
                     "compare_step [--warmup 30] [--frames 300] [--objects N] \
-                    [--qualification] [--case NAME] [--verify-only] \
+                    [--qualification] [--case NAME] [--verify-only] [--probe-native] \
                     [--require-guards] [--qualification-timeout-ms N]"
                 );
                 println!(
@@ -627,6 +683,16 @@ fn main() -> Result<()> {
             }
             _ => return Err(format!("unknown argument {arg}").into()),
         }
+    }
+    if probe_native {
+        if !cfg!(feature = "luau-experiment") {
+            return Err("--probe-native requires a Luau build".into());
+        }
+        let fixture = explicit_fixture.get_or_insert(Fixture::Mixed);
+        if !matches!(fixture, Fixture::Mixed | Fixture::HostCalls) {
+            return Err("--probe-native supports the mixed and host_calls fixtures".into());
+        }
+        verify_only = true;
     }
     if frames == 0 || warmup.saturating_add(frames) > 10_000 {
         return Err("expected positive measured frames and at most 10000 total frames".into());
@@ -668,8 +734,16 @@ fn main() -> Result<()> {
                 return Err("expected a positive object count for scripted fixtures".into());
             }
             cases.push(
-                measure(fixture, count, warmup, frames, verify_only, timeout)
-                    .map_err(|error| format!("{} ({count} objects): {error}", fixture.key()))?,
+                measure(
+                    fixture,
+                    count,
+                    warmup,
+                    frames,
+                    verify_only,
+                    probe_native,
+                    timeout,
+                )
+                .map_err(|error| format!("{} ({count} objects): {error}", fixture.key()))?,
             );
         }
     }

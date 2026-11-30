@@ -273,3 +273,69 @@ mod tests {
         assert_eq!(native.call::<(bool, bool)>(probe).unwrap(), (true, true));
     }
 }
+
+/// Observed frames at real host calls during a separate verification run.
+#[cfg(feature = "luau-experiment")]
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct NativeExecutionCounts {
+    pub interpreted: u64,
+    pub native_code_inactive: u64,
+    pub native_active: u64,
+    pub missing_frame: u64,
+}
+
+#[cfg(feature = "luau-experiment")]
+#[derive(Clone, Default)]
+pub struct NativeExecutionProbe(std::rc::Rc<std::cell::Cell<[NativeExecutionCounts; 3]>>);
+
+#[cfg(feature = "luau-experiment")]
+const PROBED_HOST_CALLS: [&str; 3] = ["frame", "dt", "time_scale"];
+
+#[cfg(feature = "luau-experiment")]
+impl NativeExecutionProbe {
+    pub fn counts(&self) -> std::collections::BTreeMap<&'static str, NativeExecutionCounts> {
+        PROBED_HOST_CALLS.into_iter().zip(self.0.get()).collect()
+    }
+
+    fn observe(&self, index: usize, lua: &Lua) {
+        let mut counts = self.0.get();
+        let entry = &mut counts[index];
+        match lua.custom_execution(1) {
+            Some((_, true)) => entry.native_active += 1,
+            Some((true, false)) => entry.native_code_inactive += 1,
+            Some((false, false)) => entry.interpreted += 1,
+            None => entry.missing_frame += 1,
+        }
+        self.0.set(counts);
+    }
+}
+
+#[cfg(feature = "luau-experiment")]
+impl crate::Engine {
+    /// Installs wrappers on a disposable Engine before resetting the scene.
+    /// Timed engines use the original host functions without a probe branch.
+    #[doc(hidden)]
+    pub fn install_native_execution_probe(&mut self) -> mlua::Result<NativeExecutionProbe> {
+        let probe = NativeExecutionProbe::default();
+        let lua = &self.lua;
+        for (index, name) in PROBED_HOST_CALLS.into_iter().enumerate() {
+            // These three host functions are shared in behavior across all host
+            // table variants. Reuse one original function per name.
+            let original = self
+                .lua_host_table(false, false)
+                .get::<mlua::Function>(name)?;
+            let observer = probe.clone();
+            let wrapped = lua.create_function(move |lua, ()| {
+                observer.observe(index, lua);
+                original.call::<mlua::Value>(())
+            })?;
+            for (kinematic, has_sound) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                self.lua_host_table(kinematic, has_sound)
+                    .raw_set(name, &wrapped)?;
+            }
+        }
+        Ok(probe)
+    }
+}
