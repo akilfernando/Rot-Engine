@@ -25,6 +25,7 @@ pub(super) struct Draw {
 pub(super) fn draws(
     frame: Option<&ParticleFrame>,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    excluded_objects: &[String],
     depth: impl Fn(Vec3) -> f32,
 ) -> Vec<Draw> {
     let Some(frame) = frame else {
@@ -34,6 +35,13 @@ pub(super) fn draws(
         .systems
         .iter()
         .filter_map(|system| {
+            if system
+                .owner_id
+                .as_deref()
+                .is_some_and(|owner| excluded_objects.iter().any(|excluded| excluded == owner))
+            {
+                return None;
+            }
             let end = system.start.checked_add(system.count)?;
             if system.count == 0 || end > frame.particles.len() {
                 return None;

@@ -242,6 +242,7 @@ fn single(
     texture: Option<&str>,
 ) {
     frame.systems.push(DrawParticleSystem {
+        owner_id: None,
         start: frame.particles.len(),
         count: 1,
         center: position,
@@ -410,6 +411,7 @@ fn bench_100k_particle_draw() {
             })
             .collect(),
         systems: vec![DrawParticleSystem {
+            owner_id: None,
             start: 0,
             count: COUNT,
             center: [0.0; 3],

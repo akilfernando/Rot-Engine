@@ -1,5 +1,6 @@
 //! Game-only presentation of multiple cameras in one renderer slot.
 use super::*;
+use camera_texture::{color_bytes, color_target, CameraTextureBank};
 use render_views::RegisteredCallback;
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_scene::TransformCameraPose;
@@ -231,6 +232,20 @@ pub fn render_game_draw_frame(
                 context: context.clone(),
                 scene_id: draw.scene.id.as_str().into(),
                 size: parent.size(),
+                textures: camera_texture::TexturePackets::build(
+                    draw,
+                    meshes,
+                    textures,
+                    navigation,
+                    context,
+                    regions.iter().any(|region| {
+                        region
+                            .scene
+                            .groups
+                            .iter()
+                            .any(|group| group.binding.render_texture.is_some())
+                    }),
+                ),
                 regions,
             })),
         ));
@@ -252,7 +267,7 @@ pub fn render_game_draw_frame(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scene_packet(
+pub(super) fn scene_packet(
     draw: DrawScene<'_>,
     meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
@@ -332,6 +347,7 @@ pub(super) struct Presentation {
     scene_id: Arc<str>,
     size: egui::Vec2,
     regions: Vec<Region>,
+    textures: Option<camera_texture::TexturePackets>,
 }
 
 pub(super) struct PresentationGpu {
@@ -367,6 +383,49 @@ impl From<&Region> for RegionLayout {
     }
 }
 
+pub(super) fn display_to_color_pipeline(
+    device: &wgpu::Device,
+    r: &SharedResources,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::include_wgsl!("composite.wgsl"));
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("camera display conversion"),
+        bind_group_layouts: &[Some(&r.composite_layout)],
+        immediate_size: 0,
+    });
+    composite_pipeline(device, &shader, "fs_display", COLOR, Some(&layout))
+}
+
+fn composite_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    entry: &str,
+    format: wgpu::TextureFormat,
+    layout: Option<&wgpu::PipelineLayout>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("camera presentation"),
+        layout,
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 struct PresentationPipelines {
     region: wgpu::RenderPipeline,
     black: wgpu::RenderPipeline,
@@ -377,38 +436,12 @@ struct PresentationPipelines {
 impl PresentationPipelines {
     fn new(device: &wgpu::Device, r: &SharedResources) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("composite.wgsl"));
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("game presentation"),
-            bind_group_layouts: &[Some(&r.composite_layout)],
-            immediate_size: 0,
-        });
-        let pipeline = |entry, format: wgpu::TextureFormat, layout| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("game presentation"),
-                layout,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
         Self {
-            region: pipeline("fs_display", COLOR, Some(&layout)),
-            black: pipeline("fs_black", COLOR, None),
-            screen: pipeline(
+            region: display_to_color_pipeline(device, r),
+            black: composite_pipeline(device, &shader, "fs_black", COLOR, None),
+            screen: composite_pipeline(
+                device,
+                &shader,
                 if r.output_format.is_srgb() {
                     "fs"
                 } else {
@@ -422,23 +455,7 @@ impl PresentationPipelines {
     }
 
     fn target(&self, device: &wgpu::Device, size: [u32; 2]) -> PresentationTarget {
-        let color = device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("game presentation color"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: COLOR,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-            .create_view(&Default::default());
+        let color = color_target(device, size, "game presentation");
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("game presentation color"),
             layout: &self.screen.get_bind_group_layout(0),
@@ -474,7 +491,10 @@ impl Presentation {
     }
 
     pub(super) fn scenes(&self) -> impl Iterator<Item = &SceneCallback> + Clone {
-        self.regions.iter().map(|region| &region.scene)
+        self.textures
+            .iter()
+            .flat_map(camera_texture::TexturePackets::scenes)
+            .chain(self.regions.iter().map(|region| &region.scene))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -517,10 +537,60 @@ impl Presentation {
             gpu.views.clear();
             gpu.target = None;
         }
-        gpu.views
-            .retain(|id, _| self.regions.iter().any(|region| &region.id == id));
+        let max_edge = device.limits().max_texture_dimension_2d;
+        let size = format_target_size(self.size, screen.pixels_per_point, max_edge, 1, COLOR);
+        let mut budget = MAX_TARGET_BYTES.saturating_sub(color_bytes(size));
+        let mut admitted = BTreeSet::new();
+        // Keep the primary target when overlaps fill the private target budget.
+        for region in self
+            .regions
+            .iter()
+            .filter(|region| region.primary)
+            .chain(self.regions.iter().filter(|region| !region.primary))
+        {
+            let (_, format, samples) = region.scene.target_mode(shared, false);
+            let size = format_target_size(
+                region.scene.size,
+                screen.pixels_per_point,
+                max_edge,
+                samples,
+                format,
+            );
+            let cost = format_target_bytes(size, samples, format);
+            if cost <= budget {
+                admitted.insert(region.id.as_ref());
+                budget -= cost;
+            }
+        }
+        let camera_bank = &mut resources.camera_textures[index];
+        if let Some(packets) = &self.textures {
+            CameraTextureBank::encode(
+                camera_bank,
+                packets,
+                key,
+                epoch,
+                &mut resources.next_generation,
+                shared,
+                device,
+                queue,
+                screen,
+                encoder,
+                budget,
+                pending,
+            );
+        } else {
+            *camera_bank = None;
+        }
+        gpu.views.retain(|id, _| admitted.contains(id.as_ref()));
         let mut ready = !pending;
-        for region in &self.regions {
+        for region in self
+            .regions
+            .iter()
+            .filter(|region| admitted.contains(region.id.as_ref()))
+        {
+            if let Some(bank) = camera_bank.as_mut().filter(|_| !pending) {
+                bank.prepare_materials(device, &mut shared.materials, &region.scene);
+            }
             let view = gpu.views.entry(region.id.clone()).or_insert_with(|| {
                 let mut view = ViewResources::new(shared, device, queue, key);
                 view.generation = gpu.generation;
@@ -530,22 +600,18 @@ impl Presentation {
                 }
                 view
             });
-            region
-                .scene
-                .encode(device, queue, screen, encoder, shared, view, pending, start);
+            region.scene.encode(
+                device, queue, screen, encoder, shared, view, pending, start, None,
+            );
+            shared.materials.camera_bindings.clear();
             ready &= region
                 .scene
                 .prepared
                 .load(std::sync::atomic::Ordering::Relaxed);
         }
-
-        let size = format_target_size(
-            self.size,
-            screen.pixels_per_point,
-            device.limits().max_texture_dimension_2d,
-            1,
-            COLOR,
-        );
+        if let Some(bank) = camera_bank {
+            bank.finish_frame();
+        }
         if !ready {
             if let Some(target) = gpu
                 .target
@@ -580,17 +646,21 @@ impl Presentation {
                     continue;
                 };
                 let content = rect.letterbox(region.aspect);
-                let view = &gpu.views[&region.id];
-                let camera = view.target.as_ref().expect("prepared camera target");
-                if rect != content {
+                let camera = gpu
+                    .views
+                    .get(&region.id)
+                    .and_then(|view| view.target.as_ref());
+                if rect != content || camera.is_none() {
                     rect.set_viewport(&mut pass);
                     pass.set_pipeline(&gpu.pipelines.black);
                     pass.draw(0..3, 0..1);
                 }
-                content.set_viewport(&mut pass);
-                pass.set_pipeline(&gpu.pipelines.region);
-                pass.set_bind_group(0, &camera.bind, &[]);
-                pass.draw(0..3, 0..1);
+                if let Some(camera) = camera {
+                    content.set_viewport(&mut pass);
+                    pass.set_pipeline(&gpu.pipelines.region);
+                    pass.set_bind_group(0, &camera.bind, &[]);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }
         if !self.matches_layout(&target.layout) {

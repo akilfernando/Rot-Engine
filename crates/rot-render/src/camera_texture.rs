@@ -1,0 +1,617 @@
+//! Presentation-local camera targets and material bindings.
+use super::*;
+use material_gpu::RenderTargetId;
+use rot_scene::camera_output::{CameraOutput, RenderTextureName};
+
+pub(super) struct TexturePackets {
+    scene_id: Arc<str>,
+    producers: Vec<Producer>,
+}
+
+struct Producer {
+    name: RenderTextureName,
+    camera: Arc<str>,
+    size: [u32; 2],
+    scene: SceneCallback,
+}
+
+impl TexturePackets {
+    pub fn build(
+        draw: DrawScene<'_>,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+        navigation: &NavigationOptions,
+        context: &egui::Context,
+        has_readers: bool,
+    ) -> Option<Self> {
+        if !has_readers && draw.camera_outputs.is_empty() {
+            return None;
+        }
+        let start = Instant::now();
+        let producers: Vec<_> = draw
+            .camera_outputs
+            .iter()
+            .filter_map(|output| {
+                let CameraOutput::Texture {
+                    name,
+                    size,
+                    excluded_objects,
+                    ..
+                } = output.output.as_ref()
+                else {
+                    return None;
+                };
+                let [width, height] = *size;
+                let matrices =
+                    transform_camera_matrices_at_aspect(output.pose, width as f32 / height as f32)?;
+                // The producer is a gameplay camera, even when a Scene shading
+                // mode displays the monitor. Editor particle previews are transient.
+                let navigation = NavigationOptions {
+                    view_key: navigation.view_key,
+                    view_content_epoch: navigation.view_content_epoch,
+                    ..Default::default()
+                };
+                let scene = camera_presentation::scene_packet(
+                    DrawScene {
+                        excluded_objects,
+                        particles: draw.prepared.and(draw.particles),
+                        ..draw
+                    },
+                    meshes,
+                    textures,
+                    &navigation,
+                    context,
+                    egui::vec2(width as f32, height as f32),
+                    matrices,
+                    transform_camera_eye_mode(output.pose),
+                    start,
+                );
+                Some(Producer {
+                    name: name.clone(),
+                    camera: output.component_id.clone(),
+                    size: *size,
+                    scene,
+                })
+            })
+            .collect();
+        (has_readers || !producers.is_empty()).then(|| Self {
+            scene_id: draw.scene.id.as_str().into(),
+            producers,
+        })
+    }
+
+    pub fn scenes(&self) -> impl Iterator<Item = &SceneCallback> + Clone {
+        self.producers.iter().map(|producer| &producer.scene)
+    }
+}
+
+struct Target {
+    camera: Arc<str>,
+    scene: ViewResources,
+    color: wgpu::TextureView,
+    size: [u32; 2],
+    generation: u64,
+    ready: bool,
+}
+
+struct CachedBinding {
+    binding: wgpu::BindGroup,
+    target_generation: u64,
+    source_generation: u64,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Diagnostic {
+    Budget,
+    Unavailable,
+}
+
+pub(super) struct CameraTextureBank {
+    scene_id: Arc<str>,
+    epoch: u64,
+    pipeline: wgpu::RenderPipeline,
+    targets: BTreeMap<RenderTextureName, Target>,
+    bindings: BTreeMap<BindingKey, CachedBinding>,
+    used_bindings: BTreeSet<BindingKey>,
+    diagnostics: BTreeSet<(RenderTextureName, Diagnostic)>,
+}
+
+impl CameraTextureBank {
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode(
+        slot: &mut Option<Self>,
+        packets: &TexturePackets,
+        key: ViewKey,
+        epoch: u64,
+        next_generation: &mut u64,
+        shared: &mut SharedResources,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        budget: u64,
+        assets_pending: bool,
+    ) {
+        let bank = slot.get_or_insert_with(|| Self {
+            scene_id: packets.scene_id.clone(),
+            epoch,
+            pipeline: camera_presentation::display_to_color_pipeline(device, shared),
+            targets: BTreeMap::new(),
+            bindings: BTreeMap::new(),
+            used_bindings: BTreeSet::new(),
+            diagnostics: BTreeSet::new(),
+        });
+        if bank.epoch != epoch || bank.scene_id != packets.scene_id {
+            bank.epoch = epoch;
+            bank.scene_id = packets.scene_id.clone();
+            bank.targets.clear();
+            bank.bindings.clear();
+            bank.diagnostics.clear();
+        }
+        bank.used_bindings.clear();
+        bank.diagnostics.retain(|(name, cause)| {
+            *cause != Diagnostic::Budget
+                || packets
+                    .producers
+                    .iter()
+                    .any(|producer| producer.name == *name)
+        });
+        let mut remaining = budget;
+        let mut admitted = BTreeSet::new();
+        for producer in &packets.producers {
+            let (_, format, _) = producer.scene.target_mode(shared, true);
+            let cost = format_target_bytes(producer.size, 1, format) + color_bytes(producer.size);
+            if cost > remaining
+                || producer
+                    .size
+                    .iter()
+                    .any(|&edge| edge > device.limits().max_texture_dimension_2d)
+            {
+                bank.report(&producer.name, Diagnostic::Budget);
+                continue;
+            }
+            remaining -= cost;
+            admitted.insert(&producer.name);
+            bank.diagnostics
+                .remove(&(producer.name.clone(), Diagnostic::Budget));
+        }
+        bank.targets.retain(|name, target| {
+            target.ready = false;
+            admitted.contains(name)
+        });
+        if assets_pending {
+            return;
+        }
+        for producer in &packets.producers {
+            if !admitted.contains(&producer.name) {
+                continue;
+            }
+            let start = Instant::now();
+            bank.prepare_materials(device, &mut shared.materials, &producer.scene);
+            let target = bank
+                .targets
+                .entry(producer.name.clone())
+                .or_insert_with(|| {
+                    let generation = *next_generation;
+                    *next_generation += 1;
+                    Target::new(producer, generation, shared, device, queue, key)
+                });
+            if target.size != producer.size || target.camera != producer.camera {
+                let generation = *next_generation;
+                *next_generation += 1;
+                *target = Target::new(producer, generation, shared, device, queue, key);
+            }
+            producer.scene.encode(
+                device,
+                queue,
+                screen,
+                encoder,
+                shared,
+                &mut target.scene,
+                false,
+                start,
+                Some(producer.size),
+            );
+            shared.materials.camera_bindings.clear();
+            if producer
+                .scene
+                .prepared
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let source = target
+                    .scene
+                    .target
+                    .as_ref()
+                    .expect("encoded producer color");
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("camera render texture"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &target.color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&bank.pipeline);
+                pass.set_bind_group(0, &source.bind, &[]);
+                pass.draw(0..3, 0..1);
+                target.ready = true;
+            }
+        }
+    }
+
+    pub fn prepare_materials(
+        &mut self,
+        device: &wgpu::Device,
+        materials: &mut material_gpu::MaterialGpu,
+        scene: &SceneCallback,
+    ) {
+        for group in &scene.groups {
+            let (key, inputs) = group.material_inputs();
+            let Some(RenderTargetId(name)) = key.render_texture.as_ref().filter(|_| !key.missing)
+            else {
+                continue;
+            };
+            if materials.camera_bindings.contains_key(key) {
+                continue;
+            }
+            let name = RenderTextureName(name.clone());
+            let Some(target) = self.targets.get(&name).filter(|target| target.ready) else {
+                // A budget diagnostic already explains this target's fallback.
+                if !self
+                    .diagnostics
+                    .contains(&(name.clone(), Diagnostic::Budget))
+                {
+                    self.report(&name, Diagnostic::Unavailable);
+                }
+                continue;
+            };
+            self.diagnostics.remove(&(name, Diagnostic::Unavailable));
+            let binding = self
+                .bindings
+                .entry(key.clone())
+                .or_insert_with(|| CachedBinding {
+                    binding: materials.camera_binding(device, key, inputs, &target.color),
+                    target_generation: target.generation,
+                    source_generation: materials.source_generation,
+                });
+            if binding.target_generation != target.generation
+                || binding.source_generation != materials.source_generation
+            {
+                *binding = CachedBinding {
+                    binding: materials.camera_binding(device, key, inputs, &target.color),
+                    target_generation: target.generation,
+                    source_generation: materials.source_generation,
+                };
+            }
+            self.used_bindings.insert(key.clone());
+            materials
+                .camera_bindings
+                .insert(key.clone(), binding.binding.clone());
+        }
+    }
+
+    pub fn finish_frame(&mut self) {
+        self.bindings
+            .retain(|key, _| self.used_bindings.contains(key));
+    }
+
+    fn report(&mut self, name: &RenderTextureName, diagnostic: Diagnostic) {
+        if self.diagnostics.insert((name.clone(), diagnostic)) {
+            match diagnostic {
+                Diagnostic::Budget => log::warn!(
+                    "Render texture {} exceeds the camera target budget or device size limit. Materials use the missing texture.",
+                    name.0
+                ),
+                Diagnostic::Unavailable => log::warn!(
+                    "Render texture {} has no available camera output. Materials use the missing texture.",
+                    name.0
+                ),
+            }
+        }
+    }
+}
+
+impl Target {
+    fn new(
+        producer: &Producer,
+        generation: u64,
+        shared: &SharedResources,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: ViewKey,
+    ) -> Self {
+        let mut scene = ViewResources::new(shared, device, queue, key);
+        scene.metrics = MetricsHandle::default();
+        scene.timestamps = None;
+        scene.generation = generation;
+        Self {
+            camera: producer.camera.clone(),
+            scene,
+            color: color_target(device, producer.size, "camera render texture"),
+            size: producer.size,
+            generation,
+            ready: false,
+        }
+    }
+}
+
+pub(super) fn color_bytes([width, height]: [u32; 2]) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
+pub(super) fn color_target(
+    device: &wgpu::Device,
+    [width, height]: [u32; 2],
+    label: &str,
+) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOR,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::camera_output::RenderTextureFormat;
+    use rot_scene::component_scene::{
+        CameraView, Component, ComponentInstance, ComponentScene, Geometry, ObjectNode,
+        OrthographicClip, TransformLens, TransformOrthographic,
+    };
+    use rot_scene::{ComponentDrawPlan, OpaqueMaterial, Session, Transform};
+
+    fn object(id: &str, x: f32, z: f32, scale: [f32; 3], kind: Component) -> ObjectNode {
+        ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            parent: None,
+            transform: Transform {
+                translation: [x, 0., z],
+                scale,
+                ..Default::default()
+            },
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            components: vec![ComponentInstance {
+                id: format!("{id}-component"),
+                enabled: true,
+                kind,
+            }],
+        }
+    }
+
+    fn camera(id: &str, x: f32, output: CameraOutput) -> ObjectNode {
+        object(
+            id,
+            x,
+            5.,
+            [1.; 3],
+            Component::Camera {
+                view: CameraView::Transform(TransformLens::Orthographic(
+                    TransformOrthographic::new(
+                        2.,
+                        None,
+                        OrthographicClip {
+                            near: 0.1,
+                            far: 100.,
+                        },
+                    ),
+                )),
+                priority: 0,
+                output: Some(output),
+            },
+        )
+    }
+
+    fn texture_output(name: &str, excludes: &[&str]) -> CameraOutput {
+        CameraOutput::Texture {
+            name: RenderTextureName(name.into()),
+            size: [93, 49],
+            format: RenderTextureFormat::Rgba8Srgb,
+            excluded_objects: excludes.iter().map(|s| (*s).into()).collect(),
+        }
+    }
+
+    fn panel(id: &str, x: f32) -> ObjectNode {
+        object(
+            id,
+            x,
+            0.,
+            [1.9, 1.9, 0.2],
+            Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                material: Some(id.into()),
+                lod_levels: Vec::new(),
+                tint: [1.; 4],
+            },
+        )
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter for camera texture readback"]
+    fn named_camera_texture_gpu_probe() {
+        let harness = crate::particle_probe::Harness::new([193, 97], 1);
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("camera-monitor")).unwrap())
+                .unwrap();
+        let screen = |x, primary| CameraOutput::Viewport {
+            rect: [x, 0., 0.5, 1.],
+            primary,
+            order: 0,
+        };
+        scene.objects.extend([
+            camera("game", -8., screen(0., true)),
+            camera("secondary", 8., screen(0.5, false)),
+            // The relay sorts before the source by name. Dependency order wins.
+            camera("relay-camera", -16., texture_output("relay", &["monitor"])),
+            camera(
+                "source-camera",
+                0.,
+                texture_output("source", &["monitor", "relay-panel", "excluded"]),
+            ),
+            panel("monitor", -8.),
+            panel("relay-panel", -16.),
+            panel("red", 0.),
+            panel("blue", 4.),
+            panel("green", 8.),
+            panel("excluded", 0.),
+        ]);
+        scene.objects.last_mut().unwrap().transform.translation[2] = 2.;
+        for (id, tint, render_texture) in [
+            ("monitor", [1.; 3], Some("relay")),
+            ("relay-panel", [1.; 3], Some("source")),
+            ("red", [1., 0., 0.], None),
+            ("blue", [0., 0., 1.], None),
+            ("green", [0., 1., 0.], None),
+            ("excluded", [1., 1., 0.], None),
+        ] {
+            scene.materials.insert(
+                id.into(),
+                OpaqueMaterial {
+                    tint,
+                    base_color_render_texture: render_texture
+                        .map(|name| RenderTextureName(name.into())),
+                    ..Default::default()
+                },
+            );
+        }
+        let draw = |scene: &ComponentScene, key: ViewKey| {
+            let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
+            let authored =
+                (key == ViewKey::Scene).then(|| component_preview::project(scene).unwrap());
+            let mut receipt = FrameReceipt::default();
+            let pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    let mut navigation = NavigationOptions {
+                        view_key: key,
+                        player_view: true,
+                        show_controls: false,
+                        shading_mode: ShadingMode::Unlit,
+                        ..Default::default()
+                    };
+                    let surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                    let meshes = BTreeMap::new();
+                    let textures = BTreeMap::new();
+                    receipt = if let Some(authored) = &authored {
+                        authored.render(ui, &[], &meshes, &textures, &mut navigation, surface)
+                    } else if key == ViewKey::Game {
+                        render_game_draw_frame(
+                            ui,
+                            &frame,
+                            &[],
+                            &meshes,
+                            &textures,
+                            &mut navigation,
+                            surface,
+                        )
+                    } else {
+                        render_viewport_draw_frame(
+                            ui,
+                            &frame,
+                            &[],
+                            &meshes,
+                            &textures,
+                            &mut navigation,
+                            surface,
+                        )
+                    }
+                    .receipt;
+                });
+            });
+            assert!(receipt.is_fresh_painted());
+            pixels
+        };
+        let pixel = |pixels: &[u8], x: usize, y: usize| {
+            let i = 4 * (y * 193 + x);
+            <[u8; 4]>::try_from(&pixels[i..i + 4]).unwrap()
+        };
+        let target = |key: ViewKey, name: &str| {
+            let renderer = harness.render.renderer.read();
+            let resources = renderer.callback_resources.get::<Resources>().unwrap();
+            resources.camera_textures[key.index()]
+                .as_ref()
+                .unwrap()
+                .targets
+                .get(&RenderTextureName(name.into()))
+                .map(|target| (target.size, target.generation))
+        };
+
+        let first = draw(&scene, ViewKey::Game);
+        let baseline = pixel(&first, 145, 48);
+        let red = pixel(&first, 48, 48);
+        assert!(red[0] > 75 && red[2] < 25, "source red {red:?}");
+        assert!(
+            baseline[1] > 150 && baseline[0] < 25,
+            "static green {baseline:?}"
+        );
+        let initial_target = target(ViewKey::Game, "source").unwrap();
+        assert_eq!(initial_target.0, [93, 49]);
+
+        scene.objects[3].transform.translation[0] = 4.;
+        let moved = draw(&scene, ViewKey::Game);
+        let blue = pixel(&moved, 48, 48);
+        assert!(blue[2] > 75 && blue[0] < 25, "source blue {blue:?}");
+        assert_eq!(pixel(&moved, 145, 48), baseline);
+        assert_eq!(target(ViewKey::Game, "source"), Some(initial_target));
+
+        let authored = draw(&scene, ViewKey::Scene);
+        assert_eq!(
+            pixel(&authored, 96, 48),
+            blue,
+            "the authored Scene samples the texture"
+        );
+        let preview = draw(&scene, ViewKey::CameraPreview);
+        assert_eq!(
+            pixel(&preview, 96, 48),
+            blue,
+            "the camera preview samples the texture without splitting"
+        );
+        if let Component::Camera {
+            output: Some(CameraOutput::Texture { size, .. }),
+            ..
+        } = &mut scene.objects[3].components[0].kind
+        {
+            *size = [97, 51];
+        }
+        let resized = draw(&scene, ViewKey::Game);
+        assert_eq!(pixel(&resized, 48, 48), blue);
+        let resized_target = target(ViewKey::Game, "source").unwrap();
+        assert_eq!(resized_target.0, [97, 51]);
+        assert!(resized_target.1 > initial_target.1);
+        assert_eq!(
+            target(ViewKey::CameraPreview, "source").unwrap().0,
+            [93, 49]
+        );
+
+        // Disable the relay whose result is drawn directly by the monitor;
+        // the fallback should be the ordinary visible missing Base Color.
+        scene.objects[2].enabled = false;
+        let disabled = draw(&scene, ViewKey::Game);
+        let fallback = pixel(&disabled, 48, 48);
+        assert!(
+            fallback[0] > 150 && fallback[2] > 150 && fallback[1] < 25,
+            "{fallback:?}"
+        );
+        assert!(target(ViewKey::Game, "relay").is_none());
+        assert_eq!(pixel(&disabled, 145, 48), baseline);
+    }
+}

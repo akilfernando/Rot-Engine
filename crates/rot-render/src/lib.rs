@@ -583,6 +583,16 @@ fn transform_camera_matrices(
     if !(0.01..=100.0).contains(&aspect) {
         return None;
     }
+    transform_camera_matrices_at_aspect(camera, aspect)
+}
+
+fn transform_camera_matrices_at_aspect(
+    camera: rot_scene::component_scene::TransformCameraPose,
+    aspect: f32,
+) -> Option<(Mat4, Mat4, Mat4)> {
+    if !aspect.is_finite() || aspect <= 0. {
+        return None;
+    }
     let eye = Vec3::from_array(camera.eye);
     let forward = Vec3::from_array(camera.forward);
     let up = Vec3::from_array(camera.up);
@@ -1338,6 +1348,8 @@ struct DrawScene<'a> {
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
     unpickable: Option<&'a BTreeSet<String>>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    camera_outputs: &'a [rot_scene::camera_output::CameraOutputView],
+    excluded_objects: &'a [String],
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1352,6 +1364,8 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             particles: None,
             unpickable: None,
             transform_camera: None,
+            camera_outputs: &[],
+            excluded_objects: &[],
         }
     }
 }
@@ -1368,6 +1382,7 @@ impl<'a> DrawScene<'a> {
                 .map(rot_scene::HierarchyDraw::lod_rows)
                 .filter(|rows| !rows.is_empty()),
             particles: frame.particles(),
+            camera_outputs: frame.camera_outputs(),
             ..frame.scene().into()
         }
     }
@@ -2805,35 +2820,49 @@ fn render_draw_scene(
         for group in &mut groups {
             group.qualify_assets();
         }
-        ui.painter().add(egui_wgpu::Callback::new_paint_callback(
-            draw_rect,
-            render_views::RegisteredCallback::Scene(Arc::new(SceneCallback {
-                receipt: receipt.clone(),
-                groups,
-                particles,
-                skin_matrices: draw.skin_matrices.to_vec(),
-                camera: view_projection.to_cols_array(),
-                inv_camera,
-                cluster_camera: ClusterCamera::from_matrices(view, projection),
-                camera_view: view.to_cols_array(),
-                camera_projection: projection.to_cols_array(),
-                show_editor_grid,
-                camera_eye_mode,
-                display: scene.display,
-                background: scene.background,
-                sky: scene.sky,
-                fog: scene.fog,
-                post_process: scene.post_process,
-                shading_mode: navigation.shading_mode,
-                lighting,
-                size: draw_rect.size(),
-                cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
-                culled_objects,
-                shadow,
-                context: ui.ctx().clone(),
-                prepared: std::sync::atomic::AtomicBool::new(false),
-            })),
-        ));
+        let producers = camera_texture::TexturePackets::build(
+            draw,
+            meshes,
+            textures,
+            navigation,
+            ui.ctx(),
+            groups
+                .iter()
+                .any(|group| group.binding.render_texture.is_some()),
+        );
+        let callback = Arc::new(SceneCallback {
+            receipt: receipt.clone(),
+            groups,
+            particles,
+            skin_matrices: draw.skin_matrices.to_vec(),
+            camera: view_projection.to_cols_array(),
+            inv_camera,
+            cluster_camera: ClusterCamera::from_matrices(view, projection),
+            camera_view: view.to_cols_array(),
+            camera_projection: projection.to_cols_array(),
+            show_editor_grid,
+            camera_eye_mode,
+            display: scene.display,
+            background: scene.background,
+            sky: scene.sky,
+            fog: scene.fog,
+            post_process: scene.post_process,
+            shading_mode: navigation.shading_mode,
+            lighting,
+            size: draw_rect.size(),
+            cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
+            culled_objects,
+            shadow,
+            context: ui.ctx().clone(),
+            prepared: std::sync::atomic::AtomicBool::new(false),
+        });
+        let callback = if let Some(producers) = producers {
+            render_views::RegisteredCallback::TexturedScene(callback, Arc::new(producers))
+        } else {
+            render_views::RegisteredCallback::Scene(callback)
+        };
+        ui.painter()
+            .add(egui_wgpu::Callback::new_paint_callback(draw_rect, callback));
         receipt
     };
     if invalid_lighting {
@@ -3190,6 +3219,9 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
         visible_range: 0..0,
     };
     for (order_idx, (object, matrix)) in draw.objects().enumerate() {
+        if draw.excluded_objects.contains(&object.id) {
+            continue;
+        }
         let (mesh, key, primitive, imported, lod_bounds) = if HAS_LOD {
             let (geometry, bounds) = draw.geometry_at(
                 order_idx,
@@ -3382,8 +3414,12 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
         grouped.into_values().map(finish_group).collect()
     };
     use particles::TransparentDraw;
-    let particle_draws =
-        particles::draws(draw.particles.map(Arc::as_ref), textures, transparent_depth);
+    let particle_draws = particles::draws(
+        draw.particles.map(Arc::as_ref),
+        textures,
+        draw.excluded_objects,
+        transparent_depth,
+    );
     let mut transparent = Vec::new();
     let mut particle_cursor = particle_draws.iter().enumerate().peekable();
     if !blended.is_empty() {
@@ -3523,6 +3559,10 @@ fn draw_material_binding<'a>(
         material.normal_texture.is_some() && draw_mesh_has_complete_tangents(imported, mesh);
     BindingKey {
         texture: material.base_color_texture.as_deref(),
+        render_texture: material
+            .base_color_render_texture
+            .as_ref()
+            .map(|name| material_gpu::RenderTargetId(name.0.as_str())),
         roughness: material.roughness_texture.as_deref(),
         metallic: material.metallic_texture.as_deref(),
         normal: material.normal_texture.as_deref(),
@@ -3533,7 +3573,9 @@ fn draw_material_binding<'a>(
         missing_normal: material.normal_texture.is_some() && (!has_uvs || !has_tangents),
         missing_emissive: material.emissive_texture.is_some() && !has_uvs,
         missing_occlusion: material.occlusion_texture.is_some() && !has_uvs,
-        missing: material.base_color_texture.is_some() && !has_uvs,
+        missing: (material.base_color_texture.is_some()
+            || material.base_color_render_texture.is_some())
+            && !has_uvs,
         sampling: u8::from(material.filter == rot_scene::TextureFilter::Linear)
             | (u8::from(material.address == rot_scene::TextureAddress::Clamp) << 1),
     }
@@ -3882,6 +3924,7 @@ struct Timestamps {
     pending: Arc<Mutex<bool>>,
 }
 mod camera_presentation;
+mod camera_texture;
 mod render_views;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 use render_views::{Resources, ViewResources};
@@ -4862,6 +4905,30 @@ struct SceneCallback {
     prepared: std::sync::atomic::AtomicBool,
 }
 impl SceneCallback {
+    fn target_mode(
+        &self,
+        r: &SharedResources,
+        single_sample: bool,
+    ) -> (bool, wgpu::TextureFormat, u32) {
+        let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { exposure_stops } if
+            exposure_stops.is_finite() && (-8. ..=8.).contains(&exposure_stops));
+        let applied_hdr = requested_hdr && r.builtin_appearance && r.hdr_samples.is_some();
+        let format = if applied_hdr { HDR_COLOR } else { COLOR };
+        let samples = if single_sample {
+            1
+        } else if applied_hdr {
+            let max_hdr = r.hdr_samples.unwrap();
+            match self.post_process.map(|p| p.anti_aliasing) {
+                Some(rot_scene::AntiAliasing::Msaa2x) => max_hdr.min(2),
+                Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
+                _ => max_hdr,
+            }
+        } else {
+            r.sample_count
+        };
+        (applied_hdr, format, samples)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn encode(
         &self,
@@ -4873,6 +4940,7 @@ impl SceneCallback {
         view: &mut ViewResources,
         assets_pending: bool,
         start: Instant,
+        exact_size: Option<[u32; 2]>,
     ) {
         view.receipt = Arc::downgrade(&self.receipt.0);
         if view.content_epoch != self.receipt.0.view_content_epoch {
@@ -4886,19 +4954,7 @@ impl SceneCallback {
         };
         let valid_display =
             requested_exposure.is_finite() && (-8. ..=8.).contains(&requested_exposure);
-        let applied_hdr =
-            requested_hdr && valid_display && r.builtin_appearance && r.hdr_samples.is_some();
-        let format = if applied_hdr { HDR_COLOR } else { COLOR };
-        let samples = if applied_hdr {
-            let max_hdr = r.hdr_samples.unwrap();
-            match self.post_process.map(|p| p.anti_aliasing) {
-                Some(rot_scene::AntiAliasing::Msaa2x) => max_hdr.min(2),
-                Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
-                _ => max_hdr,
-            }
-        } else {
-            r.sample_count
-        };
+        let (applied_hdr, format, samples) = self.target_mode(r, exact_size.is_some());
         let effective_mode = if r.builtin_appearance {
             self.shading_mode
         } else {
@@ -4927,18 +4983,22 @@ impl SceneCallback {
         } else {
             DisplayStatus::LegacySdr
         };
-        let requested_size = [self.size.x, self.size.y].map(|dimension| {
-            (f64::from(dimension) * f64::from(screen.pixels_per_point))
-                .round()
-                .max(1.) as u32
+        let requested_size = exact_size.unwrap_or_else(|| {
+            [self.size.x, self.size.y].map(|dimension| {
+                (f64::from(dimension) * f64::from(screen.pixels_per_point))
+                    .round()
+                    .max(1.) as u32
+            })
         });
-        let size = format_target_size(
-            self.size,
-            screen.pixels_per_point,
-            device.limits().max_texture_dimension_2d,
-            samples,
-            format,
-        );
+        let size = exact_size.unwrap_or_else(|| {
+            format_target_size(
+                self.size,
+                screen.pixels_per_point,
+                device.limits().max_texture_dimension_2d,
+                samples,
+                format,
+            )
+        });
         {
             let mut metrics = view.metrics.lock().expect("metrics lock");
             metrics.display_requested_hdr = requested_hdr;
