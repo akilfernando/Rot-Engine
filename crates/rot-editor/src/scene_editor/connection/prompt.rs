@@ -167,7 +167,7 @@ impl Host {
                 }
             }
             Answer::Deny => {
-                bridge.disconnect_peer(key, true);
+                bridge.deny_peer(key);
             }
         }
     }

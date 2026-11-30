@@ -71,11 +71,18 @@ impl Adapter {
                 {
                     return connection_changed();
                 }
-                if let Some(mut client) = self.client.take() {
-                    client.disconnect();
-                }
+                let unconfirmed = self
+                    .client
+                    .take()
+                    .is_some_and(|mut client| client.disconnect().is_err());
                 self.disconnected = true;
                 self.binding = Value::Null;
+                if unconfirmed {
+                    return domain_error(
+                        "disconnect_unconfirmed",
+                        "The adapter closed its local connection. The editor did not confirm that it will ask for fresh approval. Call project_connect to reconnect.",
+                    );
+                }
                 json!({"ok":true,"result":{"disconnected":true}})
             }
             _ => {
@@ -409,6 +416,87 @@ mod tests {
             assert_eq!(adapter.pinned.as_ref(), Some(&original.selection()));
             assert!(adapter.client.is_none());
         }
+    }
+
+    #[test]
+    fn explicit_disconnect_uses_only_the_selected_stream_and_retires_it_without_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().canonicalize().unwrap().join("rot");
+        discovery::prepare(&directory).unwrap();
+        let (listener, record) = advertise(&directory, "Project", "first");
+        let pinned = discovery::list(&directory).pop().unwrap().selection();
+        for acknowledge in [true, false] {
+            let binding = json!({"project_id":"test","epoch":"a".repeat(64)});
+            let mut adapter = Adapter {
+                client: Some(connection::Client::open(record.clone()).unwrap()),
+                pinned: Some(pinned.clone()),
+                binding: binding.clone(),
+                ..Adapter::default()
+            };
+            std::thread::scope(|scope| {
+                let server = scope.spawn(|| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut framing = connection::Framing::default();
+                    let mut next_frame = |stream: &mut _| {
+                        let deadline = Instant::now() + Duration::from_secs(3);
+                        loop {
+                            assert!(Instant::now() < deadline, "frame did not arrive");
+                            if let Some(value) = framing.poll(stream).unwrap() {
+                                break value;
+                            }
+                        }
+                    };
+                    let hello = next_frame(&mut stream);
+                    let binding = &hello["binding"];
+                    connection::send(
+                        &mut stream,
+                        &json!({"state":"approval_required","binding":binding}),
+                    )
+                    .unwrap();
+                    assert_eq!(next_frame(&mut stream)["bind"], hello["hello"]);
+                    connection::send(&mut stream, &json!({"state":"approval_required"})).unwrap();
+                    assert_eq!(
+                        next_frame(&mut stream),
+                        json!({"wire":connection::WIRE,"binding":binding,"disconnect":hello["hello"]})
+                    );
+                    if acknowledge {
+                        connection::send(&mut stream, &json!({"disconnected":true})).unwrap();
+                    }
+                });
+                assert_eq!(
+                    adapter.call_discovered(&directory, "scene_inspect", &json!({}))["error"]
+                        ["code"],
+                    "approval_required"
+                );
+                let result = adapter.call_discovered(
+                    &directory,
+                    "project_disconnect",
+                    &json!({"connection":binding}),
+                );
+                if acknowledge {
+                    assert_eq!(result["result"]["disconnected"], true);
+                } else {
+                    assert_eq!(result["error"]["code"], "disconnect_unconfirmed");
+                }
+                server.join().unwrap();
+            });
+            assert!(adapter.binding.is_null());
+            assert_eq!(adapter.pinned.as_ref(), Some(&pinned));
+            assert_eq!(
+                adapter.call_discovered(&directory, "scene_inspect", &json!({}))["error"]["code"],
+                "project_disconnected"
+            );
+            assert_eq!(
+                adapter.call_discovered(&directory, "project_disconnect", &json!({}))["result"]
+                    ["disconnected"],
+                true
+            );
+        }
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]

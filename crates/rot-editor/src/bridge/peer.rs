@@ -126,10 +126,19 @@ fn serve(
         &json!({"binding":binding,"state":"approval_required"}),
     )?;
     let bind = json!({"wire":connection::WIRE,"bind":bind_nonce});
+    let disconnect = json!({"wire":connection::WIRE,"binding":binding,"disconnect":bind_nonce});
     while authority.active() {
         let Some(request) = framing.poll(stream)? else {
             continue;
         };
+        if request.get("disconnect").is_some() {
+            if request == disconnect && authority.disconnect(true) {
+                ctx.request_repaint();
+                return connection::send(stream, &json!({"disconnected":true}));
+            }
+            connection::send(stream, &denied("unauthorized"))?;
+            continue;
+        }
         let authorized = {
             let state = authority.state.lock().unwrap();
             if !state.trust_valid() {

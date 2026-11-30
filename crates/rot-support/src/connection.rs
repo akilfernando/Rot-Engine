@@ -349,10 +349,23 @@ pub struct Client {
 }
 #[cfg(any(unix, windows))]
 impl Client {
-    pub fn disconnect(&mut self) {
-        self.stream.take();
+    pub fn disconnect(&mut self) -> io::Result<()> {
         self.capability.take();
         self.failed = true;
+        let Some(mut stream) = self.stream.take() else {
+            return Ok(());
+        };
+        self.validate()?;
+        #[cfg(windows)]
+        self.locator.verify_peer(&stream)?;
+        let reply = Self::exchange(
+            &mut stream,
+            json!({"wire":WIRE,"binding":self.locator.binding(),"disconnect":self.owner}),
+        )?;
+        if reply != json!({"disconnected":true}) {
+            return Err(io::Error::other("unconfirmed disconnect"));
+        }
+        Ok(())
     }
     pub fn available(&self) -> bool {
         !self.failed && self.validate().is_ok()
@@ -488,7 +501,9 @@ impl Client {
     pub fn matches_locator(&self, _locator: &Locator) -> bool {
         false
     }
-    pub fn disconnect(&mut self) {}
+    pub fn disconnect(&mut self) -> io::Result<()> {
+        Ok(())
+    }
     pub fn available(&self) -> bool {
         false
     }

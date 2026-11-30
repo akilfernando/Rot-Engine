@@ -201,6 +201,27 @@ impl Authority {
             state.live = false;
         }
     }
+    fn disconnect(&self, allow_pending: bool) -> bool {
+        let Some(group) = &self.generation else {
+            return false;
+        };
+        let Ok(mut policy) = group.consent.0.lock() else {
+            return false;
+        };
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        if !state.open() || (!allow_pending && !state.approved) {
+            return false;
+        }
+        // A pending peer has only claimed its name and cannot change admission.
+        if let Some((name, _)) = state.client.as_ref().filter(|_| state.approved) {
+            policy.ask_again.insert(name.clone());
+        }
+        state.live = false;
+        true
+    }
+
     pub fn live(&self) -> bool {
         self.state.lock().is_ok_and(|s| s.open())
     }
@@ -1006,7 +1027,12 @@ impl Bridge {
         true
     }
 
-    pub(crate) fn disconnect_peer(&self, key: &PeerKey, deny: bool) -> bool {
+    pub(crate) fn disconnect_peer(&self, key: &PeerKey) -> bool {
+        self.peer_for(key)
+            .is_some_and(|peer| peer.disconnect(false))
+    }
+
+    pub(crate) fn deny_peer(&self, key: &PeerKey) -> bool {
         let Some(peer) = self.peer_for(key) else {
             return false;
         };
@@ -1019,26 +1045,21 @@ impl Bridge {
         let Ok(mut state) = peer.state.lock() else {
             return false;
         };
-        if !state.open() || state.approved == deny {
+        if !state.open() || state.approved {
             return false;
         }
         let name = state.client.as_ref().map(|(name, _)| name.clone());
         state.live = false;
         drop(state);
         if let Some(name) = name {
-            if deny {
-                policy.denied.insert(name.clone());
-                for peer in self.peer_authorities() {
-                    if let Ok(mut state) = peer.state.lock() {
-                        if !state.approved
-                            && state.client.as_ref().is_some_and(|(app, _)| app == &name)
-                        {
-                            state.live = false;
-                        }
+            policy.denied.insert(name.clone());
+            for peer in self.peer_authorities() {
+                if let Ok(mut state) = peer.state.lock() {
+                    if !state.approved && state.client.as_ref().is_some_and(|(app, _)| app == &name)
+                    {
+                        state.live = false;
                     }
                 }
-            } else {
-                policy.ask_again.insert(name);
             }
         }
         true
@@ -1978,9 +1999,7 @@ pub(crate) mod tests {
             )
             .unwrap()
         };
-        let call = |bridge: &mut Bridge, token: &str| {
-            let mut client = connection::Client::open(bridge.locator_path()).unwrap();
-            client.identify(json!({"name":"claude-code","token":token}));
+        let read = |bridge: &mut Bridge, mut client: connection::Client| {
             let worker = std::thread::spawn(move || {
                 let reply = client.call("scene_inspect", &json!({}));
                 (client, reply)
@@ -1992,6 +2011,11 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
             worker.join().unwrap()
+        };
+        let call = |bridge: &mut Bridge, token: &str| {
+            let mut client = connection::Client::open(bridge.locator_path()).unwrap();
+            client.identify(json!({"name":"claude-code","token":token}));
+            read(bridge, client)
         };
         let retire = |mut bridge: Bridge| {
             bridge.disconnect();
@@ -2017,9 +2041,34 @@ pub(crate) mod tests {
             retire(bridge);
         }
         let mut bridge = start();
+        let (mut pending, reply) = call(&mut bridge, &"0".repeat(64));
+        assert_eq!(reply["error"]["code"], "approval_required");
+        pending.disconnect().unwrap();
+
+        let (eof, reply) = call(&mut bridge, &token);
         assert_eq!(
-            call(&mut bridge, &"0".repeat(64)).1["error"]["code"],
-            "approval_required"
+            reply["ok"], true,
+            "a pending peer cannot suppress remembered admission"
+        );
+        drop(eof);
+        let (mut client, reply) = call(&mut bridge, &token);
+        assert_eq!(
+            reply["ok"], true,
+            "ordinary EOF preserves remembered admission"
+        );
+        let (sibling, reply) = call(&mut bridge, &token);
+        assert_eq!(reply["ok"], true);
+        client.disconnect().unwrap();
+        assert_eq!(
+            call(&mut bridge, &token).1["error"]["code"],
+            "approval_required",
+            "explicit disconnect requires fresh consent"
+        );
+
+        assert_eq!(
+            read(&mut bridge, sibling).1["ok"],
+            true,
+            "same-name sibling survives"
         );
         retire(bridge);
 

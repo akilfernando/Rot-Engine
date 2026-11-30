@@ -176,7 +176,7 @@ impl Host {
 
     pub(in crate::scene_editor) fn disconnect_ai_peer(&mut self, key: &(String, u32)) {
         if let Some(bridge) = &self.bridge {
-            bridge.disconnect_peer(key, false);
+            bridge.disconnect_peer(key);
         }
     }
 
