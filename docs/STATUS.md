@@ -50,10 +50,10 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Checked on 2026-11-30
 
 - The stock 50,000-object editor scene ran at 90–99 fps with 15.1 ms work p95.
-- Split cameras passed in the editor and relocated Linux builds. 996 Rust,
+- Split cameras passed in the editor and relocated Linux builds. 997 Rust,
   28 Python and 17 Vulkan checks. Hosted Windows passed both camera probes.
-- Linux and hosted Windows passed two-adapter approval, Undo and revocation.
-  Linux edits: 14.3 ms p95. Relocated Canopy retained unlocks on both.
+- Linux and hosted Windows passed multi-app MCP and relocated saves.
+  Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
 - Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
   Physics timings stayed within 1% of baseline.

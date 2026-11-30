@@ -26,8 +26,10 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Inbox
 
-- P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified folder publication, relocation, save replay and continued gameplay with no audio output.
+- P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
 One line each. Anyone may add. The user or a planning pass orders them.
+
+- Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
 
 - Motion Lab source packaging still needs readable redistribution texts for gilrs-core 0.6.8, profiling-procmacros 1.0.18 and rapier3d-f64 0.36.1.
 - P4-EXIT walkthrough feedback: “I no longer hear the ticking.” “I clicked on build and nothing seemed to happen. There's no progress bar to show build status, it hasn't told me the build is complete or where it is stored or given me a button to go to it in file explorer.” The output folder was created. The user confirmed: “Ok the build runs as expected. App launches and I can play the game as usual and quitting closes the window.” Asked whether they had saved an edit and finished Level 1 with the controller in editor Play, the user replied “Yes to both”. Make build progress, completion, destination and Open Build Folder visible in the Build flow.
@@ -100,7 +102,6 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-R1](briefs/P5A-R1.md) | Restore the saved Level 1 Play Check | Repair | in progress — Sol, 2026-11-30 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | open |
 
@@ -121,6 +122,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
   `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`, `P4-07b`, `P4-10b`, `P4-10c`, `P4-13`, `P4-14`, `P4-EXIT`.
-- **Phase 5A:** `P5A-01`, `P5A-02`, `P5A-03`, `P5A-05`, `P5A-06`, `P5A-07`, `P5A-08`, `P5A-09`, `P5A-10`, `P5A-11`, `P5A-12`, `P5A-13`, `P5A-14`, `P5A-15`, `P5A-16`, `P5A-17`, `P5A-18`, `P5A-19`, `P5A-20`, `P5A-21`, `P5A-22`, `P5A-23`.
+- **Phase 5A:** `P5A-01`, `P5A-02`, `P5A-03`, `P5A-05`, `P5A-06`, `P5A-07`, `P5A-08`, `P5A-09`, `P5A-10`, `P5A-11`, `P5A-12`, `P5A-13`, `P5A-14`, `P5A-15`, `P5A-16`, `P5A-17`, `P5A-18`, `P5A-19`, `P5A-20`, `P5A-21`, `P5A-22`, `P5A-23`, `P5A-R1`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06, U-EXIT.
