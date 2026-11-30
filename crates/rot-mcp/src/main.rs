@@ -679,7 +679,7 @@ fn tools() -> Value {
         "description":"Canonical decimal u64; maximum 18446744073709551615."});
     let mut tools = vec![
         json!({"name":"project_list","description":"List the Rot Engine editors that are open, with their project folder and scene (or the registered projects, when a registry is configured).","inputSchema":object_schema(json!({}),vec![])}),
-        json!({"name":"project_connect","description":"Choose which open editor to work with, by project name, project folder, scene file or ID from project_list. A folder or scene file that is not open is opened in Rot Engine. Required when the current editor or document changes, when several editors are open, or when none is running. With a registry configured, connect the exact registered project and include the returned connection in later calls.","inputSchema":object_schema(json!({"project":{"type":"string","minLength":1,"maxLength":1024}}),vec!["project"])}),
+        json!({"name":"project_connect","description":"Choose which open editor to work with, by project name, project folder, scene file or ID from project_list. A folder or scene file that is not open is opened in Rot Engine. Required after a document change or when no unique editor is open. With a registry configured, connect the exact registered project and include the returned connection in later calls.","inputSchema":object_schema(json!({"project":{"type":"string","minLength":1,"maxLength":1024}}),vec!["project"])}),
     ];
     for (name, description) in [
         ("asset_inspect", "Inspect pages of project assets, GLB models, prefabs, materials, and import issues. Follow *_next_offset fields using the matching offsets."),
