@@ -3934,7 +3934,10 @@ mod render_views;
 mod screen_color;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 use render_views::{Resources, ViewResources};
-pub use screen_color::{prepare_screen_color, PreparedScreenColor, MAX_SCREEN_COLOR_BYTES};
+pub use rot_scene::MAX_SCREEN_COLOR_BYTES;
+pub use screen_color::{
+    prepare_screen_color, validate_screen_color, PreparedScreenColor, ScreenColorCache,
+};
 
 struct SharedResources {
     builtin_sdr: ScenePipelines,

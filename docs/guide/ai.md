@@ -61,6 +61,21 @@ Send the inspected session token, revision and Player fingerprint with
 the complete `profile` you want to keep. Omitted fields use defaults.
 The edit writes to the project settings file and shares **Edit → Undo**.
 
+## Edit a Screen Color Shader
+
+Call `scene_inspect` with `{"screen_color":true}` to read the exact
+source or null and get the active scene token and revision. Discover
+`scene_display_set` through `rot_tools`. Pass the inspected token and
+revision, and set `screen_color` to the WGSL text or null to clear.
+Leaving the field out preserves the shader.
+
+If the reply is `shader_preparing` with `changed:false`, retry the
+identical request with its original guards. The editor validates
+permissions and scene state again on each call. If the result of a call
+is unknown, inspect before acting. A compiler diagnostic includes a line
+and column when available. A successful edit shares **Edit → Undo**
+and **File → Save** with the creator.
+
 ## Debug a script with an AI app
 
 Ask the connected app to set a breakpoint in a project Lua asset, start

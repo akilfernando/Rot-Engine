@@ -719,6 +719,7 @@ impl ComponentDrawPlan {
         base.sky = scene.sky;
         base.fog = scene.fog;
         base.post_process = scene.post_process;
+        base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();

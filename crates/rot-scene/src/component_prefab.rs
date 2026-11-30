@@ -959,6 +959,7 @@ impl PrefabSource {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             ambient: None,
             sources,
             script_files: BTreeMap::new(),
@@ -983,6 +984,7 @@ impl PrefabSource {
             || scene.sky.is_some()
             || scene.fog.is_some()
             || scene.post_process.is_some()
+            || scene.screen_color.is_some()
             || scene.ambient.is_some()
             || !scene.actions.is_empty()
             || scene.hud != Default::default()
@@ -1079,6 +1081,26 @@ mod tests {
     use crate::{Scene, Session};
     use std::cell::RefCell;
     use std::sync::Arc;
+
+    #[test]
+    fn prefab_document_rejects_scene_owned_screen_color() {
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let prefab = PrefabSource::from_selection(&scene, "left").unwrap();
+        let mut document = prefab.scene().clone();
+        let mut bytes = Vec::new();
+        document.write_json(&mut bytes).unwrap();
+        assert!(PrefabSource::read_json(&bytes).is_ok());
+
+        document.screen_color = Some(Arc::from(
+            "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return rgb; }",
+        ));
+        bytes.clear();
+        document.write_json(&mut bytes).unwrap();
+        assert!(matches!(
+            PrefabSource::read_json(&bytes),
+            Err(SceneError::Invalid(reason)) if reason.contains("Scene-wide display")
+        ));
+    }
 
     #[test]
     fn material_override_promotes_one_renderer_rolls_back_and_releases_owned_copies() {

@@ -662,6 +662,10 @@ impl SceneEditor {
                 Workspace::detached(),
             ));
             component.set_metrics(self.metrics.clone());
+            component.set_screen_color_renderer(self.render.clone());
+            if let Some(previous) = &mut self.component {
+                component.adopt_screen_color_cache(previous);
+            }
             component.set_game_metrics(
                 self.render
                     .as_ref()
@@ -714,6 +718,7 @@ impl eframe::App for Host {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if let Some(component) = &mut self.editor.component {
+            component.set_screen_color_context(ctx);
             component.poll_gamepad(ctx);
         }
         self.logic_tick(ctx);
@@ -890,6 +895,7 @@ fn run_host(component: Option<(PathBuf, Box<ComponentSession>)>) -> Result<(), S
                 let mut component =
                     Box::new(component_workspace::ComponentWorkspace::new(path, *session));
                 component.set_metrics(metrics);
+                component.set_screen_color_renderer(editor.render.clone());
                 component.set_game_metrics(editor.render.as_ref().and_then(|render| {
                     rot_render::view_metrics(render, rot_render::ViewKey::Game)
                 }));

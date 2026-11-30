@@ -7,8 +7,9 @@ use super::{
 };
 use crate::input::{self, ActionDefinition};
 use crate::{
-    BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile, Fog, OpaqueMaterial,
-    PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky, Transform,
+    validate_screen_color_size, BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile,
+    Fog, OpaqueMaterial, PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky,
+    Transform,
 };
 use ai_activity::affected_objects;
 pub use ai_activity::CommittedAiEdit;
@@ -225,6 +226,7 @@ enum SceneChange {
         Option<Sky>,
         Option<Fog>,
         Option<PostProcess>,
+        Option<Arc<str>>,
     ),
     Hud(crate::hud::Hud),
     GameplayCamera(Option<String>),
@@ -290,13 +292,16 @@ impl SceneChange {
                 Self::InsertCopies(copies)
             }
             Self::Hud(value) => Self::Hud(std::mem::replace(&mut scene.hud, value)),
-            Self::Display(value, background, sky, fog, post_process) => Self::Display(
-                std::mem::replace(&mut scene.display, value),
-                std::mem::replace(&mut scene.background, background),
-                std::mem::replace(&mut scene.sky, sky),
-                std::mem::replace(&mut scene.fog, fog),
-                std::mem::replace(&mut scene.post_process, post_process),
-            ),
+            Self::Display(value, background, sky, fog, post_process, screen_color) => {
+                Self::Display(
+                    std::mem::replace(&mut scene.display, value),
+                    std::mem::replace(&mut scene.background, background),
+                    std::mem::replace(&mut scene.sky, sky),
+                    std::mem::replace(&mut scene.fog, fog),
+                    std::mem::replace(&mut scene.post_process, post_process),
+                    std::mem::replace(&mut scene.screen_color, screen_color),
+                )
+            }
             Self::GameplayCamera(value) => {
                 Self::GameplayCamera(std::mem::replace(&mut scene.gameplay_camera, value))
             }
@@ -792,6 +797,7 @@ impl ComponentSession {
     }
 
     /// Change scene-wide display settings as one reversible authoring edit.
+    #[allow(clippy::too_many_arguments)]
     pub fn set_display(
         &mut self,
         expected: u64,
@@ -800,8 +806,12 @@ impl ComponentSession {
         sky: Option<Sky>,
         fog: Option<Fog>,
         post_process: Option<PostProcess>,
+        screen_color: Option<Arc<str>>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
+        if let Some(source) = &screen_color {
+            validate_screen_color_size(source)?;
+        }
         display.validate()?;
         if let Some(sky) = &sky {
             sky.validate()?;
@@ -817,6 +827,7 @@ impl ComponentSession {
             && sky == self.scene.sky
             && fog == self.scene.fog
             && post_process == self.scene.post_process
+            && screen_color == self.scene.screen_color
         {
             return Ok(self.revision);
         }
@@ -826,6 +837,7 @@ impl ComponentSession {
             sky,
             fog,
             post_process,
+            screen_color,
         )])
     }
 

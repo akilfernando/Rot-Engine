@@ -1,6 +1,8 @@
 //! Bounded, caller-owned display shaders for the Vulkan composite.
 use std::{sync::Arc, thread};
 
+use eframe::egui;
+
 use wgpu::naga::{
     self, BinaryOperator, Expression, Literal, MathFunction, Scalar, ScalarKind, Span, Statement,
     TypeInner, UnaryOperator, VectorSize,
@@ -8,7 +10,10 @@ use wgpu::naga::{
 
 use crate::{camera_presentation::composite_pipeline, Resources, ShadingMode, COLOR};
 
-pub const MAX_SCREEN_COLOR_BYTES: usize = 8 * 1024;
+use rot_scene::validate_screen_color_size;
+
+#[cfg(test)]
+use crate::MAX_SCREEN_COLOR_BYTES;
 const MAX_EXPRESSIONS: usize = 1024;
 // Naga recursively lowers left-associative chains. Make room for the largest
 // chain that can fit in the source bound, including in debug builds.
@@ -193,9 +198,7 @@ fn with_shader_stack<T: Send>(
     source: &str,
     compile: impl FnOnce() -> Result<T, String> + Send,
 ) -> Result<T, String> {
-    if source.len() > MAX_SCREEN_COLOR_BYTES {
-        return Err("screen color shader exceeds 8 KiB".into());
-    }
+    validate_screen_color_size(source).map_err(|error| error.to_string())?;
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(COMPILER_STACK_BYTES)
@@ -204,6 +207,11 @@ fn with_shader_stack<T: Send>(
             .join()
             .map_err(|_| "screen color compiler stopped unexpectedly".to_string())?
     })
+}
+
+/// Validate source without a renderer, including the compiler stack guard.
+pub fn validate_screen_color(source: &str) -> Result<(), String> {
+    with_shader_stack(source, || validated_function(source).map(drop))
 }
 
 fn validated_function(source: &str) -> Result<String, String> {
@@ -426,6 +434,145 @@ fn allowed_expression(expression: &Expression) -> bool {
                 ..
             }
     )
+}
+
+/// Small per-host cache. A request selects a handle for the exact source and
+/// installed renderer, and starts at most one compiler job at a time.
+#[derive(Default)]
+pub struct ScreenColorCache {
+    render: Option<eframe::egui_wgpu::RenderState>,
+    pending: Option<PendingScreenColor>,
+    ready: std::collections::VecDeque<CachedScreenColor>,
+}
+
+type ScreenColorResult = Result<PreparedScreenColor, String>;
+
+struct PendingScreenColor {
+    source: Arc<str>,
+    result: std::sync::mpsc::Receiver<ScreenColorResult>,
+    retired: bool,
+}
+
+struct CachedScreenColor {
+    source: Arc<str>,
+    result: ScreenColorResult,
+    reported: bool,
+}
+
+impl ScreenColorCache {
+    pub fn for_view(
+        &mut self,
+        render: Option<&eframe::egui_wgpu::RenderState>,
+        ctx: &egui::Context,
+        source: Option<&Arc<str>>,
+        report: impl FnOnce(String),
+    ) -> Option<PreparedScreenColor> {
+        let entry = self.prepare(render?, ctx, source?)?;
+        match &entry.result {
+            Ok(effect) => Some(effect.clone()),
+            Err(error) => {
+                if !std::mem::replace(&mut entry.reported, true) {
+                    report(error.clone());
+                }
+                None
+            }
+        }
+    }
+
+    /// None means the requested source is still being prepared.
+    pub fn request(
+        &mut self,
+        render: &eframe::egui_wgpu::RenderState,
+        ctx: &egui::Context,
+        source: &Arc<str>,
+    ) -> Option<ScreenColorResult> {
+        self.prepare(render, ctx, source)
+            .map(|entry| entry.result.clone())
+    }
+
+    fn remember(&mut self, source: Arc<str>, result: ScreenColorResult) {
+        self.ready.push_front(CachedScreenColor {
+            source,
+            result,
+            reported: false,
+        });
+        self.ready.truncate(8);
+    }
+
+    fn prepare(
+        &mut self,
+        render: &eframe::egui_wgpu::RenderState,
+        ctx: &egui::Context,
+        source: &Arc<str>,
+    ) -> Option<&mut CachedScreenColor> {
+        if !self.render.as_ref().is_some_and(|previous| {
+            Arc::ptr_eq(&previous.renderer, &render.renderer)
+                && previous.device == render.device
+                && previous.target_format == render.target_format
+        }) {
+            self.render = Some(render.clone());
+            if let Some(pending) = &mut self.pending {
+                pending.retired = true;
+            }
+            self.ready.clear();
+        }
+        if let Some(pending) = &self.pending {
+            let result = match pending.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("screen color compiler stopped unexpectedly".into()))
+                }
+            };
+            if let Some(result) = result {
+                let pending = self.pending.take().expect("pending shader compile");
+                if !pending.retired {
+                    self.remember(pending.source, result);
+                }
+            }
+        }
+        if let Some(index) = self
+            .ready
+            .iter()
+            .position(|entry| Arc::ptr_eq(&entry.source, source) || entry.source == *source)
+        {
+            let entry = self.ready.remove(index).expect("cache entry exists");
+            self.ready.push_front(entry);
+            return self.ready.front_mut();
+        }
+        if let Err(error) = validate_screen_color_size(source) {
+            self.remember(source.clone(), Err(error.to_string()));
+            return self.ready.front_mut();
+        }
+        if self.pending.is_none() {
+            let ctx = ctx.clone();
+            let render = render.clone();
+            let work = source.clone();
+            let (send, receive) = std::sync::mpsc::sync_channel(1);
+            match thread::Builder::new()
+                .name("rot-screen-color".into())
+                .spawn(move || {
+                    let _ = send.send(prepare_screen_color(&render, &work));
+                    ctx.request_repaint();
+                }) {
+                Ok(_) => {
+                    self.pending = Some(PendingScreenColor {
+                        source: source.clone(),
+                        result: receive,
+                        retired: false,
+                    });
+                }
+                Err(error) => {
+                    self.remember(
+                        source.clone(),
+                        Err(format!("could not start screen color compiler: {error}")),
+                    );
+                    return self.ready.front_mut();
+                }
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]

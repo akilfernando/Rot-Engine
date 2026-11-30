@@ -486,6 +486,9 @@ pub(super) struct ComponentWorkspace {
     sound_audition: component_sound_audition::SoundAudition,
     sensor_binding: Option<component_sensor::Draft>,
     display_draft: Option<component_display::Draft>,
+    screen_color: rot_render::ScreenColorCache,
+    screen_color_renderer: Option<eframe::egui_wgpu::RenderState>,
+    screen_color_context: Option<egui::Context>,
     camera_authoring: component_camera::Authoring,
     light_aim: Option<component_spot::AimPicker>,
     material_usage: component_material::Usage,
@@ -774,6 +777,9 @@ impl ComponentWorkspace {
             sound_audition: Default::default(),
             sensor_binding: None,
             display_draft: None,
+            screen_color: Default::default(),
+            screen_color_renderer: None,
+            screen_color_context: None,
             light_aim: None,
             camera_authoring: Default::default(),
             material_usage: component_material::Usage::default(),
@@ -858,6 +864,22 @@ impl ComponentWorkspace {
                 .map(|object| object.id.clone()),
         );
         editor
+    }
+
+    pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
+        self.screen_color = std::mem::take(&mut previous.screen_color);
+        self.screen_color_context = previous.screen_color_context.take();
+    }
+
+    pub(super) fn set_screen_color_context(&mut self, ctx: &egui::Context) {
+        self.screen_color_context.get_or_insert_with(|| ctx.clone());
+    }
+
+    pub(super) fn set_screen_color_renderer(
+        &mut self,
+        renderer: Option<eframe::egui_wgpu::RenderState>,
+    ) {
+        self.screen_color_renderer = renderer;
     }
 
     pub(super) fn set_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
@@ -3230,6 +3252,27 @@ impl ComponentWorkspace {
                 })
                 .or(self.preview.as_ref().ok())
         };
+        let displayed_scene = preview
+            .map(|preview| preview.scene())
+            .or_else(|| {
+                frame
+                    .as_ref()
+                    .and_then(|frame| frame.draw_frame.as_ref())
+                    .map(|draw| draw.scene())
+            })
+            .unwrap_or(scene);
+        self.navigation.screen_color = self.screen_color.for_view(
+            self.screen_color_renderer.as_ref(),
+            ui.ctx(),
+            displayed_scene.screen_color.as_ref(),
+            |error| {
+                self.console.push(
+                    crate::console::Level::Warning,
+                    Text::ScreenColorShader.plain(),
+                    error,
+                )
+            },
+        );
         let interaction = if let Some(preview) = preview {
             preview.render(
                 ui,

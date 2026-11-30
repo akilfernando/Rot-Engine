@@ -896,6 +896,7 @@ pub struct LiveDisplayPatch {
     pub sky: Option<Sky>,
     pub fog: Option<Fog>,
     pub post_process: Option<PostProcess>,
+    pub screen_color: Option<std::sync::Arc<str>>,
     pub ambient: Option<Ambient>,
 }
 
@@ -993,6 +994,7 @@ impl LiveComponentPatch {
             || before.sky != after.sky
             || before.fog != after.fog
             || before.post_process != after.post_process
+            || before.screen_color != after.screen_color
             || before.ambient != after.ambient
         {
             patch.display = Some(LiveDisplayPatch {
@@ -1001,6 +1003,7 @@ impl LiveComponentPatch {
                 sky: after.sky,
                 fog: after.fog,
                 post_process: after.post_process,
+                screen_color: after.screen_color.clone(),
                 ambient: after.ambient.clone(),
             });
         }
@@ -1379,6 +1382,7 @@ impl Engine {
                 next_scene.sky = display.sky;
                 next_scene.fog = display.fog;
                 next_scene.post_process = display.post_process;
+                next_scene.screen_color = display.screen_color.clone();
                 next_scene.ambient.clone_from(&display.ambient);
             }
             if let Some(gameplay_camera) = &patch.gameplay_camera {
@@ -4871,6 +4875,7 @@ mod tests {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),

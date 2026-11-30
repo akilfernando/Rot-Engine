@@ -362,6 +362,7 @@ impl Clipboard {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             player_view: None,
             animations: Default::default(),
             id: "clipboard".into(),

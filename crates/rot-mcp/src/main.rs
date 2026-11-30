@@ -706,6 +706,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
         }
     } else {
         if name == "scene_inspect" {
+            if let Some(screen_color) = args.get("screen_color") {
+                return args.len() == 1 && screen_color == true;
+            }
             if args.contains_key("search") {
                 let offset = args.get("offset");
                 let pinned = args.contains_key("expected_revision")
@@ -789,7 +792,7 @@ fn tools() -> Value {
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("project_audio_edit", "Add, rename, remove or change an audio bus volume in shared Undo. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
-        ("scene_inspect", "Inspect one page of at most 16 authored scene objects, session/revision and mutation guards. Start without offset; use next_offset for subsequent pages."),
+        ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
         ("scene_primitive", "Set one object's built-in shape: sphere, capsule, triangular_prism, cylinder, plane or null for cube. Clears a mesh asset in the same Undo entry. Session/revision and pending-human-draft guards apply; preview unchanged."),
         ("scene_rename", "Change an object's display name without changing its stable ID. Shares authored undo; preview unchanged."),
@@ -838,6 +841,7 @@ fn tools() -> Value {
             properties.insert("offset".into(), decimal.clone());
         }
         if name == "scene_inspect" {
+            properties.insert("screen_color".into(), json!({"const":true}));
             properties.insert("search".into(), json!({"type":"string","description":"v23 name or ID substring, case-insensitive."}));
             properties.insert("expected_session_token".into(), json!({"type":"string"}));
             properties.insert("expected_revision".into(), decimal.clone());
@@ -1223,9 +1227,11 @@ impl Server {
     ) -> Value {
         let schema = tool_definition(name).map_or(&Value::Null, |tool| &tool["inputSchema"]);
         decimals_as_strings(schema, &mut arguments);
-        // Save is pinned to the client's inspected document and writes to disk.
-        // Bypass edit guard inference, cache updates and retries.
-        if name == "scene_save" {
+        // Save and screen color changes require the client's original scene pins.
+        // A screen color compiler result can only be used by a new explicit request.
+        if name == "scene_save"
+            || (name == "scene_display_set" && arguments.get("screen_color").is_some())
+        {
             return if valid_arguments(name, &arguments) {
                 bridge(name, &arguments)
             } else {
@@ -1910,6 +1916,27 @@ mod tests {
     }
 
     #[test]
+    fn screen_color_inspect_is_a_targeted_scene_read() {
+        assert!(valid_arguments(
+            "scene_inspect",
+            &json!({"screen_color":true})
+        ));
+        assert!(!valid_arguments(
+            "scene_inspect",
+            &json!({"screen_color":false})
+        ));
+        assert!(!valid_arguments(
+            "scene_inspect",
+            &json!({"screen_color":true,"offset":"0"}),
+        ));
+        let tool = tool_definition("scene_inspect").unwrap();
+        assert_eq!(
+            tool["inputSchema"]["properties"]["screen_color"]["const"],
+            true
+        );
+    }
+
+    #[test]
     fn tool_list_is_small_and_every_tool_is_described() {
         let mut server = ready();
         let listed = request(&mut server, "tools/list", json!({}));
@@ -2173,6 +2200,48 @@ mod tests {
             assert_eq!(calls, 1, "{code}");
             assert_eq!(result["error"]["code"], code);
             assert_eq!(server.scene_guards, cached);
+        }
+    }
+
+    #[test]
+    fn screen_color_write_only_retries_when_the_caller_requests_it() {
+        let mut server = ready();
+        let candidate = json!({
+            "expected_session_token":"original", "expected_revision":"7",
+            "screen_color":"fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return rgb; }",
+            "background":[0.25, 0.5, 0.75],
+        });
+        let mut incomplete = candidate.clone();
+        incomplete
+            .as_object_mut()
+            .unwrap()
+            .remove("expected_session_token");
+        assert_eq!(
+            server.call_tool("scene_display_set", incomplete, &mut |_, _| {
+                panic!("a shader write needs both original pins");
+            })["error"]["code"],
+            "invalid_arguments"
+        );
+        for code in [
+            "shader_preparing",
+            "stale_revision",
+            "stale_session",
+            "ai_paused",
+            "drafts_pending",
+            "invalid_shader",
+            "bridge_unavailable",
+        ] {
+            let mut calls = 0;
+            let result =
+                server.call_tool("scene_display_set", candidate.clone(), &mut |name, args| {
+                    calls += 1;
+                    assert_eq!(calls, 1, "{code}");
+                    assert_eq!(name, "scene_display_set");
+                    assert_eq!(args, &candidate);
+                    json!({"ok":false,"error":{"code":code,"changed":false}})
+                });
+            assert_eq!(calls, 1);
+            assert_eq!(result["error"]["code"], code);
         }
     }
 

@@ -24,6 +24,7 @@ fn empty_component_scene(id: &str) -> ComponentScene {
         sky: None,
         fog: None,
         post_process: None,
+        screen_color: None,
         ambient: None,
         sources: BTreeMap::new(),
         script_files: BTreeMap::new(),
