@@ -139,27 +139,28 @@ fn indoor_scene(objects: usize) -> Result<ComponentScene, String> {
 }
 
 pub fn run(counts: &[usize], frames: u64) -> Result<(), String> {
-    run_selected(counts, frames, false, None)
+    run_selected(counts, frames, false, None, None)
 }
 
 pub fn run_indoor(counts: &[usize], frames: u64) -> Result<(), String> {
-    run_selected(counts, frames, true, None)
+    run_selected(counts, frames, true, None, None)
 }
 
 /// Fixed 960×540 panes on the same 1920×1080 composite for every view count.
 pub fn run_views(counts: &[usize], frames: u64, views: usize) -> Result<(), String> {
-    if !(1..=3).contains(&views) {
-        return Err("Benchmark view count must be 1, 2 or 3.".into());
-    }
-    run_selected(counts, frames, false, Some(views))
+    run_selected(counts, frames, false, Some(views), None)
 }
 
-fn run_selected(
+pub fn run_selected(
     counts: &[usize],
     frames: u64,
     indoor: bool,
     panes: Option<usize>,
+    screen_color: Option<&str>,
 ) -> Result<(), String> {
+    if panes.is_some_and(|views| !(1..=3).contains(&views)) {
+        return Err("Benchmark view count must be 1, 2 or 3.".into());
+    }
     if !(1..=super::MAX_SAMPLES as u64).contains(&frames) {
         return Err(format!(
             "Benchmark --frames must be 1..={}.",
@@ -214,7 +215,15 @@ fn run_selected(
         })
         .create_view(&Default::default());
     for &objects in counts {
-        measure_scene(&render, &target, objects, frames, indoor, panes)?;
+        measure_scene(
+            &render,
+            &target,
+            objects,
+            frames,
+            indoor,
+            panes,
+            screen_color,
+        )?;
     }
     Ok(())
 }
@@ -226,6 +235,7 @@ fn measure_scene(
     frames: u64,
     indoor: bool,
     panes: Option<usize>,
+    screen_color: Option<&str>,
 ) -> Result<(), String> {
     let (scene, meshes) = if indoor {
         let mesh = rot_assets::parse_obj(OCTAHEDRON).map_err(|error| error.to_string())?;
@@ -252,6 +262,17 @@ fn measure_scene(
         })
         .sum();
     install(render);
+    let effect = if let Some(source) = screen_color {
+        let start = Instant::now();
+        let effect = crate::prepare_screen_color(render, source)?;
+        println!(
+            "Screen color preparation {:.3} ms",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        Some(effect)
+    } else {
+        None
+    };
     let ctx = egui::Context::default();
     let rect = egui::Rect::from_min_size(
         egui::Pos2::ZERO,
@@ -265,6 +286,7 @@ fn measure_scene(
             view_key: key,
             show_controls: false,
             camera: indoor.then_some(INDOOR_CAMERA),
+            screen_color: effect.clone(),
             ..Default::default()
         })
         .collect();

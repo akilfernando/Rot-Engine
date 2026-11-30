@@ -3675,6 +3675,7 @@ dependencies = [
  "eframe",
  "glam 0.30.10",
  "log",
+ "naga",
  "pollster 0.4.0",
  "rot-assets",
  "rot-scene",

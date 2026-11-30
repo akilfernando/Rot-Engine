@@ -38,7 +38,8 @@ class DistributionTests(unittest.TestCase):
         put("crates/rot-scene/tests/fixtures/legacy-v1.scene.json", "{}\n")
         put("examples/motion-lab/Cargo.toml", '[package]\nname = "rot-motion-lab"\nversion.workspace = true\n[dependencies]\nrot-app = {path = "../../crates/rot-app"}\n')
         put("examples/motion-lab/src/main.rs", "fn main() {}\n")
-        put("examples/content/scene.wgsl", "// compatibility shader\n")
+        for name in new_app.SHARED_INPUTS:
+            put(name, "// shared shader fixture\n")
         put("examples/motion-lab/resources/generic.scene.json", "{}\n")
         for name in new_app.VENDOR_FILES:
             put("third_party/wgpu-hal/" + name, "fixture\n")
@@ -99,6 +100,7 @@ class DistributionTests(unittest.TestCase):
         """Real motion-lab export retains out-of-crate inputs after relocation."""
         root = Path(__file__).resolve().parents[2]
         required = ("crates/rot-support/src/strict_json.rs", "examples/content/scene.wgsl",
+                    "examples/content/screen-color.wgsl",
                     "crates/rot-scene/tests/fixtures/legacy-v1.scene.json",
                     "crates/rot-scene/src/assembly_prototype.rs")
         destination = self.base / "motion-lab"

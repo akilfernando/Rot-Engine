@@ -182,3 +182,28 @@ Use `rot-render --benchmark-indoor --frames 120` for the fixed-camera
 occlusion candidates, omissions, submitted color indices and steady upload size.
 Use `ROT_DISABLE_OCCLUSION=1` for the reference rendering. The original
 `--benchmark` retains the open 5,000- and 50,000-object workloads.
+
+### Preview a screen color shader
+
+Run the sample from the repository root.
+
+```sh
+cargo run -p rot-render --release -- --scene examples/content/scene.json --screen-color examples/content/screen-color.wgsl
+```
+
+Edit the [duotone sample](../../examples/content/screen-color.wgsl) and click
+**Refresh Screen Color**. A failed initial load uses the stock display. A failed
+refresh keeps the previous effect and reports the source error.
+
+Supply one WGSL function with the signature
+`fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>`.
+The input is display-linear RGB after tonemapping and antialiasing. Camera-local
+UV runs from zero at the top left to one at the bottom right. The result is
+clamped to the display range before the selection contour and framebuffer
+transfer. Use immutable lets and scalar or vector expressions such as
+`dot`, `mix`, `clamp` and `select`. The file must be UTF-8 and at most
+8 KiB, with at most 1,024 expressions.
+
+To measure the same offscreen workload with and without the effect, use
+`--benchmark-views 1 --objects 5000 --frames 120` and add `--screen-color PATH`
+for the affected run. The affected run also reports candidate preparation time.

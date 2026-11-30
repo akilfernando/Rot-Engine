@@ -185,6 +185,7 @@ fn verify_case(
         fog: None,
         post_process: None,
         shading_mode: ShadingMode::Lit,
+        screen_color: None,
         inv_camera: Mat4::IDENTITY.to_cols_array(),
         show_editor_grid: false,
         groups,

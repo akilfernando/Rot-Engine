@@ -46,6 +46,7 @@ impl TexturePackets {
                     transform_camera_matrices_at_aspect(output.pose, width as f32 / height as f32)?;
                 // The producer is a gameplay camera, even when a Scene shading
                 // mode displays the monitor. Editor particle previews are transient.
+                // Screen color is applied by the consuming view at final display.
                 let navigation = NavigationOptions {
                     view_key: navigation.view_key,
                     view_content_epoch: navigation.view_content_epoch,
