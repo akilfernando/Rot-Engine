@@ -19,7 +19,7 @@ With a Hierarchy object row or the Scene view focused, use **Ctrl+C** to
 copy, **Ctrl+X** to cut, and **Ctrl+V** to paste. Use
 **Command** in place of **Ctrl** on macOS. Copy and Cut include children
 and components. Undo reverses each Cut or Paste in one step. To change
-the bindings, open **Edit → Keyboard Shortcuts**.
+the bindings, open **Help → Keyboard Shortcuts**.
 
 To reuse a self-contained hierarchy, copy it, open another scene in the same
 project, and choose **Edit → Paste** or press your Paste shortcut. Built-in
