@@ -4905,18 +4905,12 @@ struct SceneCallback {
     prepared: std::sync::atomic::AtomicBool,
 }
 impl SceneCallback {
-    fn target_mode(
-        &self,
-        r: &SharedResources,
-        single_sample: bool,
-    ) -> (bool, wgpu::TextureFormat, u32) {
+    fn target_mode(&self, r: &SharedResources) -> (bool, wgpu::TextureFormat, u32) {
         let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { exposure_stops } if
             exposure_stops.is_finite() && (-8. ..=8.).contains(&exposure_stops));
         let applied_hdr = requested_hdr && r.builtin_appearance && r.hdr_samples.is_some();
         let format = if applied_hdr { HDR_COLOR } else { COLOR };
-        let samples = if single_sample {
-            1
-        } else if applied_hdr {
+        let samples = if applied_hdr {
             let max_hdr = r.hdr_samples.unwrap();
             match self.post_process.map(|p| p.anti_aliasing) {
                 Some(rot_scene::AntiAliasing::Msaa2x) => max_hdr.min(2),
@@ -4954,7 +4948,7 @@ impl SceneCallback {
         };
         let valid_display =
             requested_exposure.is_finite() && (-8. ..=8.).contains(&requested_exposure);
-        let (applied_hdr, format, samples) = self.target_mode(r, exact_size.is_some());
+        let (applied_hdr, format, samples) = self.target_mode(r);
         let effective_mode = if r.builtin_appearance {
             self.shading_mode
         } else {
