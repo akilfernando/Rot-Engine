@@ -69,6 +69,36 @@ fn mesh_lod_mcp_checks_new_asset_guards_and_shares_component_history() {
     assert_eq!(editor.session.revision(), 2);
     assert!(editor.history_step(2, true).is_ok());
     assert!(editor.history_step(3, false).is_ok());
+
+    let mut legacy_replace = base.clone();
+    legacy_replace["tint"] = json!([0.5, 1.0, 1.0, 1.0]);
+    assert!(legacy_replace.get("lod_levels").is_none());
+    let current_renderer = |editor: &ComponentWorkspace| {
+        serde_json::to_value(&editor.session.scene().objects[0].components[0]).unwrap()
+    };
+    let original_levels = current_renderer(&editor)["lod_levels"].clone();
+    assert_eq!(
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &edit("4", legacy_replace.clone())
+        )["ok"],
+        true,
+    );
+    assert_eq!(current_renderer(&editor)["tint"], legacy_replace["tint"]);
+    assert_eq!(current_renderer(&editor)["lod_levels"], original_levels);
+    legacy_replace["lod_levels"] = json!([]);
+    assert_eq!(
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &edit("5", legacy_replace)
+        )["ok"],
+        true,
+    );
+    assert!(current_renderer(&editor).get("lod_levels").is_none());
+    assert!(editor.history_step(6, true).is_ok());
+    assert_eq!(current_renderer(&editor)["lod_levels"], original_levels);
     assert!(editor.save());
     let reopened = ComponentSession::open(&path).unwrap();
     let Component::MeshRenderer { lod_levels, .. } =

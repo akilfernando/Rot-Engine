@@ -2000,6 +2000,7 @@ impl ComponentWorkspace {
                     &mut changed[index],
                     fields.get("movement").is_some(),
                     fields.get("playback_speed").is_some(),
+                    fields.get("lod_levels").is_some(),
                 )?;
             }
         }
@@ -2416,6 +2417,7 @@ impl ComponentEdit {
         object: &mut ObjectNode,
         movement_explicit: bool,
         speed_explicit: bool,
+        lod_levels_explicit: bool,
     ) -> Result<(), CommandError> {
         let object_id = match &self {
             Self::SetLayer { .. } => unreachable!("layer handled with project settings"),
@@ -2486,6 +2488,17 @@ impl ComponentEdit {
                     ) = (&object.components[index].kind, &mut component.kind)
                     {
                         *playback_speed = *prior;
+                    }
+                }
+                if !lod_levels_explicit {
+                    if let (
+                        Component::MeshRenderer {
+                            lod_levels: prior, ..
+                        },
+                        Component::MeshRenderer { lod_levels, .. },
+                    ) = (&object.components[index].kind, &mut component.kind)
+                    {
+                        lod_levels.clone_from(prior);
                     }
                 }
                 object.components[index] = component;
@@ -2985,7 +2998,7 @@ mod tests {
                 object_id: object.id.clone(),
                 component: component.clone(),
             }
-            .apply(&mut object, explicit, false)
+            .apply(&mut object, explicit, false, false)
             .unwrap();
             assert!(
                 matches!(object.components.last().unwrap().kind, Component::Script {movement,..}

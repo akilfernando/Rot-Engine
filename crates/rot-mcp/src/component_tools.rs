@@ -91,6 +91,7 @@ pub(super) fn list() -> [Value; 2] {
     });
     component["properties"]["lod_levels"] = json!({
         "type":"array", "maxItems":rot_scene::component_scene::MAX_MESH_LOD_LEVELS,
+        "description":"Omit when replacing a Mesh Renderer to keep its existing LODs. Pass an empty array to clear them.",
         "items":object_schema(json!({
             "screen_height":{"type":"number","exclusiveMinimum":0,"maximum":1},
             "geometry":{"type":"object"}
