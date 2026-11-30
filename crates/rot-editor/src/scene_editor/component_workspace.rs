@@ -1996,6 +1996,8 @@ impl ComponentWorkspace {
                 SceneError::Invalid(reason) => ("invalid_arguments", reason),
                 _ => ("group_selection_failed", error.to_string()),
             })?;
+        self.session
+            .label_edit(expected, Text::LabelGroupSelection.plain());
         self.select(Some(id.clone()));
         self.refresh();
         Ok(id)
@@ -4452,6 +4454,10 @@ mod tests {
             }],
         );
         assert_eq!(editor.session.scene().objects[0].name, "Group");
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::LabelGroupSelection.plain())
+        );
         args = serde_json::json!({"expected_session_token":"scene","expected_revision":"5"});
         assert_eq!(
             editor.ai_command("scene", "scene_undo", &args)["result"]["revision"],
