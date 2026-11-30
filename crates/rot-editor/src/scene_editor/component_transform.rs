@@ -29,6 +29,8 @@ pub(super) struct TransformTool {
     target: Option<Target>,
     target_dirty: bool,
     gesture: Option<Gesture>,
+    pub(super) surface_armed: bool,
+    surface_drag: Option<SurfaceDrag>,
     gizmo: Gizmo,
     pointer_release: PointerRelease,
 }
@@ -47,6 +49,8 @@ impl Default for TransformTool {
             target: None,
             target_dirty: true,
             gesture: None,
+            surface_armed: false,
+            surface_drag: None,
             gizmo: Gizmo::default(),
             pointer_release: PointerRelease::Idle,
         }
@@ -92,6 +96,27 @@ struct Gesture {
     settings: Settings,
     roots: Vec<TransformRoot>,
     preview: ComponentPreview,
+}
+
+pub(super) fn surface_primary_is_plain(input: &egui::InputState) -> bool {
+    input.modifiers.is_none()
+        && !input.pointer.button_down(egui::PointerButton::Secondary)
+        && !input.pointer.button_down(egui::PointerButton::Middle)
+        && !input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::PointerButton { button: egui::PointerButton::Primary, modifiers, .. }
+                    if !modifiers.is_none()
+            )
+        })
+}
+
+struct SurfaceDrag {
+    draw_rows: Vec<usize>,
+    variable_support: bool,
+    asset_revision: Option<u64>,
+    sample: Option<(egui::Pos2, egui::Rect, rot_render::CameraMatrices)>,
+    contact: bool,
 }
 
 struct TransformRoot {
@@ -190,7 +215,16 @@ impl TransformTool {
         self.target_dirty = true;
     }
 
+    pub(super) fn cancel_surface(&mut self) {
+        self.surface_armed = false;
+        if self.surface_drag.is_some() {
+            self.cancel();
+        }
+    }
+
     pub fn cancel(&mut self) {
+        self.surface_armed = false;
+        self.surface_drag = None;
         if self.gesture.take().is_some() {
             self.pointer_release = PointerRelease::Pending;
             self.gizmo = Gizmo::default();
@@ -655,6 +689,133 @@ impl ComponentWorkspace {
         })
     }
 
+    /// Own one plain primary drag on the authored Scene after existing handles.
+    pub(super) fn draw_surface_snap(
+        &mut self,
+        ui: &egui::Ui,
+        viewport: &ViewportInteraction,
+        blocked: bool,
+    ) -> bool {
+        if !self.transform_tool.surface_armed {
+            return false;
+        }
+        let (focused, cursor, pressed, down, released, plain, escape) = ui.input(|input| {
+            let button = egui::PointerButton::Primary;
+            (
+                input.focused
+                    && !input
+                        .events
+                        .iter()
+                        .any(|event| matches!(event, egui::Event::WindowFocused(false))),
+                input.pointer.interact_pos(),
+                input.pointer.button_pressed(button),
+                input.pointer.button_down(button),
+                input.pointer.button_released(button),
+                surface_primary_is_plain(input),
+                input.key_pressed(egui::Key::Escape),
+            )
+        });
+        let owned = self.transform_tool.surface_drag.is_some();
+        let cursor = cursor.filter(|point| {
+            viewport.response.contains_pointer()
+                && viewport.rect.intersect(ui.clip_rect()).contains(*point)
+        });
+        if blocked
+            || !focused
+            || escape
+            || (owned && (cursor.is_none() || !plain || (!down && !released)))
+        {
+            self.transform_tool.cancel_surface();
+            ui.ctx().request_repaint();
+            return owned;
+        }
+        let Some(cursor) = cursor else { return false };
+        let asset_revision = self.assets.as_ref().map(rot_assets::AssetStore::revision);
+        if !owned {
+            if !plain || !pressed || !down {
+                return false;
+            }
+            let Some(gesture) = self.begin_transform(cursor) else {
+                self.transform_tool.cancel_surface();
+                return false;
+            };
+            let mut draw_rows = gesture
+                .roots
+                .iter()
+                .flat_map(|root| root.draw_rows.iter().map(|&(row, _)| row))
+                .collect::<Vec<_>>();
+            draw_rows.sort_unstable();
+            let variable_support = gesture.preview.has_variable_surface_support(&draw_rows);
+            self.transform_tool.gesture = Some(gesture);
+            self.transform_tool.surface_drag = Some(SurfaceDrag {
+                asset_revision,
+                draw_rows,
+                variable_support,
+                sample: None,
+                contact: false,
+            });
+            ui.ctx().request_repaint();
+            return true;
+        }
+        let gesture = self
+            .transform_tool
+            .gesture
+            .as_mut()
+            .expect("surface owns the transform");
+        let drag = self
+            .transform_tool
+            .surface_drag
+            .as_mut()
+            .expect("active surface drag");
+        if gesture.revision != self.session.revision() || drag.asset_revision != asset_revision {
+            self.transform_tool.cancel_surface();
+            ui.ctx().request_repaint();
+            return true;
+        }
+
+        let matrices = (viewport.view, viewport.projection);
+        let sample = (cursor, viewport.rect, matrices);
+        if drag.sample != Some(sample)
+            && (drag.sample.is_some() || cursor.distance(gesture.cursor_start) >= 3.0)
+        {
+            drag.sample = Some(sample);
+            let original = self.preview.as_ref().expect("validated authored drag");
+            let hit = original.surface_at(&self.meshes, matrices, viewport.rect, cursor, |row| {
+                drag.draw_rows.binary_search(&row).is_ok()
+            });
+            let contact = if let Some(hit) = hit {
+                gesture.stage_on_surface(original, &self.meshes, matrices, drag, hit.surface)
+            } else {
+                gesture.proxy = gesture.start;
+                gesture.stage(Delta::Move(DVec3::ZERO)).then_some(false)
+            };
+            let Some(contact) = contact else {
+                self.transform_tool.cancel_surface();
+                self.error = Some(Text::ComponentMoveOutsideRange.plain().into());
+                ui.ctx().request_repaint();
+                return true;
+            };
+            drag.contact = contact;
+            ui.ctx().request_repaint();
+        }
+        if released {
+            let commit = drag.contact;
+            let gesture = self
+                .transform_tool
+                .gesture
+                .take()
+                .expect("active surface transform");
+            self.transform_tool.cancel_surface();
+            self.transform_tool.pointer_release =
+                PointerRelease::InFrame(ui.ctx().cumulative_frame_nr());
+            if commit {
+                self.commit_transform(gesture);
+            }
+            ui.ctx().request_repaint();
+        }
+        true
+    }
+
     pub(super) fn draw_transform_tool(
         &mut self,
         ui: &egui::Ui,
@@ -662,6 +823,9 @@ impl ComponentWorkspace {
         blocked: bool,
         frame: Option<&crate::behavior_worker::Frame>,
     ) -> bool {
+        if self.transform_tool.surface_drag.is_some() {
+            return false;
+        }
         let inactive = !self.transform_tool.enabled || self.preview.is_err();
         if inactive && self.transform_tool.pointer_release == PointerRelease::Idle {
             return false;
@@ -776,6 +940,7 @@ impl ComponentWorkspace {
             &[proxy],
         );
         if hovered && pressed && self.transform_tool.gizmo.is_focused() && !owned_before {
+            self.transform_tool.cancel_surface();
             self.transform_tool.gesture = self.begin_transform(cursor);
             if self.transform_tool.gesture.is_none() {
                 self.transform_tool.gizmo = Gizmo::default();
@@ -893,6 +1058,57 @@ impl Gesture {
                 view_axis: true,
             },
         }
+    }
+
+    fn stage_on_surface(
+        &mut self,
+        original: &ComponentPreview,
+        meshes: &rot_app::MeshMap,
+        matrices: rot_render::CameraMatrices,
+        drag: &SurfaceDrag,
+        hit: rot_render::SurfacePoint,
+    ) -> Option<bool> {
+        let pivot = position(self.start);
+        let point = DVec3::from_array(hit.position);
+        let normal = DVec3::from_array(hit.normal);
+        let support = |preview: &ComponentPreview, origin| {
+            preview.surface_support(
+                meshes,
+                matrices,
+                drag.draw_rows.iter().copied(),
+                origin,
+                normal,
+            )
+        };
+        let mut delta = point - pivot - support(original, pivot) * normal;
+        if !self.stage(Delta::Move(delta)) {
+            return None;
+        }
+        if drag.variable_support {
+            // The destination may cross an LOD threshold or change a joint
+            // contribution. Refine contact against that staged geometry.
+            let tolerance = 2e-6 * point.abs().max_element().max(1.0);
+            let mut residual = support(&self.preview, point);
+            for _ in 0..3 {
+                if residual.abs() <= tolerance {
+                    break;
+                }
+                delta -= residual * normal;
+                if !self.stage(Delta::Move(delta)) {
+                    return None;
+                }
+                residual = support(&self.preview, point);
+            }
+            if residual.abs() > tolerance {
+                self.proxy = self.start;
+                return self.stage(Delta::Move(DVec3::ZERO)).then_some(false);
+            }
+        }
+        self.proxy = GizmoTransform {
+            translation: GizmoVector::from_array((pivot + delta).to_array()).into(),
+            ..self.start
+        };
+        Some(true)
     }
 
     fn stage(&mut self, delta: Delta) -> bool {
@@ -1163,6 +1379,460 @@ mod tests {
     use super::*;
     use rot_scene::component_scene::{ComponentScene, ComponentSession, ObjectNode};
     use rot_scene::{Scene, Session, Transform};
+
+    fn surface_scene() -> ComponentScene {
+        use rot_scene::{
+            component_scene::{Component, ComponentInstance, Geometry},
+            Primitive,
+        };
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("surface")).unwrap()).unwrap();
+        let node =
+            |id: &str, parent: Option<&str>, transform, geometry: Option<Geometry>| ObjectNode {
+                id: id.into(),
+                name: id.into(),
+                parent: parent.map(str::to_owned),
+                enabled: true,
+                transform,
+                components: geometry
+                    .into_iter()
+                    .map(|geometry| ComponentInstance {
+                        id: format!("{id}-mesh"),
+                        enabled: true,
+                        kind: Component::MeshRenderer {
+                            geometry,
+                            tint: [1.; 4],
+                            material: None,
+                            lod_levels: Vec::new(),
+                        },
+                    })
+                    .collect(),
+                tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
+            };
+        scene.objects = vec![
+            node(
+                "slope",
+                None,
+                Transform {
+                    rotation: [std::f32::consts::FRAC_PI_2, 0.3, 0.0],
+                    scale: [0.5, 1., 0.5],
+                    ..Default::default()
+                },
+                Some(Geometry::Primitive {
+                    shape: Primitive::Plane,
+                }),
+            ),
+            node(
+                "rotated",
+                None,
+                Transform {
+                    translation: [-4., 1., 3.],
+                    rotation: [0.25, 0.18, 0.4],
+                    scale: [1.3, 0.7, 1.15],
+                },
+                None,
+            ),
+            node(
+                "prop",
+                Some("rotated"),
+                Transform {
+                    translation: [0.3, -0.5, 0.],
+                    rotation: [0.55, -0.2, 0.15],
+                    scale: [0.4, 0.6, 0.45],
+                },
+                Some(Geometry::Cube),
+            ),
+            node(
+                "child",
+                Some("prop"),
+                Transform {
+                    translation: [1.0, -0.75, -0.7],
+                    ..Default::default()
+                },
+                Some(Geometry::Cube),
+            ),
+            node(
+                "other",
+                None,
+                Transform {
+                    translation: [-2., 0.5, 2.],
+                    scale: [0.3, 0.5, 0.55],
+                    ..Default::default()
+                },
+                Some(Geometry::Cube),
+            ),
+        ];
+        scene
+    }
+
+    fn test_surface_view() -> (egui::Rect, rot_render::CameraMatrices) {
+        use glam::{Mat4, Vec3};
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 800.));
+        let view = Mat4::look_at_rh(Vec3::new(0., 0., 8.), Vec3::ZERO, Vec3::Y).to_cols_array_2d();
+        let projection = Mat4::orthographic_rh(-4., 4., -4., 4., 0.01, 20.).to_cols_array_2d();
+        (rect, (view, projection))
+    }
+
+    fn surface_frame(
+        ctx: &egui::Context,
+        editor: &mut ComponentWorkspace,
+        events: Vec<egui::Event>,
+        blocked: bool,
+    ) -> bool {
+        let (rect, (view, projection)) = test_surface_view();
+        let mut owned = false;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.interact(
+                    rect,
+                    egui::Id::unique("test-surface"),
+                    egui::Sense::CLICK | egui::Sense::DRAG,
+                );
+                owned = editor.draw_surface_snap(
+                    ui,
+                    &ViewportInteraction {
+                        receipt: Default::default(),
+                        rect,
+                        player_content: None,
+                        response,
+                        picked: None,
+                        box_selection: None,
+                        fit_attempted: false,
+                        fit_error: None,
+                        view,
+                        projection,
+                        gizmo_projection: projection,
+                    },
+                    blocked,
+                );
+            },
+        )
+        .drop_without_applying_deltas();
+        owned
+    }
+
+    fn surface_editor(path: std::path::PathBuf, scene: ComponentScene) -> ComponentWorkspace {
+        let mut editor = ComponentWorkspace::new(path, ComponentSession::new(scene).unwrap());
+        editor.selection = ["prop", "child", "other"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        editor.rebuild_draft();
+        editor.command(crate::workspace::Action::SnapSelectionToSurface);
+        assert!(editor.transform_tool.surface_armed);
+        editor.transform_tool.target = editor.transform_target().unwrap();
+        editor
+    }
+
+    fn surface_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn surface_snap_leaves_modified_primary_gestures_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = egui::pos2(390., 400.);
+        for modifiers in [
+            egui::Modifiers::CTRL,
+            egui::Modifiers::SHIFT,
+            egui::Modifiers::ALT,
+        ] {
+            let ctx = egui::Context::default();
+            let mut editor = surface_editor(dir.path().join("surface.scene.json"), surface_scene());
+            surface_frame(
+                &ctx,
+                &mut editor,
+                vec![egui::Event::PointerMoved(start)],
+                false,
+            );
+            assert!(!surface_frame(
+                &ctx,
+                &mut editor,
+                vec![egui::Event::PointerButton {
+                    pos: start,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers,
+                }],
+                false
+            ));
+            assert!(editor.transform_tool.surface_armed);
+            assert!(!editor.transform_tool.active());
+        }
+    }
+
+    #[test]
+    fn surface_snap_drag_stages_group_support_and_undoes_in_one_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = surface_scene();
+        let mut editor = surface_editor(dir.path().join("surface.scene.json"), scene.clone());
+        let ctx = egui::Context::default();
+        let start = egui::pos2(390., 400.);
+        let target = egui::pos2(460., 410.);
+        let (rect, matrices) = test_surface_view();
+        let hit = editor
+            .preview
+            .as_ref()
+            .unwrap()
+            .surface_at(&editor.meshes, matrices, rect, target, |_| false)
+            .unwrap();
+        assert_eq!(hit.object_id, "slope");
+        let selection = editor.selection.clone();
+        assert!(!surface_frame(
+            &ctx,
+            &mut editor,
+            vec![egui::Event::PointerMoved(start)],
+            false
+        ));
+        assert_eq!(editor.session.revision(), 0);
+        assert!(surface_frame(
+            &ctx,
+            &mut editor,
+            vec![surface_button(start, true)],
+            false
+        ));
+        assert!(surface_frame(
+            &ctx,
+            &mut editor,
+            vec![egui::Event::PointerMoved(target)],
+            false
+        ));
+        let preview = editor.transform_tool.preview().unwrap();
+        let support = preview.surface_support(
+            &editor.meshes,
+            matrices,
+            [1, 2, 3].into_iter(),
+            DVec3::from_array(hit.surface.position),
+            DVec3::from_array(hit.surface.normal),
+        );
+        assert!(support.abs() < 1e-6, "support error {support}");
+        assert_eq!(editor.session.scene(), &scene);
+
+        assert!(surface_frame(
+            &ctx,
+            &mut editor,
+            vec![surface_button(target, false)],
+            false
+        ));
+        assert_eq!(editor.session.revision(), 1);
+        assert_eq!(editor.selection, selection);
+        assert!(!editor.transform_tool.surface_armed);
+        let after = editor.session.scene();
+        for (before, after) in scene.objects.iter().zip(&after.objects) {
+            assert_eq!(before.transform.rotation, after.transform.rotation);
+            assert_eq!(before.transform.scale, after.transform.scale);
+        }
+        assert_ne!(
+            after.objects[2].transform.translation,
+            scene.objects[2].transform.translation
+        );
+        assert_ne!(
+            after.objects[4].transform.translation,
+            scene.objects[4].transform.translation
+        );
+        assert_eq!(after.objects[3], scene.objects[3]);
+        editor.command(crate::workspace::Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
+    #[ignore = "explicit release benchmark; samples CPU ray queries and active editor preview"]
+    fn benchmark_surface_snap_5000() {
+        use std::{hint::black_box, time::Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let mut scene = surface_scene();
+        scene.objects.extend(
+            rot_render::benchmark::scene(5_000)
+                .unwrap()
+                .objects
+                .into_iter()
+                .take(4_995)
+                .map(|mut object| {
+                    object.transform.translation[1] = 4.2;
+                    object
+                }),
+        );
+        assert_eq!(scene.objects.len(), 5_000);
+        let mut editor = surface_editor(dir.path().join("benchmark.scene.json"), scene);
+        let ctx = egui::Context::default();
+        let origin = egui::pos2(390., 400.);
+        surface_frame(
+            &ctx,
+            &mut editor,
+            vec![egui::Event::PointerMoved(origin)],
+            false,
+        );
+        assert!(surface_frame(
+            &ctx,
+            &mut editor,
+            vec![surface_button(origin, true)],
+            false
+        ));
+        let (rect, matrices) = test_surface_view();
+        let mut ordinary = Vec::with_capacity(120);
+        let mut snapping = Vec::with_capacity(120);
+        let cursor = |index| egui::pos2(450. + (index % 12) as f32, 410.);
+        let mut count = 0;
+        for index in 0..130 {
+            let point = cursor(index);
+            let start = Instant::now();
+            let hit = black_box(editor.preview.as_ref().unwrap().pick_at(
+                &editor.meshes,
+                matrices,
+                rect,
+                point,
+            ));
+            let pick_time = start.elapsed().as_secs_f64() * 1_000.;
+            let start = Instant::now();
+            let owned = surface_frame(
+                &ctx,
+                &mut editor,
+                vec![egui::Event::PointerMoved(point)],
+                false,
+            );
+            let snap_time = start.elapsed().as_secs_f64() * 1_000.;
+            if index >= 10 {
+                ordinary.push(pick_time);
+                snapping.push(snap_time);
+            }
+            count += usize::from(
+                owned
+                    && hit.as_deref() == Some("slope")
+                    && editor
+                        .transform_tool
+                        .surface_drag
+                        .as_ref()
+                        .is_some_and(|drag| drag.contact),
+            );
+        }
+        assert_eq!(count, 130);
+        assert_eq!(editor.session.revision(), 0);
+        surface_frame(
+            &ctx,
+            &mut editor,
+            vec![surface_button(cursor(129), false)],
+            false,
+        );
+        assert_eq!(editor.session.revision(), 1);
+        for (workload, samples) in [
+            ("ordinary pick", &mut ordinary),
+            ("surface query and staged preview", &mut snapping),
+        ] {
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "5000 draw rows · {workload} · p50 {:.3} ms · p95 {:.3} ms · n={}",
+                samples[60],
+                samples[113],
+                samples.len()
+            );
+        }
+    }
+
+    #[test]
+    fn surface_snap_cancellation_and_release_miss_leave_authored_state_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = surface_scene();
+        let start = egui::pos2(390., 400.);
+        let hit = egui::pos2(460., 410.);
+        for failure in [
+            "miss",
+            "escape",
+            "outside",
+            "focus",
+            "blocked",
+            "stale_asset",
+            "play",
+        ] {
+            let mut editor = surface_editor(dir.path().join("cancel.scene.json"), scene.clone());
+            let selection = editor.selection.clone();
+            let ctx = egui::Context::default();
+            surface_frame(
+                &ctx,
+                &mut editor,
+                vec![egui::Event::PointerMoved(start)],
+                false,
+            );
+            assert!(surface_frame(
+                &ctx,
+                &mut editor,
+                vec![surface_button(start, true)],
+                false
+            ));
+            assert!(surface_frame(
+                &ctx,
+                &mut editor,
+                vec![egui::Event::PointerMoved(hit)],
+                false
+            ));
+            assert!(editor.transform_tool.surface_drag.as_ref().unwrap().contact);
+            let mut release = hit;
+            match failure {
+                "miss" => release = egui::pos2(765., 400.),
+                "outside" => release = egui::pos2(900., 400.),
+                "escape" => {
+                    surface_frame(
+                        &ctx,
+                        &mut editor,
+                        vec![egui::Event::Key {
+                            key: egui::Key::Escape,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        }],
+                        false,
+                    );
+                }
+                "focus" => {
+                    surface_frame(
+                        &ctx,
+                        &mut editor,
+                        vec![egui::Event::WindowFocused(false)],
+                        false,
+                    );
+                }
+                "blocked" => {
+                    surface_frame(&ctx, &mut editor, vec![], true);
+                }
+                "stale_asset" => {
+                    editor
+                        .transform_tool
+                        .surface_drag
+                        .as_mut()
+                        .unwrap()
+                        .asset_revision = Some(u64::MAX)
+                }
+                "play" => editor.transform_tool.cancel(),
+                _ => unreachable!(),
+            }
+            surface_frame(
+                &ctx,
+                &mut editor,
+                vec![
+                    egui::Event::PointerMoved(release),
+                    surface_button(release, false),
+                ],
+                false,
+            );
+            assert_eq!(editor.session.scene(), &scene, "{failure}");
+            assert_eq!(editor.session.revision(), 0, "{failure}");
+            assert_eq!(editor.selection, selection, "{failure}");
+            assert!(editor.transform_tool.preview().is_none(), "{failure}");
+            assert!(!editor.transform_tool.surface_armed, "{failure}");
+        }
+    }
 
     #[test]
     fn viewport_move_preview_uses_quantized_root_translation() {

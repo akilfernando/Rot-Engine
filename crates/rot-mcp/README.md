@@ -444,6 +444,10 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   same in two steps. Use `viewport_capture_pick` with the capture ID and
   normalized coordinates to find the nearest pickable geometry in the
   authored scene. The query uses the captured viewport and its picking locks.
+  Surface hits may include `world_point` and a unit `world_normal` facing
+  the sample ray origin, each as a three-number world-space array. Use
+  `scene_transform_many` with parent-relative transforms, the inspected
+  session token and revision to apply a placement in one Undo step.
 - `scene_undo` and `scene_redo` use the shared Undo history.
 - Changes stay unsaved until `scene_save` (read its token with
   `scene_persistence_inspect`). Asset imports are saved to the project at

@@ -529,6 +529,8 @@ impl ComponentWorkspace {
             ui.set_clip_rect(inset.with_max_x(split));
             if let Some(stop) = self.runtime.debug_snapshot() {
                 ui.label(self.debugger_location(&stop));
+            } else if self.transform_tool.surface_armed {
+                ui.label(Text::SurfaceSnapArmed.plain());
             } else if self
                 .prefab_feedback
                 .as_ref()
@@ -662,12 +664,18 @@ pub(super) fn viewport_tool_menu(
     workspace: &Workspace,
     tool: &mut Option<Action>,
     enabled: bool,
+    surface_enabled: bool,
 ) {
     ui.menu_button(Text::ViewportTools.plain(), |ui| {
         for (_, action) in TOOL_ACTIONS {
             if action_menu_item(ui, workspace, action, enabled) {
                 *tool = Some(action);
             }
+        }
+        ui.separator();
+        let action = Action::SnapSelectionToSurface;
+        if action_menu_item(ui, workspace, action, surface_enabled) {
+            *tool = Some(action);
         }
     });
 }

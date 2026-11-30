@@ -492,7 +492,7 @@ impl ComponentWorkspace {
                                 .map(|preview| &preview.projection)
                                 .or_else(|| self.preview.as_ref().ok())
                                 .ok_or_else(|| fail("invalid_geometry"))?;
-                            let object_id = preview.pick_at(
+                            let picked = preview.capture_pick_at(
                                 &self.meshes,
                                 view.matrices,
                                 view.viewport_rect,
@@ -502,9 +502,12 @@ impl ComponentWorkspace {
                                 .as_object_mut()
                                 .expect("thumbnail object")
                                 .remove("image_base64");
-                            image["status"] =
-                                json!(if object_id.is_some() { "hit" } else { "miss" });
-                            image["object_id"] = json!(object_id);
+                            image["status"] = json!(if picked.is_some() { "hit" } else { "miss" });
+                            image["object_id"] = json!(picked.as_ref().map(|(id, _)| id));
+                            if let Some((_, Some(surface))) = picked {
+                                image["world_point"] = json!(surface.position);
+                                image["world_normal"] = json!(surface.normal);
+                            }
                             image["domain"] = json!("scene_geometry");
                         }
                         Ok(image)
@@ -544,7 +547,8 @@ impl ComponentWorkspace {
             "view_mode":if view.player_view {"player"} else {"scene"},
             "grounding":{"status":if reason.is_some() {"unsupported"} else {"available"},
                 "reason":reason, "domain":"scene_geometry",
-                "excluded":["gizmos","HUD","outlines","light_icons","grid"],
+                "excluded":["gizmos","HUD","outlines","light_icons","camera_icons","audio_icons","grid"],
+                "surface_fields":{"position":"world_point","normal":"world_normal","optional":true},
                 "pixel_provenance_guaranteed":false}
         }) else {
             unreachable!()

@@ -1187,6 +1187,7 @@ impl ComponentWorkspace {
     }
 
     fn rebuild_draft(&mut self) {
+        self.transform_tool.cancel_surface();
         self.inspector_error = None;
         self.clear_animation_preview();
         self.inspector_scrub = None;
@@ -2432,6 +2433,16 @@ impl ComponentWorkspace {
         }
     }
 
+    fn can_snap_to_surface(&self) -> bool {
+        !self.runtime.in_play_mode()
+            && self.scene_view_active()
+            && !self.selection.is_empty()
+            && !self.authored_edit_pending()
+            && !self.ai_transition_pending()
+            && self.current_animation_preview().is_none()
+            && self.preview.is_ok()
+    }
+
     fn command(&mut self, action: Action) -> Handled {
         #[cfg(any(target_os = "linux", windows))]
         if self.asset_publish_pending() {
@@ -2463,6 +2474,7 @@ impl ComponentWorkspace {
             }
 
             Action::SelectTool => {
+                self.transform_tool.cancel_surface();
                 self.collider_tool.exit();
                 self.transform_tool.enabled = false;
                 if self.error.as_deref() == Some(Text::ComponentTransformHidden.plain()) {
@@ -2471,6 +2483,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                self.transform_tool.cancel_surface();
                 self.collider_tool.exit();
                 self.transform_tool.enabled = true;
                 self.transform_tool.tool = match action {
@@ -2478,6 +2491,17 @@ impl ComponentWorkspace {
                     Action::Scale => Tool::Scale,
                     _ => Tool::Translate,
                 };
+                return Handled::Done;
+            }
+            Action::SnapSelectionToSurface => {
+                if self.transform_tool.surface_armed {
+                    self.transform_tool.cancel_surface();
+                } else if self.can_snap_to_surface() {
+                    self.collider_tool.exit();
+                    self.transform_tool.enabled = true;
+                    self.transform_tool.tool = Tool::Translate;
+                    self.transform_tool.surface_armed = true;
+                }
                 return Handled::Done;
             }
             Action::New => {
@@ -3046,6 +3070,7 @@ impl ComponentWorkspace {
         let mut tool = None;
         let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
+        let surface_tool_enabled = tools_enabled && self.can_snap_to_surface();
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
             scene,
@@ -3059,6 +3084,7 @@ impl ComponentWorkspace {
                         &self.workspace,
                         &mut tool,
                         tools_enabled,
+                        surface_tool_enabled,
                     );
                 },
                 diagnostics: &mut |ui| {
@@ -3080,7 +3106,12 @@ impl ComponentWorkspace {
             .configure_physics_debug(self.physics_debug.epoch());
         let rect = surface.rect;
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
-        surface.input_owned = self.viewport_edit_active();
+        surface.input_owned = self.viewport_edit_active()
+            || self.transform_tool.surface_armed
+                && ui.input(|input| {
+                    input.pointer.primary_down()
+                        && viewport_transform::surface_primary_is_plain(input)
+                });
         let authored = self.session.scene();
         let particle_selection = self.selected_index.filter(|_| editing).and_then(|index| {
             let object = authored.objects.get(index)?;
@@ -3198,6 +3229,13 @@ impl ComponentWorkspace {
         };
         let moving =
             colliding || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
+        let moving = moving
+            || (editing
+                && self.draw_surface_snap(
+                    ui,
+                    &interaction,
+                    edit_blocked || self.surface_edit_pending() || self.ai_transition_pending(),
+                ));
         let marker_owner = marker
             .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
             .and_then(|marker| {
@@ -3273,6 +3311,8 @@ impl ComponentWorkspace {
             })
             .response
             .on_hover_text(Text::ComponentTransformPivotHint.plain());
+        let mut snap_surface = false;
+        let can_snap = self.can_snap_to_surface();
         egui::ComboBox::from_id_salt("component_move_snap")
             .width(64.0)
             .selected_text(if self.transform_tool.snap {
@@ -3317,7 +3357,17 @@ impl ComponentWorkspace {
                         );
                     });
                 }
+                ui.separator();
+                snap_surface = action_menu_item(
+                    ui,
+                    &self.workspace,
+                    Action::SnapSelectionToSurface,
+                    can_snap,
+                );
             });
+        if snap_surface {
+            self.command_from_ui(&ui.ctx().clone(), Action::SnapSelectionToSurface);
+        }
         if (local, pivot) != (self.transform_tool.local, self.transform_tool.pivot) {
             self.transform_tool.invalidate_target();
         }
@@ -3948,6 +3998,7 @@ impl ComponentWorkspace {
                             | Action::CreateSpotLight
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
+                            | Action::SnapSelectionToSurface
                             | Action::Duplicate
                             | Action::Rename
                             | Action::Delete
@@ -3991,6 +4042,7 @@ impl ComponentWorkspace {
                 },
                 |action| {
                     !blocked
+                        && (action != Action::SnapSelectionToSurface || self.can_snap_to_surface())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(

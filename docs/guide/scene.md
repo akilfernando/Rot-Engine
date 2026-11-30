@@ -26,6 +26,18 @@ Start with the **Basic 3D** project from [Getting started](getting-started.md).
    the move increment, and **Angle** sets the rotate increment. The toolbar
    reads **Snap On** while snapping is enabled.
 
+4. Choose **Snap Selection to Surface** in **Snap** or the viewport's
+   **Tools** menu, or press **V**. Drag in the Scene view and release on a
+   visible surface. The selected geometry rests against that surface, and
+   **Undo** restores the entire selection in one step. Press **Escape** to
+   cancel while dragging, or release over empty space.
+
+## Select cameras, lights and sound sources
+
+Click an icon to select its owning object. Hover over it to see the object
+name and component type. **View Presets → Scene Icons** controls whether
+the icons appear. The setting applies to the Scene view across projects.
+
 ## Reuse the assembly as a prefab
 
 1. Right-click the assembly's root in **Hierarchy** and choose **Save as

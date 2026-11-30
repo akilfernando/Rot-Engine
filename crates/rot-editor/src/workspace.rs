@@ -97,6 +97,7 @@ pub(super) enum Action {
     CreateUiButton,
     GroupSelection,
     PlaceSelectionOnGround,
+    SnapSelectionToSurface,
     CreateDirectionalLight,
     CreateSpotLight,
     GameCamera,
@@ -145,7 +146,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 97] = [
+    pub const ALL: [Self; 98] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -206,6 +207,7 @@ impl Action {
         Self::CreateUiButton,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
+        Self::SnapSelectionToSurface,
         Self::CreateDirectionalLight,
         Self::CreateSpotLight,
         Self::GameCamera,
@@ -307,6 +309,7 @@ impl Action {
             Self::CreateUiButton => Text::UiButton.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
+            Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::CreateDirectionalLight => Text::LabelCreateDirectionalLight.plain(),
             Self::CreateSpotLight => Text::LabelCreateSpotLight.plain(),
             Self::GameCamera => Text::LabelGameCamera.plain(),
@@ -408,6 +411,7 @@ impl Action {
             Self::CreateUiButton => "Create UI Button",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
+            Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::CreateDirectionalLight => "Create directional light",
             Self::CreateSpotLight => "Create spot light",
             Self::GameCamera => "Game camera",
@@ -578,6 +582,7 @@ impl Default for Preferences {
             (Action::Delete, Key::Delete, false, false),
             (Action::SelectTool, Key::Q, false, false),
             (Action::Move, Key::W, false, false),
+            (Action::SnapSelectionToSurface, Key::V, false, false),
             (Action::Rotate, Key::E, false, false),
             (Action::Scale, Key::R, false, false),
             (Action::Frame, Key::F, false, false),

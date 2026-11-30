@@ -925,6 +925,8 @@ editor_text! {
     LabelGameUi => "Game HUD…",
     LabelGeneral => "General",
     LabelGroupSelection => "Group Selection",
+    SnapSelectionToSurface => "Snap Selection to Surface",
+    SurfaceSnapArmed => "Drag to a surface · Esc to cancel",
     SceneIcons => "Scene Icons",
     LabelPlaceSelectionOnGround => "Place Selection on Ground",
     GroundUnlock => "Unlock the objects before placing them on the ground.",

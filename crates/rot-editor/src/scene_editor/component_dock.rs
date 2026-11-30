@@ -571,6 +571,10 @@ impl ComponentWorkspace {
             self.game_view.maximized = Some(game_tree);
         }
         self.dock = Some(tree);
+        if self.transform_tool.surface_armed && !self.pane_active(Pane::Scene) {
+            self.transform_tool.cancel_surface();
+            ui.ctx().request_repaint();
+        }
         if self.asset_browser.has_thumbnail_demand()
             && (maximized || !self.pane_active(Pane::Assets))
         {
@@ -679,6 +683,11 @@ impl ComponentWorkspace {
 
     pub(super) fn active_console(&self) -> bool {
         self.pane_active(Pane::Console)
+    }
+
+    pub(super) fn scene_view_active(&self) -> bool {
+        // The dock is borrowed out while responding to the Scene overlay menu.
+        self.dock.is_none() || self.pane_active(Pane::Scene)
     }
 
     fn pane_active(&self, pane: Pane) -> bool {
