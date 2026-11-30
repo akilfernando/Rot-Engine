@@ -328,6 +328,7 @@ pub(super) fn scene_packet(
         fog: scene.fog,
         post_process: scene.post_process,
         shading_mode: navigation.shading_mode,
+        screen_color: navigation.screen_color.clone(),
         lighting,
         size,
         cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
@@ -375,6 +376,7 @@ struct PresentationTarget {
 
 struct RegionLayout {
     id: Arc<str>,
+    screen_color: Option<PreparedScreenColor>,
     normalized: [f32; 4],
     aspect: Option<f32>,
 }
@@ -383,6 +385,7 @@ impl From<&Region> for RegionLayout {
     fn from(region: &Region) -> Self {
         Self {
             id: region.id.clone(),
+            screen_color: region.scene.screen_color().cloned(),
             normalized: region.normalized,
             aspect: region.aspect,
         }
@@ -402,7 +405,7 @@ pub(super) fn display_to_color_pipeline(
     composite_pipeline(device, &shader, "fs_display", COLOR, Some(&layout))
 }
 
-fn composite_pipeline(
+pub(super) fn composite_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     entry: &str,
@@ -493,6 +496,7 @@ impl Presentation {
                 region.id == layout.id
                     && region.normalized == layout.normalized
                     && region.aspect == layout.aspect
+                    && screen_color::same(region.scene.screen_color(), layout.screen_color.as_ref())
             })
     }
 
@@ -663,7 +667,12 @@ impl Presentation {
                 }
                 if let Some(camera) = camera {
                     content.set_viewport(&mut pass);
-                    pass.set_pipeline(&gpu.pipelines.region);
+                    pass.set_pipeline(
+                        region
+                            .scene
+                            .screen_color()
+                            .map_or(&gpu.pipelines.region, PreparedScreenColor::region),
+                    );
                     pass.set_bind_group(0, &camera.bind, &[]);
                     pass.draw(0..3, 0..1);
                 }
@@ -816,41 +825,43 @@ mod tests {
                 },
             ));
         }
-        let draw = |scene: &ComponentScene| {
-            let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
-            let mut receipt = FrameReceipt::default();
-            let pixels = harness.composite(true, |ui| {
-                egui::CentralPanel::no_frame().show(ui, |ui| {
-                    let mut navigation = NavigationOptions {
-                        view_key: ViewKey::Game,
-                        show_controls: false,
-                        // Exercise the explicit Game entry point independently of
-                        // the navigation's legacy single-camera switch.
-                        player_view: false,
-                        shading_mode: ShadingMode::Unlit,
-                        ..Default::default()
-                    };
-                    let surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
-                    let result = render_game_draw_frame(
-                        ui,
-                        &frame,
-                        &[],
-                        &BTreeMap::new(),
-                        &BTreeMap::new(),
-                        &mut navigation,
-                        surface,
-                    );
-                    assert_eq!(
-                        result.player_content.is_some(),
-                        frame.active_camera().is_some()
-                    );
-                    receipt = result.receipt;
+        let draw =
+            |scene: &ComponentScene, shading_mode, screen_color: Option<PreparedScreenColor>| {
+                let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
+                let mut receipt = FrameReceipt::default();
+                let pixels = harness.composite(true, |ui| {
+                    egui::CentralPanel::no_frame().show(ui, |ui| {
+                        let mut navigation = NavigationOptions {
+                            view_key: ViewKey::Game,
+                            show_controls: false,
+                            // Exercise the explicit Game entry point independently of
+                            // the navigation's legacy single-camera switch.
+                            player_view: false,
+                            shading_mode,
+                            screen_color: screen_color.clone(),
+                            ..Default::default()
+                        };
+                        let surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                        let result = render_game_draw_frame(
+                            ui,
+                            &frame,
+                            &[],
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            &mut navigation,
+                            surface,
+                        );
+                        assert_eq!(
+                            result.player_content.is_some(),
+                            frame.active_camera().is_some()
+                        );
+                        receipt = result.receipt;
+                    });
                 });
-            });
-            assert!(receipt.is_fresh_painted());
-            pixels
-        };
-        let pixels = draw(&scene);
+                assert!(receipt.is_fresh_painted());
+                pixels
+            };
+        let pixels = draw(&scene, ShadingMode::Unlit, None);
         let pixel = |pixels: &[u8], x: usize, y: usize| {
             let i = 4 * (y * 193 + x);
             <[u8; 4]>::try_from(&pixels[i..i + 4]).unwrap()
@@ -865,6 +876,36 @@ mod tests {
             "stable-ID tie breaks overlap"
         );
         assert_eq!(pixel(&pixels, 96, 0), [0, 0, 0, 255], "gaps render black");
+        let effect = prepare_screen_color(
+            &harness.render,
+            "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+                return vec3(select(0.0, 1.0, uv.x >= 0.5), rgb.g, rgb.b + 0.25);
+            }",
+        )
+        .unwrap();
+        assert_eq!(
+            pixels,
+            draw(&scene, ShadingMode::Unlit, Some(effect.clone())),
+            "diagnostic shading bypasses the effect"
+        );
+        let mut empty = scene.clone();
+        empty.objects.truncate(2);
+        empty.background = Some(rot_scene::BackgroundColor::new([0.04; 3]).unwrap());
+        let affected = draw(&empty, ShadingMode::Lit, Some(effect));
+        for (x, r) in [(25, 0), (75, 255), (110, 0), (165, 255)] {
+            let actual = pixel(&affected, x, 48);
+            assert_eq!(
+                actual[0], r,
+                "split UV must start over for each camera at {x}"
+            );
+            // The background's blue channel goes from .04 to .29, which is
+            // about 147 in sRGB. A second application would be about 194.
+            assert!(
+                actual[2].abs_diff(147) <= 2,
+                "split effect applied once at {x}: {actual:?}"
+            );
+        }
+        assert_eq!(pixel(&affected, 96, 0), [0, 0, 0, 255], "gaps stay black");
         scene.objects.swap(0, 1);
         if let Component::Camera {
             output: Some(CameraOutput::Viewport { order, .. }),
@@ -873,7 +914,7 @@ mod tests {
         {
             *order = 1;
         }
-        let pixels = draw(&scene);
+        let pixels = draw(&scene, ShadingMode::Unlit, None);
         assert_eq!(
             pixel(&pixels, 96, 48),
             red,
@@ -888,14 +929,14 @@ mod tests {
             lens.aspect_ratio = Some(0.5);
             *order = 2;
         }
-        let pixels = draw(&scene);
+        let pixels = draw(&scene, ShadingMode::Unlit, None);
         assert_eq!(
             pixel(&pixels, 96, 48),
             [0, 0, 0, 255],
             "upper camera bars are opaque"
         );
         scene.objects.remove(0);
-        let pixels = draw(&scene);
+        let pixels = draw(&scene, ShadingMode::Unlit, None);
         assert_eq!(pixel(&pixels, 40, 48), [0, 0, 0, 255]);
         assert_eq!(
             pixel(&pixels, 150, 48),

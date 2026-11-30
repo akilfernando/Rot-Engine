@@ -1050,6 +1050,8 @@ pub struct NavigationOptions {
     pub overlay_origin: Option<egui::Pos2>,
     /// Editor/runtime viewport shading and debug view mode (default `Lit`).
     pub shading_mode: ShadingMode,
+    /// Optional display effect for this caller’s lit view.
+    pub screen_color: Option<PreparedScreenColor>,
     /// The Stats overlay is open. Toggled by the Stats button in the view options.
     pub show_stats: bool,
     pub collider_overlay_available: bool,
@@ -1087,6 +1089,7 @@ impl Default for NavigationOptions {
             clear_fit_error: false,
             overlay_origin: None,
             shading_mode: ShadingMode::Lit,
+            screen_color: None,
             show_stats: false,
             collider_overlay_available: false,
             show_colliders: false,
@@ -2785,6 +2788,7 @@ fn render_draw_scene(
         && !show_editor_grid
         && navigation.shading_mode == ShadingMode::Lit
         && navigation.frame_debugger.is_none()
+        && navigation.screen_color.is_none()
     {
         paint_solid_sdr(ui, draw_rect, scene.background);
         FrameReceipt(Arc::new(FrameEvidence {
@@ -2848,6 +2852,7 @@ fn render_draw_scene(
             fog: scene.fog,
             post_process: scene.post_process,
             shading_mode: navigation.shading_mode,
+            screen_color: navigation.screen_color.clone(),
             lighting,
             size: draw_rect.size(),
             cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
@@ -3926,8 +3931,10 @@ struct Timestamps {
 mod camera_presentation;
 mod camera_texture;
 mod render_views;
+mod screen_color;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 use render_views::{Resources, ViewResources};
+pub use screen_color::{prepare_screen_color, PreparedScreenColor, MAX_SCREEN_COLOR_BYTES};
 
 struct SharedResources {
     builtin_sdr: ScenePipelines,
@@ -4894,6 +4901,7 @@ struct SceneCallback {
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     shading_mode: ShadingMode,
+    screen_color: Option<PreparedScreenColor>,
     lighting: PackedLighting,
     size: egui::Vec2,
     cpu_us: f64,
@@ -4905,6 +4913,10 @@ struct SceneCallback {
     prepared: std::sync::atomic::AtomicBool,
 }
 impl SceneCallback {
+    fn screen_color(&self) -> Option<&PreparedScreenColor> {
+        screen_color::for_lit(self.shading_mode, self.screen_color.as_ref())
+    }
+
     fn target_mode(&self, r: &SharedResources) -> (bool, wgpu::TextureFormat, u32) {
         let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { exposure_stops } if
             exposure_stops.is_finite() && (-8. ..=8.).contains(&exposure_stops));
@@ -4939,6 +4951,11 @@ impl SceneCallback {
         view.receipt = Arc::downgrade(&self.receipt.0);
         if view.content_epoch != self.receipt.0.view_content_epoch {
             view.content_epoch = self.receipt.0.view_content_epoch;
+            view.invalidate_image();
+        }
+        let effect = self.screen_color();
+        if !screen_color::same(effect, view.screen_color.as_ref()) {
+            view.screen_color = effect.cloned();
             view.invalidate_image();
         }
         let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { .. });
@@ -5553,7 +5570,7 @@ impl SceneCallback {
             builder.finish(
                 device,
                 encoder,
-                &r.composite,
+                effect.map_or(&r.composite, PreparedScreenColor::host),
                 &target.bind,
                 invocation,
                 &self.context,
@@ -5693,7 +5710,10 @@ impl SceneCallback {
                 return;
             }
             if let Some(target) = view.target.as_ref() {
-                pass.set_pipeline(&r.composite);
+                pass.set_pipeline(
+                    self.screen_color()
+                        .map_or(&r.composite, PreparedScreenColor::host),
+                );
                 pass.set_bind_group(0, &target.bind, &[]);
                 pass.draw(0..3, 0..1);
                 if self.receipt.painted() {

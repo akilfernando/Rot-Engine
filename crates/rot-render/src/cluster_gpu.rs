@@ -547,6 +547,7 @@ mod tests {
                 fog: None,
                 post_process: None,
                 shading_mode: ShadingMode::Lit,
+                screen_color: None,
                 camera: (proj * view).to_cols_array(),
                 inv_camera: (proj * view).inverse().to_cols_array(),
                 cluster_camera: ClusterCamera::from_matrices(view, proj),

@@ -19,7 +19,7 @@ from package_app import APPS, KIT_CRATES, ROOT, app_spec, cargo, file_manifest, 
 CRATES = KIT_CRATES
 ROOT_FILES = ("Cargo.lock", "rust-toolchain.toml", "LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.txt")
 # Compiler inputs and compatibility fixtures outside the selected crate trees.
-SHARED_INPUTS = ("examples/content/scene.wgsl",)
+SHARED_INPUTS = ("examples/content/scene.wgsl", "examples/content/screen-color.wgsl")
 VENDOR_FILES = ("Cargo.toml", "Cargo.toml.orig", "build.rs", "README.md", "LICENSE.MIT", "LICENSE.APACHE", "ROT-PATCH.md")
 PACKAGING_FILES = ("scripts/package_app.py", "scripts/dependency_notices.py")
 MLUA_FILES = ("Cargo.toml", "Cargo.toml.orig", "README.md", "README.upstream", "FAQ.upstream", "CHANGELOG.upstream", "LICENSE", "ROT-PATCH.md", "ROT-local.patch", ".cargo_vcs_info.json", "rustfmt.toml", "tarpaulin.toml", "typos.toml", "codecov.yml", ".gitignore")

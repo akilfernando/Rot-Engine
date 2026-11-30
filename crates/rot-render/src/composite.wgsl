@@ -191,6 +191,7 @@ fn displayed_color(uv: vec2<f32>) -> vec4<f32> {
     } else {
         rgb = grade_and_tonemap(uv);
     }
+    // Screen color effect
     let mask = textureSample(selection_mask, image_sampler, uv).r;
     if display.parameters.z > 0.5 && mask > 0.0 {
         rgb = selection_contour(uv, rgb, mask);

@@ -32,10 +32,25 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
         r.enable_hdr(device, samples);
         let metrics = r.primary().metrics.clone();
         let mut resources = egui_wgpu::CallbackResources::default();
+        let effect = PreparedScreenColor::new(
+            device,
+            &r.composite_layout,
+            output,
+            "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+                return vec3(0.0, 1.0, 1.0);
+            }",
+        )
+        .unwrap();
         resources.insert(r);
         let mut images = Vec::new();
         let mut initial_uploads = None;
-        for (selected, editor) in [(false, false), (true, true), (false, false), (true, false)] {
+        for (selected, editor, screen_color) in [
+            (false, false, None),
+            (true, true, None),
+            (false, false, None),
+            (true, false, None),
+            (true, true, Some(effect)),
+        ] {
             context
                 .run_pass(egui::RawInput::default(), |_| {})
                 .drop_without_applying_deltas();
@@ -108,6 +123,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                 fog: None,
                 post_process: None,
                 shading_mode: ShadingMode::Lit,
+                screen_color,
                 inv_camera: Mat4::IDENTITY.to_cols_array(),
                 show_editor_grid: false,
                 groups,
@@ -162,10 +178,20 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
         // contour; their centers and the nearer occluder remain pixel-identical.
         for x in [14, 96, 178] {
             let p = pixel(1, x, 96);
+            assert_eq!(
+                pixel(4, x, 96),
+                p,
+                "{name}: effect must precede the selection contour"
+            );
             if !(p[0].saturating_sub(p[1]) > 100 && p[0].saturating_sub(p[2]) > 100) {
                 failures.push(format!("{name}: missing Rot-red contour at {x}: {p:?}"));
             }
         }
+        assert_eq!(
+            pixel(4, 112, 96),
+            [0, 255, 255, 255],
+            "{name}: effect colors the selected interior"
+        );
         for x in [45, 112, 136, 210] {
             assert_eq!(
                 pixel(0, x, 96),

@@ -124,6 +124,7 @@ fn shading_debug_views_gpu_probe() {
             fog: None,
             post_process: post,
             shading_mode: mode,
+            screen_color: None,
             camera: (proj * view).to_cols_array(),
             inv_camera: (proj * view).inverse().to_cols_array(),
             cluster_camera: ClusterCamera::from_matrices(view, proj),
@@ -532,6 +533,15 @@ fn frame_debugger_gpu_probe() {
     ] {
         let mut renderer = Resources::new(&device, &queue, output, samples);
         renderer.enable_hdr(&device, samples);
+        let effect = PreparedScreenColor::new(
+            &device,
+            &renderer.composite_layout,
+            output,
+            "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+                return vec3(rgb.g, uv.x, rgb.r);
+            }",
+        )
+        .unwrap();
         let mut resources = egui_wgpu::CallbackResources::default();
         resources.insert(renderer);
         let ctx = egui::Context::default();
@@ -564,7 +574,8 @@ fn frame_debugger_gpu_probe() {
         post.bloom.intensity = 0.5;
         let render = |request: Option<frame_debugger::Request>,
                       resources: &mut egui_wgpu::CallbackResources,
-                      empty: bool| {
+                      empty: bool,
+                      screen_color: Option<PreparedScreenColor>| {
             ctx.run_pass(egui::RawInput::default(), |_| {})
                 .drop_without_applying_deltas();
             let mut blue = cube_group(vec![instance(
@@ -639,6 +650,7 @@ fn frame_debugger_gpu_probe() {
                 fog: None,
                 post_process: (hdr && !empty).then_some(post),
                 shading_mode: ShadingMode::Lit,
+                screen_color,
                 camera: (projection * view).to_cols_array(),
                 inv_camera: (projection * view).inverse().to_cols_array(),
                 cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -681,9 +693,11 @@ fn frame_debugger_gpu_probe() {
                 },
             )
         };
-        let normal = render(None, &mut resources, false);
+        let identity = render(None, &mut resources, false, None);
+        let normal = render(None, &mut resources, false, Some(effect.clone()));
+        assert_ne!(identity, normal, "screen color changes the live viewport");
         let request = frame_debugger::Request::default();
-        let source = render(Some(request.clone()), &mut resources, false);
+        let source = render(Some(request.clone()), &mut resources, false, Some(effect));
         let capture = request
             .take()
             .expect("paint and submission completed")
@@ -831,7 +845,7 @@ fn frame_debugger_gpu_probe() {
         }
         let frozen = final_image.rgba.to_vec();
         let empty_request = frame_debugger::Request::default();
-        let empty = render(Some(empty_request.clone()), &mut resources, true);
+        let empty = render(Some(empty_request.clone()), &mut resources, true, None);
         assert_ne!(source, empty, "later submission changes the live viewport");
         assert_eq!(
             &*final_image.rgba, frozen,

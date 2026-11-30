@@ -180,6 +180,7 @@ fn frame(
         fog: None,
         post_process: None,
         shading_mode: ShadingMode::Lit,
+        screen_color: None,
         lighting: PackedLighting::try_pack(&Lighting::Authored {
             ambient: Ambient::default(),
             lights: BTreeMap::from([("sun".into(), Light::directional(None))]),

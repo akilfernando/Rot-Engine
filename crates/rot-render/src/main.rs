@@ -5,11 +5,17 @@ use eframe::{
 };
 use rot_render::component_preview::LoadedPreview;
 use rot_render::{
-    component_preview, configure_setup, install, refresh_shader, viewport_with_assets,
-    MetricsHandle, MAX_SHADER_BYTES,
+    component_preview, configure_setup, install, prepare_screen_color, refresh_shader,
+    viewport_with_assets, MetricsHandle, PreparedScreenColor, MAX_SCREEN_COLOR_BYTES,
+    MAX_SHADER_BYTES,
 };
 use rot_scene::Scene;
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc},
+    thread,
+};
 
 // Preserve driver/validation diagnostics even without an external logger.
 struct Diagnostics;
@@ -29,6 +35,7 @@ static DIAGNOSTICS: Diagnostics = Diagnostics;
 struct Options {
     path: Option<String>,
     shader: Option<PathBuf>,
+    screen_color: Option<PathBuf>,
     frames: Option<u64>,
     ticks: u64,
     objects: Option<usize>,
@@ -41,6 +48,7 @@ fn arguments() -> Result<Option<Options>, String> {
     let mut options = Options {
         path: None,
         shader: None,
+        screen_color: None,
         frames: None,
         ticks: 0,
         objects: None,
@@ -53,7 +61,7 @@ fn arguments() -> Result<Option<Options>, String> {
     while let Some(arg) = args.next() {
         if arg == "--help" {
             println!(
-                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor|--benchmark-views N [--objects 5000|50000] [--frames N]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
+                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--screen-color PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor|--benchmark-views N [--objects 5000|50000] [--frames N] [--screen-color PATH]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
             );
             return Ok(None);
         }
@@ -78,6 +86,7 @@ fn arguments() -> Result<Option<Options>, String> {
             }
             "--scene" => options.path = Some(value),
             "--shader" => options.shader = Some(value.into()),
+            "--screen-color" => options.screen_color = Some(value.into()),
             "--write-scene" => options.write_scene = Some(value.into()),
             "--frames" => {
                 options.frames = Some(
@@ -112,7 +121,7 @@ fn arguments() -> Result<Option<Options>, String> {
     }
     if options.benchmark || options.write_scene.is_some() {
         if options.path.is_some() || options.shader.is_some() || options.ticks != 0 {
-            return Err("Benchmark scenes use the built-in shader and scene.".into());
+            return Err("Benchmark scenes use the built-in mesh shader and scene.".into());
         }
         if options
             .objects
@@ -121,7 +130,10 @@ fn arguments() -> Result<Option<Options>, String> {
             return Err("Choose 5000 or 50000 objects for the benchmark.".into());
         }
         if options.write_scene.is_some()
-            && (options.benchmark || options.frames.is_some() || options.objects.is_none())
+            && (options.benchmark
+                || options.frames.is_some()
+                || options.objects.is_none()
+                || options.screen_color.is_some())
         {
             return Err("Use --write-scene PATH with --objects 5000 or 50000.".into());
         }
@@ -141,9 +153,104 @@ struct Runtime {
     render: eframe::egui_wgpu::RenderState,
     shader_path: Option<PathBuf>,
     shader_status: String,
+    screen_color: Option<ScreenColorPreview>,
+}
+
+type ScreenColorCandidate = Result<PreparedScreenColor, String>;
+
+struct ScreenColorPreview {
+    path: PathBuf,
+    status: String,
+    pending: Option<mpsc::Receiver<ScreenColorCandidate>>,
+}
+
+impl ScreenColorPreview {
+    fn new(
+        render: &eframe::egui_wgpu::RenderState,
+        path: PathBuf,
+        active: &mut Option<PreparedScreenColor>,
+    ) -> Self {
+        let result = screen_color_candidate(render, &path);
+        let mut preview = Self {
+            path,
+            status: String::new(),
+            pending: None,
+        };
+        preview.publish(active, result);
+        preview
+    }
+
+    fn publish(&mut self, active: &mut Option<PreparedScreenColor>, result: ScreenColorCandidate) {
+        self.status = match result {
+            Ok(candidate) => {
+                *active = Some(candidate);
+                format!("Screen color loaded: {}", self.path.display())
+            }
+            Err(error) if active.is_some() => format!("Previous screen color retained. {error}"),
+            Err(error) => format!("Using identity screen color. {error}"),
+        };
+        eprintln!(
+            "Rot Engine screen color ({}): {}",
+            self.path.display(),
+            self.status
+        );
+    }
+
+    fn poll(&mut self, active: &mut Option<PreparedScreenColor>) {
+        let Some(pending) = &self.pending else {
+            return;
+        };
+        let result = match pending.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err("Screen color refresh stopped unexpectedly".into())
+            }
+        };
+        self.pending = None;
+        self.publish(active, result);
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        render: &eframe::egui_wgpu::RenderState,
+        active: &mut Option<PreparedScreenColor>,
+    ) {
+        if ui
+            .add_enabled(
+                self.pending.is_none(),
+                egui::Button::new("Refresh Screen Color"),
+            )
+            .clicked()
+        {
+            let (send, receive) = mpsc::channel();
+            let path = self.path.clone();
+            let render = render.clone();
+            let context = ui.ctx().clone();
+            match thread::Builder::new().spawn(move || {
+                let _ = send.send(screen_color_candidate(&render, &path));
+                context.request_repaint();
+            }) {
+                Ok(_) => {
+                    self.pending = Some(receive);
+                    self.status = "Refreshing screen color…".into();
+                }
+                Err(error) => self.publish(
+                    active,
+                    Err(format!("Could not start screen color refresh: {error}")),
+                ),
+            }
+        }
+        ui.add(egui::Label::new(self.status.lines().next().unwrap_or_default()).truncate())
+            .on_hover_text(&self.status);
+    }
 }
 impl eframe::App for Runtime {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(screen_color) = &mut self.screen_color {
+            screen_color.poll(&mut self.navigation.screen_color);
+        }
         if let Err(error) = rot_render::maintain_assets(&self.render, ctx) {
             self.asset_status = format!("GPU asset maintenance failed: {error}");
         }
@@ -164,6 +271,9 @@ impl eframe::App for Runtime {
             }
             if !self.shader_status.is_empty() {
                 ui.label(&self.shader_status);
+            }
+            if let Some(screen_color) = &mut self.screen_color {
+                screen_color.show(ui, &self.render, &mut self.navigation.screen_color);
             }
             if ui.button("Refresh assets").clicked() {
                 if let Some(store) = self.assets.as_mut() {
@@ -280,6 +390,19 @@ fn read_shader(path: &std::path::Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|error| format!("scene shader must be UTF-8: {error}"))
 }
 
+fn read_screen_color(path: &Path) -> Result<String, String> {
+    let bytes = rot_assets::read_regular_file(path, MAX_SCREEN_COLOR_BYTES)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    String::from_utf8(bytes).map_err(|error| format!("screen color shader must be UTF-8: {error}"))
+}
+
+fn screen_color_candidate(
+    render: &eframe::egui_wgpu::RenderState,
+    path: &Path,
+) -> ScreenColorCandidate {
+    read_screen_color(path).and_then(|source| prepare_screen_color(render, &source))
+}
+
 fn run() -> Result<(), String> {
     let Some(options) = arguments()? else {
         return Ok(());
@@ -296,13 +419,18 @@ fn run() -> Result<(), String> {
             counts
         };
         let frames = options.frames.unwrap_or(120);
-        return if let Some(views) = options.benchmark_views {
-            rot_render::benchmark::run_views(counts, frames, views)
-        } else if options.benchmark_indoor {
-            rot_render::benchmark::run_indoor(counts, frames)
-        } else {
-            rot_render::benchmark::run(counts, frames)
-        };
+        let screen_color = options
+            .screen_color
+            .as_deref()
+            .map(read_screen_color)
+            .transpose()?;
+        return rot_render::benchmark::run_selected(
+            counts,
+            frames,
+            options.benchmark_indoor,
+            options.benchmark_views,
+            screen_color.as_deref(),
+        );
     }
     let shader_path = options.shader.clone().or_else(|| {
         options.path.as_ref().map(|path| {
@@ -441,10 +569,14 @@ fn run() -> Result<(), String> {
             if !shader_status.is_empty() {
                 eprintln!("Rot Engine shader: {shader_status}");
             }
+            let mut navigation = rot_render::NavigationOptions::default();
+            let screen_color = options
+                .screen_color
+                .map(|path| ScreenColorPreview::new(render, path, &mut navigation.screen_color));
             Ok(Box::new(Runtime {
                 preview,
                 tick: options.ticks,
-                navigation: Default::default(),
+                navigation,
                 selected: None,
                 frames: options.frames,
                 metrics,
@@ -454,6 +586,7 @@ fn run() -> Result<(), String> {
                 render: render.clone(),
                 shader_path,
                 shader_status,
+                screen_color,
             }))
         }),
     )

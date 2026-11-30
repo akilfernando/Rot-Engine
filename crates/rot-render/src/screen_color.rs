@@ -1,0 +1,628 @@
+//! Bounded, caller-owned display shaders for the Vulkan composite.
+use std::{sync::Arc, thread};
+
+use wgpu::naga::{
+    self, BinaryOperator, Expression, Literal, MathFunction, Scalar, ScalarKind, Span, Statement,
+    TypeInner, UnaryOperator, VectorSize,
+};
+
+use crate::{camera_presentation::composite_pipeline, Resources, ShadingMode, COLOR};
+
+pub const MAX_SCREEN_COLOR_BYTES: usize = 8 * 1024;
+const MAX_EXPRESSIONS: usize = 1024;
+// Naga recursively lowers left-associative chains. Make room for the largest
+// chain that can fit in the source bound, including in debug builds.
+const COMPILER_STACK_BYTES: usize = 64 * 1024 * 1024;
+const HOOK: &str = "// Screen color effect";
+
+/// An immutable effect for the renderer that prepared it. Clone to share across views.
+#[derive(Clone, Debug)]
+pub struct PreparedScreenColor(Arc<Pipelines>);
+
+#[derive(Debug)]
+struct Pipelines {
+    host: wgpu::RenderPipeline,
+    region: wgpu::RenderPipeline,
+}
+
+/// Compile a candidate without changing any active view. Can run on a worker:
+/// the renderer is locked only long enough to clone its composite layout.
+pub fn prepare_screen_color(
+    render: &eframe::egui_wgpu::RenderState,
+    source: &str,
+) -> Result<PreparedScreenColor, String> {
+    let layout = {
+        let renderer = render.renderer.read();
+        renderer
+            .callback_resources
+            .get::<Resources>()
+            .ok_or("scene renderer is not installed")?
+            .shared
+            .composite_layout
+            .clone()
+    };
+    PreparedScreenColor::new(&render.device, &layout, render.target_format, source)
+}
+
+impl PreparedScreenColor {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        source: &str,
+    ) -> Result<Self, String> {
+        with_shader_stack(source, || Self::compile(device, layout, format, source))
+    }
+
+    fn compile(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        source: &str,
+    ) -> Result<Self, String> {
+        let function = validated_function(source)?;
+        let (before, after) = include_str!("composite.wgsl")
+            .split_once(HOOK)
+            .expect("composite has a screen color hook");
+        let composite = format!(
+            "{before}rgb = clamp(screen_color(rgb, uv), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}"
+        );
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("screen color composite"),
+            source: wgpu::ShaderSource::Wgsl(composite.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("screen color composite layout"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        let entry = if format.is_srgb() {
+            "fs_display"
+        } else {
+            "fs_display_gamma"
+        };
+        let host = composite_pipeline(device, &shader, entry, format, Some(&layout));
+        let region = if format == COLOR {
+            host.clone()
+        } else {
+            composite_pipeline(device, &shader, "fs_display", COLOR, Some(&layout))
+        };
+        if let Some(error) = pollster::block_on(scope.pop()) {
+            return Err(format!("screen color shader rejected: {error}"));
+        }
+        Ok(Self(Arc::new(Pipelines { host, region })))
+    }
+
+    pub(super) fn host(&self) -> &wgpu::RenderPipeline {
+        &self.0.host
+    }
+
+    pub(super) fn region(&self) -> &wgpu::RenderPipeline {
+        &self.0.region
+    }
+}
+
+pub(super) fn for_lit(
+    mode: ShadingMode,
+    effect: Option<&PreparedScreenColor>,
+) -> Option<&PreparedScreenColor> {
+    if mode == ShadingMode::Lit {
+        effect
+    } else {
+        None
+    }
+}
+
+pub(super) fn same(a: Option<&PreparedScreenColor>, b: Option<&PreparedScreenColor>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(&a.0, &b.0),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn diagnostic(source: &str, span: Span, error: &str) -> String {
+    let location = span.location(source);
+    format!(
+        "screen color shader at {}:{}: {error}",
+        location.line_number, location.line_position
+    )
+}
+
+// Naga's IR omits directives such as enable and declarations such as
+// const_assert after evaluating them. Require only WGSL trivia around the
+// one parsed function span so even such declarations are rejected.
+fn skip_trivia(mut source: &str) -> &str {
+    loop {
+        source = source.trim_start();
+        if let Some(comment) = source.strip_prefix("//") {
+            source = comment
+                .find(['\n', '\r', '\u{0085}', '\u{2028}', '\u{2029}'])
+                .map_or("", |end| &comment[end..]);
+        } else if let Some(comment) = source.strip_prefix("/*") {
+            let mut depth = 1;
+            source = comment;
+            while let Some(index) = source.find(['/', '*']) {
+                source = &source[index..];
+                if let Some(rest) = source.strip_prefix("/*") {
+                    depth += 1;
+                    source = rest;
+                } else if let Some(rest) = source.strip_prefix("*/") {
+                    depth -= 1;
+                    source = rest;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    source = &source[1..];
+                }
+            }
+            if depth != 0 {
+                return source;
+            }
+        } else {
+            return source;
+        }
+    }
+}
+
+fn only_let_and_return(mut source: &str) -> bool {
+    while let Some(index) = source.find(['{', '}', ';', '/']) {
+        source = &source[index..];
+        if source.starts_with("//") || source.starts_with("/*") {
+            source = skip_trivia(source);
+            continue;
+        }
+        let boundary = source.as_bytes()[0];
+        source = &source[1..];
+        if boundary == b'{' || boundary == b';' {
+            source = skip_trivia(source);
+            let keyword = source
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next();
+            if !matches!(keyword, Some("let" | "return")) && !source.starts_with('}') {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn with_shader_stack<T: Send>(
+    source: &str,
+    compile: impl FnOnce() -> Result<T, String> + Send,
+) -> Result<T, String> {
+    if source.len() > MAX_SCREEN_COLOR_BYTES {
+        return Err("screen color shader exceeds 8 KiB".into());
+    }
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(COMPILER_STACK_BYTES)
+            .spawn_scoped(scope, compile)
+            .map_err(|error| format!("could not start screen color compiler: {error}"))?
+            .join()
+            .map_err(|_| "screen color compiler stopped unexpectedly".to_string())?
+    })
+}
+
+fn validated_function(source: &str) -> Result<String, String> {
+    let module =
+        naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
+    if module.functions.len() != 1
+        || !module.entry_points.is_empty()
+        || !module.constants.is_empty()
+        || !module.overrides.is_empty()
+        || !module.global_variables.is_empty()
+        || !module.global_expressions.is_empty()
+        || !module.diagnostic_filters.is_empty()
+    {
+        return Err("screen color shader must declare only the screen_color function".into());
+    }
+    let (handle, function) = module.functions.iter().next().expect("one function");
+    let span = module.functions.get_span(handle);
+    let range = span.to_range().expect("WGSL function has a source span");
+    let tail = skip_trivia(&source[range.end..]);
+    let head = skip_trivia(&source[..range.start]);
+    let declaration = skip_trivia(&source[range]);
+    if !tail.is_empty() || !head.is_empty() || !declaration.starts_with("fn") {
+        return Err(diagnostic(
+            source,
+            span,
+            "expected a plain function with no other declarations or directives",
+        ));
+    }
+    let is_vector = |ty: naga::Handle<naga::Type>, size| {
+        module.types[ty].inner
+            == TypeInner::Vector {
+                size,
+                scalar: Scalar::F32,
+            }
+    };
+    if function.name.as_deref() != Some("screen_color")
+        || !matches!(function.arguments.as_slice(), [rgb, uv]
+            if rgb.binding.is_none() && uv.binding.is_none()
+                && is_vector(rgb.ty, VectorSize::Tri) && is_vector(uv.ty, VectorSize::Bi))
+        || !function
+            .result
+            .as_ref()
+            .is_some_and(|result| result.binding.is_none() && is_vector(result.ty, VectorSize::Tri))
+    {
+        return Err(diagnostic(
+            source,
+            span,
+            "expected fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>",
+        ));
+    }
+    if !function.local_variables.is_empty() {
+        return Err(diagnostic(
+            source,
+            span,
+            "local variables must be immutable lets",
+        ));
+    }
+    if function.expressions.len() > MAX_EXPRESSIONS {
+        return Err(diagnostic(
+            source,
+            span,
+            "screen_color exceeds 1,024 expressions",
+        ));
+    }
+    let mut has_return = false;
+    for (statement, span) in function.body.span_iter() {
+        match statement {
+            Statement::Emit(_) if !has_return => {}
+            Statement::Return { value: Some(_) } if !has_return => has_return = true,
+            _ => {
+                return Err(diagnostic(
+                    source,
+                    *span,
+                    "expected straight-line lets and one value return",
+                ))
+            }
+        }
+    }
+    if !has_return {
+        return Err(diagnostic(source, span, "screen_color must return a value"));
+    }
+    // Local const and const_assert declarations are folded away by Naga.
+    // Check statement starts in the parsed span to cover those and phony assignments.
+    if !only_let_and_return(declaration) {
+        return Err(diagnostic(
+            source,
+            span,
+            "expected only let and return statements",
+        ));
+    }
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .map_err(|error| error.emit_to_string(source))?;
+    for (ty, value) in module.types.iter() {
+        if value.name.is_some() || !allowed_type(&value.inner) {
+            return Err(diagnostic(
+                source,
+                module.types.get_span(ty),
+                "expected f32 or bool scalar or vector",
+            ));
+        }
+    }
+    let function_info = &info[handle];
+    for (handle, expression) in function.expressions.iter() {
+        if !allowed_expression(expression)
+            || !allowed_type(function_info[handle].ty.inner_with(&module.types))
+        {
+            return Err(diagnostic(
+                source,
+                function.expressions.get_span(handle),
+                "expected a pure floating-point scalar or vector expression",
+            ));
+        }
+    }
+
+    // Re-emit the checked IR so authored text never enters the engine module.
+    naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
+        .map_err(|error| format!("could not emit screen_color: {error}"))
+}
+
+fn allowed_type(ty: &TypeInner) -> bool {
+    matches!(
+        ty,
+        TypeInner::Scalar(Scalar::F32 | Scalar::BOOL)
+            | TypeInner::Vector {
+                scalar: Scalar::F32 | Scalar::BOOL,
+                ..
+            }
+    )
+}
+
+fn allowed_expression(expression: &Expression) -> bool {
+    use BinaryOperator as B;
+    use MathFunction as M;
+    matches!(
+        expression,
+        Expression::Literal(Literal::F32(_) | Literal::Bool(_))
+            | Expression::ZeroValue(_)
+            | Expression::Compose { .. }
+            | Expression::AccessIndex { .. }
+            | Expression::Splat { .. }
+            | Expression::Swizzle { .. }
+            | Expression::FunctionArgument(_)
+            | Expression::Unary {
+                op: UnaryOperator::Negate | UnaryOperator::LogicalNot,
+                ..
+            }
+            | Expression::Binary {
+                op: B::Add
+                    | B::Subtract
+                    | B::Multiply
+                    | B::Divide
+                    | B::Modulo
+                    | B::Equal
+                    | B::NotEqual
+                    | B::Less
+                    | B::LessEqual
+                    | B::Greater
+                    | B::GreaterEqual
+                    | B::LogicalAnd
+                    | B::LogicalOr,
+                ..
+            }
+            | Expression::Select { .. }
+            | Expression::Relational { .. }
+            | Expression::As {
+                kind: ScalarKind::Float,
+                convert: Some(4),
+                ..
+            }
+            | Expression::Math {
+                fun: M::Abs
+                    | M::Min
+                    | M::Max
+                    | M::Clamp
+                    | M::Saturate
+                    | M::Cos
+                    | M::Cosh
+                    | M::Sin
+                    | M::Sinh
+                    | M::Tan
+                    | M::Tanh
+                    | M::Acos
+                    | M::Asin
+                    | M::Atan
+                    | M::Atan2
+                    | M::Asinh
+                    | M::Acosh
+                    | M::Atanh
+                    | M::Radians
+                    | M::Degrees
+                    | M::Ceil
+                    | M::Floor
+                    | M::Round
+                    | M::Fract
+                    | M::Trunc
+                    | M::Exp
+                    | M::Exp2
+                    | M::Log
+                    | M::Log2
+                    | M::Pow
+                    | M::Dot
+                    | M::Cross
+                    | M::Distance
+                    | M::Length
+                    | M::Normalize
+                    | M::FaceForward
+                    | M::Reflect
+                    | M::Refract
+                    | M::Sign
+                    | M::Fma
+                    | M::Mix
+                    | M::Step
+                    | M::SmoothStep
+                    | M::Sqrt
+                    | M::InverseSqrt,
+                ..
+            }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn validate(source: &str) -> Result<String, String> {
+        with_shader_stack(source, || validated_function(source))
+    }
+
+    const SAMPLE: &str = include_str!("../../../examples/content/screen-color.wgsl");
+    const SIGNATURE: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>";
+
+    #[test]
+    fn screen_color_accepts_sample_and_reemits_one_function() {
+        for source in [
+            SAMPLE.to_string(),
+            format!("/* outer /* nested */ end */\n{SIGNATURE} {{ return rgb; }}\n// trailing"),
+            format!("{SIGNATURE} {{ let lane = rgb[1]; return vec3(lane, uv.x, rgb.b); }}"),
+        ] {
+            let emitted = validate(&source).unwrap();
+            assert!(emitted.starts_with("fn screen_color("), "{emitted}");
+            assert!(!emitted.contains("outer"));
+        }
+    }
+
+    #[test]
+    fn screen_color_rejects_out_of_contract_source() {
+        for (source, expected) in [
+            ("fn screen_color(".into(), "error"),
+            (
+                "fn screen_color(rgb: vec2<f32>, uv: vec2<f32>) -> vec2<f32> { return rgb; }"
+                    .into(),
+                "expected fn screen_color",
+            ),
+            (format!("fn other() {{}}\n{SAMPLE}"), "only"),
+            (
+                format!("alias Color = vec3<f32>;\n{SAMPLE}"),
+                "declarations",
+            ),
+            (format!("const_assert true;\n{SAMPLE}"), "declarations"),
+            (format!("enable f16;\n{SAMPLE}"), "directives"),
+            (
+                format!("@group(0) @binding(0) var image: texture_2d<f32>;\n{SAMPLE}"),
+                "only",
+            ),
+            (
+                format!("{SIGNATURE} {{ loop {{ break; }} return rgb; }}"),
+                "straight-line",
+            ),
+            (
+                format!("{SIGNATURE} {{ var color = rgb; color = rgb.bgr; return color; }}"),
+                "immutable",
+            ),
+            (
+                format!("{SIGNATURE} {{ const a = 0.0; return vec3(a); }}"),
+                "let and return",
+            ),
+            (
+                format!("{SIGNATURE} {{ _ = rgb; return rgb; }}"),
+                "let and return",
+            ),
+            (
+                format!("{SIGNATURE} {{ return vec3(dpdx(rgb.x)); }}"),
+                "floating-point",
+            ),
+            (
+                format!("{SIGNATURE} {{ return vec3(rgb[u32(uv.x)]); }}"),
+                "floating-point",
+            ),
+            (
+                format!("{SAMPLE}//{}", " ".repeat(MAX_SCREEN_COLOR_BYTES)),
+                "8 KiB",
+            ),
+        ] {
+            let error = validate(&source).expect_err(&source);
+            assert!(error.contains(expected), "expected {expected:?}: {error}");
+        }
+
+        // A sequence of runtime operations cannot disappear through WGSL constant folding.
+        let source = format!(
+            "{SIGNATURE} {{ let a = rgb.x{}; return vec3(a); }}",
+            " + uv.x".repeat(700)
+        );
+        assert!(source.len() < MAX_SCREEN_COLOR_BYTES);
+        let error = validate(&source).unwrap_err();
+        assert!(error.contains("1,024 expressions"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod gpu_probe {
+    use super::*;
+    use crate::{
+        allocate_viewport, particle_probe::Harness, render_viewport_draw_frame, FrameReceipt,
+        NavigationOptions, ViewKey,
+    };
+    use eframe::egui;
+    use rot_scene::{
+        component_scene::ComponentScene, BackgroundColor, ComponentDrawPlan, Scene, Session,
+    };
+    use std::collections::BTreeMap;
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter for viewport readback"]
+    fn screen_color_gpu_probe() {
+        let harness = Harness::new([256, 96], 1);
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("screen-color")).unwrap())
+                .unwrap();
+        scene.background = Some(BackgroundColor::new([0.16; 3]).unwrap());
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+
+        let render = |effect: Option<PreparedScreenColor>| {
+            let mut receipts = [FrameReceipt::default(), FrameReceipt::default()];
+            let pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    for (index, (view_key, screen_color)) in
+                        [(ViewKey::Scene, effect.clone()), (ViewKey::Game, None)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        let mut navigation = NavigationOptions {
+                            view_key,
+                            screen_color,
+                            show_controls: false,
+                            ..Default::default()
+                        };
+                        let bounds = egui::Rect::from_min_size(
+                            egui::pos2((index * 128) as f32, 0.),
+                            egui::vec2(128., 96.),
+                        );
+                        let mut view =
+                            ui.new_child(egui::UiBuilder::new().id_salt(index).max_rect(bounds));
+                        view.set_clip_rect(bounds);
+                        let surface =
+                            allocate_viewport(&mut view, frame.scene(), &[], &mut navigation);
+                        receipts[index] = render_viewport_draw_frame(
+                            &mut view,
+                            &frame,
+                            &[],
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            &mut navigation,
+                            surface,
+                        )
+                        .receipt;
+                    }
+                });
+            });
+            assert!(receipts.iter().all(FrameReceipt::is_fresh_painted));
+            pixels
+        };
+        let mut current = None;
+        let baseline = render(None);
+        let load = |current: &mut Option<PreparedScreenColor>, source| {
+            *current = Some(prepare_screen_color(&harness.render, source)?);
+            Ok::<_, String>(())
+        };
+        load(
+            &mut current,
+            "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+                return vec3(select(-1.0, 2.0, uv.x >= 0.5),
+                    select(0.0, 1.0, uv.y < 0.5), rgb.b * 0.5);
+            }",
+        )
+        .unwrap();
+        let affected = render(current.clone());
+        let pixel = |image: &[u8], x: usize, y: usize| -> [u8; 4] {
+            let i: usize = (y * 256 + x) * 4;
+            image[i..i + 4].try_into().unwrap()
+        };
+        for (x, y, red, green) in [(32, 24, 0, 255), (96, 72, 255, 0)] {
+            let original = pixel(&baseline, x, y);
+            let actual = pixel(&affected, x, y);
+            assert_ne!(actual, original);
+            assert_eq!([actual[0], actual[1], actual[3]], [red, green, 255]);
+            assert!(
+                actual[2].abs_diff(80) <= 2,
+                "effect receives linear RGB: {actual:?}"
+            );
+        }
+        for (baseline, affected) in baseline
+            .as_chunks::<1024>()
+            .0
+            .iter()
+            .zip(affected.as_chunks::<1024>().0)
+        {
+            assert_eq!(
+                &baseline[512..],
+                &affected[512..],
+                "the second view stays on identity"
+            );
+        }
+        let previous = current.clone();
+        assert!(load(&mut current, "fn broken(").is_err());
+        assert!(same(previous.as_ref(), current.as_ref()));
+        assert_eq!(render(current), affected);
+    }
+}
