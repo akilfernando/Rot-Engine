@@ -82,7 +82,7 @@ pub fn inspect_script_properties(
     // Start the budget before evaluating the untrusted project file.
     let mut engine = Engine::new(Limits::default())?;
     engine.project_modules.borrow_mut().files = modules;
-    engine.begin()?;
+    let _execution = engine.begin()?;
     let main = engine.compile_lua(&file.asset_id, &file.text)?;
     let evaluate = || -> mlua::Result<Option<Defaults>> {
         let environment = engine.component_cache.new_environment(&engine.lua)?;

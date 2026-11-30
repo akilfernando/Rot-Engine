@@ -2113,7 +2113,7 @@ impl Engine {
                     runtime.gamepad_connected,
                 ),
         );
-        self.begin()?;
+        let _execution = self.begin()?;
         self.begin_debug(
             runtime.tick,
             runtime.tick,
@@ -2751,6 +2751,7 @@ impl Engine {
         let mut input_bindings = Arc::new(scene_flow.seed_settings(authoring.actions.clone()));
         let mut binding_command = None;
         let reset_anim_states = Arc::new(animator_states.clone());
+        let _execution;
         if !scripts.is_empty() {
             let input = Rc::new(
                 ValidatedActionFrame::neutral(&authoring.actions)
@@ -2763,7 +2764,7 @@ impl Engine {
                     })?
                     .with_devices(Arc::clone(&input_bindings), gamepad_connected),
             );
-            self.begin()?;
+            _execution = self.begin()?;
             self.begin_debug(0, 0, 0, 0, true);
             for slot in &scripts {
                 let binding = &authoring.bindings[&slot.component_id];
@@ -3304,6 +3305,8 @@ impl Engine {
         if let Some(writes) = &reset_writes {
             writes.ui_controls.commit(&mut runtime, 0);
         }
+        #[cfg(feature = "watchdog-experiment")]
+        self.check_cancelled()?;
         globals.commit(staged_globals);
         Ok(runtime)
     }
@@ -3484,7 +3487,7 @@ impl Engine {
             modules.events.borrow_mut().begin_tick();
         }
 
-        self.begin()?;
+        let _execution = self.begin()?;
         self.begin_debug(
             runtime.tick,
             next,

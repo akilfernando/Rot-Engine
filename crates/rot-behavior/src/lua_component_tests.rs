@@ -3343,3 +3343,78 @@ fn experiment_step_luau_rejects_the_unavailable_line_debugger() {
     assert_eq!(error.code, DiagnosticCode::UnsupportedBackend);
     engine.set_debugger(None).unwrap();
 }
+
+#[cfg(feature = "watchdog-experiment")]
+#[test]
+fn qualification_timeout_aborts_in_flight_and_preserves_committed_state() {
+    use rot_support::save_data::SaveStore;
+    use serde_json::json;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Timeout").unwrap();
+    let mut scene = empty_component_scene("qualification-timeout");
+    scene.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "script",
+        "watch",
+        "Assets/Watch.lua",
+        r#"return { on_update = function(t, _, _, h)
+            t.translation[1] = t.translation[1] + 1
+            h.globals.progress = h.frame()
+            h.save.set("progress", h.frame())
+            if h.frame() == 2 then
+                local n = 0
+                for i = 1, 1000000000 do n = (n + i) % 997 end
+                t.translation[2] = n % 997
+            end
+        end }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let session =
+        crate::SceneSession::new(Vec::new(), scene.id.clone()).with_save_store(store.clone());
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, session)
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(store.load("default").unwrap().data["progress"], json!(1));
+    let timeout = Duration::from_millis(50);
+    engine.set_qualification_timeout(Some(timeout));
+    let revision = runtime.commit_revision();
+    let start = Instant::now();
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert_eq!(error.code, DiagnosticCode::Cancelled, "{error}");
+    assert_eq!(error.phase, crate::Phase::Update, "{error}");
+    assert!(error.message.contains("qualification execution deadline"));
+    assert!(start.elapsed() >= timeout);
+    assert!(!engine.cancellation().load(Ordering::Relaxed));
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(runtime.commit_revision(), revision);
+    assert_eq!(runtime.last_step_commit_revision(), Some(revision));
+    assert_eq!(runtime.object_translation("actor"), Some([1.0, 0.0, 0.0]));
+    assert_eq!(
+        runtime
+            .scene_flow
+            .snapshot(0.0, 0.0)
+            .globals(&engine.lua)
+            .unwrap()
+            .get::<u32>("progress")
+            .unwrap(),
+        1
+    );
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(store.load("default").unwrap().data["progress"], json!(1));
+    engine.set_qualification_timeout(Some(Duration::from_secs(1)));
+    let session = crate::SceneSession::new(Vec::new(), scene.id.clone()).with_save_store(store);
+    assert!(
+        engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .is_ok(),
+        "expired scope must be cleared before restart"
+    );
+}

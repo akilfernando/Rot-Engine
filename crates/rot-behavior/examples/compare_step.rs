@@ -1,7 +1,7 @@
 //! Trusted synthetic workloads for the off-trunk Lua/Luau comparison.
 use std::collections::BTreeMap;
 use std::error::Error;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rot_behavior::script_profile::{Callback, Report};
 use rot_behavior::{Engine, Limits};
@@ -387,6 +387,8 @@ struct Measurement {
     budget_p50_ns: Option<u64>,
     digest: String,
     independent_expected_digest: String,
+    #[serde(skip)]
+    qualification_tuning: Option<serde_json::Value>,
 }
 
 fn elapsed(start: Option<Instant>) -> Option<u64> {
@@ -399,6 +401,7 @@ fn measure(
     warmup: u32,
     frames: u32,
     verify_only: bool,
+    timeout: Option<Duration>,
 ) -> Result<Measurement> {
     let scene = scene(fixture, count);
     let process_rss_before_setup_bytes = proc_status_bytes("VmRSS:");
@@ -408,6 +411,10 @@ fn measure(
     let wall_start = (!verify_only).then(Instant::now);
     let start = (!verify_only).then(Instant::now);
     let mut engine = Engine::new(limits)?;
+    #[cfg(feature = "watchdog-experiment")]
+    engine.set_qualification_timeout(timeout);
+    #[cfg(not(feature = "watchdog-experiment"))]
+    assert!(timeout.is_none());
     let setup_ns = elapsed(start);
     let vm_bytes_after_setup = engine.vm_memory_bytes();
     let start = (!verify_only).then(Instant::now);
@@ -508,6 +515,10 @@ fn measure(
     let budget_p50_ns = (count == 10_000
         && matches!(fixture, Fixture::ShippingLogic | Fixture::ShippingTransform))
     .then_some(2_000_000);
+    #[cfg(feature = "watchdog-experiment")]
+    let qualification_tuning = Some(serde_json::to_value(engine.qualification_tuning())?);
+    #[cfg(not(feature = "watchdog-experiment"))]
+    let qualification_tuning = None;
     Ok(Measurement {
         workload: fixture,
         objects: count,
@@ -534,6 +545,7 @@ fn measure(
         budget_p50_ns,
         digest: format!("{:x}", digest.finalize()),
         independent_expected_digest: format!("{:x}", independent_expected_digest.finalize()),
+        qualification_tuning,
     })
 }
 
@@ -578,12 +590,18 @@ fn main() -> Result<()> {
     let mut explicit_fixture = None;
     let mut qualification = false;
     let mut verify_only = false;
+    let mut require_guards = false;
+    let mut timeout_ms = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--warmup" => warmup = args.next().ok_or("missing warmup count")?.parse()?,
             "--frames" => frames = args.next().ok_or("missing frame count")?.parse()?,
             "--objects" => count = Some(args.next().ok_or("missing object count")?.parse()?),
             "--qualification" => qualification = true,
+            "--require-guards" => require_guards = true,
+            "--qualification-timeout-ms" => {
+                timeout_ms = Some(args.next().ok_or("missing timeout milliseconds")?.parse()?);
+            }
             "--case" => {
                 let key = args.next().ok_or("missing case name")?;
                 explicit_fixture = Some(
@@ -598,7 +616,8 @@ fn main() -> Result<()> {
             "--help" => {
                 println!(
                     "compare_step [--warmup 30] [--frames 300] [--objects N] \
-                    [--qualification] [--case NAME] [--verify-only]"
+                    [--qualification] [--case NAME] [--verify-only] \
+                    [--require-guards] [--qualification-timeout-ms N]"
                 );
                 println!(
                     "Controls: math, packed_pose, per_object_pose, host_calls, allocations.\n\
@@ -615,6 +634,17 @@ fn main() -> Result<()> {
     if count.is_some_and(|count| count > 10_000) {
         return Err("expected object count at most 10000".into());
     }
+    let watchdog_hooks = cfg!(feature = "watchdog-experiment");
+    if timeout_ms.is_some() && !watchdog_hooks {
+        return Err("this build uses instruction quotas and has no qualification watchdog".into());
+    }
+    if timeout_ms == Some(0) {
+        return Err("qualification timeout must be positive".into());
+    }
+    if require_guards && watchdog_hooks && timeout_ms.is_none() {
+        return Err("pass --qualification-timeout-ms to arm the required deadline guard".into());
+    }
+    let timeout = timeout_ms.map(Duration::from_millis);
     let fixtures = explicit_fixture.map_or_else(
         || {
             if qualification {
@@ -638,11 +668,12 @@ fn main() -> Result<()> {
                 return Err("expected a positive object count for scripted fixtures".into());
             }
             cases.push(
-                measure(fixture, count, warmup, frames, verify_only)
+                measure(fixture, count, warmup, frames, verify_only, timeout)
                     .map_err(|error| format!("{} ({count} objects): {error}", fixture.key()))?,
             );
         }
     }
+    let limits = Limits::default();
     let report = serde_json::json!({
         "backend": if cfg!(feature = "luau-native-experiment") {
             "luau_native"
@@ -669,8 +700,23 @@ fn main() -> Result<()> {
         } else {
             "shipping"
         },
-        "watchdog_hooks": cfg!(feature = "watchdog-experiment"),
-        "watchdog_armed": false,
+        "watchdog_hooks": watchdog_hooks,
+        "watchdog_armed": timeout.is_some(),
+        "watchdog_timeout_ms": timeout_ms,
+        "instruction_budget_armed": !watchdog_hooks,
+        "binding_instruction_limit": (!watchdog_hooks).then_some(limits.binding_instructions),
+        "tick_instruction_limit": (!watchdog_hooks).then_some(limits.tick_instructions),
+        "instruction_poll_interval": (!cfg!(feature = "luau-experiment")).then_some(limits.hook_interval),
+        "vm_memory_limit_bytes": limits.memory_bytes,
+        "vm_peak_sample_interval_frames": 32,
+        "qualification_tuning": cases.first().and_then(|item| item.qualification_tuning.as_ref()),
+        "guard_mode": if timeout.is_some() {
+            "operation_deadline"
+        } else if watchdog_hooks {
+            "external_cancellation_only"
+        } else {
+            "instruction_quota"
+        },
         "verify_only": verify_only,
         "process_peak_rss_bytes": proc_status_bytes("VmHWM:"),
         "warmup_frames": warmup,

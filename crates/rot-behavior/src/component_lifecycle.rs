@@ -155,7 +155,7 @@ impl Engine {
         }
         self.closing_play.set(true);
         let _closing = ClosingPlay(&self.closing_play);
-        self.begin()?;
+        let _execution = self.begin()?;
         let input = Rc::new(
             ValidatedActionFrame::neutral(runtime.input_bindings.actions())
                 .map_err(|error| {

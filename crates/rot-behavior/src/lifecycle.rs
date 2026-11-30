@@ -337,7 +337,7 @@ impl Engine {
                     )
                 })?
                 .to_owned();
-            self.begin()?;
+            let _execution = self.begin()?;
             self.begin_debug(
                 runtime.tick,
                 runtime.tick,

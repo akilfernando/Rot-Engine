@@ -69,7 +69,16 @@ pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParam
 mod component_runtime;
 mod scene_flow;
 pub use scene_flow::{SceneRequest, SceneSession};
+#[cfg(feature = "watchdog-experiment")]
+mod qualification_timeout;
+#[cfg(feature = "watchdog-experiment")]
+pub mod qualification_tuning;
 mod runtime_camera;
+#[cfg(feature = "watchdog-experiment")]
+use qualification_timeout::{QualificationTimeout, Scope as ExecutionScope};
+
+#[cfg(not(feature = "watchdog-experiment"))]
+struct ExecutionScope;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
 mod lua_component;
@@ -654,6 +663,10 @@ pub struct Engine {
     cache: BTreeMap<String, CachedMain>,
     cancel: Arc<AtomicBool>,
     hook_ready: Cell<bool>,
+    #[cfg(feature = "watchdog-experiment")]
+    qualification_timeout: QualificationTimeout,
+    #[cfg(feature = "watchdog-experiment")]
+    qualification_tuning: qualification_tuning::QualificationTuning,
     binding_count: Rc<Cell<u64>>,
     tick_count: Rc<Cell<u64>>,
     failure: Rc<Cell<Option<DiagnosticCode>>>,
@@ -777,6 +790,8 @@ impl Engine {
         lua.set_memory_limit(limits.memory_bytes).map_err(|e| {
             Diagnostic::plain(DiagnosticCode::MemoryLimit, Phase::Setup, &e.to_string())
         })?;
+        #[cfg(feature = "watchdog-experiment")]
+        let qualification_tuning = qualification_tuning::QualificationTuning::apply(&lua)?;
         let component_cache = lua_component::ComponentEngineCache::new(&lua).map_err(|e| {
             Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
         })?;
@@ -793,6 +808,10 @@ impl Engine {
             cache: BTreeMap::new(),
             cancel,
             hook_ready: Cell::new(false),
+            #[cfg(feature = "watchdog-experiment")]
+            qualification_timeout: QualificationTimeout::default(),
+            #[cfg(feature = "watchdog-experiment")]
+            qualification_tuning,
             binding_count,
             tick_count,
             clips: BTreeMap::new(),
@@ -853,8 +872,15 @@ impl Engine {
         let cancel = self.cancel.clone();
         let failure = self.failure.clone();
         let closing_play = self.closing_play.clone();
+        let qualification_timeout = self.qualification_timeout.clone();
         // Luau interrupts are safe-point polls; they do not count instructions.
         self.lua.set_interrupt(move |_| {
+            if qualification_timeout.expired() {
+                failure.set(Some(DiagnosticCode::Cancelled));
+                return Err(mlua::Error::runtime(
+                    "qualification execution deadline expired",
+                ));
+            }
             if cancel.load(Ordering::Relaxed) && !closing_play.get() {
                 failure.set(Some(DiagnosticCode::Cancelled));
                 return Err(mlua::Error::runtime("behavior cancelled"));
@@ -899,8 +925,17 @@ impl Engine {
             triggers = triggers.every_line().on_calls().on_returns();
         }
         let closing_play = self.closing_play.clone();
+        #[cfg(feature = "watchdog-experiment")]
+        let qualification_timeout = self.qualification_timeout.clone();
         self.lua
             .set_global_hook(triggers, move |lua, event| {
+                #[cfg(feature = "watchdog-experiment")]
+                if event.event() == DebugEvent::Count && qualification_timeout.expired() {
+                    f.set(Some(DiagnosticCode::Cancelled));
+                    return Err(mlua::Error::runtime(
+                        "qualification execution deadline expired",
+                    ));
+                }
                 if (c.load(Ordering::Relaxed) && !closing_play.get())
                     || (armed_flag.get()
                         && !closing_play.get()
@@ -989,7 +1024,19 @@ impl Engine {
     pub fn vm_memory_bytes(&self) -> usize {
         self.lua.used_memory()
     }
-    fn begin(&self) -> Result<(), Diagnostic> {
+    /// Set the per-operation deadline used by matched qualification builds.
+    /// Count hooks or Luau safepoints poll this deadline during execution.
+    #[cfg(feature = "watchdog-experiment")]
+    pub fn set_qualification_timeout(&mut self, timeout: Option<std::time::Duration>) {
+        self.qualification_timeout.set(timeout);
+    }
+
+    #[cfg(feature = "watchdog-experiment")]
+    pub fn qualification_tuning(&self) -> &qualification_tuning::QualificationTuning {
+        &self.qualification_tuning
+    }
+
+    fn begin(&self) -> Result<ExecutionScope, Diagnostic> {
         if !self.hook_ready.get() {
             return Err(Diagnostic::plain(
                 DiagnosticCode::Runtime,
@@ -1014,9 +1061,24 @@ impl Engine {
                 "behavior cancelled; clear cancellation before retrying",
             ));
         }
-        Ok(())
+        #[cfg(feature = "watchdog-experiment")]
+        {
+            self.qualification_timeout.arm()
+        }
+        #[cfg(not(feature = "watchdog-experiment"))]
+        {
+            Ok(ExecutionScope)
+        }
     }
     fn check_cancelled(&self) -> Result<(), Diagnostic> {
+        #[cfg(feature = "watchdog-experiment")]
+        if self.qualification_timeout.expired() {
+            return Err(Diagnostic::plain(
+                DiagnosticCode::Cancelled,
+                Phase::Commit,
+                "qualification execution deadline expired before commit",
+            ));
+        }
         if self.closing_play.get() {
             return Ok(());
         }
@@ -1183,7 +1245,7 @@ impl Engine {
             posed = staged;
             &posed
         };
-        self.begin()?;
+        let _execution = self.begin()?;
         self.begin_debug(0, 0, 0, 0, true);
         let snapshot = Arc::new(scene.clone());
         let defaults = RuntimeState::defaults(authoring)?;
@@ -1397,7 +1459,7 @@ impl Engine {
                 "commit revision exhausted; Reset before continuing",
             )
         })?;
-        self.begin()?;
+        let _execution = self.begin()?;
         self.begin_debug(
             runtime.tick,
             next,
