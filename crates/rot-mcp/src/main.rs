@@ -1045,10 +1045,11 @@ fn listed() -> Value {
                         .map(|(name, value)| (name.clone(), value.clone())),
                 );
             }
-            // The exact nested Animator shape is available through rot_tools describe.
+            // The exact Animator and LOD shapes are available through rot_tools describe.
             let component =
                 &mut properties.get_mut("component").expect("component schema")["properties"];
             component["state_machine"] = json!({"type":["object","null"]});
+            component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
             component.as_object_mut().unwrap().remove("start_playback");
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
@@ -1908,6 +1909,11 @@ mod tests {
             component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
                 ["component"]["properties"]["state_machine"]["type"],
             json!(["object", "null"])
+        );
+        assert_eq!(
+            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
+                ["component"]["properties"]["lod_levels"],
+            json!({"type":"array","items":{"type":"object"}})
         );
         let all = tool_definitions();
         assert_eq!(all.len(), descriptions::DESCRIPTIONS.len());
