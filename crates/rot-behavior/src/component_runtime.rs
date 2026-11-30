@@ -1142,12 +1142,43 @@ fn sound_assets_differ(
 }
 
 impl Runtime {
+    fn publish_physics_debug(
+        &mut self,
+        sweeps: Vec<super::physics_debug::Contact>,
+        truncated: bool,
+    ) {
+        let mut snapshot = super::physics_debug::Snapshot {
+            tick: self.tick,
+            commit_revision: self.commit_revision,
+            epoch: self.physics_debug_epoch,
+            sweeps,
+            truncated,
+            ..Default::default()
+        };
+        if let Some(world) = &self.component_world {
+            if let Some(physics) = &world.physics {
+                physics.borrow().debug_snapshot(
+                    &world.scene,
+                    CollisionLayers {
+                        settings: self.physics_settings(),
+                        overrides: world.layer_overrides.as_deref(),
+                    },
+                    &mut snapshot,
+                );
+            } else {
+                snapshot.sweeps.clear();
+            }
+        }
+        self.physics_debug = Some(Arc::new(snapshot));
+    }
+
     pub fn physics_settings(&self) -> &PhysicsSettings {
         self.scene_flow.physics_settings()
     }
 
     /// Replace project collision settings in place, retaining the current Play state.
     pub fn set_physics_settings(&mut self, settings: PhysicsSettings) -> bool {
+        self.physics_debug = None;
         if self.physics_settings() == &settings {
             return false;
         }
@@ -3120,6 +3151,8 @@ impl Engine {
             tick: 0,
             commit_revision: 0,
             last_step_commit_revision: None,
+            physics_debug_epoch: 0,
+            physics_debug: None,
             last_hud_activation: 0,
             pending_hud_action: None,
             commit_revision_required,
@@ -3331,6 +3364,7 @@ impl Engine {
                 "commit revision exhausted; Reset before continuing",
             )
         })?;
+        let debug_epoch = runtime.physics_debug_epoch;
         if world.is_static() && advance {
             runtime
                 .component_world
@@ -3344,6 +3378,9 @@ impl Engine {
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
             runtime.last_step_commit_revision = Some(commit_revision);
+            if debug_epoch != 0 && simulate {
+                runtime.publish_physics_debug(Vec::new(), false);
+            }
             return Ok(());
         }
         if simulate
@@ -3412,6 +3449,9 @@ impl Engine {
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
             runtime.last_step_commit_revision = Some(commit_revision);
+            if debug_epoch != 0 && simulate {
+                runtime.publish_physics_debug(Vec::new(), false);
+            }
             return Ok(());
         }
 
@@ -4362,6 +4402,20 @@ impl Engine {
                     return Err(err);
                 }
             };
+        let sweep_debug = (debug_epoch != 0 && simulate).then(|| {
+            let world = runtime
+                .component_world
+                .as_ref()
+                .expect("component world checked above");
+            world.physics.as_ref().zip(writes.as_ref()).map_or_else(
+                || (Vec::new(), false),
+                |(physics, writes)| {
+                    physics
+                        .borrow()
+                        .debug_sweeps(&world.scene, &writes.character_moves)
+                },
+            )
+        });
         let world_mut = runtime
             .component_world
             .as_mut()
@@ -4606,6 +4660,9 @@ impl Engine {
                     batch.resync_poses.set(true);
                 }
             }
+        }
+        if let Some((sweeps, truncated)) = sweep_debug {
+            runtime.publish_physics_debug(sweeps, truncated);
         }
         Ok(())
     }

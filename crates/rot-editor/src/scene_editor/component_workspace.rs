@@ -413,6 +413,7 @@ pub(super) struct ComponentWorkspace {
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
+    physics_debug: component_collider::physics_debug_overlay::Overlay,
     physics_removal: Option<component_physics_settings::LayerRemoval>,
     physics_error: Option<String>,
     input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
@@ -661,6 +662,7 @@ impl ComponentWorkspace {
             build_scenes_settings: None,
             audio_settings,
             physics_settings,
+            physics_debug: Default::default(),
             physics_removal: None,
             physics_error: None,
             input_settings_observation: None,
@@ -3018,7 +3020,14 @@ impl ComponentWorkspace {
             }
         };
         let selection: Vec<_> = self.selection.iter().map(String::as_str).collect();
-        let editing = frame.is_none() && !self.runtime.in_play_mode();
+        let in_play = self.runtime.in_play_mode();
+        let editing = frame.is_none() && !in_play;
+        let physics_frame = frame.as_ref().filter(|frame| {
+            in_play
+                && self
+                    .runtime
+                    .frame_is_current(frame, self.session.revision())
+        });
         self.camera_authoring.begin_frame(editing);
         self.navigation.collider_overlay_available = true;
         self.focus_game_requested = false;
@@ -3045,10 +3054,16 @@ impl ComponentWorkspace {
                         tools_enabled,
                     );
                 },
+                diagnostics: &mut |ui| {
+                    self.physics_debug
+                        .menu(ui, &self.physics_settings, physics_frame, in_play);
+                },
                 projection_label: Action::Projection.label(),
                 cycle_shading_label: Action::ShadingCycle.label(),
             }),
         );
+        self.runtime
+            .configure_physics_debug(self.physics_debug.epoch());
         let rect = surface.rect;
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
         surface.input_owned = self.viewport_edit_active();
@@ -3148,6 +3163,13 @@ impl ComponentWorkspace {
         let audio_pick = editing
             .then(|| self.draw_audio_guides(ui, &interaction))
             .flatten();
+        self.physics_debug.draw(
+            ui,
+            &interaction,
+            physics_frame,
+            &self.physics_settings,
+            &self.selection,
+        );
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
         let moving = (frame.is_none() && self.draw_collider_tool(ui, &interaction, edit_blocked))
             || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());

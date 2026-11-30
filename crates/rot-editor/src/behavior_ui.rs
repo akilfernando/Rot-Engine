@@ -2175,6 +2175,7 @@ pub(super) struct RuntimeUi {
     awaiting: Option<(RunKey, Operation)>,
     worker: Option<VmWorker>,
     script_profile_epoch: u64,
+    physics_debug_epoch: u64,
     pending: Option<Request>,
     identity: Option<(u64, u64, Option<u64>, u64)>,
     pub frame: Option<Frame>,
@@ -2719,6 +2720,15 @@ impl RuntimeUi {
         self.audio_settings = settings;
     }
 
+    pub(super) fn configure_physics_debug(&mut self, epoch: u64) {
+        if self.physics_debug_epoch != epoch {
+            self.physics_debug_epoch = epoch;
+            if let Some(worker) = &self.worker {
+                worker.configure_physics_debug(epoch);
+            }
+        }
+    }
+
     pub(super) fn configure_script_profile(&mut self, epoch: u64) {
         if self.script_profile_epoch != epoch {
             self.script_profile_epoch = epoch;
@@ -2744,6 +2754,7 @@ impl RuntimeUi {
             worker.set_input_settings(self.input_settings());
             worker.set_audio_settings(self.audio_settings.clone());
             worker.configure_script_profile(self.script_profile_epoch);
+            worker.configure_physics_debug(self.physics_debug_epoch);
             worker.observe_gamepad(self.input_control.gamepad_connected);
             self.worker = Some(worker);
         }
@@ -4865,6 +4876,7 @@ mod tests {
                 state: std::sync::Arc::new(rot_behavior::RuntimeState::default()),
                 query_observations: None,
                 script_profile: None,
+                physics_debug: None,
                 key: old,
                 tick: 7,
                 scene: old_scene.clone(),
@@ -4909,6 +4921,7 @@ mod tests {
             state: std::sync::Arc::new(rot_behavior::RuntimeState::default()),
             query_observations: None,
             script_profile: None,
+            physics_debug: None,
             key: first,
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("obsolete-assets")),
@@ -4945,6 +4958,7 @@ mod tests {
             state: std::sync::Arc::new(rot_behavior::RuntimeState::default()),
             query_observations: None,
             script_profile: None,
+            physics_debug: None,
             key: second,
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("new-assets")),

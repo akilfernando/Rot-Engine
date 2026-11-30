@@ -356,6 +356,7 @@ mod tests {
                 active_bindings: None,
                 query_observations: Some(Arc::from([observation])),
                 script_profile: None,
+                physics_debug: None,
             }),
             ..Default::default()
         };

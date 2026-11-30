@@ -1484,6 +1484,7 @@ pub fn allocate_viewport(
 pub struct ViewportMenus<'a> {
     pub shortcut: &'a dyn Fn(ViewportShortcut) -> String,
     pub extra: &'a mut dyn FnMut(&mut egui::Ui),
+    pub diagnostics: &'a mut dyn FnMut(&mut egui::Ui),
     pub projection_label: &'a str,
     pub cycle_shading_label: &'a str,
 }
@@ -1584,6 +1585,9 @@ pub fn allocate_viewport_with_menus(
             );
             let menu = overlay.menu_button(navigation.wording.view_options, |ui| {
                 ui.checkbox(&mut navigation.show_colliders, navigation.wording.colliders);
+                if let Some(menus) = menus.as_mut() {
+                    (menus.diagnostics)(ui);
+                }
                 ui.checkbox(&mut navigation.show_stats, navigation.wording.stats);
             });
             origin.y = menu.response.rect.bottom() + 4.0;
@@ -1617,11 +1621,8 @@ pub fn allocate_viewport_with_menus(
         let ui = &mut overlay;
         ui.spacing_mut().item_spacing.x = 4.0;
         let wording = navigation.wording;
-        let shortcut = |command| {
-            menus
-                .as_ref()
-                .map_or_else(String::new, |menus| (menus.shortcut)(command))
-        };
+        let shortcut_label = menus.as_ref().map(|menus| menus.shortcut);
+        let shortcut = |command| shortcut_label.map_or_else(String::new, |label| label(command));
         let projection = if camera.orthographic {
             wording.orthographic
         } else {
@@ -1684,6 +1685,9 @@ pub fn allocate_viewport_with_menus(
                 if navigation.collider_overlay_available {
                     ui.separator();
                     ui.checkbox(&mut navigation.show_colliders, wording.colliders);
+                    if let Some(menus) = menus.as_mut() {
+                        (menus.diagnostics)(ui);
+                    }
                 }
                 ui.separator();
                 if ui

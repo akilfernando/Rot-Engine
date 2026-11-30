@@ -66,6 +66,7 @@ pub mod script_profile;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod physics;
+pub mod physics_debug;
 mod physics_mesh;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 
@@ -286,6 +287,8 @@ pub struct Runtime {
     tick: u64,
     commit_revision: u64,
     last_step_commit_revision: Option<u64>,
+    physics_debug_epoch: u64,
+    physics_debug: Option<Arc<physics_debug::Snapshot>>,
     last_hud_activation: u64,
     pending_hud_action: Option<String>,
     commit_revision_required: bool,
@@ -311,6 +314,21 @@ pub struct Runtime {
     gamepad_connected: bool,
 }
 impl Runtime {
+    /// Opt in to physics diagnostics for subsequent accepted fixed steps.
+    /// Zero disables collection. Changing epoch invalidates retained data.
+    pub fn configure_physics_debug(&mut self, epoch: u64) {
+        if self.physics_debug_epoch != epoch {
+            self.physics_debug_epoch = epoch;
+            self.physics_debug = None;
+        }
+    }
+
+    pub fn physics_debug(&self) -> Option<&Arc<physics_debug::Snapshot>> {
+        self.physics_debug.as_ref().filter(|sample| {
+            sample.tick == self.tick && sample.commit_revision == self.commit_revision
+        })
+    }
+
     /// Snapshot committed Play data for a prepared scene handoff.
     pub fn scene_session_for(&self, current_file: String) -> SceneSession {
         self.scene_flow
@@ -1243,6 +1261,8 @@ impl Engine {
             tick: 0,
             commit_revision: 0,
             last_step_commit_revision: None,
+            physics_debug_epoch: 0,
+            physics_debug: None,
             last_hud_activation: 0,
             pending_hud_action: None,
             commit_revision_required: authoring.bindings.values().any(|binding| {

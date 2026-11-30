@@ -365,7 +365,7 @@ fn arc(center: DVec3, a: DVec3, b: DVec3, angle: f64, line: &mut impl FnMut(DVec
 }
 
 // Clip before division so a large floor or a collider crossing the near plane keeps its outline.
-fn projected_segment(camera: Projector, a: DVec3, b: DVec3) -> Option<[egui::Pos2; 2]> {
+pub(super) fn projected_segment(camera: Projector, a: DVec3, b: DVec3) -> Option<[egui::Pos2; 2]> {
     let a = camera.matrix * a.extend(1.);
     let b = camera.matrix * b.extend(1.);
     if !a.is_finite() || !b.is_finite() {

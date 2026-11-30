@@ -1,0 +1,54 @@
+//! Immutable, bounded diagnostics from an accepted component physics step.
+
+/// An actual collider shape participating in a physics pair.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shape {
+    pub object: String,
+    pub component: String,
+    pub layer: u8,
+    pub is_sensor: bool,
+}
+
+/// The normal points away from the second shape and toward the receiving first shape.
+#[derive(Clone, Debug)]
+pub struct Contact {
+    pub shapes: [Shape; 2],
+    pub point: [f64; 3],
+    pub normal: [f64; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct Sensor {
+    pub shapes: [Shape; 2],
+    pub center: [f64; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct Joint {
+    pub owner: String,
+    pub connected: Option<String>,
+    pub component: String,
+    pub layers: [Option<u8>; 2],
+    pub anchors: [[f64; 3]; 2],
+    pub axis: Option<[f64; 3]>,
+}
+
+#[derive(Debug, Default)]
+pub struct Snapshot {
+    pub tick: u64,
+    pub commit_revision: u64,
+    pub epoch: u64,
+    pub contacts: Vec<Contact>,
+    pub sweeps: Vec<Contact>,
+    pub sensors: Vec<Sensor>,
+    pub joints: Vec<Joint>,
+    pub truncated: bool,
+}
+
+impl Snapshot {
+    pub(super) const CONTACT_LIMIT: usize = 256;
+    pub(super) const CATEGORY_LIMIT: usize = 128;
+    pub(super) const SCAN_LIMIT: usize = 4096;
+    // Two object/component IDs per record, at most 640 records.
+    pub(super) const ID_LIMIT: usize = 256;
+}

@@ -946,6 +946,7 @@ mod tests {
                     capture_active: false,
                     active_bindings: None,
                     script_profile: None,
+                    physics_debug: None,
                     query_observations: Some(Arc::from([
                         QueryObservation {
                             binding_id: "motion".into(),

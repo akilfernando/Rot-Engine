@@ -53,6 +53,7 @@ pub(super) struct Frame {
     pub commit_revision: u64,
     pub last_step_commit_revision: Option<u64>,
     pub physics_revision: Option<u64>,
+    pub physics_debug: Option<Arc<rot_behavior::physics_debug::Snapshot>>,
     pub commit_revision_required: bool,
     pub command_schema_hash: Option<String>,
     pub authoring: Arc<Authoring>,
@@ -484,6 +485,7 @@ struct Shared {
     latest: Mutex<Option<Frame>>,
     script_logs: Mutex<(u64, VecDeque<rot_behavior::ScriptLog>)>,
     script_profile_epoch: AtomicU64,
+    physics_debug_epoch: AtomicU64,
     script_profile_failure: Mutex<Option<Arc<PlayProfile>>>,
     live_patch: Mutex<Option<PendingLivePatch>>,
     physics_settings: Mutex<Option<PendingPhysicsSettings>>,
@@ -577,6 +579,12 @@ pub(super) struct Worker {
     thread: Option<JoinHandle<()>>,
 }
 impl Worker {
+    pub(super) fn configure_physics_debug(&self, epoch: u64) {
+        self.shared
+            .physics_debug_epoch
+            .store(epoch, Ordering::Relaxed);
+    }
+
     pub(super) fn configure_script_profile(&self, epoch: u64) {
         self.shared
             .script_profile_epoch
@@ -621,6 +629,7 @@ impl Worker {
             latest: Mutex::new(None),
             script_logs: Mutex::default(),
             script_profile_epoch: AtomicU64::new(0),
+            physics_debug_epoch: AtomicU64::new(0),
             script_profile_failure: Mutex::default(),
             live_patch: Mutex::new(None),
             physics_settings: Mutex::new(None),
@@ -1596,6 +1605,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             tick: info.tick,
             commit_revision: execution.runtime.as_ref().unwrap().commit_revision(),
             physics_revision: execution.physics_revision,
+            physics_debug: runtime
+                .physics_debug()
+                .filter(|sample| sample.epoch == shared.physics_debug_epoch.load(Ordering::Relaxed))
+                .cloned(),
             last_step_commit_revision: execution
                 .runtime
                 .as_ref()
@@ -2714,6 +2727,7 @@ fn step_with_admitted(
     let was_playing = execution.playing;
     let runtime = execution.runtime.as_mut()?;
     let previous_tick = runtime.tick();
+    runtime.configure_physics_debug(shared.physics_debug_epoch.load(Ordering::Relaxed));
     let (result, captured) =
         script_profile::measure(shared, execution.engine.as_mut()?, |engine| {
             engine.step_with_device_input(
@@ -3460,6 +3474,93 @@ mod tests {
             matches!(wait_event(worker,pulses),Event::Reset{key:accepted,run:RunInfo{tick:0,..}} if accepted==key)
         );
         key
+    }
+
+    #[test]
+    fn physics_debug_keeps_the_accepted_step_across_pause_and_failure() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+
+        let (mut worker, pulses) = worker(Limits::default());
+        let mut base = Scene::empty("physics-debug-worker");
+        base.objects.push(Object::cube("cube", None));
+        let mut scene =
+            ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "failing-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object("cube".into()),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                    source_id: "script".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.script_files.insert("script".into(), ScriptFile {
+            asset_id: "script".into(),
+            path: "Assets/Step.lua".into(),
+            text: "local tick=0; return {on_update=function(o) tick=tick+1; o.translation={tick,0,0}; if tick==3 then error('stop') end end}".into(),
+        });
+        worker.configure_physics_debug(9);
+        let reset = |worker: &mut Worker, generation| {
+            let key = worker.advance(generation, 0).unwrap();
+            worker
+                .try_request(Command::ResetComponent {
+                    physics: Default::default(),
+                    meshes: Default::default(),
+                    key,
+                    scene: Arc::new(scene.clone()),
+                    sounds: Sounds::new(),
+                    clips: Default::default(),
+                })
+                .unwrap();
+            assert!(matches!(wait_event(worker, &pulses), Event::Reset { .. }));
+            assert!(worker.last_good_frame().unwrap().physics_debug.is_none());
+            key
+        };
+        let key = reset(&mut worker, 1);
+        worker.try_request(Command::Step { key }).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        let first = worker.last_good_frame().unwrap().physics_debug.unwrap();
+        assert_eq!((first.tick, first.commit_revision, first.epoch), (1, 1, 9));
+        assert!(first.contacts.is_empty());
+
+        worker.try_request(Command::Pause { key }).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Paused,
+                ..
+            }
+        ));
+        assert!(Arc::ptr_eq(
+            &first,
+            &worker.last_good_frame().unwrap().physics_debug.unwrap()
+        ));
+
+        worker.configure_physics_debug(10);
+        worker.try_request(Command::Step { key }).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        let second = worker.last_good_frame().unwrap();
+        let sample = second.physics_debug.as_ref().unwrap();
+        assert_eq!(
+            (sample.tick, sample.commit_revision, sample.epoch),
+            (2, 2, 10)
+        );
+        assert!(!Arc::ptr_eq(&first, sample));
+        worker.try_request(Command::Step { key }).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Error { .. }));
+        let retained = worker.last_good_frame().unwrap();
+        assert_eq!(retained.tick, second.tick);
+        assert_eq!(retained.component_transforms, second.component_transforms);
+        assert!(Arc::ptr_eq(sample, &retained.physics_debug.unwrap()));
+        reset(&mut worker, 2);
+        close(&mut worker);
     }
 
     #[test]

@@ -30,6 +30,7 @@ use rot_scene::component_scene::{
 use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings};
 use rot_scene::{ColliderRole, ResolvedShape, RigidBodyType, Transform};
 
+use super::physics_debug::{Contact, Joint, Sensor, Shape as DebugShape, Snapshot};
 use super::physics_mesh::{collider_mesh, cook_mesh};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::{same_transform, CollisionMeshes, Diagnostic, DiagnosticCode, Phase};
@@ -341,6 +342,7 @@ struct BodyAuthoring {
 
 struct JointAuthoring {
     owner_index: usize,
+    component_index: usize,
     kind: JointKind,
     connected_body: Option<String>,
     anchor: [f32; 3],
@@ -471,7 +473,9 @@ impl PhysicsState {
             if !hierarchy.effectively_enabled[owner_index] {
                 continue;
             }
-            for component in &scene.objects[owner_index].components {
+            for (component_index, component) in
+                scene.objects[owner_index].components.iter().enumerate()
+            {
                 if !component.enabled {
                     continue;
                 }
@@ -515,6 +519,7 @@ impl PhysicsState {
                     } => {
                         authored_joints.push(JointAuthoring {
                             owner_index,
+                            component_index,
                             kind: *kind,
                             connected_body: connected_body.clone(),
                             anchor: *anchor,
@@ -641,6 +646,7 @@ impl PhysicsState {
                 RigidBodyType::Static => RigidBodyBuilder::fixed(),
             }
             .pose(pose)
+            .user_data((authored.owner_index + 1) as u128)
             .linear_damping(f64::from(authored.linear_damping))
             .angular_damping(f64::from(authored.angular_damping))
             .gravity_scale(f64::from(authored.gravity_scale))
@@ -797,7 +803,8 @@ impl PhysicsState {
                         .insert(RigidBodyBuilder::fixed().pose(Pose::IDENTITY).build())
                 }),
             };
-            let joint = build_generic_joint(j);
+            let mut joint = build_generic_joint(j);
+            joint.user_data = ((j.owner_index as u128) << 64) | j.component_index as u128;
             physics_world
                 .impulse_joints
                 .insert(body1, body2, joint, true);
@@ -1526,6 +1533,234 @@ impl PhysicsState {
                 let j = write.impulse_accum;
                 body.apply_impulse(Vector::new(j[0], j[1], j[2]), true);
             }
+        }
+    }
+
+    fn debug_shape(&self, scene: &ComponentScene, handle: ColliderHandle) -> Option<DebugShape> {
+        let object = scene.objects.get(*self.collider_to_owner.get(&handle)?)?;
+        let collider = self.world.colliders.get(handle)?;
+        let component = object.components.iter().find(|component| {
+            self.component_to_collider.get(&component.id) == Some(&handle)
+                || self
+                    .component_to_cc
+                    .get(&component.id)
+                    .is_some_and(|&idx| self.cc_slots[idx].collider_handle == handle)
+        })?;
+        if object.id.len().max(component.id.len()) > Snapshot::ID_LIMIT {
+            return None;
+        }
+        Some(DebugShape {
+            object: object.id.clone(),
+            component: component.id.clone(),
+            layer: collider
+                .collision_groups()
+                .memberships
+                .bits()
+                .trailing_zeros() as u8,
+            is_sensor: collider.is_sensor(),
+        })
+    }
+
+    fn debug_pair(
+        &self,
+        scene: &ComponentScene,
+        handles: [ColliderHandle; 2],
+    ) -> Option<[DebugShape; 2]> {
+        Some([
+            self.debug_shape(scene, handles[0])?,
+            self.debug_shape(scene, handles[1])?,
+        ])
+    }
+
+    fn debug_groups_match(&self, handles: [ColliderHandle; 2]) -> bool {
+        let [Some(a), Some(b)] = handles.map(|handle| self.world.colliders.get(handle)) else {
+            return false;
+        };
+        a.is_enabled() && b.is_enabled() && a.collision_groups().test(b.collision_groups())
+    }
+
+    pub(super) fn debug_sweeps(
+        &self,
+        scene: &ComponentScene,
+        writes: &[CharacterMoveWrite],
+    ) -> (Vec<Contact>, bool) {
+        let mut sweeps = Vec::new();
+        let mut truncated = false;
+        let mut scanned = 0;
+        for write in writes {
+            for collision in &write.collisions {
+                if scanned == Snapshot::SCAN_LIMIT || sweeps.len() == Snapshot::CATEGORY_LIMIT {
+                    return (sweeps, true);
+                }
+                scanned += 1;
+                let Some(&slot) = self.component_to_cc.get(&write.component_id) else {
+                    continue;
+                };
+                let handles = [self.cc_slots[slot].collider_handle, collision.handle];
+                if !self.debug_groups_match(handles) {
+                    continue;
+                }
+                let Some(shapes) = self.debug_pair(scene, handles) else {
+                    truncated = true;
+                    continue;
+                };
+                sweeps.push(Contact {
+                    shapes,
+                    point: collision.hit.witness1.to_array(),
+                    normal: collision.hit.normal1.to_array(),
+                });
+            }
+        }
+        (sweeps, truncated)
+    }
+
+    pub(super) fn debug_snapshot(
+        &self,
+        scene: &ComponentScene,
+        layers: CollisionLayers<'_>,
+        snapshot: &mut Snapshot,
+    ) {
+        snapshot.sweeps.retain_mut(|sweep| {
+            let handles = sweep.shapes.each_ref().map(|shape| {
+                self.component_to_collider
+                    .get(&shape.component)
+                    .copied()
+                    .or_else(|| {
+                        self.component_to_cc
+                            .get(&shape.component)
+                            .map(|&slot| self.cc_slots[slot].collider_handle)
+                    })
+            });
+            let [Some(a), Some(b)] = handles else {
+                return false;
+            };
+            if !self.debug_groups_match([a, b]) {
+                return false;
+            }
+            let Some(shapes) = self.debug_pair(scene, [a, b]) else {
+                return false;
+            };
+            if shapes
+                .iter()
+                .zip(&sweep.shapes)
+                .any(|(new, old)| new.object != old.object)
+            {
+                return false;
+            }
+            sweep.shapes = shapes;
+            true
+        });
+        for (index, pair) in self.world.narrow_phase.contact_pairs().enumerate() {
+            if index == Snapshot::SCAN_LIMIT || snapshot.contacts.len() == Snapshot::CONTACT_LIMIT {
+                snapshot.truncated = true;
+                break;
+            }
+            let handles = [pair.collider1, pair.collider2];
+            if !pair.has_any_active_contact() || !self.debug_groups_match(handles) {
+                continue;
+            }
+            let Some((manifold, contact)) = pair.find_deepest_contact() else {
+                continue;
+            };
+            let [a, b] = handles.map(|handle| &self.world.colliders[handle]);
+            let point_a = manifold.subshape_pos1().prepend_to(a.position()) * contact.local_p1;
+            let point_b = manifold.subshape_pos2().prepend_to(b.position()) * contact.local_p2;
+            let Some(mut shapes) = self.debug_pair(scene, handles) else {
+                snapshot.truncated = true;
+                continue;
+            };
+            let receives = |collider: &rapier3d_f64::geometry::Collider| {
+                collider
+                    .parent()
+                    .and_then(|handle| self.world.bodies.get(handle))
+                    .is_some_and(|body| !body.is_fixed())
+            };
+            let normal = if receives(b) && !receives(a) {
+                shapes.swap(0, 1);
+                manifold.data.normal
+            } else {
+                -manifold.data.normal
+            };
+            snapshot.contacts.push(Contact {
+                shapes,
+                point: ((point_a + point_b) * 0.5).to_array(),
+                normal: normal.to_array(),
+            });
+        }
+        for (index, (a, b, intersecting)) in
+            self.world.narrow_phase.intersection_pairs().enumerate()
+        {
+            if index == Snapshot::SCAN_LIMIT || snapshot.sensors.len() == Snapshot::CATEGORY_LIMIT {
+                snapshot.truncated = true;
+                break;
+            }
+            if !intersecting || !self.debug_groups_match([a, b]) {
+                continue;
+            }
+            let [ca, cb] = [a, b].map(|handle| &self.world.colliders[handle]);
+            let center = match (ca.is_sensor(), cb.is_sensor()) {
+                (true, true) => (ca.translation() + cb.translation()) * 0.5,
+                (true, false) => ca.translation(),
+                (false, true) => cb.translation(),
+                (false, false) => continue,
+            };
+            let Some(shapes) = self.debug_pair(scene, [a, b]) else {
+                snapshot.truncated = true;
+                continue;
+            };
+            snapshot.sensors.push(Sensor {
+                shapes,
+                center: center.to_array(),
+            });
+        }
+        for (index, (_, joint)) in self.world.impulse_joints.iter().enumerate() {
+            if index == Snapshot::SCAN_LIMIT || snapshot.joints.len() == Snapshot::CATEGORY_LIMIT {
+                snapshot.truncated = true;
+                break;
+            }
+            let [Some(a), Some(b)] =
+                [joint.body1(), joint.body2()].map(|h| self.world.bodies.get(h))
+            else {
+                continue;
+            };
+            if !joint.data.is_enabled() || !a.is_enabled() || !b.is_enabled() {
+                continue;
+            }
+            let owner = &scene.objects[(joint.data.user_data >> 64) as usize];
+            let component = &owner.components[joint.data.user_data as u64 as usize];
+            let Component::Joint { kind, .. } = &component.kind else {
+                continue;
+            };
+            let connected = (b.user_data as usize)
+                .checked_sub(1)
+                .and_then(|idx| scene.objects.get(idx));
+            if [
+                Some(owner.id.as_str()),
+                Some(component.id.as_str()),
+                connected.map(|object| object.id.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|id| id.len() > Snapshot::ID_LIMIT)
+            {
+                snapshot.truncated = true;
+                continue;
+            }
+            snapshot.joints.push(Joint {
+                owner: owner.id.clone(),
+                connected: connected.map(|object| object.id.clone()),
+                component: component.id.clone(),
+                layers: [
+                    Some(layers.effective_layer(owner)),
+                    connected.map(|object| layers.effective_layer(object)),
+                ],
+                anchors: [
+                    (*a.position() * joint.data.local_anchor1()).to_array(),
+                    (*b.position() * joint.data.local_anchor2()).to_array(),
+                ],
+                axis: matches!(kind, JointKind::Hinge | JointKind::Slider)
+                    .then(|| (*a.rotation() * joint.data.local_axis1()).to_array()),
+            });
         }
     }
 
@@ -2922,7 +3157,158 @@ return {
     }
 
     #[test]
-    fn character_controller_grounding_walls_steps_slopes_and_triggers() {
+    fn physics_debug_samples_resting_contacts_sensors_and_rotated_hinge_after_commit() {
+        let mut scene = base_scene();
+        let mut settings = rot_scene::physics_settings::PhysicsSettings::default();
+        settings.set_layer_name(1, Some("Ground".into())).unwrap();
+        let mut platform = box_object("parent", [0.0, -0.5, 0.0], [0.5; 3], None);
+        platform.transform.rotation = [0.0, std::f32::consts::FRAC_PI_2, 0.0];
+        platform.components.clear();
+        let mut floor = box_object("floor", [0.0; 3], [4.0, 0.5, 1.0], None);
+        floor.parent = Some(platform.id.clone());
+        floor.set_layer_assignment(settings.assignment(1).unwrap());
+        let mut sensor = box_object("sensor", [0.0, 0.5, 0.0], [0.6; 3], None);
+        if let Component::Collider { role, .. } = &mut sensor.components[1].kind {
+            *role = ColliderRole::Sensor;
+        }
+        let cube = box_object(
+            "cube",
+            [0.0, 0.8, 0.0],
+            [0.3; 3],
+            Some(rb_component("cube-body", RigidBodyType::Dynamic)),
+        );
+        let mut hinge = box_object(
+            "hinge",
+            [10.0, 4.0, 0.0],
+            [0.2; 3],
+            Some(rb_component("hinge-body", RigidBodyType::Dynamic)),
+        );
+        hinge.transform.rotation = [0.0, 0.0, std::f32::consts::FRAC_PI_2];
+        hinge.components.push(ComponentInstance {
+            id: "hinge-joint".into(),
+            enabled: true,
+            kind: Component::Joint {
+                kind: JointKind::Hinge,
+                connected_body: None,
+                anchor: [0.5, 0.0, 0.0],
+                connected_anchor: [10.0, 4.5, 0.0],
+                axis: [1.0, 0.0, 0.0],
+                limits: None,
+                rest_length: 1.0,
+                stiffness: 100.0,
+                damping: 5.0,
+                collide_connected: false,
+            },
+        });
+        let mut disabled = hinge.components.last().unwrap().clone();
+        disabled.id = "disabled-joint".into();
+        disabled.enabled = false;
+        hinge.components.push(disabled);
+        scene.objects.extend([platform, floor, sensor, cube, hinge]);
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let session = crate::SceneSession::new(vec![], scene.id.clone())
+            .with_physics_settings(settings.clone());
+        let mut runtime = engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .unwrap();
+        engine.step(&mut runtime).unwrap();
+        assert!(runtime.physics_debug().is_none());
+        runtime.configure_physics_debug(7);
+        for _ in 0..150 {
+            engine.step(&mut runtime).unwrap();
+        }
+        let sample = runtime.physics_debug().unwrap().clone();
+        assert_eq!(
+            (sample.epoch, sample.tick, sample.commit_revision),
+            (7, 151, 151)
+        );
+        let contact = sample
+            .contacts
+            .iter()
+            .find(|contact| contact.shapes[0].object == "cube")
+            .unwrap();
+        assert_eq!(
+            (
+                contact.shapes[1].component.as_str(),
+                contact.shapes[1].layer
+            ),
+            ("floor-col", 1)
+        );
+        assert!(
+            contact.normal[1] > 0.99 && contact.point[1].abs() < 0.01,
+            "{contact:?}"
+        );
+        assert_eq!(sample.sensors.len(), 1);
+        let sensor = &sample.sensors[0];
+        assert!(sensor
+            .shapes
+            .iter()
+            .any(|shape| shape.component == "sensor-col" && shape.is_sensor));
+        assert_eq!(sensor.center, [0.0, 0.5, 0.0]);
+        assert_eq!(sample.joints.len(), 1);
+        let joint = &sample.joints[0];
+        assert_eq!(joint.component, "hinge-joint");
+        assert_eq!(joint.connected, None);
+        assert_eq!(joint.anchors[1], [10.0, 4.5, 0.0]);
+        assert!((joint.anchors[0][1] - 4.5).abs() < 0.02, "{joint:?}");
+        assert!(joint.axis.unwrap()[0] > 0.99, "{joint:?}");
+
+        settings.set_collision(0, 1, false).unwrap();
+        assert!(runtime.set_physics_settings(settings));
+        assert!(runtime.physics_debug().is_none());
+        engine.step(&mut runtime).unwrap();
+        let next = runtime.physics_debug().unwrap();
+        assert_eq!(next.tick, 152);
+        assert!(next.contacts.is_empty(), "{:?}", next.contacts);
+        assert_eq!(next.sensors.len(), 1);
+        assert!(
+            !sample.contacts.is_empty(),
+            "retained snapshot is immutable"
+        );
+        let clock = runtime.scene_flow.snapshot(0.0, 1.0 / 60.0);
+        clock.set_scale(0.0).unwrap();
+        runtime.scene_flow.commit(clock.take());
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.tick(), 153);
+        assert!(
+            runtime.physics_debug().is_none(),
+            "a zero-time step must not relabel contacts"
+        );
+        runtime.configure_physics_debug(0);
+        assert!(runtime.physics_debug().is_none());
+    }
+
+    #[test]
+    fn physics_debug_caps_each_sensor_record_without_affecting_the_step() {
+        let mut scene = base_scene();
+        let cube = box_object(
+            "cube",
+            [0.0; 3],
+            [0.25; 3],
+            Some(rb_component("cube-body", RigidBodyType::Dynamic)),
+        );
+        scene.objects.push(cube);
+        for index in 0..130 {
+            let mut sensor = box_object(&format!("sensor-{index}"), [0.0; 3], [0.5; 3], None);
+            if let Component::Collider { role, .. } = &mut sensor.components[1].kind {
+                *role = ColliderRole::Sensor;
+            }
+            scene.objects.push(sensor);
+        }
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime.configure_physics_debug(1);
+        engine.step(&mut runtime).unwrap();
+        let sample = runtime.physics_debug().unwrap();
+        assert_eq!(sample.tick, 1);
+        assert!(sample.contacts.is_empty());
+        assert_eq!(sample.sensors.len(), 128);
+        assert!(sample.truncated);
+    }
+
+    #[test]
+    fn physics_debug_character_controller_grounding_walls_steps_slopes_and_triggers() {
         let mut scene = base_scene();
         scene.objects.push(box_object(
             "floor",
@@ -3022,11 +3408,27 @@ return {
 
         let mut engine = Engine::new(Limits::default()).unwrap();
         let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime.configure_physics_debug(1);
+        let mut saw_ground_sweep = false;
+        let mut saw_sensor_snapshot = false;
         let mut saw_trigger = false;
         let mut max_step_y = 0.0_f32;
         let mut max_x_at_wall = 0.0_f32;
         for t in 0..50 {
             engine.step(&mut runtime).unwrap();
+            let snapshot = runtime.physics_debug().unwrap();
+            saw_ground_sweep |= snapshot.sweeps.iter().any(|sweep| {
+                sweep.shapes[0].component == "player-cc"
+                    && sweep.shapes[1].component == "floor-col"
+                    && sweep.normal[1] > 0.99
+                    && sweep.point[1].abs() < 0.03
+            });
+            saw_sensor_snapshot |= snapshot.sensors.iter().any(|sensor| {
+                sensor
+                    .shapes
+                    .iter()
+                    .any(|shape| shape.component == "trigger_pad-col")
+            });
             if runtime
                 .script_logs
                 .iter()
@@ -3040,6 +3442,8 @@ return {
                 max_x_at_wall = max_x_at_wall.max(p[0]);
             }
         }
+        assert!(saw_ground_sweep);
+        assert!(saw_sensor_snapshot);
         assert!(
             saw_trigger,
             "CC moving through sensor must trigger on_trigger_enter"

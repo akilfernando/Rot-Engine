@@ -57,4 +57,30 @@ Deleting a named layer moves its assigned objects to Default. The editor
 shows the number of affected assignments before confirming. Use Undo to
 restore the layer and its assignments.
 
+## Inspect physics in Play
+
+In the **Scene** view, open **View Presets → Physics Diagnostics**. If Scene
+is using the game camera, open **View Options → Physics Diagnostics**
+instead. Enable the overlays you need.
+
+- **Contacts & Controller Hits** shows a solid dot at a blocker contact
+  and a ring at a surface the character controller hit during movement.
+- **Contact Normals** draws arrows away from the obstacle and toward
+  the body or character that received the contact.
+- **Sensor Overlaps** marks the sensor center with a diamond while an
+  overlap is active.
+- **Joint Anchors** shows a square at each world-space anchor and a line
+  along a hinge or slider axis.
+
+Choose a **Layer** or turn on **Selection Only** to limit the overlay to
+pairs with a matching endpoint. You can pause Play, read **Physics tick**
+in the menu, and step to sample the next accepted simulation state. If
+you enable diagnostics while paused, step once to get the first sample.
+Changing the collision matrix clears older marks. The next step samples
+the new rules. A capture limit message means the tick contained more
+physics detail than the overlay could retain.
+
+These overlays are drawn only in the editor's **Scene** view. Turn off
+all four overlays to pause collection.
+
 Next, [animate a model](animation.md).

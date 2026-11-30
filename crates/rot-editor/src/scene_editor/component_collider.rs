@@ -1,6 +1,8 @@
 //! Viewport editing for one exact authored Collider.
 #[path = "collider_outlines.rs"]
 mod outlines;
+#[path = "physics_debug_overlay.rs"]
+pub(super) mod physics_debug_overlay;
 
 use super::{viewport_transform::PointerRelease, ComponentWorkspace};
 use crate::strings::Text;
