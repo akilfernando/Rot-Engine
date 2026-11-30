@@ -26,7 +26,8 @@ fog and post-processing. Attach Lua scripts with shared modules, coroutines,
 events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation, test live in Play and export a Windows or Linux game.
-Undo History shows editor and approved AI edits. Use `rot_tools` to discover
+Undo History shows editor and AI edits. AI Connection lists recent edits.
+Use `rot_tools` to discover
 the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
 [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
@@ -104,6 +105,6 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Installed on this machine
 
-The **Rot Engine** launcher runs editor `2a6f40ba` with the Phase 4 MCP
+The launcher runs editor `2a6f40ba` with the Phase 4 MCP
 adapter and player (`570fa99d`). Run `python3 scripts/install_local.py
 --rollback` to restore the previous installation.
