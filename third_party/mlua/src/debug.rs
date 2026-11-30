@@ -63,9 +63,9 @@ impl<'a> Debug<'a> {
 
     /// Returns the positive-indexed local at this active stack frame.
     ///
-    /// Trial extension for Lua 5.4 only. Names are copied; returned values use
+    /// Rot extension for Lua 5.5 only. Names are copied; returned values use
     /// mlua's existing GC-rooted representation. Varargs are intentionally excluded.
-    #[cfg(feature = "lua54")]
+    #[cfg(feature = "lua55")]
     pub fn local(&self, index: u32) -> crate::Result<Option<(String, crate::Value)>> {
         let index = c_int::try_from(index)
             .ok()

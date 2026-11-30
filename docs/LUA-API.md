@@ -26,6 +26,19 @@ return {
 
 The Script Inspector shows `distance` with a default of 20 world units.
 
+## Lua version and compatibility
+
+The editor and player run bundled Lua 5.5.1. Existing Script assets keep their
+saved `lua54` language identifier and host API version.
+
+Lua 5.5 makes `for` control variables read-only. If a script reassigns its
+loop index `i`, declare `local i = i` inside the loop before changing it.
+An error with a `nil` error object now yields a string message. The bundled
+build keeps Lua's default `LUA_COMPAT_GLOBAL` setting, so existing scripts
+can still use `global` as a name. Rename it if the same script needs to run
+on a Lua build where `global` is reserved. See the
+[Lua 5.5 compatibility notes](https://www.lua.org/manual/5.5/manual.html#8.1).
+
 ## Script lifecycle
 
 Return a table with at least one callback. The runtime ignores callback return values. Use module locals for state that lasts between callbacks. Each attachment gets its own Lua instance, even when attachments use the same file. Successful source reload starts a fresh instance at the current pose. Failed loading or initialization keeps the working instance. A runtime error during a tick pauses Play at the previous committed frame.

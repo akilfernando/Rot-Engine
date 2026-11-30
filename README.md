@@ -26,7 +26,7 @@ Familiarity for experienced Unity and Unreal creators, including everyday editor
 - **Repeatable previews:** authored state stays separate from runtime snapshots. The scene lifecycle preview and provisional Lua behavior runtime support explicit Reset and fixed ticks; neither implies physics or gameplay simulation.
 - **Content iteration:** search objects/assets, use contextual actions and drag a registered mesh onto an object. Explicit OBJ/shader refresh retains last-good content; derived binary caches and shared snapshots avoid unchanged parsing/full payload copies. Catalog/originals are authored; cache is disposable.
 - **Recoverable workspace:** remappable shortcuts, remembered layout/scale/camera/recent files and bounded background checkpoints. Crash recovery retains unfinished behavior sources, typed-property drafts and invalid field/name drafts as an unsaved copy, preserving externally changed originals. Physical-focus and human-familiarity acceptance remain separate.
-- **Provisional scripting workflow:** language-neutral sources, bindings and typed properties save with the scene and share bounded undo/redo and crash recovery. The generic editor includes a bounded provisional Lua 5.4 runtime, Zed/LuaLS working-copy support, and an owned debugger with breakpoints, locals, Next and Continue. Lua is not a permanent language choice; Rust remains the native application path.
+- **Provisional scripting workflow:** language-neutral sources, bindings and typed properties save with the scene and share bounded undo/redo and crash recovery. The generic editor includes a bounded provisional Lua 5.5 runtime, Zed/LuaLS working-copy support, and an owned debugger with breakpoints, locals, Next and Continue. Lua is not a permanent language choice; Rust remains the native application path.
 - **Independent application reuse:** the shared kit powers Yard and a non-game Motion Lab scene consumer. Both can be exported, independently edited, rebuilt and packaged as Linux development artifacts. Motion Lab consumes scenes from the generic editor; it does not replace that editor's source/history workflow.
 - **Native MCP workflows:** an optional local MCP adapter exposes bounded scene, content, behavior, runtime and debugger tools against the displayed editor session, with revision checks and draft protection.
 
@@ -41,7 +41,7 @@ works today and what is planned.
 ### Requirements
 
 - Git and [Rust via rustup](https://rust-lang.org/tools/install/). The repository pins the tested Rust 1.99.1 toolchain, including rustfmt and Clippy.
-- A working native C compiler/linker. The provisional Lua backend builds its pinned Lua5.4.9 VM from bundled source; no system Lua installation is required.
+- A working native C compiler/linker. The provisional Lua backend builds its pinned Lua 5.5.1 VM from bundled source; no system Lua installation is required.
 - Python 3.11 or newer for verification and application packaging.
 - For graphical tools: a Linux Wayland/X11 desktop and a working Vulkan driver. A display is not required for the headless CLI or ordinary tests.
 
