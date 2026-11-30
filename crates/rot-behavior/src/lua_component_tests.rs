@@ -3438,3 +3438,68 @@ fn qualification_timeout_aborts_in_flight_and_preserves_committed_state() {
         "expired scope must be cleared before restart"
     );
 }
+
+#[cfg(feature = "luau-experiment")]
+#[test]
+fn luau_interrupt_cancels_the_active_coroutine_at_its_next_safepoint() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::atomic::Ordering;
+
+    let mut scene = empty_component_scene("guarded-coroutine");
+    scene.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "script",
+        "watch",
+        "Assets/Watch.lua",
+        r#"return { on_update = function(t, _, _, h)
+            t.translation[1] = t.translation[1] + 1
+            if h.frame() == 2 then
+                local worker = coroutine.create(function()
+                    h.cancel_for_test()
+                    local n = 0
+                    for i = 1, 1000 do n = n + i end
+                    h.reached_for_test(n)
+                end)
+                assert(coroutine.resume(worker))
+            end
+        end }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let cancel = engine.cancellation();
+    let signal = cancel.clone();
+    let callback = engine
+        .lua
+        .create_function(move |_, ()| {
+            signal.store(true, Ordering::Relaxed);
+            Ok(())
+        })
+        .unwrap();
+    let tail = Rc::new(Cell::new(false));
+    let mark = Rc::clone(&tail);
+    let marker = engine
+        .lua
+        .create_function(move |_, _: u32| {
+            mark.set(true);
+            Ok(())
+        })
+        .unwrap();
+    let host = engine.lua_host_table(false, false);
+    host.raw_set("cancel_for_test", callback).unwrap();
+    host.raw_set("reached_for_test", marker).unwrap();
+
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let revision = runtime.commit_revision();
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(cancel.load(Ordering::Relaxed));
+    assert_eq!(error.code, DiagnosticCode::Cancelled);
+    assert!(error.message.contains("behavior cancelled"), "{error}");
+    assert!(!tail.get(), "coroutine continued past a safepoint");
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(runtime.commit_revision(), revision);
+    assert_eq!(runtime.object_translation("actor"), Some([1.0, 0.0, 0.0]));
+}

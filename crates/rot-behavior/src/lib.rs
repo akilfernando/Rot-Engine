@@ -23,9 +23,11 @@ use std::sync::{
 };
 
 use mlua::chunk::ChunkMode;
+#[cfg(not(feature = "luau-guarded-interrupt-experiment"))]
+use mlua::VmState;
 #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 use mlua::{debug::DebugEvent, HookTriggers};
-use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
+use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value};
 use rot_scene::component_scene::TransformCameraPose;
 use rot_scene::input::{
     ActionFrame, ActionValue, BindingCommand, CursorSettings, InputDevices, MousePosition,
@@ -943,6 +945,21 @@ impl Engine {
         let closing_play = self.closing_play.clone();
         let qualification_timeout = self.qualification_timeout.clone();
         // Luau interrupts are safe-point polls; they do not count instructions.
+        #[cfg(feature = "luau-guarded-interrupt-experiment")]
+        self.lua.set_rot_guarded_interrupt(
+            qualification_timeout.deadline(),
+            cancel,
+            closing_play,
+            move |cause| {
+                use mlua::state::RotInterruptCause;
+                failure.set(Some(DiagnosticCode::Cancelled));
+                mlua::Error::runtime(match cause {
+                    RotInterruptCause::Deadline => "qualification execution deadline expired",
+                    RotInterruptCause::Cancelled => "behavior cancelled",
+                })
+            },
+        );
+        #[cfg(not(feature = "luau-guarded-interrupt-experiment"))]
         self.lua.set_interrupt(move |_| {
             if qualification_timeout.expired() {
                 failure.set(Some(DiagnosticCode::Cancelled));

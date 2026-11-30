@@ -92,6 +92,11 @@ pub(crate) struct ExtraData {
     pub(super) warn_callback: Option<crate::types::WarnCallback>,
     #[cfg(feature = "luau")]
     pub(super) interrupt_callback: Option<crate::types::InterruptCallback>,
+    #[cfg(all(
+        feature = "rot-guarded-interrupt-experiment",
+        not(any(feature = "send", feature = "module"))
+    ))]
+    pub(super) rot_guarded_interrupt: Option<super::rot_guarded_interrupt::GuardedInterrupt>,
     #[cfg(feature = "luau")]
     pub(super) interrupt_handle: Option<crate::luau::InterruptHandle>,
     #[cfg(feature = "luau")]
@@ -220,6 +225,11 @@ impl ExtraData {
             warn_callback: None,
             #[cfg(feature = "luau")]
             interrupt_callback: None,
+            #[cfg(all(
+                feature = "rot-guarded-interrupt-experiment",
+                not(any(feature = "send", feature = "module"))
+            ))]
+            rot_guarded_interrupt: None,
             #[cfg(feature = "luau")]
             interrupt_handle: None,
             #[cfg(feature = "luau")]

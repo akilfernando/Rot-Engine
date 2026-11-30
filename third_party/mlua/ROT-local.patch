@@ -95,11 +95,13 @@
 +        None
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -165,0 +166,3 @@
-+
+@@ -166,0 +167,3 @@
 +#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "lua55", feature = "luau")))]
 +mod fast_pose;
-@@ -1150,0 +1154,213 @@
++
+@@ -1148,0 +1152,213 @@
++    }
++
 +    #[cfg(feature = "lua54")]
 +    #[inline(always)]
 +    unsafe fn read_raw_vec3(
@@ -311,11 +313,39 @@
 +                }
 +            })
 +        }
-+    }
-+
 --- a/src/state.rs
 +++ b/src/state.rs
-@@ -961,0 +962,91 @@
+@@ -52,0 +53,11 @@
++#[cfg(all(
++    feature = "rot-guarded-interrupt-experiment",
++    not(any(feature = "send", feature = "module"))
++))]
++mod rot_guarded_interrupt;
++#[cfg(all(
++    feature = "rot-guarded-interrupt-experiment",
++    not(any(feature = "send", feature = "module"))
++))]
++pub use rot_guarded_interrupt::RotInterruptCause;
++
+@@ -858,0 +870,5 @@
++            #[cfg(all(
++                feature = "rot-guarded-interrupt-experiment",
++                not(any(feature = "send", feature = "module"))
++            ))]
++            let _old_guarded = (*lua.extra.get()).rot_guarded_interrupt.take();
+@@ -901,0 +918,5 @@
++            #[cfg(all(
++                feature = "rot-guarded-interrupt-experiment",
++                not(any(feature = "send", feature = "module"))
++            ))]
++            let _old_guarded = (*lua.extra.get()).rot_guarded_interrupt.take();
+@@ -920,0 +942,5 @@
++            #[cfg(all(
++                feature = "rot-guarded-interrupt-experiment",
++                not(any(feature = "send", feature = "module"))
++            ))]
++            let _old_guarded = (*lua.extra.get()).rot_guarded_interrupt.take();
+@@ -961,0 +988,91 @@
 +    /// Installs an owner-thread callback for interpreted Luau instructions.
 +    ///
 +    /// Attach at an idle VM boundary. The callback runs synchronously and may
@@ -407,26 +437,23 @@
 +        })
 +    }
 +
-@@ -1005 +1096,2 @@
+@@ -1005 +1122,2 @@
 -                (*ffi::lua_callbacks(lua.main_state())).userthread = triggers.on_create.then_some(proc);
 +                let needs_hook = triggers.on_create || (*lua.extra.get()).luau_step_callback.is_some();
 +                (*ffi::lua_callbacks(lua.main_state())).userthread = needs_hook.then_some(proc);
-@@ -1021 +1113,4 @@
+@@ -1021 +1139,4 @@
 -                (*ffi::lua_callbacks(lua.main_state())).userthread = None;
 +                (*ffi::lua_callbacks(lua.main_state())).userthread = (*extra)
 +                    .luau_step_callback
 +                    .is_some()
 +                    .then_some(Self::userthread_proc);
-@@ -1033,0 +1129,5 @@
+@@ -1033,0 +1155,5 @@
 +        // New coroutines inherit singlestep from the parent. Only an active
 +        // resume owns the flag, so detach leaves idle coroutines unarmed.
 +        if (*extra).luau_step_callback.is_some() {
 +            ffi::lua_singlestep(child, 0);
 +        }
-@@ -1137,0 +1238,29 @@
-+        }
-+    }
-+
+@@ -1140,0 +1267,29 @@
 +    /// Returns whether an active Luau frame has native code and whether it is
 +    /// executing that code, respectively. Level 1 is the Lua caller when
 +    /// queried from a Rust callback. Returns `None` for a nonexistent frame.
@@ -453,16 +480,18 @@
 +                lua_hascustomexecution(state, level) != 0,
 +                lua_incustomexecution(state, level) != 0,
 +            ))
-@@ -1380,2 +1509,16 @@
--        let lua = self.lock();
--        unsafe { (*lua.extra.get()).compiler = Some(compiler) };
++        }
++    }
++
+@@ -1379,0 +1535,6 @@
 +        self.replace_compiler(Some(compiler));
 +    }
 +
 +    /// Replaces the default Luau compiler and returns its previous settings.
 +    #[cfg(any(feature = "luau", doc))]
 +    pub fn replace_compiler(&self, compiler: Option<Compiler>) -> Option<Compiler> {
-+        let lua = self.lock();
+@@ -1381 +1542,9 @@
+-        unsafe { (*lua.extra.get()).compiler = Some(compiler) };
 +        unsafe { mem::replace(&mut (*lua.extra.get()).compiler, compiler) }
 +    }
 +
@@ -472,23 +501,34 @@
 +    #[cfg(feature = "luau-jit")]
 +    pub fn jit_supported() -> bool {
 +        unsafe { ffi::luau_codegen_supported() != 0 }
-@@ -1391,2 +1534,8 @@
--        let lua = self.lock();
--        unsafe { (*lua.extra.get()).enable_jit = enable };
+@@ -1390,0 +1560,6 @@
 +        self.replace_jit_enabled(enable);
 +    }
 +
 +    /// Replaces the default JIT setting for new chunks, returning the previous value.
 +    #[cfg(any(feature = "luau-jit", doc))]
 +    pub fn replace_jit_enabled(&self, enable: bool) -> bool {
-+        let lua = self.lock();
+@@ -1392 +1567 @@
+-        unsafe { (*lua.extra.get()).enable_jit = enable };
 +        unsafe { mem::replace(&mut (*lua.extra.get()).enable_jit, enable) }
 --- a/src/state/extra.rs
 +++ b/src/state/extra.rs
-@@ -96,0 +97,2 @@
+@@ -94,0 +95,5 @@
++    #[cfg(all(
++        feature = "rot-guarded-interrupt-experiment",
++        not(any(feature = "send", feature = "module"))
++    ))]
++    pub(super) rot_guarded_interrupt: Option<super::rot_guarded_interrupt::GuardedInterrupt>,
+@@ -96,0 +102,2 @@
 +    #[cfg(feature = "luau")]
 +    pub(super) luau_step_callback: Option<crate::types::LuauStepCallback>,
-@@ -222,0 +225,2 @@
+@@ -220,0 +228,5 @@
++            #[cfg(all(
++                feature = "rot-guarded-interrupt-experiment",
++                not(any(feature = "send", feature = "module"))
++            ))]
++            rot_guarded_interrupt: None,
+@@ -222,0 +235,2 @@
 +            #[cfg(feature = "luau")]
 +            luau_step_callback: None,
 --- a/src/state/raw.rs
@@ -508,8 +548,7 @@
 +                }
 --- a/src/state/util.rs
 +++ b/src/state/util.rs
-@@ -28,0 +29,26 @@
-+    state: *mut ffi::lua_State,
+@@ -29,0 +30,26 @@
 +    extra: *mut ExtraData,
 +    wrap_error: bool,
 +    f: F,
@@ -535,6 +574,7 @@
 +}
 +
 +unsafe fn callback_error_ext_impl<const UNSHIFTED: bool, F, R>(
++    state: *mut ffi::lua_State,
 @@ -49 +75 @@
 -        New(NonNull<WrappedFailure>),
 +        New(NonNull<WrappedFailure>, c_int),
@@ -612,10 +652,10 @@
 @@ -6 +7 @@
 -use crate::debug::{Debug, HookTriggers};
 +use crate::debug::HookTriggers;
-@@ -196,0 +198,6 @@
+@@ -194,0 +196,6 @@
++
++#[cfg(all(feature = "send", feature = "luau"))]
 +pub(crate) type LuauStepCallback = XRc<dyn Fn(&Lua, &Debug) -> Result<()> + Send>;
 +
 +#[cfg(all(not(feature = "send"), feature = "luau"))]
 +pub(crate) type LuauStepCallback = XRc<dyn Fn(&Lua, &Debug) -> Result<()>>;
-+
-+#[cfg(all(feature = "send", feature = "luau"))]

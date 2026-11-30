@@ -50,6 +50,17 @@ use {
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
+#[cfg(all(
+    feature = "rot-guarded-interrupt-experiment",
+    not(any(feature = "send", feature = "module"))
+))]
+mod rot_guarded_interrupt;
+#[cfg(all(
+    feature = "rot-guarded-interrupt-experiment",
+    not(any(feature = "send", feature = "module"))
+))]
+pub use rot_guarded_interrupt::RotInterruptCause;
+
 pub(crate) use extra::ExtraData;
 #[doc(hidden)]
 pub use raw::RawLua;
@@ -856,6 +867,11 @@ impl Lua {
         // Set interrupt callback
         let lua = self.lock();
         unsafe {
+            #[cfg(all(
+                feature = "rot-guarded-interrupt-experiment",
+                not(any(feature = "send", feature = "module"))
+            ))]
+            let _old_guarded = (*lua.extra.get()).rot_guarded_interrupt.take();
             if let Some(handle) = (*lua.extra.get()).interrupt_handle.take() {
                 handle.invalidate();
             }
@@ -899,6 +915,11 @@ impl Lua {
     {
         let lua = self.lock();
         unsafe {
+            #[cfg(all(
+                feature = "rot-guarded-interrupt-experiment",
+                not(any(feature = "send", feature = "module"))
+            ))]
+            let _old_guarded = (*lua.extra.get()).rot_guarded_interrupt.take();
             if let Some(handle) = (*lua.extra.get()).interrupt_handle.take() {
                 handle.invalidate();
             }
@@ -918,6 +939,11 @@ impl Lua {
     pub fn remove_interrupt(&self) {
         let lua = self.lock();
         unsafe {
+            #[cfg(all(
+                feature = "rot-guarded-interrupt-experiment",
+                not(any(feature = "send", feature = "module"))
+            ))]
+            let _old_guarded = (*lua.extra.get()).rot_guarded_interrupt.take();
             if let Some(handle) = (*lua.extra.get()).interrupt_handle.take() {
                 handle.invalidate();
             }

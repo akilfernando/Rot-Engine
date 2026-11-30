@@ -339,3 +339,13 @@ impl crate::Engine {
         Ok(probe)
     }
 }
+
+#[cfg(feature = "trusted-no-interrupt-experiment")]
+impl crate::Engine {
+    /// For the fixed, trusted qualification example only. This disables
+    /// interruption inside authored code and must never be used on a project.
+    #[doc(hidden)]
+    pub fn omit_interrupt_for_trusted_qualification(&mut self) {
+        self.lua.remove_interrupt();
+    }
+}

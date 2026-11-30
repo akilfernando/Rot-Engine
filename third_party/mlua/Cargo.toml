@@ -78,6 +78,7 @@ luajit52 = [
     "ffi/luajit52",
 ]
 luau = ["ffi/luau", "dep:cc", "dep:luau0-src"]
+rot-guarded-interrupt-experiment = ["luau"]
 luau-jit = [
     "luau",
     "ffi/luau-codegen",

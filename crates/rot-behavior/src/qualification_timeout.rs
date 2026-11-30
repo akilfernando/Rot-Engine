@@ -49,6 +49,11 @@ impl QualificationTimeout {
         })
     }
 
+    #[cfg(feature = "luau-guarded-interrupt-experiment")]
+    pub(super) fn deadline(&self) -> Deadline {
+        Rc::clone(&self.deadline)
+    }
+
     pub(super) fn expired(&self) -> bool {
         self.deadline
             .get()

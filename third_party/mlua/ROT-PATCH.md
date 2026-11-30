@@ -23,3 +23,9 @@ target-qualified bytecode position helper. Luau compiles newly loaded
 scripts at O0/debug level 2 without native code for an armed Reset. O1
 eliminates locals required by the existing snapshot test. Detaching
 restores the previous compiler and native options for future script loads.
+
+The optional Rot guarded interrupt uses a separate Luau callback with
+concrete owner-thread deadline and cancellation fields. It returns before
+the ordinary protected trampoline when there is no interrupt reason. An
+observed stop uses the existing protected error path. The regular and
+one-shot interrupts retain their own callback path.

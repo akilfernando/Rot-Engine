@@ -397,15 +397,26 @@ fn elapsed(start: Option<Instant>) -> Option<u64> {
     start.map(|time| time.elapsed().as_nanos() as u64)
 }
 
+#[derive(Clone, Copy)]
+struct VerificationOptions {
+    verify_only: bool,
+    probe_native: bool,
+    trusted_no_interrupt: bool,
+}
+
 fn measure(
     fixture: Fixture,
     count: usize,
     warmup: u32,
     frames: u32,
-    verify_only: bool,
-    probe_native: bool,
+    options: VerificationOptions,
     timeout: Option<Duration>,
 ) -> Result<Measurement> {
+    let VerificationOptions {
+        verify_only,
+        probe_native,
+        trusted_no_interrupt,
+    } = options;
     let scene = scene(fixture, count);
     let process_rss_before_setup_bytes = proc_status_bytes("VmRSS:");
     let limits = Limits::default();
@@ -414,6 +425,13 @@ fn measure(
     let wall_start = (!verify_only).then(Instant::now);
     let start = (!verify_only).then(Instant::now);
     let mut engine = Engine::new(limits)?;
+    #[cfg(feature = "trusted-no-interrupt-experiment")]
+    if trusted_no_interrupt {
+        engine.omit_interrupt_for_trusted_qualification();
+    }
+    #[cfg(not(feature = "trusted-no-interrupt-experiment"))]
+    assert!(!trusted_no_interrupt);
+
     #[cfg(feature = "luau-experiment")]
     let execution_probe = probe_native
         .then(|| engine.install_native_execution_probe())
@@ -645,6 +663,7 @@ fn main() -> Result<()> {
     let mut qualification = false;
     let mut verify_only = false;
     let mut probe_native = false;
+    let mut trusted_no_interrupt = false;
     let mut require_guards = false;
     let mut timeout_ms = None;
     while let Some(arg) = args.next() {
@@ -669,10 +688,11 @@ fn main() -> Result<()> {
             }
             "--verify-only" => verify_only = true,
             "--probe-native" => probe_native = true,
+            "--trusted-no-interrupt" => trusted_no_interrupt = true,
             "--help" => {
                 println!(
                     "compare_step [--warmup 30] [--frames 300] [--objects N] \
-                    [--qualification] [--case NAME] [--verify-only] [--probe-native] \
+                    [--qualification] [--case NAME] [--verify-only] [--probe-native] [--trusted-no-interrupt] \
                     [--require-guards] [--qualification-timeout-ms N]"
                 );
                 println!(
@@ -683,6 +703,14 @@ fn main() -> Result<()> {
             }
             _ => return Err(format!("unknown argument {arg}").into()),
         }
+    }
+    if trusted_no_interrupt
+        && (!cfg!(feature = "trusted-no-interrupt-experiment")
+            || !verify_only
+            || require_guards
+            || timeout_ms.is_some())
+    {
+        return Err("--trusted-no-interrupt requires its experiment feature and explicit --verify-only without a deadline or --require-guards".into());
     }
     if probe_native {
         if !cfg!(feature = "luau-experiment") {
@@ -739,8 +767,11 @@ fn main() -> Result<()> {
                     count,
                     warmup,
                     frames,
-                    verify_only,
-                    probe_native,
+                    VerificationOptions {
+                        verify_only,
+                        probe_native,
+                        trusted_no_interrupt,
+                    },
                     timeout,
                 )
                 .map_err(|error| format!("{} ({count} objects): {error}", fixture.key()))?,
@@ -784,7 +815,18 @@ fn main() -> Result<()> {
         "vm_memory_limit_bytes": limits.memory_bytes,
         "vm_peak_sample_interval_frames": 32,
         "qualification_tuning": cases.first().and_then(|item| item.qualification_tuning.as_ref()),
-        "guard_mode": if timeout.is_some() {
+        "luau_interrupt": if !cfg!(feature = "luau-experiment") {
+            None
+        } else if trusted_no_interrupt {
+            Some("omitted_for_trusted_verification")
+        } else if cfg!(feature = "luau-guarded-interrupt-experiment") {
+            Some("guarded")
+        } else {
+            Some("reference")
+        },
+        "guard_mode": if trusted_no_interrupt {
+            "trusted_no_interrupt"
+        } else if timeout.is_some() {
             "operation_deadline"
         } else if watchdog_hooks {
             "external_cancellation_only"

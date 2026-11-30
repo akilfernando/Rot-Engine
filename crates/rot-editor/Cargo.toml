@@ -17,6 +17,7 @@ fast-pose-experiment = ["rot-behavior/fast-pose-experiment"]
 ordered-pose-experiment = ["rot-behavior/ordered-pose-experiment"]
 vm-canonical-pose-experiment = ["rot-behavior/vm-canonical-pose-experiment"]
 watchdog-experiment = ["rot-behavior/watchdog-experiment"]
+luau-guarded-interrupt-experiment = ["rot-behavior/luau-guarded-interrupt-experiment"]
 # Developer-controlled native UI inspection; no listener unless explicitly enabled.
 inspection = ["eframe/inspection"]
 
