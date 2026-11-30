@@ -117,3 +117,8 @@ jobs:
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
         run: cargo check --workspace --locked
+
+      - name: Run scene persistence on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-scene --locked guarded_session_saves_reopens_and_restores_savepoint
