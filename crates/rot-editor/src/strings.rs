@@ -1633,7 +1633,7 @@ editor_text! {
     PlayerQualityLow => "Low",
     PlayerQualityMedium => "Medium",
     PlayerQualityHigh => "High",
-    PlayerQualityHint => "Controls scene anti-aliasing. Low uses one sample, Medium two, and High up to four.",
+    PlayerQualityHint => "Anti-aliasing samples. Low 1, Medium 2, High up to 4.",
     PlayerIconHint => "Project-relative PNG in Assets, up to 512 × 512 pixels.",
     PlayerWindowMode => "Window Mode",
     PlayerInitialSize => "Initial Window Size",

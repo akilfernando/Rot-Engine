@@ -2210,6 +2210,7 @@ mod tests {
                 "scene_prefab",
                 "scene_mesh",
                 "project_audio_edit",
+                "project_player_edit",
                 "scene_inspect",
                 "scene_create",
                 "scene_primitive",
