@@ -5,7 +5,7 @@ use rot_scene::{SceneError, Session};
 use serde_json::{json, Value};
 use std::path::Path;
 
-const HELP: &str = "Rot Engine behavior — provisional Lua5.4 runtime\n\nUsage:\n  rot-behavior check SCENE.json\n  rot-behavior run SCENE.json TICKS [DT]\n\nTICKS:0..10000. DT:finite seconds in(0,1], default1/60.\nCheck performs versioned initialization and dt0 update validation. Run resets,\nthen completes atomic fixed steps. Disabled bindings are skipped. Both commands\nread legacy scenes and supported v23 component scenes and emit JSON; authored files are never changed.\nErrors include source version/binding/object context where available.";
+const HELP: &str = "Rot Engine behavior — provisional Lua 5.5 runtime\n\nUsage:\n  rot-behavior check SCENE.json\n  rot-behavior run SCENE.json TICKS [DT]\n\nTICKS:0..10000. DT:finite seconds in(0,1], default1/60.\nCheck performs versioned initialization and dt0 update validation. Run resets,\nthen completes atomic fixed steps. Disabled bindings are skipped. Both commands\nread legacy scenes and supported v23 component scenes and emit JSON; authored files are never changed.\nErrors include source version/binding/object context where available.";
 
 enum Failure {
     Input(String),

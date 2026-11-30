@@ -290,7 +290,7 @@ fn allowlist_and_typed_properties_do_not_expose_extra_capabilities() {
             .globals()
             .raw_get::<String>("_VERSION")
             .unwrap(),
-        "Lua 5.4"
+        "Lua 5.5"
     );
     let (scene, mut authoring) = fixture("return {update=function(o,p,dt,host) if io or os or debug or package or load or loadfile or dofile or coroutine or pcall or setmetatable or getmetatable or _G or math.random or math.randomseed then return nil end; if p.flag~=true or p.text~='hello' or p.vector[2]~=2 or p.asset~='asset-id' or p.empty~=nil then return nil end; return o end}");
     for binding in authoring.bindings.values_mut() {

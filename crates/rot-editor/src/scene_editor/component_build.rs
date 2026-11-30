@@ -3665,3 +3665,7 @@ mod canopy_test;
 #[cfg(test)]
 #[path = "component_build/cook_test.rs"]
 mod cook_test;
+
+#[cfg(test)]
+#[path = "component_build/script_replay_test.rs"]
+mod script_replay_test;

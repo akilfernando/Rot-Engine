@@ -1,4 +1,4 @@
-//! Provisional Lua5.4 execution over immutable authored data and copied runtime state.
+//! Provisional Lua 5.5 execution over immutable authored data and copied runtime state.
 #![forbid(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
@@ -73,6 +73,7 @@ pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
 /// Limits default retains its original numerical dt for API1 callers.
 pub const DEFAULT_FIXED_TICK: std::time::Duration = std::time::Duration::from_nanos(16_666_667);
+/// Serialized language identifier retained for compatibility with existing projects.
 pub const LANGUAGE_ID: &str = "lua54";
 pub const HOST_API_VERSION: u32 = 1;
 /// Explicit opt-in primitive spatial queries, retaining API2 action queries.

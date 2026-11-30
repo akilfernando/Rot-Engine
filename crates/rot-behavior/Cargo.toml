@@ -13,7 +13,7 @@ glam = "0.30"
 rot-assets = { path = "../rot-assets" }
 rot-scene = { path = "../rot-scene" }
 rot-support = { path = "../rot-support" }
-mlua = { version = "=0.12.2", path = "../../third_party/mlua", features = ["lua54", "vendored"] }
+mlua = { version = "=0.12.2", path = "../../third_party/mlua", features = ["lua55", "vendored"] }
 rapier3d-f64 = "0.36.1"
 sha2 = "0.10.9"
 serde = { version = "1", features = ["derive"] }
