@@ -25,7 +25,7 @@ local global = { seed = 123 }
 return {
     on_start = function(t)
         math.randomseed(global.seed, 456)
-        t.translation[1] = 1
+        t.translation[1] = 0
     end,
     on_update = function(t)
         t.translation[1] = t.translation[1] * 10 + math.random(1, 9)
@@ -109,7 +109,7 @@ return {
         // Golden from the prior bundled Lua 5.4.9 with the same seeds and range.
         assert_eq!(
             object["transform"]["translation"][0].as_f64(),
-            Some(13_846.0)
+            Some(3_846.0)
         );
         scene.clone()
     };
