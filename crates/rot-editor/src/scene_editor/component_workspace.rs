@@ -71,6 +71,9 @@ mod component_spot;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
 
+#[path = "component_profiler.rs"]
+mod component_profiler;
+
 #[path = "component_dock.rs"]
 mod component_dock;
 use component_dock::{LayoutKind, Pane};
@@ -821,6 +824,7 @@ impl ComponentWorkspace {
 
     pub(super) fn begin_profile_frame(&mut self, id: u64, seconds: Option<f32>) {
         let receipt = self.profiler.begin_frame(id, seconds);
+        self.capture_profile_exception();
         self.navigation.profiler = receipt.clone();
         self.game_view.navigation.profiler = receipt;
     }
@@ -2988,6 +2992,7 @@ impl ComponentWorkspace {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
         if let Some(frame) = &frame {
+            self.capture_play_profile(frame);
             self.runtime.present_audio(frame);
         }
         let scene = if let Some(frame) = &frame {

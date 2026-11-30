@@ -245,6 +245,7 @@ impl SpawnedScripts {
             authoring.bindings.insert(component.id.clone(), effective);
             let meta = SlotMeta {
                 component_id: component.id.clone(),
+                source_id: binding.source_id.clone(),
                 owner_id: object.id.clone(),
                 properties: Arc::new(binding.properties.clone()),
             };

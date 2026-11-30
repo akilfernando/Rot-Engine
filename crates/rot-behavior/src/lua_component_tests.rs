@@ -1343,18 +1343,31 @@ fn build_10k_script_scene(mutate_transforms: bool) -> ComponentScene {
     scene
 }
 
-fn measure_10k_workload(mutate_transforms: bool) -> (f64, f64) {
+fn measure_10k_workload(mutate_transforms: bool, capture: bool) -> (f64, f64) {
     let scene = build_10k_script_scene(mutate_transforms);
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
-    for _ in 0..10 {
-        engine.step(&mut runtime).unwrap();
-    }
     let mut samples_ms = Vec::with_capacity(60);
-    for _ in 0..60 {
+    for frame in 0..70 {
         let start = Instant::now();
+        if capture {
+            engine.begin_script_profile();
+        }
         engine.step(&mut runtime).unwrap();
-        samples_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+        let report = capture.then(|| engine.finish_script_profile());
+        if frame >= 10 {
+            samples_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+        if let Some(report) = report {
+            assert_eq!(report.totals.calls, 10_000);
+            assert_eq!(report.rows.len(), 1);
+            assert_eq!(
+                report.rows[0].callback,
+                crate::script_profile::Callback::Update
+            );
+            assert_eq!(report.rows[0].owners.len(), 4);
+            assert!(!report.detail_limited);
+        }
     }
     assert_eq!(runtime.tick(), 70);
     let expected_x = if mutate_transforms {
@@ -1432,8 +1445,8 @@ fn batch_transform_validation_rejects_bad_vectors_and_allows_valid_replacement()
 #[test]
 #[ignore = "release performance benchmark for 10,000 script updates per frame <= 2 ms budget"]
 fn bench_10k_script_updates_per_frame() {
-    let (logic_p50, logic_p95) = measure_10k_workload(false);
-    let (xform_p50, xform_p95) = measure_10k_workload(true);
+    let (logic_p50, logic_p95) = measure_10k_workload(false, false);
+    let (xform_p50, xform_p95) = measure_10k_workload(true, false);
     println!("10k scripts (logic-only): p50={logic_p50:.3} ms, p95={logic_p95:.3} ms");
     println!("10k scripts (transform-write): p50={xform_p50:.3} ms, p95={xform_p95:.3} ms");
     assert!(
@@ -1444,6 +1457,15 @@ fn bench_10k_script_updates_per_frame() {
         xform_p50 <= 2.0,
         "10k transform scripts exceeded 2.0 ms p50 budget: {xform_p50:.3} ms"
     );
+}
+
+#[test]
+#[ignore = "release profiling overhead against the standard 10,000-script workloads"]
+fn bench_10k_script_profile_capture() {
+    for (label, mutate_transforms) in [("logic-only", false), ("transform-write", true)] {
+        let (p50, p95) = measure_10k_workload(mutate_transforms, true);
+        println!("10k profiled scripts ({label}): p50={p50:.3} ms, p95={p95:.3} ms");
+    }
 }
 
 #[test]
@@ -3056,4 +3078,100 @@ fn save_settings_restore_before_start_carry_absent_actions_and_reset_only_bindin
         data["rot.settings"],
         json!({"volumes": {"music": 0.25, "master": 0.5}})
     );
+}
+
+#[test]
+fn script_profile_tracks_packed_nested_and_resumed_callbacks_across_aborted_tick() {
+    use crate::script_profile::{Callback, Report};
+    let mut scene = empty_component_scene("profile-fixture");
+    for (owner, code) in [
+        (
+            "mover",
+            r#"return { on_update = function(t, _, _, host)
+            t.translation[1] = t.translation[1] + 1
+            host.emit("first")
+        end }"#,
+        ),
+        (
+            "first",
+            r#"return { on_start = function(_, _, host)
+            host.on("first", function(_, listener)
+                listener.emit("second")
+                if listener.frame() == 3 then error("expected profile failure") end
+            end)
+        end }"#,
+        ),
+        (
+            "second",
+            r#"local first = true; return { on_start = function(_, _, host)
+            host.on("second", function(_, listener)
+                if not first then return end
+                first = false
+                listener.start_coroutine(function()
+                    listener.wait_frames(2)
+                end)
+            end)
+        end }"#,
+        ),
+    ] {
+        scene.objects.push(simple_object(owner, None));
+        attach_file_script(
+            &mut scene,
+            owner,
+            &format!("script-{owner}"),
+            owner,
+            &format!("Scripts/{owner}.lua"),
+            code,
+            BTreeMap::new(),
+        );
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.begin_script_profile();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let startup = engine.finish_script_profile();
+    assert_eq!(startup.totals.calls, 2);
+    assert!(startup
+        .rows
+        .iter()
+        .all(|row| row.callback == Callback::Start));
+
+    let check = |report: &Report, owner: &str, kind, count, failures| {
+        let row = report
+            .rows
+            .iter()
+            .find(|row| {
+                row.callback == kind && row.owners[0].owner.object_id.as_deref() == Some(owner)
+            })
+            .unwrap();
+        assert_eq!((row.totals.calls, row.totals.failed), (count, failures));
+        assert!(row.source_hash.is_some(), "{owner} {kind:?}: {row:?}");
+    };
+    engine.begin_script_profile();
+    engine.step(&mut runtime).unwrap();
+    let report = engine.finish_script_profile();
+    assert_eq!(report.totals.calls, 4);
+    check(&report, "mover", Callback::Update, 1, 0);
+    check(&report, "first", Callback::Listener, 1, 0);
+    check(&report, "second", Callback::Listener, 1, 0);
+    check(&report, "second", Callback::Coroutine, 1, 0);
+    assert_eq!(runtime.object_translation("mover"), Some([1.0, 0.0, 0.0]));
+
+    engine.begin_script_profile();
+    engine.step(&mut runtime).unwrap();
+    let resumed = engine.finish_script_profile();
+    assert_eq!(resumed.totals.calls, 4);
+    check(&resumed, "second", Callback::Coroutine, 1, 0);
+
+    let revision = runtime.commit_revision();
+    engine.begin_script_profile();
+    let error = engine.step(&mut runtime).unwrap_err();
+    let report = engine.finish_script_profile();
+    assert!(error.message.contains("expected profile failure"));
+    assert_eq!(report.totals.calls, 3);
+    check(&report, "mover", Callback::Update, 1, 1);
+    check(&report, "first", Callback::Listener, 1, 1);
+    check(&report, "second", Callback::Listener, 1, 0);
+    assert_eq!(runtime.tick(), 2);
+    assert_eq!(runtime.commit_revision(), revision);
+    assert_eq!(runtime.object_translation("mover"), Some([2.0, 0.0, 0.0]));
 }

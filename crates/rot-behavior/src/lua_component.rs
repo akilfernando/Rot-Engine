@@ -30,6 +30,9 @@ use super::physics::{
     PhysicsHit, PhysicsQueryFilter, PhysicsState, RigidBodyWrite,
 };
 use super::runtime_camera::{CameraSwitch, CameraWrites};
+use super::script_profile::{
+    BatchOwner, Callback as Profile, Owner as ProfileOwner, Source as ProfileSource,
+};
 use super::spatial_host::QueryInvocation;
 use super::{
     action_axis, action_button, property_value, read_transform, same_transform, transform_table,
@@ -1136,6 +1139,7 @@ mod docs_tests;
 #[derive(Clone, Debug)]
 pub(super) struct SlotMeta {
     pub(super) component_id: String,
+    pub(super) source_id: String,
     pub(super) owner_id: String,
     pub(super) properties: Arc<BTreeMap<String, PropertyValue>>,
 }
@@ -1152,6 +1156,7 @@ pub(super) struct BatchState {
     pub(super) owner_index_vec: Vec<usize>,
     pub(super) resync_poses: Cell<bool>,
     shared_props_without_host: Cell<bool>,
+    profile_owners: RefCell<Option<Vec<BatchOwner>>>,
 }
 
 impl BatchState {
@@ -1232,6 +1237,7 @@ impl BatchState {
             slot_index_vec: Arc::new(slot_index_vec),
             owner_index_vec,
             resync_poses: Cell::new(true),
+            profile_owners: RefCell::default(),
         }))
     }
 
@@ -1264,8 +1270,74 @@ impl BatchState {
     }
 
     pub(super) fn run(&self, engine: &Engine, dt: f64) -> mlua::Result<()> {
+        let Some(capture) = engine.script_capture() else {
+            return self.run_with_state(engine, dt, &self.state);
+        };
+        let mut owners = self.profile_owners.borrow_mut();
+        if owners.is_none() {
+            let snapshot = current_callback(&engine.lua)?;
+            let mut sources = HashMap::<ProfileSource, (usize, Arc<ProfileSource>)>::new();
+            let mut entries = Vec::with_capacity(self.count.min(super::script_profile::MAX_DETAIL));
+            for (index, &slot) in self
+                .slot_index_vec
+                .iter()
+                .take(super::script_profile::MAX_DETAIL)
+                .enumerate()
+            {
+                let meta = &snapshot.lookup.slots[slot];
+                let function = self.cbs.raw_get::<Function>(index + 1)?;
+                let hash = engine
+                    .cache
+                    .get(&meta.source_id)
+                    .map(|entry| entry.hash.as_str());
+                let source = capture.source(
+                    &meta.source_id,
+                    hash,
+                    &function,
+                    Some(&snapshot.lookup.scene),
+                );
+                let next_group = sources.len();
+                let (group, source) = sources
+                    .entry(source.clone())
+                    .or_insert_with(|| (next_group, Arc::new(source)));
+                entries.push(BatchOwner {
+                    source: source.clone(),
+                    group: *group,
+                    owner: ProfileOwner {
+                        binding_id: meta.component_id.clone(),
+                        object_id: Some(meta.owner_id.clone()),
+                    },
+                });
+            }
+            *owners = Some(entries);
+        }
+        let proxy = engine.lua.create_table()?;
+        let meta = engine.lua.create_table()?;
+        let state = self.state.clone();
+        let profiler = capture.clone();
+        meta.raw_set(
+            "__newindex",
+            engine
+                .lua
+                .create_function(move |_, (_, key, cursor): (Table, i64, usize)| {
+                    state.raw_set(key, cursor)?;
+                    profiler.next_batch_slot(cursor - 1);
+                    Ok(())
+                })?,
+        )?;
+        proxy.set_metatable(Some(meta))?;
+        capture.start_batch(self.count);
+        let result = self.run_with_state(engine, dt, &proxy);
+        capture.finish_batch(
+            result.is_err() || engine.failure.get().is_some(),
+            owners.as_deref().unwrap_or_default(),
+        );
+        result
+    }
+
+    fn run_with_state(&self, engine: &Engine, dt: f64, state: &Table) -> mlua::Result<()> {
         engine.component_cache.batch_runner.call((
-            &self.state,
+            state,
             self.count,
             &self.cbs,
             &self.props,
@@ -1749,7 +1821,14 @@ fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> mlua::Resul
         };
         let _slot_guard = push_slot_override(&snapshot, module_index);
         let arg = payload.to_lua(lua, session)?;
-        callback.call::<()>((arg, sub_host.clone()))?;
+        snapshot.profile(
+            module_index,
+            Profile::Listener,
+            &callback,
+            None,
+            Some(&name),
+            || callback.call::<()>((arg, sub_host.clone())),
+        )?;
     }
     Ok(())
 }
@@ -1766,6 +1845,7 @@ struct ActiveCoroutine {
     id: u64,
     module_index: usize,
     thread: Thread,
+    profile_source: Option<ProfileSource>,
     wait: CoroutineWait,
 }
 
@@ -1870,17 +1950,21 @@ impl CoroutineScheduler {
             let start_epoch = scheduler_rc.borrow().module_epochs[module_index];
             let _slot_guard = push_slot_override(snapshot, module_index);
             engine.binding_count.set(0);
-            let outcome = resume_coroutine_once(&co.thread).map_err(|e| {
-                let slot = &slots[module_index];
-                let binding = &authoring.bindings[&slot.component_id];
-                engine
-                    .error(e, Phase::Update, DiagnosticCode::Runtime)
-                    .context(
-                        &slot.component_id,
-                        binding,
-                        authoring.sources.get(&binding.source_id),
-                    )
-            })?;
+            let outcome = snapshot
+                .profile_coroutine(module_index, co.profile_source.as_ref(), || {
+                    resume_coroutine_once(&co.thread)
+                })
+                .map_err(|e| {
+                    let slot = &slots[module_index];
+                    let binding = &authoring.bindings[&slot.component_id];
+                    engine
+                        .error(e, Phase::Update, DiagnosticCode::Runtime)
+                        .context(
+                            &slot.component_id,
+                            binding,
+                            authoring.sources.get(&binding.source_id),
+                        )
+                })?;
             if let Some(wait) = outcome {
                 let mut scheduler = scheduler_rc.borrow_mut();
                 if scheduler.module_epochs[module_index] == start_epoch
@@ -1890,6 +1974,7 @@ impl CoroutineScheduler {
                         id: co.id,
                         module_index,
                         thread: co.thread,
+                        profile_source: co.profile_source,
                         wait,
                     });
                 }
@@ -1976,8 +2061,18 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
         let epoch = scheduler.module_epochs[module_index];
         (scheduler.next_id, epoch)
     };
+    let profile_source = snapshot.capture.as_ref().map(|capture| {
+        capture.source(
+            &snapshot.lookup.slots[module_index].source_id,
+            None,
+            &func,
+            Some(&snapshot.lookup.scene),
+        )
+    });
     let thread = lua.create_thread(func)?;
-    if let Some(wait) = resume_coroutine_once(&thread)? {
+    if let Some(wait) = snapshot.profile_coroutine(module_index, profile_source.as_ref(), || {
+        resume_coroutine_once(&thread)
+    })? {
         let mut scheduler = scheduler_rc.borrow_mut();
         if scheduler.module_epochs[module_index] == start_epoch
             && !scheduler.stopped_ids.remove(&id)
@@ -1986,6 +2081,7 @@ fn start_coroutine_lua(lua: &Lua, func: Function) -> mlua::Result<i64> {
                 id,
                 module_index,
                 thread,
+                profile_source,
                 wait,
             });
         }
@@ -2425,7 +2521,8 @@ pub(super) struct CallbackSnapshot {
     input: Rc<ValidatedActionFrame>,
     cursor: Cell<CursorWrites>,
     binding_command: RefCell<Option<BindingCommand>>,
-    lookup: Rc<ObjectLookup>,
+    pub(super) lookup: Rc<ObjectLookup>,
+    pub(super) capture: Option<super::script_profile::Capture>,
     transforms: Arc<Vec<Transform>>,
     world_matrices: Arc<Vec<DMat4>>,
     world_rotations: Arc<Vec<DQuat>>,
@@ -2619,6 +2716,7 @@ impl CallbackSnapshot {
 pub(super) struct CallbackContext<'a> {
     pub(super) input: Rc<ValidatedActionFrame>,
     pub(super) lookup: &'a Rc<ObjectLookup>,
+    pub(super) capture: Option<super::script_profile::Capture>,
     pub(super) transforms: &'a Arc<Vec<Transform>>,
     pub(super) world_matrices: &'a Arc<Vec<DMat4>>,
     pub(super) world_rotations: &'a Arc<Vec<DQuat>>,
@@ -2648,6 +2746,7 @@ impl CurrentCallback {
             cursor: Cell::default(),
             binding_command: RefCell::default(),
             lookup: Rc::clone(ctx.lookup),
+            capture: ctx.capture,
             transforms: Arc::clone(ctx.transforms),
             world_matrices: Arc::clone(ctx.world_matrices),
             world_rotations: Arc::clone(ctx.world_rotations),
@@ -4906,13 +5005,13 @@ impl Module {
         transform: &Transform,
         event: Lifecycle,
     ) -> Result<Option<Transform>, Diagnostic> {
-        let handler = match event {
-            Lifecycle::Enable => self.on_enable.as_ref(),
-            Lifecycle::Disable => self.on_disable.as_ref(),
-            Lifecycle::Destroy => self.on_destroy.as_ref(),
+        let (handler, kind) = match event {
+            Lifecycle::Enable => (self.on_enable.as_ref(), Profile::Enable),
+            Lifecycle::Disable => (self.on_disable.as_ref(), Profile::Disable),
+            Lifecycle::Destroy => (self.on_destroy.as_ref(), Profile::Destroy),
         };
         let mut output = handler
-            .map(|callback| self.invoke_alloc(engine, callback, transform, Phase::Initialize, None))
+            .map(|callback| self.invoke_alloc(engine, callback, transform, Phase::Initialize, kind))
             .transpose()?;
         if matches!(event, Lifecycle::Enable) && !self.started {
             self.started = true;
@@ -4922,7 +5021,7 @@ impl Module {
                     callback,
                     output.as_ref().unwrap_or(transform),
                     Phase::Initialize,
-                    None,
+                    Profile::Start,
                 )?);
             }
         }
@@ -4943,7 +5042,7 @@ impl Module {
             return Ok(None);
         };
         self.last_attempt = attempt;
-        self.invoke_alloc(engine, callback, transform, Phase::Update, None)
+        self.invoke_alloc(engine, callback, transform, Phase::Update, Profile::Click)
             .map(Some)
     }
 
@@ -4962,7 +5061,12 @@ impl Module {
         engine.debug_phase(Phase::Update);
         let invoke = || -> mlua::Result<Table> {
             let pose = transform_table(&engine.lua, transform)?;
-            callback.call::<()>((&pose, &self.props, name, &self.host))?;
+            engine.profile_callback(
+                Profile::AnimationEvent,
+                callback,
+                Some(&self.source_hash),
+                || callback.call::<()>((&pose, &self.props, name, &self.host)),
+            )?;
             Ok(pose)
         };
         let output =
@@ -4987,11 +5091,17 @@ impl Module {
         contact: Option<super::physics::ContactDetails>,
         attempted_tick: u64,
     ) -> Result<Option<Transform>, Diagnostic> {
-        let callback = match kind {
-            ContactEventKind::CollisionEnter => self.on_collision_enter.as_ref(),
-            ContactEventKind::CollisionExit => self.on_collision_exit.as_ref(),
-            ContactEventKind::TriggerEnter => self.on_trigger_enter.as_ref(),
-            ContactEventKind::TriggerExit => self.on_trigger_exit.as_ref(),
+        let (callback, profile_kind) = match kind {
+            ContactEventKind::CollisionEnter => {
+                (self.on_collision_enter.as_ref(), Profile::CollisionEnter)
+            }
+            ContactEventKind::CollisionExit => {
+                (self.on_collision_exit.as_ref(), Profile::CollisionExit)
+            }
+            ContactEventKind::TriggerEnter => {
+                (self.on_trigger_enter.as_ref(), Profile::TriggerEnter)
+            }
+            ContactEventKind::TriggerExit => (self.on_trigger_exit.as_ref(), Profile::TriggerExit),
         };
         let Some(callback) = callback else {
             return Ok(None);
@@ -5019,15 +5129,19 @@ impl Module {
                         Ok(details)
                     })
                     .transpose()?;
-                callback.call::<()>((
-                    tr.clone(),
-                    &self.props,
-                    other_handle,
-                    &self.host,
-                    details,
-                ))?;
+                engine.profile_callback(profile_kind, callback, Some(&self.source_hash), || {
+                    callback.call::<()>((
+                        tr.clone(),
+                        &self.props,
+                        other_handle,
+                        &self.host,
+                        details,
+                    ))
+                })?;
             } else {
-                callback.call::<()>((tr.clone(), &self.props, other_handle, &self.host))?;
+                engine.profile_callback(profile_kind, callback, Some(&self.source_hash), || {
+                    callback.call::<()>((tr.clone(), &self.props, other_handle, &self.host))
+                })?;
             }
             Ok(tr)
         };
@@ -5061,8 +5175,10 @@ impl Module {
         scratch
             .load(transform)
             .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
-        callback
-            .call::<()>((&scratch.table, &self.props, dt, &self.host))
+        engine
+            .profile_callback(Profile::Update, callback, Some(&self.source_hash), || {
+                callback.call::<()>((&scratch.table, &self.props, dt, &self.host))
+            })
             .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
         if let Some(code) = engine.failure.get() {
             return Err(Diagnostic::plain(
@@ -5082,17 +5198,14 @@ impl Module {
         callback: &Function,
         transform: &Transform,
         phase: Phase,
-        dt: Option<f64>,
+        kind: Profile,
     ) -> Result<Transform, Diagnostic> {
         engine.debug_phase(phase);
         let invoke = || -> mlua::Result<Table> {
             let transform = transform_table(&engine.lua, transform)?;
-            match dt {
-                Some(dt) => {
-                    callback.call::<()>((transform.clone(), &self.props, dt, &self.host))?
-                }
-                None => callback.call::<()>((transform.clone(), &self.props, &self.host))?,
-            }
+            engine.profile_callback(kind, callback, Some(&self.source_hash), || {
+                callback.call::<()>((transform.clone(), &self.props, &self.host))
+            })?;
             Ok(transform)
         };
         let output = invoke().map_err(|e| engine.error(e, phase, DiagnosticCode::Runtime))?;

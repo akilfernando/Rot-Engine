@@ -2114,6 +2114,7 @@ impl Engine {
         let callback = CurrentCallback::new(
             &self.lua,
             CallbackContext {
+                capture: self.script_capture().cloned(),
                 input,
                 lookup: &modules.lookup,
                 transforms: &world.local_transforms,
@@ -2797,6 +2798,7 @@ impl Engine {
                             let binding = &authoring.bindings[&slot.component_id];
                             SlotMeta {
                                 component_id: slot.component_id.clone(),
+                                source_id: binding.source_id.clone(),
                                 owner_id: slot.owner_id.clone(),
                                 properties: Arc::new(binding.properties.clone()),
                             }
@@ -2854,6 +2856,7 @@ impl Engine {
                 CurrentCallback::new(
                     &self.lua,
                     CallbackContext {
+                        capture: self.script_capture().cloned(),
                         input: Rc::clone(&input),
                         lookup,
                         transforms: &local_transforms,
@@ -3571,6 +3574,7 @@ impl Engine {
             CurrentCallback::new(
                 &self.lua,
                 CallbackContext {
+                    capture: self.script_capture().cloned(),
                     input: Rc::clone(&validated),
                     lookup: &modules.lookup,
                     transforms: &world.local_transforms,
@@ -4739,6 +4743,8 @@ impl Engine {
                     spatial,
                     audio,
                     binding_id: &slot.component_id,
+                    source_id: &binding.source_id,
+                    object_id: Some(&slot.owner_id),
                     state,
                 },
                 module_probe,

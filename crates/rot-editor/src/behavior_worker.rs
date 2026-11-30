@@ -3,6 +3,9 @@
 mod scene_flow;
 use scene_flow::{handle_scene_request, transition_on_press};
 pub(super) use scene_flow::{PlayScenes, SceneVisit};
+mod script_profile;
+pub(crate) use script_profile::{PlayProfile, ProfileOperation};
+
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::{
@@ -71,6 +74,7 @@ pub(super) struct Frame {
     pub capture_active: bool,
     pub active_bindings: Option<Arc<rot_scene::input::SessionBindings>>,
     pub query_observations: Option<Arc<[rot_behavior::QueryObservation]>>,
+    pub script_profile: Option<Arc<PlayProfile>>,
 }
 impl Frame {
     pub(crate) fn visit_number(&self) -> Option<u64> {
@@ -479,6 +483,8 @@ struct Shared {
     input: Mutex<Option<InputSlot>>,
     latest: Mutex<Option<Frame>>,
     script_logs: Mutex<(u64, VecDeque<rot_behavior::ScriptLog>)>,
+    script_profile_epoch: AtomicU64,
+    script_profile_failure: Mutex<Option<Arc<PlayProfile>>>,
     live_patch: Mutex<Option<PendingLivePatch>>,
     physics_settings: Mutex<Option<PendingPhysicsSettings>>,
     start_transition: Mutex<Option<(RunKey, StartTransition)>>,
@@ -571,6 +577,21 @@ pub(super) struct Worker {
     thread: Option<JoinHandle<()>>,
 }
 impl Worker {
+    pub(super) fn configure_script_profile(&self, epoch: u64) {
+        self.shared
+            .script_profile_epoch
+            .store(epoch, Ordering::Relaxed);
+    }
+
+    pub(super) fn take_script_profile_failure(&self, epoch: u64) -> Option<Arc<PlayProfile>> {
+        self.shared
+            .script_profile_failure
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .filter(|sample| sample.epoch == epoch && sample.key == self.current)
+    }
+
     pub fn start(repaint: Option<Repaint>) -> Result<Self, String> {
         Self::start_with_limits(
             Limits {
@@ -599,6 +620,8 @@ impl Worker {
             input: Mutex::new(None),
             latest: Mutex::new(None),
             script_logs: Mutex::default(),
+            script_profile_epoch: AtomicU64::new(0),
+            script_profile_failure: Mutex::default(),
             live_patch: Mutex::new(None),
             physics_settings: Mutex::new(None),
             start_transition: Mutex::new(None),
@@ -1316,6 +1339,7 @@ struct Execution {
     due: Option<Instant>,
     last_input: Option<Arc<LastConsumedInput>>,
     published_queries: Option<Arc<[rot_behavior::QueryObservation]>>,
+    script_profile: Option<Arc<PlayProfile>>,
     start_transition: Option<StartTransition>,
     play_scenes: Option<PlayScenes>,
     scene_visit: Option<Arc<SceneVisit>>,
@@ -1419,10 +1443,41 @@ impl Execution {
         Some(engine.stop_components(runtime))
     }
 
-    fn finish_accepted_play(&self) -> Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)> {
-        let output = self.finish_play();
+    fn finish_accepted_play(
+        &mut self,
+        shared: &Shared,
+        key: RunKey,
+    ) -> Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)> {
+        let visit = self.visit_number();
+        let (engine, runtime) = self.engine.as_mut().zip(self.runtime.as_ref())?;
+        let (output, captured) = script_profile::measure(shared, engine, |engine| {
+            Ok::<_, std::convert::Infallible>(engine.stop_components(runtime))
+        });
+        let output = output.expect("teardown reports its own diagnostic");
+        if let Some((epoch, report)) = captured {
+            if active(shared, key) && epoch == shared.script_profile_epoch.load(Ordering::Relaxed) {
+                let mut exceptional = shared
+                    .script_profile_failure
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                if exceptional.is_none() {
+                    *exceptional = Some(Arc::new(PlayProfile {
+                        epoch,
+                        key,
+                        visit,
+                        scene_id: runtime.component_scene().map(|scene| scene.id.clone()),
+                        tick: runtime.tick(),
+                        previous_tick: runtime.tick(),
+                        revision: runtime.commit_revision(),
+                        operation: ProfileOperation::Stop,
+                        aborted: output.1.is_some(),
+                        report,
+                    }));
+                }
+            }
+        }
         self.flush_saves();
-        output
+        Some(output)
     }
 
     fn publish_script_logs(&mut self, shared: &Shared, key: RunKey) {
@@ -1475,6 +1530,7 @@ impl Execution {
         self.key = None;
         self.last_input = None;
         self.published_queries = None;
+        self.script_profile = None;
         *shared.input.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if let Some(engine) = self.engine.as_mut() {
             let _ = engine.set_debugger(None);
@@ -1582,6 +1638,17 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             capture_active: shared.capture_active.load(Ordering::Relaxed),
             active_bindings: Some(runtime.input_bindings()),
             query_observations,
+            script_profile: execution
+                .script_profile
+                .as_ref()
+                .filter(|profile| {
+                    profile.key == info.key
+                        && profile.visit == execution.visit_number()
+                        && profile.tick == info.tick
+                        && profile.revision == runtime.commit_revision()
+                        && profile.epoch == shared.script_profile_epoch.load(Ordering::Relaxed)
+                })
+                .cloned(),
         },
         repaint,
     );
@@ -1623,6 +1690,7 @@ fn prepare_reset_engine(
     execution.start_transition = None;
     execution.play_scenes = None;
     execution.scene_visit = None;
+    execution.script_profile = None;
     execution.playing = false;
     execution.due = None;
     execution.stop_audio(shared);
@@ -1705,6 +1773,7 @@ struct ResetCommit {
     allow_audio: bool,
     sounds: Sounds,
     physics_revision: Option<u64>,
+    profile: Option<(u64, String, rot_behavior::script_profile::Report)>,
 }
 
 fn finish_reset(
@@ -1720,6 +1789,7 @@ fn finish_reset(
         allow_audio,
         sounds,
         physics_revision,
+        profile,
     } = commit;
     match result {
         Ok(mut runtime) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
@@ -1790,6 +1860,16 @@ fn finish_reset(
             execution.key = Some(key);
             execution.physics_revision = physics_revision;
             execution.last_input = None;
+            execution.script_profile = None;
+            if let Some((epoch, _, report)) = profile {
+                execution.profile_result(
+                    shared,
+                    ProfileOperation::Startup,
+                    0,
+                    false,
+                    Some((epoch, report)),
+                );
+            }
             *shared.live_patch.lock().unwrap_or_else(|p| p.into_inner()) = None;
             if audio_enabled {
                 let weak = Arc::downgrade(shared);
@@ -1816,12 +1896,31 @@ fn finish_reset(
             })
         }
         Ok(_) => None,
-        Err(diagnostic) => Some(Event::Error {
-            key,
-            operation: Operation::Reset,
-            diagnostic,
-            last_good: execution.info(),
-        }),
+        Err(diagnostic) => {
+            if let Some((epoch, scene_id, report)) = profile {
+                shared.note_profile(
+                    PlayProfile {
+                        epoch,
+                        key,
+                        scene_id: Some(scene_id),
+                        visit: None,
+                        tick: 0,
+                        previous_tick: execution.info().map_or(0, |info| info.tick),
+                        revision: 0,
+                        operation: ProfileOperation::Startup,
+                        aborted: true,
+                        report,
+                    },
+                    &mut execution.script_profile,
+                );
+            }
+            Some(Event::Error {
+                key,
+                operation: Operation::Reset,
+                diagnostic,
+                last_good: execution.info(),
+            })
+        }
     }
 }
 
@@ -1884,12 +1983,14 @@ fn process(
                 )
                 .with_audio_settings(settings)
                 .with_shared_physics_settings(physics);
-            let result = engine.reset_component_with_session(
-                &scene,
-                key.authored_revision,
-                connected,
-                session,
-            );
+            let (result, captured) = script_profile::measure(shared, &mut engine, |engine| {
+                engine.reset_component_with_session(
+                    &scene,
+                    key.authored_revision,
+                    connected,
+                    session,
+                )
+            });
             finish_reset(
                 execution,
                 shared,
@@ -1900,6 +2001,7 @@ fn process(
                     allow_audio,
                     sounds,
                     physics_revision,
+                    profile: captured.map(|(epoch, report)| (epoch, scene.id.clone(), report)),
                 },
                 result,
             )
@@ -1924,11 +2026,22 @@ fn process(
             let engine = execution.engine.as_mut()?;
             let input_epoch = shared.input_epoch.load(Ordering::SeqCst);
             runtime.observe_gamepad_connection(shared.gamepad_connected.load(Ordering::Relaxed));
-            let result = if source_id.starts_with("Assets/") {
-                engine.reload_project_module(runtime, source)
-            } else {
-                engine.reload_component_file(runtime, &source_id, source)
-            };
+            let tick = runtime.tick();
+            let (result, captured) = script_profile::measure(shared, engine, |engine| {
+                if source_id.starts_with("Assets/") {
+                    engine.reload_project_module(runtime, source)
+                } else {
+                    engine.reload_component_file(runtime, &source_id, source)
+                }
+            });
+            execution.profile_result(
+                shared,
+                ProfileOperation::Reload,
+                tick,
+                result.is_err(),
+                captured,
+            );
+            let runtime = execution.runtime.as_mut()?;
             if matches!(result, Ok(true)) {
                 if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) {
                     let binding_command = runtime.take_binding_command();
@@ -1986,6 +2099,7 @@ fn process(
                     allow_audio,
                     sounds,
                     physics_revision: None,
+                    profile: None,
                 },
                 result,
             )
@@ -2049,20 +2163,30 @@ fn process(
                 ));
             }
             use rot_behavior::HudActivationOutcome;
+            let mut captured = None;
+            let tick = runtime.tick();
             let result = if activation.command_schema_hash.is_empty() {
                 runtime.queue_hud_action(&activation).map(|receipt| {
                     execution.native_hud_action_epoch = native_epoch;
                     HudActivationOutcome::Action(receipt)
                 })
             } else {
-                execution
-                    .engine
-                    .as_mut()
-                    .expect("runtime owns engine")
-                    .activate_hud(runtime, &activation)
-                    .map(HudActivationOutcome::Command)
+                let (result, report) = script_profile::measure(
+                    shared,
+                    execution.engine.as_mut().expect("runtime owns engine"),
+                    |engine| engine.activate_hud(runtime, &activation),
+                );
+                captured = report;
+                result.map(HudActivationOutcome::Command)
             }
             .map_err(|diagnostic| diagnostic.message.to_string());
+            execution.profile_result(
+                shared,
+                ProfileOperation::Command,
+                tick,
+                result.is_err(),
+                captured,
+            );
             if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
                 return None;
             }
@@ -2097,17 +2221,27 @@ fn process(
                     "Reset before invoking a command.",
                 ));
             };
-            let result = execution
-                .engine
-                .as_mut()
-                .expect("runtime owns engine")
-                .dispatch_command(
-                    runtime,
-                    &binding_id,
-                    expected_commit_revision,
-                    &command_id,
-                    &arguments,
-                );
+            let tick = runtime.tick();
+            let (result, captured) = script_profile::measure(
+                shared,
+                execution.engine.as_mut().expect("runtime owns engine"),
+                |engine| {
+                    engine.dispatch_command(
+                        runtime,
+                        &binding_id,
+                        expected_commit_revision,
+                        &command_id,
+                        &arguments,
+                    )
+                },
+            );
+            execution.profile_result(
+                shared,
+                ProfileOperation::Command,
+                tick,
+                result.is_err(),
+                captured,
+            );
             match result {
                 Ok(receipt) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
                     frame(shared, execution, repaint, true);
@@ -2169,7 +2303,7 @@ fn process(
             })
         }
         Command::Stop { .. } => {
-            let stop_output = execution.finish_accepted_play();
+            let stop_output = execution.finish_accepted_play(shared, key);
             execution.stop(shared);
             Some(Event::State {
                 key,
@@ -2453,10 +2587,19 @@ fn dispatch_game_ui(
     let runtime = execution.runtime.as_mut()?;
     let was_paused = runtime.ui_session().paused;
     let was_frozen = runtime.time_scale() == 0.0;
-    let result = execution
-        .engine
-        .as_mut()?
-        .dispatch_game_ui(runtime, &input, &devices);
+    let tick = runtime.tick();
+    let (result, captured) =
+        script_profile::measure(shared, execution.engine.as_mut()?, |engine| {
+            engine.dispatch_game_ui(runtime, &input, &devices)
+        });
+    execution.profile_result(
+        shared,
+        ProfileOperation::Ui,
+        tick,
+        result.is_err(),
+        captured,
+    );
+    let runtime = execution.runtime.as_mut()?;
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         execution.saves_cancelled |= matches!(result, Ok(true));
         return None;
@@ -2477,7 +2620,7 @@ fn dispatch_game_ui(
     let effect = runtime.take_ui_effect();
     if effect.quit {
         execution.publish_script_logs(shared, key);
-        let stop_output = execution.finish_accepted_play();
+        let stop_output = execution.finish_accepted_play(shared, key);
         execution.stop(shared);
         return Some(Event::State {
             key,
@@ -2569,11 +2712,23 @@ fn step_with_admitted(
         return None;
     }
     let was_playing = execution.playing;
-    let result = execution.engine.as_mut()?.step_with_device_input(
-        execution.runtime.as_mut()?,
-        &admitted.frame,
-        admitted.position,
-        &admitted.devices,
+    let runtime = execution.runtime.as_mut()?;
+    let previous_tick = runtime.tick();
+    let (result, captured) =
+        script_profile::measure(shared, execution.engine.as_mut()?, |engine| {
+            engine.step_with_device_input(
+                runtime,
+                &admitted.frame,
+                admitted.position,
+                &admitted.devices,
+            )
+        });
+    execution.profile_result(
+        shared,
+        ProfileOperation::Step,
+        previous_tick,
+        result.is_err(),
+        captured,
     );
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         execution.saves_cancelled |= result.is_ok();
@@ -2778,6 +2933,7 @@ fn run(
         due: None,
         last_input: None,
         published_queries: None,
+        script_profile: None,
         start_transition: None,
         play_scenes: None,
         scene_visit: None,
@@ -2794,7 +2950,8 @@ fn run(
     let mut pending: Option<Event> = None;
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
-            let _ = execution.finish_accepted_play();
+            let _ = execution.finish_play();
+            execution.flush_saves();
             break;
         }
         if execution.key.is_some_and(|key| !active(&shared, key)) {
@@ -3225,6 +3382,46 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn script_profile_keeps_aborted_command_separate_from_accepted_frame() {
+        let (mut worker, pulses) = worker(Limits::default());
+        let (scene, authoring) = hud_fixture();
+        let key = reset(&mut worker, &pulses, 1, scene, authoring);
+        worker.configure_script_profile(10);
+        let dispatch = |id: &str, expected_commit_revision| Command::Dispatch {
+            key,
+            binding_id: "app".into(),
+            expected_commit_revision,
+            command_id: id.into(),
+            arguments: BTreeMap::new(),
+        };
+        worker.try_request(dispatch("add", 0)).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::Command { .. }
+        ));
+        let frame = worker.last_good_frame().unwrap();
+        let accepted = frame.script_profile.unwrap();
+        assert_eq!(
+            (accepted.tick, accepted.revision, accepted.epoch),
+            (0, 1, 10)
+        );
+        assert!(!accepted.aborted);
+        worker.try_request(dispatch("fail", 1)).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Error { .. }));
+        let failed = worker.take_script_profile_failure(10).unwrap();
+        assert!(failed.aborted);
+        assert_eq!(failed.operation, ProfileOperation::Command);
+        assert_eq!((failed.tick, failed.revision), (0, 1));
+        assert_eq!(failed.report.totals.failed, 1);
+        assert!(Arc::ptr_eq(
+            &worker.last_good_frame().unwrap().script_profile.unwrap(),
+            &accepted
+        ));
+        assert!(worker.take_script_profile_failure(10).is_none());
+        close(&mut worker);
+    }
+
     fn close(worker: &mut Worker) {
         worker.request_shutdown().unwrap();
         let until = Instant::now() + Duration::from_secs(5);

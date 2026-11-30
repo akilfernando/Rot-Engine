@@ -355,6 +355,7 @@ mod tests {
                 capture_active: false,
                 active_bindings: None,
                 query_observations: Some(Arc::from([observation])),
+                script_profile: None,
             }),
             ..Default::default()
         };

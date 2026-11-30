@@ -62,6 +62,7 @@ mod lua_component;
 mod lua_modules;
 mod lua_save;
 mod save_settings;
+pub mod script_profile;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod physics;
@@ -592,6 +593,8 @@ pub(crate) struct HostInput<'a> {
     pub(crate) spatial: Option<&'a QueryInvocation>,
     pub(crate) audio: Option<&'a RefCell<Vec<AudioCue>>>,
     pub(crate) binding_id: &'a str,
+    pub(crate) source_id: &'a str,
+    pub(crate) object_id: Option<&'a str>,
     pub(crate) state: &'a RuntimeState,
 }
 #[derive(Clone, Copy)]
@@ -631,6 +634,8 @@ pub struct Engine {
     sound_durations: SoundDurations,
     collision_meshes: CollisionMeshes,
     component_cache: Rc<lua_component::ComponentEngineCache>,
+    script_profile: script_profile::Capture,
+    script_profile_active: bool,
     project_modules: Rc<RefCell<lua_modules::ProjectModules>>,
     closing_play: Rc<Cell<bool>>,
 }
@@ -768,6 +773,8 @@ impl Engine {
             batch_active,
             batch_last_cursor,
             component_cache: Rc::new(component_cache),
+            script_profile: Default::default(),
+            script_profile_active: false,
             project_modules: Rc::default(),
             closing_play: Rc::default(),
         };
@@ -1603,6 +1610,8 @@ impl Engine {
                     spatial: tick_input.spatial,
                     audio: tick_input.audio,
                     binding_id: id,
+                    source_id: &binding.source_id,
+                    object_id: binding.object_id(),
                     state: tick_input.state,
                 },
             );
@@ -1657,6 +1666,8 @@ impl Engine {
                 spatial: None,
                 audio: None,
                 binding_id: "",
+                source_id: "",
+                object_id: None,
                 state: &RuntimeState::default(),
             },
         )
@@ -1813,8 +1824,16 @@ impl Engine {
                             .map_err(|e| self.error(e, Phase::Update, DiagnosticCode::Runtime))?;
                     }
                     self.debug_phase(Phase::Update);
-                    let output: Value = update
-                        .call((object, props, dt, host))
+                    let output: Value = self.profile_explicit(
+                        script_profile::Binding {
+                            source: host_input.source_id,
+                            hash: self.script_capture().and_then(|_| self.cache.get(host_input.source_id)).map(|entry| entry.hash.as_str()),
+                            id: host_input.binding_id,
+                            owner: host_input.object_id,
+                        },
+                        script_profile::Callback::LegacyUpdate,
+                        &update, || update.call((object, props, dt, host)),
+                    )
                         .map_err(|e| self.error(e, Phase::Update, DiagnosticCode::Runtime))?;
                     let Value::Table(output) = output else {
                         return Err(Diagnostic::plain(

@@ -90,7 +90,7 @@ pub(super) fn handle_scene_request(
     execution.flush_saves();
     match request {
         SceneRequest::Quit => {
-            let stop_output = execution.finish_accepted_play();
+            let stop_output = execution.finish_accepted_play(shared, key);
             execution.stop(shared);
             Some(Event::State {
                 key,
@@ -158,6 +158,7 @@ fn install_scene(
         }
         Ok::<(), String>(())
     };
+    let mut captured = None;
     let staged = route
         .target
         .and_then(|target| verify().map(|()| target))
@@ -170,16 +171,18 @@ fn install_scene(
             engine.set_collision_meshes(target.meshes);
             let scene = target.runtime.into_scene();
             let connected = shared.gamepad_connected.load(Ordering::Relaxed);
-            let mut runtime = match &execution.runtime {
-                Some(source) => engine.reset_component_with_session(
-                    &scene,
-                    0,
-                    connected,
-                    source.scene_session_for(route.destination_file.clone()),
-                ),
-                None => engine.reset_component_with_gamepad(&scene, 0, connected),
-            }
-            .map_err(|error| format!("{error:?}"))?;
+            let (result, report) =
+                script_profile::measure(shared, &mut engine, |engine| match &execution.runtime {
+                    Some(source) => engine.reset_component_with_session(
+                        &scene,
+                        0,
+                        connected,
+                        source.scene_session_for(route.destination_file.clone()),
+                    ),
+                    None => engine.reset_component_with_gamepad(&scene, 0, connected),
+                });
+            captured = report.map(|(epoch, report)| (epoch, scene.id.clone(), report));
+            let mut runtime = result.map_err(|error| format!("{error:?}"))?;
             let mut keys = KeyEventAccumulator::with_bindings(runtime.input_bindings())
                 .map_err(|error| error.to_string())?;
             if let Some(command) = runtime.take_binding_command() {
@@ -197,6 +200,23 @@ fn install_scene(
     let (engine, runtime, keys, sounds, next_route) = match staged {
         Ok(value) => value,
         Err(error) => {
+            if let Some((epoch, scene_id, report)) = captured {
+                shared.note_profile(
+                    PlayProfile {
+                        epoch,
+                        key,
+                        scene_id: Some(scene_id),
+                        visit: None,
+                        tick: 0,
+                        previous_tick: execution.info().map_or(0, |info| info.tick),
+                        revision: 0,
+                        operation: ProfileOperation::Startup,
+                        aborted: true,
+                        report,
+                    },
+                    &mut execution.script_profile,
+                );
+            }
             let reason = if route.action_id.is_empty() {
                 format!("Couldn't load {}. {error}", route.destination_file)
             } else if error == crate::scene_editor::project_startup::CHANGED {
@@ -261,6 +281,16 @@ fn install_scene(
     execution.scene_visit = Some(Arc::new(SceneVisit { number, sources }));
     execution.engine = Some(engine);
     execution.runtime = Some(runtime);
+    execution.script_profile = None;
+    if let Some((epoch, _, report)) = captured {
+        execution.profile_result(
+            shared,
+            ProfileOperation::Startup,
+            0,
+            false,
+            Some((epoch, report)),
+        );
+    }
     execution.saves_cancelled = false;
     execution.due = (execution.playing && !execution.waiting_for_menu())
         .then(|| Instant::now() + Duration::from_secs_f64(execution.limits.fixed_dt));

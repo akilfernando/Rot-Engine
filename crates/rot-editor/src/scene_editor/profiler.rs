@@ -1,7 +1,17 @@
 //! Capture the native root frames the editor already draws.
 
+mod scripts;
+pub(super) use scripts::Action as ScriptAction;
+
+use crate::behavior_worker::{Frame as PlayFrame, PlayProfile};
+use crate::strings::Text;
 use eframe::egui;
 use rot_render::profiler::{Gpu, Receipt, Sample};
+use rot_scene::component_scene::ComponentScene;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -9,12 +19,18 @@ use std::{
 use wgpu_hal::vulkan::rot_present;
 
 const CAPACITY: usize = 300;
+const SCRIPT_HISTORY_BYTES: usize = 16 * 1024 * 1024;
 const RSS_INTERVAL: Duration = Duration::from_millis(250);
 const MIB: f64 = 1024.0 * 1024.0;
+static SCRIPT_EPOCH: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 pub(super) struct Profiler {
     recording: bool,
+    script_epoch: u64,
+    scripts_open: bool,
+    scripts: scripts::View,
+    script_bytes: usize,
     frames: VecDeque<Frame>,
     selected: Option<u64>,
     pending: Option<Pending>,
@@ -28,6 +44,8 @@ struct Pending {
     render: Receipt,
     resident: Option<(u64, Duration)>,
     armed: bool,
+    play: Option<scripts::Displayed>,
+    extra: Option<Arc<scripts::Capture>>,
 }
 
 struct Frame {
@@ -35,6 +53,12 @@ struct Frame {
     cpu_ms: Option<f64>,
     present_ms: Option<f64>,
     render: Sample,
+    play: Option<scripts::Displayed>,
+    extra: Option<Arc<scripts::Capture>>,
+    reused_play: bool,
+    skipped_ticks: u64,
+    script_bytes: usize,
+    script_evicted: bool,
     resident: Option<(u64, Duration)>,
 }
 
@@ -46,7 +70,17 @@ struct Resident {
 impl Profiler {
     fn set_recording(&mut self, recording: bool) {
         self.recording = recording;
-        self.pending = None;
+        self.script_epoch = if recording {
+            SCRIPT_EPOCH.fetch_add(1, Ordering::Relaxed)
+        } else {
+            0
+        };
+        if let Some(pending) = self.pending.take() {
+            if pending.extra.is_some() {
+                // Preserve an exception observed on the Pause frame itself.
+                self.finish_frame(pending, None, None);
+            }
+        }
         self.gpu_pending = None;
         self.last_present = None;
         self.resident = None;
@@ -57,8 +91,9 @@ impl Profiler {
         if !self.recording {
             return None;
         }
-        if let Some(pending) = &self.pending {
+        if let Some(pending) = &mut self.pending {
             if pending.id == id {
+                pending.play = None;
                 return Some(pending.render.clone());
             }
         }
@@ -73,6 +108,8 @@ impl Profiler {
             render: render.clone(),
             resident: None,
             armed: false,
+            play: None,
+            extra: None,
         });
         Some(render)
     }
@@ -126,8 +163,33 @@ impl Profiler {
             self.gpu_pending = Some((pending.id, pending.render));
         }
         if self.frames.len() == CAPACITY {
-            self.frames.pop_front();
+            self.script_bytes -= self.frames.pop_front().expect("full history").script_bytes;
         }
+        let reused_play = pending.play.as_ref().is_some_and(|play| {
+            self.frames
+                .back()
+                .and_then(|frame| frame.play.as_ref())
+                .is_some_and(|previous| play.same(previous))
+        });
+        let skipped_ticks = pending
+            .play
+            .as_ref()
+            .zip(self.frames.back().and_then(|frame| frame.play.as_ref()))
+            .map_or(0, |(play, previous)| play.gap_after(previous));
+        if self.selected.is_none()
+            && pending
+                .extra
+                .as_ref()
+                .is_some_and(|sample| sample.profile.aborted)
+        {
+            self.selected = Some(pending.id);
+        }
+        let script_bytes = pending
+            .play
+            .as_ref()
+            .map_or(0, scripts::Displayed::capture_bytes)
+            + pending.extra.as_ref().map_or(0, |sample| sample.bytes);
+        self.script_bytes += script_bytes;
         self.frames.push_back(Frame {
             id: pending.id,
             cpu_ms: cpu
@@ -136,7 +198,31 @@ impl Profiler {
             present_ms,
             render,
             resident: pending.resident,
+            play: pending.play,
+            extra: pending.extra,
+            reused_play,
+            skipped_ticks,
+            script_bytes,
+            script_evicted: false,
         });
+        if self.script_bytes > SCRIPT_HISTORY_BYTES {
+            for frame in self
+                .frames
+                .iter_mut()
+                .filter(|frame| frame.script_bytes != 0)
+            {
+                let bytes = std::mem::take(&mut frame.script_bytes);
+                self.script_bytes -= bytes;
+                frame.script_evicted = true;
+                frame.extra = None;
+                if let Some(play) = &mut frame.play {
+                    play.evict_capture();
+                }
+                if self.script_bytes <= SCRIPT_HISTORY_BYTES {
+                    break;
+                }
+            }
+        }
         if let Some(selected) = &mut self.selected {
             *selected = (*selected).max(self.frames[0].id);
         }
@@ -161,7 +247,58 @@ impl Profiler {
             .unwrap_or_else(|| self.frames.len().saturating_sub(1))
     }
 
-    pub(super) fn ui(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn script_epoch(&self) -> u64 {
+        self.script_epoch
+    }
+
+    pub(super) fn capture_play(
+        &mut self,
+        frame: &PlayFrame,
+        find: impl Fn(&str) -> Option<super::script_assets::ProjectSource>,
+    ) {
+        let Some(pending) = self.pending.as_mut() else {
+            return;
+        };
+        let captured = frame
+            .script_profile
+            .as_ref()
+            .filter(|profile| profile.epoch == self.script_epoch);
+        let capture = captured.map(|profile| {
+            self.frames
+                .back()
+                .and_then(|frame| frame.play.as_ref())
+                .and_then(|play| play.capture_for(profile))
+                .unwrap_or_else(|| Arc::new(scripts::Capture::new(profile.clone(), find)))
+        });
+        pending.play = Some(scripts::Displayed::new(frame, capture));
+    }
+
+    pub(super) fn capture_script_exception(
+        &mut self,
+        profile: Arc<PlayProfile>,
+        find: impl Fn(&str) -> Option<super::script_assets::ProjectSource>,
+    ) {
+        if profile.epoch == self.script_epoch {
+            if let Some(pending) = self.pending.as_mut() {
+                pending.extra = Some(Arc::new(scripts::Capture::new(profile, find)));
+            }
+        }
+    }
+
+    pub(super) fn preview_script(&mut self, label: String, line: Option<u32>, text: Arc<str>) {
+        self.scripts.preview_source(label, line, text);
+    }
+
+    #[cfg(test)]
+    fn ui(&mut self, ui: &mut egui::Ui) {
+        self.ui_for_scene(ui, None);
+    }
+
+    pub(super) fn ui_for_scene(
+        &mut self,
+        ui: &mut egui::Ui,
+        scene: Option<&ComponentScene>,
+    ) -> Option<ScriptAction> {
         let frame_label = ui
             .horizontal(|ui| {
                 let (button, tip) = if self.recording {
@@ -172,8 +309,32 @@ impl Profiler {
                 if ui.button(button).on_hover_text(tip).clicked() {
                     self.set_recording(!self.recording);
                 }
+                ui.selectable_value(&mut self.scripts_open, false, Text::ProfileOverview.plain());
+                ui.selectable_value(&mut self.scripts_open, true, Text::ProfileScripts.plain());
+                if self.scripts_open && !self.frames.is_empty() {
+                    let mut index = self.selection();
+                    let slider =
+                        egui::Slider::new(&mut index, 0..=self.frames.len().saturating_sub(1))
+                            .show_value(false);
+                    let response = ui
+                        .add(slider)
+                        .on_hover_text(Text::ProfileTimelineTip.plain());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::slider(
+                            response.enabled(),
+                            self.frames[index].id as f64,
+                            Text::ProfileTimeline.plain(),
+                        )
+                    });
+                    if response.changed() {
+                        self.selected = Some(self.frames[index].id);
+                    }
+                    if ui.button(Text::ProfileFollowLatest.plain()).clicked() {
+                        self.selected = None;
+                    }
+                }
                 ui.allocate_space(egui::vec2(
-                    145.0,
+                    134.0,
                     ui.text_style_height(&egui::TextStyle::Body),
                 ))
                 .1
@@ -185,13 +346,21 @@ impl Profiler {
             } else {
                 "No Frames Recorded"
             });
-            return;
+            return None;
         }
-        egui::ScrollArea::vertical().show(ui, |ui| self.chart(ui));
+        let action = if self.scripts_open {
+            let frame = &self.frames[self.selection()];
+            self.scripts.show(ui, frame, scene)
+        } else {
+            egui::ScrollArea::vertical().show(ui, |ui| self.chart(ui));
+            None
+        };
+        self.scripts.source_window(ui.ctx());
         ui.put(
             frame_label,
             egui::Label::new(format!("Frame {}", self.frames[self.selection()].id)),
         );
+        action
     }
 
     fn chart(&mut self, ui: &mut egui::Ui) {
@@ -541,6 +710,12 @@ mod tests {
                 gpu: Gpu::MeasuredUs(960.0 + (id % 15) as f64 * 14.0),
             },
             resident: Some((140_000_000 + id % 60 * 100_000, Duration::ZERO)),
+            play: None,
+            extra: None,
+            reused_play: false,
+            skipped_ticks: 0,
+            script_bytes: 0,
+            script_evicted: false,
         };
         for recording in [false, true] {
             let ctx = egui::Context::default();
@@ -601,6 +776,37 @@ mod tests {
             );
             profiler.set_recording(false);
         }
+    }
+
+    #[test]
+    fn script_profile_preserves_an_aborted_attempt_on_the_pause_frame() {
+        let mut profiler = Profiler::default();
+        profiler.set_recording(true);
+        profiler.begin_frame(5, Some(0.001));
+        let receipt = Arc::new(PlayProfile {
+            epoch: profiler.script_epoch(),
+            key: Default::default(),
+            visit: None,
+            scene_id: Some("scene".into()),
+            tick: 8,
+            previous_tick: 7,
+            revision: 7,
+            operation: crate::behavior_worker::ProfileOperation::Step,
+            aborted: true,
+            report: Default::default(),
+        });
+        profiler.capture_script_exception(receipt.clone(), |_| None);
+        // Egui can discard the first layout pass. A presented failure still
+        // belongs to this root frame, even if the Pause click is in the next pass.
+        profiler.begin_frame(5, Some(0.001));
+        profiler.set_recording(false);
+        let frame = &profiler.frames[profiler.selection()];
+        assert_eq!(frame.id, 5);
+        assert!(Arc::ptr_eq(
+            &frame.extra.as_ref().unwrap().profile,
+            &receipt
+        ));
+        assert!(frame.cpu_ms.is_none());
     }
 
     #[cfg(any(target_os = "linux", windows))]

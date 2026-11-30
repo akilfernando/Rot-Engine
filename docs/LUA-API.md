@@ -528,3 +528,10 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 ```
 
 `rot_tools` also serves the editable component wire reference through `{"action":"describe","name":"topic:components"}`.
+
+## Profiling callbacks
+
+The editor's [Profiler Scripts view](guide/play-and-build.md#find-a-slow-lua-callback)
+reports callback self time and calls for a captured Play tick. An event listener or
+scheduled coroutine resume has its own row. The enclosing callback's self time
+excludes the time spent in those nested rows.

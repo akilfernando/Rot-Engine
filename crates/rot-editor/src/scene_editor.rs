@@ -783,7 +783,7 @@ impl eframe::App for Host {
                     self.editor.recovery_maintenance(ui.ctx());
                 }
                 if let Some(component) = &mut self.editor.component {
-                    component.profiler.arm_present(frame_id);
+                    component.arm_profile_frame(frame_id);
                 }
             }
             return;

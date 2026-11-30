@@ -2174,6 +2174,7 @@ pub(super) struct RuntimeUi {
     context: Option<egui::Context>,
     awaiting: Option<(RunKey, Operation)>,
     worker: Option<VmWorker>,
+    script_profile_epoch: u64,
     pending: Option<Request>,
     identity: Option<(u64, u64, Option<u64>, u64)>,
     pub frame: Option<Frame>,
@@ -2718,12 +2719,31 @@ impl RuntimeUi {
         self.audio_settings = settings;
     }
 
+    pub(super) fn configure_script_profile(&mut self, epoch: u64) {
+        if self.script_profile_epoch != epoch {
+            self.script_profile_epoch = epoch;
+            if let Some(worker) = &self.worker {
+                worker.configure_script_profile(epoch);
+            }
+        }
+    }
+
+    pub(super) fn take_script_profile_failure(
+        &self,
+        epoch: u64,
+    ) -> Option<Arc<crate::behavior_worker::PlayProfile>> {
+        (epoch != 0)
+            .then(|| self.worker.as_ref()?.take_script_profile_failure(epoch))
+            .flatten()
+    }
+
     fn ensure_worker(&mut self, ctx: &egui::Context) -> Result<(), String> {
         if self.worker.is_none() {
             let ctx = ctx.clone();
             let worker = VmWorker::start(Some(Arc::new(move || ctx.request_repaint())))?;
             worker.set_input_settings(self.input_settings());
             worker.set_audio_settings(self.audio_settings.clone());
+            worker.configure_script_profile(self.script_profile_epoch);
             worker.observe_gamepad(self.input_control.gamepad_connected);
             self.worker = Some(worker);
         }
@@ -4844,6 +4864,7 @@ mod tests {
                 authoring: Arc::new(Default::default()),
                 state: std::sync::Arc::new(rot_behavior::RuntimeState::default()),
                 query_observations: None,
+                script_profile: None,
                 key: old,
                 tick: 7,
                 scene: old_scene.clone(),
@@ -4887,6 +4908,7 @@ mod tests {
             authoring: Arc::new(Default::default()),
             state: std::sync::Arc::new(rot_behavior::RuntimeState::default()),
             query_observations: None,
+            script_profile: None,
             key: first,
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("obsolete-assets")),
@@ -4922,6 +4944,7 @@ mod tests {
             authoring: Arc::new(Default::default()),
             state: std::sync::Arc::new(rot_behavior::RuntimeState::default()),
             query_observations: None,
+            script_profile: None,
             key: second,
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("new-assets")),

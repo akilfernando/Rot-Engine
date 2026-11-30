@@ -424,7 +424,16 @@ impl Engine {
                         let Some(initialize) = module.raw_get::<Option<Function>>("initialize")? else {
                             return Ok(StateFields::new());
                         };
-                        initialize.call((props, host))?
+                        self.profile_explicit(
+                            super::script_profile::Binding {
+                                source: &binding.source_id,
+                                hash: self.script_capture().and_then(|_| self.cache.get(&binding.source_id)).map(|entry| entry.hash.as_str()),
+                                id,
+                                owner: binding.object_id(),
+                            },
+                            super::script_profile::Callback::Initialize, &initialize,
+                            || initialize.call((props, host)),
+                        )?
                     }
                     Invocation::Command { name, arguments } => {
                         let command: Function = module.raw_get("command")?;
@@ -432,7 +441,16 @@ impl Engine {
                         for (name, value) in arguments {
                             args.raw_set(name.as_str(), state::lua_value(&self.lua, value)?)?;
                         }
-                        command.call((name, args, props, host))?
+                        self.profile_explicit(
+                            super::script_profile::Binding {
+                                source: &binding.source_id,
+                                hash: self.script_capture().and_then(|_| self.cache.get(&binding.source_id)).map(|entry| entry.hash.as_str()),
+                                id,
+                                owner: binding.object_id(),
+                            },
+                            super::script_profile::Callback::Command, &command,
+                            || command.call((name, args, props, host)),
+                        )?
                     }
                 };
                 let Value::Table(output) = output else {

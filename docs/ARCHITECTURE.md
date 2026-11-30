@@ -14,7 +14,7 @@ code wins: correct this file in the same commit.
 | `rot-behavior` | The game runtime: tick loop, Lua, physics, animation, audio cue requests | `component_runtime.rs` (tick), `lua_component.rs` (Lua API), `lua_modules.rs` (project module loading and reload dependencies), `component_lifecycle.rs` (activation and teardown), `physics.rs` (Rapier), `animator.rs`, `audio.rs` |
 | `rot-app` | The window host shared by editor Play and the player: input events, gamepad polling, HUD drawing, audio output, package loading | `host.rs`, `gamepad.rs`, `hud.rs`, `audio.rs`, `creation.rs` |
 | `rot-player` | The shipped game binary | `player.rs` |
-| `rot-editor` | The editor | `scene_editor/component_chrome.rs` (menus, toolbar, status bar), `scene_editor/component_workspace.rs` (`command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `scene_editor/profiler.rs` (frame capture and tracks), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
+| `rot-editor` | The editor | `scene_editor/component_chrome.rs` (menus, toolbar, status bar), `scene_editor/component_workspace.rs` (`command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `scene_editor/profiler.rs` (frame capture, tracks and script attribution), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
 | `rot-support` | Shared platform code: OS directories, local IPC, trust tokens, discovery, game and editor Play saves | `platform/`, `trust.rs`, `discovery.rs`, `save_data.rs` |
 

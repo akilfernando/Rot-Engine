@@ -78,6 +78,34 @@ frame when eframe reports its CPU time on the next frame. It covers both
 Edit and Play and keeps the capture in memory for the open document. Vulkan queuing gives the present cadence, while physical display
 timing depends on the compositor and monitor.
 
+### Find a slow Lua callback
+
+Choose **Record** before starting Play, reproduce the slowdown, then pause
+the Profiler capture. Open **Scripts** and scrub to a frame showing the
+slowdown. The panel labels the Play tick drawn in the selected editor
+frame. When several Play ticks pass between captured editor frames, the
+panel shows the gap. A replayed frame can show the same report more than
+once. The reports describe individual operations.
+
+**Self Time (ms)** is elapsed time inside each callback, with time in
+profiled nested callbacks removed. Calls counts executions, including
+failed calls and each scheduled coroutine resume. The list starts with
+the most expensive callback. Sort by **Script**, **Callback**, **Self Time
+(ms)** or **Calls**. Pick a row to see its most expensive owners. Choose
+**Open Source** to open the captured source revision, or **Select Owner**
+to reveal an object from the open scene in the Hierarchy. The source
+action checks its revision before opening it. An unavailable or changed
+source can require a new capture.
+
+An **Aborted Tick** shows the attempted tick alongside the last accepted
+one. Its timings describe the attempted work, while the scene continues
+to show the last successful state. UI dispatch and application commands
+can run without advancing the Play tick. Callback timing includes the
+dispatch overhead, host calls and any time spent stopped in the debugger.
+A raw Lua coroutine called inside a callback contributes to that callback.
+The Profiler caps detailed callback and owner rows, and accounts for their
+remaining time and calls in **Other Callbacks** and **Other Owners**.
+
 ## Add keyboard and mouse controls
 
 Open **Edit → Project Settings… → Input Actions**. Add a **Button** for

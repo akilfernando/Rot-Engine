@@ -181,6 +181,7 @@ impl Engine {
         let callback = CurrentCallback::new(
             &self.lua,
             CallbackContext {
+                capture: self.script_capture().cloned(),
                 input,
                 lookup: &modules.lookup,
                 transforms: &world.local_transforms,

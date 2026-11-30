@@ -379,7 +379,19 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             }
             Pane::Profiler => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    ui.add_enabled_ui(!env.blocked, |ui| editor.profiler.ui(ui));
+                    let action = ui
+                        .add_enabled_ui(!env.blocked, |ui| {
+                            editor
+                                .profiler
+                                .ui_for_scene(ui, Some(editor.session.scene()))
+                        })
+                        .inner;
+                    editor
+                        .runtime
+                        .configure_script_profile(editor.profiler.script_epoch());
+                    if let Some(action) = action {
+                        editor.profiled_script_action(ui.ctx(), action);
+                    }
                 });
             }
             Pane::Console => {
