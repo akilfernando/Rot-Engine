@@ -14,8 +14,8 @@ The last successful import stays available while you fix the source.
 
 1. Copy a supported file into `Assets/`. Try a self-contained GLB for
    a model or a PNG, JPEG, TGA or Radiance HDR file for a texture. For glTF
-   with external files, keep
-   its buffers and textures in their locations relative to the model.
+   with external files, keep its buffers and textures in their locations
+   relative to the model.
 2. Locate the imported file in the **Assets** panel. Select it to see
    its import status and settings in the **Inspector**.
 3. For a model, click **Place in Scene** in the Inspector. The model's

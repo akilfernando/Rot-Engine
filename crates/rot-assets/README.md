@@ -66,6 +66,16 @@ sizes. Decoder scratch, retired snapshots, GPU allocations and upload staging
 add to process or device peaks. Build preserves original standalone source
 bytes and the chosen role. It packages model-derived textures as PNG.
 
+On the Linux reference laptop (GeForce RTX 4060 Laptop GPU, Vulkan), a
+patterned 8,192 × 8,192 RGB PNG of 3,482,318 encoded bytes rendered in both
+Canopy Game view and a relocated release player. Across three release CLI
+runs, peak process RSS was 454.7–455.3 MiB on fresh imports and 345.0–345.4 MiB
+on cache reopen. The empty catalog and a 512px control both stayed within
+13 MiB in this measurement. Release editor Play settled at 689.4–689.6 MiB
+with the 8K texture and 352.1–352.2 MiB with the control. These are process
+RSS readings, which include the application and driver. GPU texture memory
+is accounted separately.
+
 ## Short WAV sound sources
 
 `decode_wav` accepts RIFF WAV with signed 16-bit PCM, mono or stereo,
@@ -109,7 +119,7 @@ Mutations compare expected revision and the complete on-disk catalog baseline un
 
 ## Verification
 
-The owning command is `cargo test --locked -p rot-assets`. Existing cases cover supported mesh cache1/2 recovery and cache3/4 publication, UV seams/negative indices/partial legacy behavior, catalog1 no-write recovery/strict old labels, typed texture last-good refresh/reopen/mixed export, source-only Arc identity, PNG role/color/raw-data/mip/cache boundaries, same-source role separation/frozen export metadata, mixed-role64MiB accepted payload bounds, failed publication, rename rollback, path/symlink/conflict guards and CLI wiring. Unix CLI child checks exercise FIFOs and actual lock contention without risking a hung runner. Other platforms require their own filesystem evidence. Actual commands/results belong in session evidence; this API summary does not claim that unrun V3b checks passed. Source checks do not establish GPU, native editor, exported application or resource-performance acceptance. The package inherits the workspace MIT OR Apache-2.0 license and uses the pinned png crate for image decoding.
+The owning command is `cargo test --locked -p rot-assets`. Existing cases cover supported mesh cache1/2 recovery and cache3/4 publication, UV seams/negative indices/partial legacy behavior, catalog1 no-write recovery/strict old labels, typed texture last-good refresh/reopen/mixed export, source-only Arc identity, PNG role/color/raw-data/mip/cache boundaries, same-source role separation/frozen export metadata, mixed-role64MiB accepted payload bounds, failed publication, rename rollback, path/symlink/conflict guards and CLI wiring. Unix CLI child checks exercise FIFOs and actual lock contention without risking a hung runner. Other platforms require their own filesystem evidence. Actual commands/results belong in session evidence; this API summary does not claim that unrun V3b checks passed. Source checks do not establish GPU, native editor, exported application or resource-performance acceptance. The package inherits the workspace MIT OR Apache-2.0 license.
 
 Unchanged accepted texture Refresh still checks confined source bytes/hash and repairs the disposable cache, but reuses immutable decoded pixels/mips instead of decoding again. A missing accepted snapshot takes the normal validation path. Cache write failures retain the accepted payload/catalog revision and report a diagnostic; repair and Refresh can clear it. Mesh Refresh continues parsing so old caches can recover UVs. This avoids redundant work; it does not make import/cache operations asynchronous.
 

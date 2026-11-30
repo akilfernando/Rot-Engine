@@ -17,22 +17,21 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-Phase 5A has added Windows project editing, asset refresh, AI approval and folder builds.
+Phase 5A adds Windows support and texture formats.
 
 ## What a creator can do today
 
 Create a project and scenes; build object hierarchies and prefabs; import
-OBJ, glTF, PNG, WAV, OGG, MP3 and FLAC; edit PBR materials, lights, shadows, sky, fog and
+OBJ, glTF, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC; edit PBR materials, lights, shadows, sky, fog and
 post-processing; attach Lua scripts with shared modules, coroutines, events,
 a fixed-step clock and repeatable random numbers; add rigid
 bodies, joints, capsule and mesh colliders, collision layers and a project-wide
 collision matrix, and a character controller;
 play imported animation through a
-state machine; test in Play with live editing; build a Linux game folder.
+state machine; test in Play with live editing; build a Windows or Linux game folder.
 An approved AI app can do the scene editing through MCP and shares Undo.
-Help → Documentation opens the nine-page [creator guide](guide/README.md).
-Creators have a [Lua API reference](LUA-API.md). AI apps can discover it
-and the component fields, defaults and ranges through `rot_tools`.
+Help → Documentation opens the [creator guide](guide/README.md).
+AI apps discover the [Lua API](LUA-API.md) and component fields through `rot_tools`.
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
@@ -46,10 +45,11 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 917 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 922 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
-- All 11 Vulkan probes passed during P5A-01.
+- All 11 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
+  Game view and a relocated Linux player.
 
 - Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
   collected 30/30 coins. Physics release timings stayed within 1% of baseline.
