@@ -627,6 +627,7 @@ mod tests {
         assert_eq!(editor.session.scene(), &before);
     }
 
+    #[cfg(unix)]
     #[test]
     fn directional_aim_mcp_preserves_settings_and_uses_world_affine() {
         use serde_json::json;

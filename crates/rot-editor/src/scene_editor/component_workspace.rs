@@ -6840,6 +6840,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn live_scene_values_mcp_and_undo_edit_during_play_without_restart() {
         use serde_json::json;

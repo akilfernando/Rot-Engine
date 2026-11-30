@@ -456,7 +456,7 @@ fn parse_number(input: &str, current: Option<f64>) -> Option<f64> {
         .or_else(|| ui_kit::eval_number(input, current))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};

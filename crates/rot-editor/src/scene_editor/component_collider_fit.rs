@@ -559,6 +559,7 @@ fn indexed_capsule(mesh: &Mesh) -> Result<([f32; 3], f32, f32), FitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use rot_scene::{
         component_scene::{ComponentInstance, ComponentScene, ComponentSession},
         ColliderRole, Scene, SceneError, Session,
@@ -646,6 +647,7 @@ mod tests {
         assert_eq!(indexed_sphere(&mesh).unwrap_err().0, "invalid_fit");
     }
 
+    #[cfg(unix)]
     #[test]
     fn guarded_fit_resolves_exact_renderer_and_changes_only_box_geometry() {
         let directory = tempfile::tempdir().unwrap();

@@ -1030,13 +1030,13 @@ mod tests {
         assert_eq!(ctx.theme(), egui::Theme::Dark);
         assert!((ctx.zoom_factor() - 1.0).abs() < 1e-6);
 
-        {
-            let prefs = &mut editor.component.as_mut().unwrap().ai_workspace().prefs;
-            prefs.style = Some(crate::editor_theme::Style::Plain);
-            prefs.theme = crate::editor_theme::ThemeChoice::Light;
-            prefs.themed_wording = false;
-            prefs.scale = 1.25;
-        }
+        let component = editor.component.as_mut().unwrap();
+        let mut workspace = component.take_workspace();
+        workspace.prefs.style = Some(crate::editor_theme::Style::Plain);
+        workspace.prefs.theme = crate::editor_theme::ThemeChoice::Light;
+        workspace.prefs.themed_wording = false;
+        workspace.prefs.scale = 1.25;
+        component.adopt_workspace(workspace);
         editor.apply_theme(&ctx);
         let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
         out.textures_delta.clear();
