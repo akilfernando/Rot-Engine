@@ -21,32 +21,32 @@ Phase 5A adds Windows support and binary builds.
 
 ## What a creator can do today
 
-Create a project and scenes; build object hierarchies and prefabs; import
-OBJ, glTF, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC; edit PBR materials, lights, shadows, sky, fog and
-post-processing; attach Lua scripts with shared modules, coroutines, events,
-a fixed-step clock and repeatable random numbers; add rigid
-bodies, joints, capsule and mesh colliders, collision layers and a project-wide
-collision matrix, and a character controller;
-play imported animation through a
-state machine; test in Play with live editing; build a Windows or Linux game folder.
-An approved AI app can do the scene editing through MCP and shares Undo.
-Help → Documentation opens the [creator guide](guide/README.md).
-AI apps discover the [Lua API](LUA-API.md) and component fields through `rot_tools`.
+Create scenes, object hierarchies and prefabs. Import OBJ, glTF, PNG, JPEG, TGA,
+Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR materials, lights, shadows, sky,
+fog and post-processing. Attach Lua scripts with shared modules, coroutines,
+events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
+capsule and mesh colliders, collision layers and a character controller.
+Play imported animation, test live in Play and export a Windows or Linux game.
+Approved AI apps edit through MCP and share Undo. Use `rot_tools` to discover
+the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
+[creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
-Audio supports streaming, mixer buses and FLAC cooking. Preview and script particle effects.
-Assets previews models and materials. Profiler records frames and Lua calls.
-In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
-with controller or keyboard and mouse. Jump with South or Space and rebind
-with F4. Collect 30 coins across three courses. Lua exposes Inspector fields,
-references, tag queries and prefab spawning.
+Canvas menus accept mouse, keyboard and gamepad. Scenes in Build sets startup
+and order. Lua can load scenes, set time scale and carry session globals.
+Audio supports streaming, mixer buses and FLAC cooking. Preview and script
+particle effects. Assets previews models and materials, and Profiler records
+frame and Lua timings. Build Settings set the export name, version, icon,
+window and anti-aliasing. Games open directly into the authored canvas.
+In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit with
+a controller or keyboard and mouse. Jump with South or Space and rebind with
+F4. Collect 30 coins across three courses.
 
 See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 946 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 950 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 12 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
