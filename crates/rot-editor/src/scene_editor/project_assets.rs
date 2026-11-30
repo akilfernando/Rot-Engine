@@ -941,6 +941,7 @@ return {
 }
 "#;
 
+#[cfg(target_os = "linux")]
 pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
     if let Some(stem) = leaf.strip_suffix(MATERIAL_EXTENSION) {
         return (!stem.is_empty()).then_some((stem, &MATERIAL_EXTENSION[1..]));
@@ -948,6 +949,7 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
     leaf.rsplit_once('.')
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn material_filename(input: &str) -> Result<String, String> {
     let input = input.trim();
     let stem = input.strip_suffix(MATERIAL_EXTENSION).unwrap_or(input);
@@ -1053,6 +1055,7 @@ fn create_project_text_asset(
     Ok(source)
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn script_filename(input: &str) -> Result<String, String> {
     let input = input.trim();
     let stem = input.strip_suffix(".lua").unwrap_or(input);
