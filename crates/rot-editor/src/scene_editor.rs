@@ -908,6 +908,26 @@ fn run_host(component: Option<(PathBuf, Box<ComponentSession>)>) -> Result<(), S
 }
 
 #[cfg(test)]
+fn copy_canopy_sample(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    use std::fs;
+
+    fs::create_dir(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let destination = target.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if entry.file_name() != ".rot-cache" {
+                copy_canopy_sample(&entry.path(), &destination)?;
+            }
+        } else if kind.is_file() {
+            fs::copy(entry.path(), destination)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rot_scene::{component_scene::ComponentScene, Scene, Session};

@@ -2,23 +2,6 @@ use super::*;
 use serde_json::{json, Value};
 use std::{ffi::OsStr, process::Command, time::Duration};
 
-fn copy_directory(source: &Path, target: &Path) -> std::io::Result<()> {
-    fs::create_dir(target)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let destination = target.join(entry.file_name());
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            if entry.file_name() != ".rot-cache" {
-                copy_directory(&entry.path(), &destination)?;
-            }
-        } else if kind.is_file() {
-            fs::copy(entry.path(), destination)?;
-        }
-    }
-    Ok(())
-}
-
 fn play(executable: &Path, cwd: &Path, profile: &Path, args: &[&OsStr]) -> Value {
     let mut child = Command::new(executable);
     child.current_dir(cwd).arg("--headless").args(args);
@@ -48,7 +31,7 @@ fn relocated_canopy_build_persists_unlock() {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
     let scratch = tempfile::tempdir().unwrap();
     let project = scratch.path().join("Canopy Crossing");
-    copy_directory(&sample, &project).unwrap();
+    crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
     let cwd = scratch.path().join("Working Folder");
     fs::create_dir(&cwd).unwrap();
     let profile = cwd.join("Profile Data");
