@@ -97,9 +97,12 @@ pub fn inspect_script_properties(
         let module = main.call::<Table>(())?;
         defaults(&module)
     };
-    evaluate()
+    let result = evaluate()
         .map(|defaults| defaults.map(|values| ordered(&engine.lua, &file.text, values)))
-        .map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))
+        .map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))?;
+    #[cfg(feature = "luau-default-deadline-experiment")]
+    engine.check_cancelled()?;
+    Ok(result)
 }
 
 fn ordered(lua: &Lua, source: &str, mut values: Defaults) -> Vec<(String, PropertyValue)> {

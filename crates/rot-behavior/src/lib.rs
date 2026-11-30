@@ -1123,6 +1123,14 @@ impl Engine {
     }
 
     fn begin(&self) -> Result<ExecutionScope, Diagnostic> {
+        self.begin_execution(2_000)
+    }
+
+    fn begin_tick(&self) -> Result<ExecutionScope, Diagnostic> {
+        self.begin_execution(250)
+    }
+
+    fn begin_execution(&self, default_deadline_ms: u64) -> Result<ExecutionScope, Diagnostic> {
         if !self.hook_ready.get() {
             return Err(Diagnostic::plain(
                 DiagnosticCode::Runtime,
@@ -1149,10 +1157,13 @@ impl Engine {
         }
         #[cfg(feature = "watchdog-experiment")]
         {
-            self.qualification_timeout.arm()
+            let default = cfg!(feature = "luau-default-deadline-experiment")
+                .then(|| std::time::Duration::from_millis(default_deadline_ms));
+            self.qualification_timeout.arm(default)
         }
         #[cfg(not(feature = "watchdog-experiment"))]
         {
+            let _ = default_deadline_ms;
             Ok(ExecutionScope)
         }
     }
@@ -1545,7 +1556,7 @@ impl Engine {
                 "commit revision exhausted; Reset before continuing",
             )
         })?;
-        let _execution = self.begin()?;
+        let _execution = self.begin_tick()?;
         self.begin_debug(
             runtime.tick,
             next,

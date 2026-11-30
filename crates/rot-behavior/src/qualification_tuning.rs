@@ -347,5 +347,7 @@ impl crate::Engine {
     #[doc(hidden)]
     pub fn omit_interrupt_for_trusted_qualification(&mut self) {
         self.lua.remove_interrupt();
+        #[cfg(feature = "luau-default-deadline-experiment")]
+        self.qualification_timeout.omit_automatic();
     }
 }

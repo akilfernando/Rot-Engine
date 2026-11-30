@@ -3503,3 +3503,56 @@ fn luau_interrupt_cancels_the_active_coroutine_at_its_next_safepoint() {
     assert_eq!(runtime.commit_revision(), revision);
     assert_eq!(runtime.object_translation("actor"), Some([1.0, 0.0, 0.0]));
 }
+
+#[cfg(feature = "luau-default-deadline-experiment")]
+#[test]
+fn automatic_luau_deadline_stops_runaway_tick_without_caller_configuration() {
+    let mut scene = empty_component_scene("automatic-deadline");
+    scene.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "script",
+        "watch",
+        "Assets/Watch.lua",
+        r#"return { on_update = function(t, _, _, h)
+            t.translation[1] += 1
+            if h.frame() == 2 then while true do end end
+        end }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let revision = runtime.commit_revision();
+    let start = Instant::now();
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(start.elapsed().as_millis() >= 250);
+    assert_eq!(error.phase, crate::Phase::Update, "{error}");
+    assert_eq!(error.code, DiagnosticCode::Cancelled, "{error}");
+    assert!(error
+        .message
+        .contains("qualification execution deadline expired"));
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(runtime.commit_revision(), revision);
+    assert_eq!(runtime.object_translation("actor"), Some([1.0, 0.0, 0.0]));
+    engine.reset_component(&scene, 0).unwrap();
+}
+
+#[cfg(feature = "luau-default-deadline-experiment")]
+#[test]
+fn automatic_luau_deadline_stops_runaway_standalone_property_inspection() {
+    let file = ScriptFile {
+        asset_id: "watch".into(),
+        path: "Assets/Watch.lua".into(),
+        text: "while true do end".into(),
+    };
+    let start = Instant::now();
+    let error = crate::inspect_script_properties(&file, BTreeMap::new()).unwrap_err();
+    assert!(start.elapsed().as_millis() >= 2_000);
+    assert_eq!(error.phase, crate::Phase::Module, "{error}");
+    assert_eq!(error.code, DiagnosticCode::Cancelled, "{error}");
+    assert!(error
+        .message
+        .contains("qualification execution deadline expired"));
+}

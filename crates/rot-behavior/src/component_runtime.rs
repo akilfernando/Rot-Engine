@@ -3487,7 +3487,7 @@ impl Engine {
             modules.events.borrow_mut().begin_tick();
         }
 
-        let _execution = self.begin()?;
+        let _execution = self.begin_tick()?;
         self.begin_debug(
             runtime.tick,
             next,

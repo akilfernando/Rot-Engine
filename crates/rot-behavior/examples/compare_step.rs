@@ -735,7 +735,9 @@ fn main() -> Result<()> {
     if timeout_ms == Some(0) {
         return Err("qualification timeout must be positive".into());
     }
-    if require_guards && watchdog_hooks && timeout_ms.is_none() {
+    let default_deadlines =
+        cfg!(feature = "luau-default-deadline-experiment") && !trusted_no_interrupt;
+    if require_guards && watchdog_hooks && timeout_ms.is_none() && !default_deadlines {
         return Err("pass --qualification-timeout-ms to arm the required deadline guard".into());
     }
     let timeout = timeout_ms.map(Duration::from_millis);
@@ -806,7 +808,9 @@ fn main() -> Result<()> {
             "shipping"
         },
         "watchdog_hooks": watchdog_hooks,
-        "watchdog_armed": timeout.is_some(),
+        "watchdog_armed": timeout.is_some() || default_deadlines,
+        "watchdog_default_step_timeout_ms": default_deadlines.then_some(250),
+        "watchdog_default_setup_timeout_ms": default_deadlines.then_some(2000),
         "watchdog_timeout_ms": timeout_ms,
         "instruction_budget_armed": !watchdog_hooks,
         "binding_instruction_limit": (!watchdog_hooks).then_some(limits.binding_instructions),
@@ -826,7 +830,7 @@ fn main() -> Result<()> {
         },
         "guard_mode": if trusted_no_interrupt {
             "trusted_no_interrupt"
-        } else if timeout.is_some() {
+        } else if timeout.is_some() || default_deadlines {
             "operation_deadline"
         } else if watchdog_hooks {
             "external_cancellation_only"

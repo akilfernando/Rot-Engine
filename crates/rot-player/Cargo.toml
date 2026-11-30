@@ -25,6 +25,7 @@ ordered-pose-experiment = ["rot-behavior/ordered-pose-experiment"]
 vm-canonical-pose-experiment = ["rot-behavior/vm-canonical-pose-experiment"]
 watchdog-experiment = ["rot-behavior/watchdog-experiment"]
 luau-guarded-interrupt-experiment = ["rot-behavior/luau-guarded-interrupt-experiment"]
+luau-default-deadline-experiment = ["rot-behavior/luau-default-deadline-experiment"]
 inspection = ["rot-app/inspection"]
 
 [dependencies]

@@ -10,6 +10,11 @@ type Deadline = Rc<Cell<Option<Instant>>>;
 pub(super) struct QualificationTimeout {
     duration: Option<Duration>,
     deadline: Deadline,
+    #[cfg(all(
+        feature = "luau-default-deadline-experiment",
+        feature = "trusted-no-interrupt-experiment"
+    ))]
+    omit_automatic: bool,
 }
 
 pub(super) struct Scope(Option<(Deadline, Option<Instant>)>);
@@ -24,8 +29,15 @@ impl QualificationTimeout {
         self.duration = duration;
     }
 
-    pub(super) fn arm(&self) -> Result<Scope, Diagnostic> {
-        let Some(duration) = self.duration else {
+    pub(super) fn arm(&self, default: Option<Duration>) -> Result<Scope, Diagnostic> {
+        #[cfg(all(
+            feature = "luau-default-deadline-experiment",
+            feature = "trusted-no-interrupt-experiment"
+        ))]
+        if self.omit_automatic {
+            return Ok(Scope(None));
+        }
+        let Some(duration) = self.duration.or(default) else {
             return Ok(Scope(None));
         };
         let deadline = Instant::now().checked_add(duration).ok_or_else(|| {
@@ -39,6 +51,14 @@ impl QualificationTimeout {
         let deadline = previous.map_or(deadline, |existing| existing.min(deadline));
         self.deadline.set(Some(deadline));
         Ok(Scope(Some((Rc::clone(&self.deadline), previous))))
+    }
+
+    #[cfg(all(
+        feature = "luau-default-deadline-experiment",
+        feature = "trusted-no-interrupt-experiment"
+    ))]
+    pub(super) fn omit_automatic(&mut self) {
+        self.omit_automatic = true;
     }
 
     pub(super) fn park(&self) -> Option<ParkedDeadline> {

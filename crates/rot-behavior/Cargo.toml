@@ -19,6 +19,7 @@ ordered-pose-experiment = ["fast-pose-experiment", "mlua/ordered-pose-experiment
 vm-canonical-pose-experiment = ["fast-pose-experiment", "mlua/vm-canonical-pose-experiment"]
 watchdog-experiment = []
 luau-guarded-interrupt-experiment = ["luau-experiment", "mlua/rot-guarded-interrupt-experiment"]
+luau-default-deadline-experiment = ["luau-experiment"]
 trusted-no-interrupt-experiment = ["luau-experiment"]
 
 [dependencies]
