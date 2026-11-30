@@ -1006,6 +1006,8 @@ impl ComponentWorkspace {
         }
         match self.session.put_objects(gesture.revision, edits) {
             Ok(_) => {
+                self.session
+                    .label_edit(gesture.revision, Text::ComponentTransform.plain());
                 self.error = None;
                 self.refresh();
             }

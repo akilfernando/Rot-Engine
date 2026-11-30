@@ -302,11 +302,14 @@ impl ComponentWorkspace {
         let root = project_directory(&self.path);
         let files = &self.prefab_files;
         let mut published = None;
+        let revision = self.session.revision();
         self.session
-            .link_prefab(self.session.revision(), id.clone(), path, &source, |edit| {
+            .link_prefab(revision, id.clone(), path, &source, |edit| {
                 published = Some(publish(root, files, edit)?);
                 Ok(())
             })?;
+        self.session
+            .label_edit(revision, Text::SaveAsPrefab.plain());
         if let Some(edit) = published {
             self.accept_prefab_edit(edit);
         }

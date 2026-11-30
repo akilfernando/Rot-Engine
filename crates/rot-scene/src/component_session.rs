@@ -118,10 +118,27 @@ pub struct SavedComponentScene {
 #[derive(Clone)]
 struct HistoryEntry {
     label: Option<String>,
+    origin: HistoryOrigin,
+    creation_revision: u64,
     changes: Vec<SceneChange>,
     state: u64,
     prefab_file: Option<PrefabFileEdit>,
     project_file: Option<ProjectFileEdit>,
+}
+
+/// Who committed a transaction to the scene's shared history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryOrigin {
+    Editor,
+    Ai,
+}
+
+/// Read-only metadata for one action, independent of the current cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryAction<'a> {
+    pub label: Option<&'a str>,
+    pub origin: HistoryOrigin,
+    pub creation_revision: u64,
 }
 
 /// The editor's serialized Player settings before and after one edit.
@@ -1992,6 +2009,8 @@ impl ComponentSession {
         let marks_scene_dirty = project.is_none() || !inverse.is_empty();
         self.undo.push(HistoryEntry {
             label: None,
+            origin: HistoryOrigin::Editor,
+            creation_revision: next,
             changes: inverse,
             state: self.state,
             prefab_file: file.map(PrefabFileEdit::inverse),
@@ -2028,11 +2047,46 @@ impl ComponentSession {
 
     /// Name a just-committed transaction for the editor's history controls.
     pub fn label_edit(&mut self, previous: u64, label: impl Into<String>) {
-        if self.revision.checked_sub(1) == Some(previous) && self.redo.is_empty() {
-            if let Some(entry) = self.undo.last_mut() {
-                entry.label = Some(label.into());
-            }
+        if let Some(entry) = self.just_committed(previous) {
+            entry.label = Some(label.into());
         }
+    }
+
+    /// Mark an accepted AI edit. Undo, Redo and unchanged edits leave the original author intact.
+    pub fn mark_ai_edit(&mut self, previous: u64, fallback_label: &'static str) {
+        if let Some(entry) = self.just_committed(previous) {
+            entry.origin = HistoryOrigin::Ai;
+            entry.label.get_or_insert_with(|| fallback_label.to_owned());
+        }
+    }
+
+    fn just_committed(&mut self, previous: u64) -> Option<&mut HistoryEntry> {
+        if self.revision.checked_sub(1) != Some(previous) {
+            return None;
+        }
+        self.undo
+            .last_mut()
+            .filter(|entry| entry.creation_revision == self.revision)
+    }
+
+    /// Number of applied actions and total available actions, respectively.
+    pub fn history_position(&self) -> (usize, usize) {
+        (self.undo.len(), self.undo.len() + self.redo.len())
+    }
+
+    /// Chronological action at a zero-based index. A state after this action is at index + 1.
+    pub fn history_action(&self, index: usize) -> Option<HistoryAction<'_>> {
+        let (cursor, total) = self.history_position();
+        let entry = if index < cursor {
+            self.undo.get(index)?
+        } else {
+            self.redo.get(total.checked_sub(index.checked_add(1)?)?)?
+        };
+        Some(HistoryAction {
+            label: entry.label.as_deref(),
+            origin: entry.origin,
+            creation_revision: entry.creation_revision,
+        })
     }
 
     pub fn history_label(&self, undo: bool) -> Option<&str> {
@@ -2105,6 +2159,8 @@ impl ComponentSession {
         }
         to.push(HistoryEntry {
             label: entry.label,
+            origin: entry.origin,
+            creation_revision: entry.creation_revision,
             changes: apply_changes(entry.changes, Arc::make_mut(&mut self.scene)),
             state: std::mem::replace(&mut self.state, entry.state),
             prefab_file: entry.prefab_file.map(PrefabFileEdit::inverse),
@@ -2357,6 +2413,42 @@ fn digest(mut input: impl Read) -> io::Result<[u8; 32]> {
 mod tests {
     use super::*;
     use crate::{hierarchy::close, Scene, Session};
+
+    #[test]
+    fn history_actions_index_large_stacks_and_drop_only_the_replaced_suffix() {
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let mut session = ComponentSession::new(scene).unwrap();
+        let mut object = session.scene().objects[0].clone();
+        for revision in 0..4096 {
+            object.name = format!("Object {revision}");
+            session.put_object(revision, object.clone()).unwrap();
+            session.label_edit(revision, object.name.clone());
+        }
+        for revision in 4096..4104 {
+            session.undo(revision).unwrap();
+        }
+
+        assert_eq!(session.history_position(), (4088, 4096));
+        for index in [0, 4087, 4088, 4095] {
+            let action = session.history_action(index).unwrap();
+            assert_eq!(action.creation_revision, index as u64 + 1);
+            assert_eq!(action.label, Some(format!("Object {index}").as_str()));
+        }
+        assert_eq!(session.history_action(4096), None);
+        assert_eq!(session.history_action(usize::MAX), None);
+        object.name = "Replacement".into();
+        session.put_object(4104, object).unwrap();
+        assert_eq!(session.history_position(), (4089, 4089));
+        assert_eq!(
+            session.history_action(4087).unwrap().creation_revision,
+            4088
+        );
+        assert_eq!(
+            session.history_action(4088).unwrap().creation_revision,
+            4105
+        );
+        assert_eq!(session.history_action(4089), None);
+    }
 
     #[test]
     fn duplicate_selection_remaps_a_whole_assembly_and_keeps_independent_history() {

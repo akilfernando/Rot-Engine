@@ -32,6 +32,18 @@ Start with the **Basic 3D** project from [Getting started](getting-started.md).
    **Undo** restores the entire selection in one step. Press **Escape** to
    cancel while dragging, or release over empty space.
 
+## Browse Undo History
+
+Open **Window → Undo History** or search for **Undo History** in the command
+palette. The panel labels editor and AI edits and marks the current state
+and actions available to redo. A grouped edit appears as one action.
+
+Click a state to go to it. With the panel focused, use **Up** or **Down** to
+choose a row, then press **Enter** to go there. Choose **Initial State** to
+return to the state before the first edit. A new edit after Undo replaces
+the redo actions. History belongs to the open editing session and starts
+fresh when you open another scene.
+
 ## Select cameras, lights and sound sources
 
 Click an icon to select its owning object. Hover over it to see the object

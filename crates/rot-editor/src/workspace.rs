@@ -109,6 +109,7 @@ pub(super) enum Action {
     ToggleConsole,
     ToggleProfiler,
     ToggleFrameDebugger,
+    ToggleUndoHistory,
     AiConnection,
     PlayChecks,
     ScriptDebugger,
@@ -146,7 +147,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 98] = [
+    pub const ALL: [Self; 99] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -219,6 +220,7 @@ impl Action {
         Self::ToggleConsole,
         Self::ToggleProfiler,
         Self::ToggleFrameDebugger,
+        Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
         Self::ScriptDebugger,
@@ -321,6 +323,7 @@ impl Action {
             Self::ToggleConsole => Text::LabelToggleConsole.plain(),
             Self::ToggleProfiler => Text::LabelToggleProfiler.plain(),
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
+            Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
@@ -423,6 +426,7 @@ impl Action {
             Self::ToggleConsole => "Toggle Console",
             Self::ToggleProfiler => "Toggle Profiler",
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
+            Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
             Self::ScriptDebugger => "Script debugger",
@@ -696,6 +700,7 @@ impl Default for Preferences {
                         Action::ToggleConsole,
                         Action::ToggleProfiler,
                         Action::ToggleFrameDebugger,
+                        Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,
                         Action::ScriptDebugger,

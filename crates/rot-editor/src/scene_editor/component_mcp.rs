@@ -12,6 +12,30 @@ use rot_scene::{Primitive, SceneError, Transform, TransformRequest};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+fn history_edit_label(op: &str) -> Text {
+    match op {
+        "scene_transform" | "scene_transform_many" | "scene_copy_local_transform" => {
+            Text::ComponentTransform
+        }
+        "scene_create" => Text::HistoryCreateObject,
+        "scene_group_create" => Text::LabelGroupSelection,
+        "scene_delete" | "scene_delete_many" => Text::MaterialDelete,
+        "scene_duplicate" => Text::LabelDuplicate,
+        "scene_rename" => Text::AssetRename,
+        "scene_reparent" => Text::HistoryReparent,
+        "scene_components_edit" => Text::ComponentMenu,
+        "scene_mesh" | "scene_primitive" => Text::ComponentGeometry,
+        "scene_display_set" => Text::SceneDisplay,
+        "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
+            Text::ComponentMaterial
+        }
+        "scene_prefab" => Text::Prefab,
+        "hud_settings_set" | "hud_panel_set" | "hud_label_set" | "hud_label_move"
+        | "hud_panel_move" => Text::HistoryGameHud,
+        _ => Text::HistoryEdit,
+    }
+}
+
 impl ComponentWorkspace {
     pub(in crate::scene_editor) fn ai_command(
         &mut self,
@@ -19,6 +43,7 @@ impl ComponentWorkspace {
         op: &str,
         args: &Value,
     ) -> Value {
+        let previous = self.session.revision();
         let result = if matches!(
             op,
             "script_debugger_inspect" | "script_debugger_breakpoint" | "script_debugger_resume"
@@ -66,6 +91,10 @@ impl ComponentWorkspace {
             self.execute_ai_command(token, op, args)
                 .map_err(|(code, message)| (code.to_owned(), message))
         };
+        if result.is_ok() && self.session.revision() != previous {
+            self.session
+                .mark_ai_edit(previous, history_edit_label(op).plain());
+        }
         self.ai_response(token, result)
     }
 

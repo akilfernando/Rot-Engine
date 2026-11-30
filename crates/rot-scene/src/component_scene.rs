@@ -24,8 +24,9 @@ mod session;
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};
 pub use session::{
-    ComponentSession, DuplicatedObjects, ObjectClip, PrefabFileEdit, ProjectFileEdit,
-    ProjectMaterialEdit, ProjectPlayerEdit, SavedComponentPin, SavedComponentScene,
+    ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip, PrefabFileEdit,
+    ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, SavedComponentPin,
+    SavedComponentScene,
 };
 #[path = "component_prefab.rs"]
 mod prefab;

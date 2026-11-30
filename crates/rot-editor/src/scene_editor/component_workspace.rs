@@ -78,6 +78,8 @@ mod component_frame_debugger;
 
 #[path = "component_profiler.rs"]
 mod component_profiler;
+#[path = "component_undo_history.rs"]
+mod component_undo_history;
 
 #[path = "component_dock.rs"]
 mod component_dock;
@@ -492,6 +494,7 @@ pub(super) struct ComponentWorkspace {
     console: crate::console::Console,
     pub(super) profiler: super::profiler::Profiler,
     frame_debugger: super::frame_debugger::FrameDebugger,
+    undo_history: component_undo_history::UndoHistory,
     dock: Option<egui_tiles::Tree<Pane>>,
     other_dock: Option<egui_tiles::Tree<Pane>>,
     active_layout: LayoutKind,
@@ -765,6 +768,7 @@ impl ComponentWorkspace {
             console: crate::console::Console::default(),
             profiler: Default::default(),
             frame_debugger: Default::default(),
+            undo_history: Default::default(),
             dock: None,
             other_dock: None,
             active_layout: LayoutKind::Default,
@@ -1393,6 +1397,8 @@ impl ComponentWorkspace {
             return Ok(());
         }
         self.rename_object(draft.revision, &draft.id, draft.name.clone())?;
+        self.session
+            .label_edit(draft.revision, Text::AssetRename.plain());
         self.refresh();
         Ok(())
     }
@@ -1853,7 +1859,10 @@ impl ComponentWorkspace {
 
     fn insert_object(&mut self, node: ObjectNode) -> Result<String, SceneError> {
         let id = node.id.clone();
-        self.session.put_object(self.session.revision(), node)?;
+        let revision = self.session.revision();
+        self.session.put_object(revision, node)?;
+        self.session
+            .label_edit(revision, Text::HistoryCreateObject.plain());
         self.select(Some(id.clone()));
         self.refresh();
         Ok(id)
@@ -2015,8 +2024,11 @@ impl ComponentWorkspace {
     fn delete(&mut self, hit: Option<&str>) {
         let ids = self.target_ids(hit);
         let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-        match self.delete_subtrees(self.session.revision(), &ids) {
+        let revision = self.session.revision();
+        match self.delete_subtrees(revision, &ids) {
             Ok(_) => {
+                self.session
+                    .label_edit(revision, Text::MaterialDelete.plain());
                 self.error = None;
                 self.refresh();
             }
@@ -2030,6 +2042,8 @@ impl ComponentWorkspace {
         let revision = self.session.revision();
         match destination.place(&mut self.session, revision, &ids) {
             Ok(_) => {
+                self.session
+                    .label_edit(revision, Text::HistoryReparent.plain());
                 self.error = None;
                 self.refresh();
             }
@@ -2451,8 +2465,7 @@ impl ComponentWorkspace {
         if self.authored_edit_pending() {
             return Handled::Done;
         }
-        let revision = self.session.revision();
-        let result = match action {
+        match action {
             Action::ClearPlaySaveData => {
                 if self.can_clear_play_save_data() {
                     self.clear_play_save_data_pending = true;
@@ -2560,6 +2573,10 @@ impl ComponentWorkspace {
             }
             Action::ToggleAssets => {
                 self.toggle_pane(Pane::Assets);
+                return Handled::Done;
+            }
+            Action::ToggleUndoHistory => {
+                self.toggle_pane(Pane::UndoHistory);
                 return Handled::Done;
             }
             Action::ToggleFrameDebugger => {
@@ -2717,14 +2734,13 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Undo | Action::Redo => {
-                match self.history_step(revision, action == Action::Undo) {
-                    Ok(next) => Ok(next),
-                    Err(HistoryStepError::PlayActive) => {
-                        self.error = Some(Text::InputActionsStopPlay.plain().into());
-                        return Handled::Done;
-                    }
-                    Err(HistoryStepError::Scene(error)) => Err(error),
-                }
+                let (cursor, _) = self.session.history_position();
+                let target = if action == Action::Undo {
+                    cursor.saturating_sub(1)
+                } else {
+                    cursor + 1
+                };
+                self.navigate_history(target);
             }
             Action::Copy => {
                 self.copy_selection();
@@ -2817,14 +2833,6 @@ impl ComponentWorkspace {
                 self.debugger_command(action);
                 return Handled::Done;
             }
-        };
-        match result {
-            Ok(_) => {
-                self.error = None;
-                self.refresh();
-            }
-            Err(rot_scene::SceneError::NoUndo | rot_scene::SceneError::NoRedo) => {}
-            Err(error) => self.error = Some(error.to_string()),
         }
         Handled::Done
     }
@@ -4011,6 +4019,7 @@ impl ComponentWorkspace {
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
                             | Action::ToggleFrameDebugger
+                            | Action::ToggleUndoHistory
                             | Action::Preferences
                             | Action::KeyboardShortcuts
                             | Action::ProjectSettings
@@ -6526,6 +6535,7 @@ mod tests {
         );
     }
 
+    #[cfg(any(unix, windows))]
     #[test]
     fn multi_inspector_axis_scrub_previews_live_and_commits_one_undo() {
         let dir = tempfile::tempdir().unwrap();
@@ -6534,7 +6544,7 @@ mod tests {
         scene.objects[0].transform.translation = [1.0, 0.0, 0.0];
         scene.objects[1].transform.translation = [5.0, 0.0, 0.0];
         let mut editor =
-            ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
+            ComponentWorkspace::new(path.clone(), ComponentSession::new(scene.clone()).unwrap());
         editor.selection = [scene.objects[0].id.clone(), scene.objects[1].id.clone()]
             .into_iter()
             .collect();
@@ -6595,8 +6605,88 @@ mod tests {
         assert!((editor.session.scene().objects[0].transform.translation[0] - 2.0).abs() < 1e-3);
         assert!((editor.session.scene().objects[1].transform.translation[0] - 6.0).abs() < 1e-3);
 
-        editor.command(Action::Undo);
+        use rot_scene::component_scene::HistoryOrigin;
+        assert_eq!(editor.session.history_position(), (1, 1));
+        let scrub = editor.session.history_action(0).unwrap();
+        assert_eq!(scrub.label, Some(Text::ComponentPosition.plain()));
+        assert_eq!(scrub.origin, HistoryOrigin::Editor);
+        let scrubbed = editor.session.scene().clone();
+
+        let rename = |editor: &mut ComponentWorkspace, revision: &str| {
+            editor.ai_command(
+                "scene",
+                "scene_rename",
+                &serde_json::json!({
+                    "expected_session_token": "scene",
+                    "expected_revision": revision,
+                    "object_id": scene.objects[0].id,
+                    "name": "AI rename",
+                }),
+            )
+        };
+        assert_eq!(rename(&mut editor, "0")["error"]["code"], "stale_revision");
+        assert_eq!(rename(&mut editor, "1")["ok"], true);
+        assert_eq!(rename(&mut editor, "2")["ok"], true);
+        assert_eq!(editor.session.history_position(), (2, 2));
+        assert_eq!(
+            editor.session.history_action(1).unwrap().origin,
+            HistoryOrigin::Ai
+        );
+        assert_eq!(
+            editor.session.history_action(1).unwrap().label,
+            Some(Text::AssetRename.plain())
+        );
+
+        editor.command(Action::CreateCube);
+        let edited = editor.session.scene().clone();
+        assert_eq!(editor.session.history_position(), (3, 3));
+        assert_eq!(
+            editor.session.history_action(2).unwrap().origin,
+            HistoryOrigin::Editor
+        );
+
+        editor.navigate_history(0);
+        assert_eq!(editor.session.history_position(), (0, 3));
         assert_eq!(editor.session.scene(), &scene);
+        editor.navigate_history(1);
+        assert_eq!(editor.session.history_position(), (1, 3));
+        assert_eq!(editor.session.scene(), &scrubbed);
+        editor.command(Action::Redo);
+        let reply = editor.ai_command(
+            "scene",
+            "scene_redo",
+            &serde_json::json!({
+                "expected_session_token": "scene",
+                "expected_revision": editor.session.revision().to_string(),
+            }),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(editor.session.history_position(), (3, 3));
+        assert_eq!(editor.session.scene(), &edited);
+        assert_eq!(
+            editor.session.history_action(2).unwrap().origin,
+            HistoryOrigin::Editor
+        );
+
+        editor.navigate_history(1);
+        editor.command(Action::CreateSphere);
+        assert_eq!(editor.session.history_position(), (2, 2));
+        assert_eq!(
+            editor.session.history_action(0).unwrap().creation_revision,
+            1
+        );
+        assert_eq!(
+            editor.session.history_action(1).unwrap().origin,
+            HistoryOrigin::Editor
+        );
+        assert!(editor.session.history_action(2).is_none());
+
+        let sibling = path.with_file_name("other.scene.json");
+        scene.save_new(&sibling).unwrap();
+        let other = ComponentSession::open(&sibling).unwrap();
+        let switched = ComponentWorkspace::open_in_project(sibling, other, Some(&mut editor));
+        assert_eq!(switched.session.history_position(), (0, 0));
+        assert_eq!(switched.session.scene(), &scene);
     }
 
     #[test]

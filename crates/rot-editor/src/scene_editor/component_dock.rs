@@ -18,10 +18,11 @@ pub(super) enum Pane {
     ScriptDebugger,
     Profiler,
     FrameDebugger,
+    UndoHistory,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -31,6 +32,7 @@ impl Pane {
         Self::ScriptDebugger,
         Self::Profiler,
         Self::FrameDebugger,
+        Self::UndoHistory,
     ];
 
     /// Scene and Game never close: they are the one render surface.
@@ -49,6 +51,7 @@ impl Pane {
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::Profiler => Action::ToggleProfiler.label(),
             Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
+            Self::UndoHistory => Action::ToggleUndoHistory.label(),
         }
     }
 }
@@ -99,6 +102,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
     insert_hidden_pane(&mut tree, Pane::Profiler);
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
+    insert_hidden_pane(&mut tree, Pane::UndoHistory);
     tree
 }
 
@@ -155,6 +159,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
     insert_hidden_pane(&mut tree, Pane::Profiler);
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
+    insert_hidden_pane(&mut tree, Pane::UndoHistory);
     tree
 }
 
@@ -215,7 +220,12 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             serde_json::from_value::<Tree<Pane>>(value["layouts"][kind.key()].clone())
                 .ok()
                 .map(|mut tree| {
-                    for pane in [Pane::ScriptDebugger, Pane::Profiler, Pane::FrameDebugger] {
+                    for pane in [
+                        Pane::ScriptDebugger,
+                        Pane::Profiler,
+                        Pane::FrameDebugger,
+                        Pane::UndoHistory,
+                    ] {
                         if tile_of(&tree, pane).is_none() {
                             insert_hidden_pane(&mut tree, pane);
                         }
@@ -380,6 +390,23 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::ScriptDebugger => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.debugger_ui(ui, env.blocked);
+                });
+            }
+            Pane::UndoHistory => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    let enabled = !env.blocked
+                        && !env.transform_active
+                        && !env.asset_dialog
+                        && editor.palette.is_none()
+                        && editor.project_settings.is_none()
+                        && !editor.runtime.input_owned()
+                        && !editor.authored_edit_pending();
+                    let target = ui
+                        .add_enabled_ui(enabled, |ui| editor.undo_history.show(ui, &editor.session))
+                        .inner;
+                    if let Some(target) = target {
+                        editor.navigate_history(target);
+                    }
                 });
             }
             Pane::FrameDebugger => {
@@ -856,18 +883,25 @@ impl ComponentWorkspace {
             (Action::ScriptDebugger, Pane::ScriptDebugger),
             (Action::ToggleProfiler, Pane::Profiler),
             (Action::ToggleFrameDebugger, Pane::FrameDebugger),
+            (Action::ToggleUndoHistory, Pane::UndoHistory),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;
             let item = ui.checkbox(&mut shown, action.label());
-            if matches!(pane, Pane::Profiler | Pane::FrameDebugger) {
+            if matches!(
+                pane,
+                Pane::Profiler | Pane::FrameDebugger | Pane::UndoHistory
+            ) {
                 let shortcut = self.workspace.shortcut_hint(action);
                 if !shortcut.is_empty() {
                     item.on_hover_text(shortcut);
                 }
             }
             if shown != before {
-                if matches!(pane, Pane::Profiler | Pane::FrameDebugger) {
+                if matches!(
+                    pane,
+                    Pane::Profiler | Pane::FrameDebugger | Pane::UndoHistory
+                ) {
                     self.command_from_ui(ui.ctx(), action);
                 } else {
                     self.toggle_pane(pane);
@@ -2098,14 +2132,16 @@ mod tests {
     }
 
     #[test]
-    fn profile_migrates_both_saved_layouts_without_moving_existing_tabs() {
+    fn optional_panels_migrate_both_saved_layouts_without_moving_existing_tabs() {
         let folder = tempfile::tempdir().unwrap();
         let layout = folder.path().join("layout.json");
         let mut default = default_tree();
         let mut side_by_side = side_by_side_tree();
         for tree in [&mut default, &mut side_by_side] {
-            let profiler = tile_of(tree, Pane::Profiler).unwrap();
-            tree.remove_recursively(profiler);
+            for pane in [Pane::Profiler, Pane::UndoHistory] {
+                let tile = tile_of(tree, pane).unwrap();
+                tree.remove_recursively(tile);
+            }
             let console = tile_of(tree, Pane::Console).unwrap();
             tree.set_visible(console, false);
         }
@@ -2119,14 +2155,13 @@ mod tests {
         assert!(warning.is_none() && layouts.loaded);
         assert_eq!(layouts.active, LayoutKind::SideBySide);
         for tree in [layouts.default, layouts.side_by_side] {
-            let profiler = tile_of(&tree, Pane::Profiler).unwrap();
             let console = tile_of(&tree, Pane::Console).unwrap();
-            assert!(!tree.is_visible(profiler));
             assert!(!tree.is_visible(console));
-            assert_eq!(
-                tree.tiles.parent_of(profiler),
-                tree.tiles.parent_of(console)
-            );
+            for pane in [Pane::Profiler, Pane::UndoHistory] {
+                let tile = tile_of(&tree, pane).unwrap();
+                assert!(!tree.is_visible(tile));
+                assert_eq!(tree.tiles.parent_of(tile), tree.tiles.parent_of(console));
+            }
         }
     }
 

@@ -518,6 +518,61 @@ mod tests {
     }
 
     #[test]
+    fn undo_history_stops_at_a_project_conflict_after_accepting_a_scene_step() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let initial = scene();
+        initial.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let project = editor.startup_project.as_ref().unwrap().clone();
+        let settings_path = folder.path().join(".rot-project.json");
+
+        let edit_object = |editor: &mut ComponentWorkspace, name: &str| {
+            let mut object = editor.session.scene().objects[0].clone();
+            object.name = name.into();
+            editor
+                .session
+                .put_object(editor.session.revision(), object)
+                .unwrap();
+        };
+        edit_object(&mut editor, "Earlier");
+        editor
+            .edit_layer_name(&egui::Context::default(), 31, "Ground")
+            .unwrap();
+        edit_object(&mut editor, "Later");
+
+        let before = project.observe().unwrap().physics_settings().unwrap();
+        let mut external = before.clone();
+        external
+            .set_layer_name(31, Some("External".into()))
+            .unwrap();
+        project
+            .observe()
+            .unwrap()
+            .replace_physics_settings(&before, external)
+            .unwrap();
+        let external_bytes = fs::read(&settings_path).unwrap();
+
+        editor.navigate_history(0);
+        assert_eq!(editor.session.history_position(), (2, 3));
+        assert_eq!(editor.session.revision(), 4);
+        assert_eq!(editor.session.scene().objects[0].name, "Earlier");
+        assert_eq!(editor.physics_settings, before);
+        assert_eq!(fs::read(settings_path).unwrap(), external_bytes);
+        let Err(super::super::HistoryStepError::Scene(blocked)) = editor.history_step(4, true)
+        else {
+            panic!("the project file still conflicts at the same cursor");
+        };
+        assert_eq!(editor.error.as_deref(), Some(blocked.to_string().as_str()));
+        assert_eq!(editor.session.history_position(), (2, 3));
+        assert_eq!(
+            editor.session.history_action(2).unwrap().creation_revision,
+            3
+        );
+    }
+
+    #[test]
     fn physics_authoring_undo_redo_keeps_scene_clean_and_rejects_external_profile_changes() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("scene.json");

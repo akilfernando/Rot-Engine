@@ -264,6 +264,12 @@ impl ComponentWorkspace {
                                         || Ok(()),
                                     )
                                     .map_err(|error| ("asset_error".into(), error.to_string()))?;
+                                if commit.is_some() {
+                                    self.session.mark_ai_edit(
+                                        pending.scene_revision,
+                                        Text::AssetImportSettings.plain(),
+                                    );
+                                }
                             }
                             let revision = self
                                 .assets
@@ -343,7 +349,7 @@ mod tests {
     use super::*;
     use crate::workspace::Action;
     use rot_scene::{
-        component_scene::{ComponentScene, ComponentSession},
+        component_scene::{ComponentScene, ComponentSession, HistoryOrigin},
         Scene, Session,
     };
     use std::{
@@ -425,6 +431,14 @@ mod tests {
         wait(&mut editor, has_settings(economy));
         assert_eq!(reply().unwrap()["ok"], true);
         assert_eq!(editor.session.revision(), 3);
+        assert_eq!(editor.session.history_position(), (3, 3));
+        assert_eq!(
+            editor.session.history_action(0).unwrap().origin,
+            HistoryOrigin::Editor
+        );
+        let published = editor.session.history_action(2).unwrap();
+        assert_eq!(published.origin, HistoryOrigin::Ai);
+        assert_eq!(published.label, Some(Text::AssetImportSettings.plain()));
         editor.prefab_history(3, true).unwrap();
         wait(&mut editor, has_settings(high));
         assert_eq!(editor.session.scene().objects.len(), 1);
