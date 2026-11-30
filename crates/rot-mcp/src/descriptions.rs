@@ -6,7 +6,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_connect", "Connect by project name, folder, scene or project_list ID. Opens it if needed."),
     ("project_disconnect", "Disconnect from the current editor."),
     ("asset_inspect", "List assets and sound metadata. Use usage_asset_id for texture and Lua script uses. Pin all three guards to continue."),
-    ("asset_import", "Import an OBJ, PNG, WAV, OGG, MP3, FLAC, Lua or GLB. Place an imported model with scene_model_place."),
+    ("asset_import", "Import an OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua or GLB. Place an imported model with scene_model_place."),
     ("asset_refresh", "Reimport an asset and retain the last good version on failure."),
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
     ("scene_prefab", "Save, place, apply, revert or unpack. Unpack uses root ID, asset ID and source hash from scene_components_inspect prefab_instance."),

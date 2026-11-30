@@ -1002,13 +1002,13 @@ impl ComponentWorkspace {
                         });
                         texture_choice(
                             ui,
-                            Text::BaseColorSrgb,
+                            Text::MaterialBaseColorMap,
                             &mut draft.value.base_color_texture,
                             &draft.base_colors,
                         );
                         texture_choice(
                             ui,
-                            Text::EmissiveMapSrgb,
+                            Text::MaterialEmissiveMap,
                             &mut draft.value.emissive_texture,
                             &draft.emissive_maps,
                         );

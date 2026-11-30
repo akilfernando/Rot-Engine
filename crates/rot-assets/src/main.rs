@@ -1,7 +1,7 @@
 use rot_assets::AssetStore;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let usage = "usage: rot-assets import ROOT ID SOURCE.obj|SOURCE.png|SOURCE.wav | inspect ROOT | refresh ROOT ID | rename ROOT ID SOURCE.obj|SOURCE.png|SOURCE.wav";
+    let usage = "usage: rot-assets import ROOT ID SOURCE | inspect ROOT | refresh ROOT ID | rename ROOT ID SOURCE\nSupported sources: OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua";
     if args.len() < 2 {
         return Err(usage.into());
     }

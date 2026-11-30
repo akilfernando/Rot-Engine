@@ -620,12 +620,7 @@ impl Browser {
             row.settings = match (info.mesh_normal_policy, info.texture_role) {
                 (Some(MeshNormalPolicy::Flat), _) => Some("Normals: Flat"),
                 (Some(MeshNormalPolicy::AuthoredWhenComplete), _) => Some("Normals: From the file"),
-                (_, Some(TextureRole::BaseColor)) => Some(Text::BaseColorSrgb.plain()),
-                (_, Some(TextureRole::Roughness)) => Some(Text::RoughnessMapLinear.plain()),
-                (_, Some(TextureRole::Metallic)) => Some(Text::MetallicMapLinear.plain()),
-                (_, Some(TextureRole::Normal)) => Some(Text::NormalMapLinear.plain()),
-                (_, Some(TextureRole::Emissive)) => Some(Text::EmissiveMapSrgb.plain()),
-                (_, Some(TextureRole::Occlusion)) => Some(Text::OcclusionMapLinear.plain()),
+                (_, Some(role)) => Some(texture_role_label(&info.source, role)),
                 _ => None,
             };
             self.rows.push(row);
@@ -765,10 +760,11 @@ impl Browser {
                 }
                 let kind = if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
                     "Material"
+                } else if rot_assets::TextureSourceFormat::from_path(Path::new(source)).is_some() {
+                    "Texture"
                 } else {
                     match Path::new(source).extension()?.to_str()? {
                         "obj" => "Mesh",
-                        "png" => "Texture",
                         "wav" | "ogg" | "mp3" | "flac" => "Sound",
                         "lua" => Text::ComponentScript.plain(),
                         "glb" => "Model",
@@ -783,14 +779,7 @@ impl Browser {
                     .asset_id
                     .as_deref()
                     .and_then(|id| failed_texture_roles.get(id))
-                    .map(|role| match role {
-                        TextureRole::BaseColor => Text::BaseColorSrgb.plain(),
-                        TextureRole::Roughness => Text::RoughnessMapLinear.plain(),
-                        TextureRole::Metallic => Text::MetallicMapLinear.plain(),
-                        TextureRole::Normal => Text::NormalMapLinear.plain(),
-                        TextureRole::Emissive => Text::EmissiveMapSrgb.plain(),
-                        TextureRole::Occlusion => Text::OcclusionMapLinear.plain(),
-                    });
+                    .map(|&role| texture_role_label(source, role));
                 row.diagnostic.clone_from(&issue.diagnostic);
                 #[cfg(target_os = "linux")]
                 if row.settings == Some(Text::BaseColorSrgb.plain())
@@ -838,8 +827,14 @@ impl Browser {
         }
         for row in &mut self.rows {
             row.details = format!("{} · {}\n{}", row.kind, row.status_label(), row.source);
-            row.can_import_roughness = row.source.ends_with(".png")
-                && Path::new(&row.source).starts_with("Assets")
+            row.can_import_roughness = matches!(
+                rot_assets::TextureSourceFormat::from_path(Path::new(&row.source)),
+                Some(
+                    rot_assets::TextureSourceFormat::Png
+                        | rot_assets::TextureSourceFormat::Jpeg
+                        | rot_assets::TextureSourceFormat::Tga
+                )
+            ) && Path::new(&row.source).starts_with("Assets")
                 && row.status != AssetStatus::Missing
                 && !roughness_sources.contains(row.source.as_str());
             if row.settings == Some(Text::RoughnessMapLinear.plain()) {
@@ -1492,6 +1487,21 @@ fn folder_name(folder: &Path) -> &str {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("Project")
+}
+
+fn texture_role_label(source: &str, role: TextureRole) -> &'static str {
+    let hdr = rot_assets::TextureSourceFormat::from_path(Path::new(source))
+        == Some(rot_assets::TextureSourceFormat::Hdr);
+    match role {
+        TextureRole::BaseColor if hdr => Text::BaseColorHdr.plain(),
+        TextureRole::Emissive if hdr => Text::EmissiveMapHdr.plain(),
+        TextureRole::BaseColor => Text::BaseColorSrgb.plain(),
+        TextureRole::Roughness => Text::RoughnessMapLinear.plain(),
+        TextureRole::Metallic => Text::MetallicMapLinear.plain(),
+        TextureRole::Normal => Text::NormalMapLinear.plain(),
+        TextureRole::Emissive => Text::EmissiveMapSrgb.plain(),
+        TextureRole::Occlusion => Text::OcclusionMapLinear.plain(),
+    }
 }
 
 fn model_mesh_label(filename: &str, model: &ModelInfo, path: &str, mesh: &ModelNode) -> String {

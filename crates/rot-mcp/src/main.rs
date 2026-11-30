@@ -583,9 +583,18 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                                     | "emissive_srgb"
                                     | "occlusion_linear"
                             )
-                        }) && args["source"]
-                            .as_str()
-                            .is_some_and(|source| source.ends_with(".png"))
+                        }) && args["source"].as_str().is_some_and(|source| {
+                            let extension = std::path::Path::new(source)
+                                .extension()
+                                .and_then(|extension| extension.to_str())
+                                .map(str::to_ascii_lowercase);
+                            matches!(extension.as_deref(), Some("png" | "jpg" | "jpeg" | "tga"))
+                                || (extension.as_deref() == Some("hdr")
+                                    && matches!(
+                                        value.as_str(),
+                                        Some("base_color_srgb" | "emissive_srgb")
+                                    ))
+                        })
                     })
                     && args.get("sound_load_type").is_none_or(|value| {
                         matches!(
@@ -683,7 +692,7 @@ fn tools() -> Value {
     ];
     for (name, description) in [
         ("asset_inspect", "Inspect pages of project assets, GLB models, prefabs, materials, and import issues. Follow *_next_offset fields using the matching offsets."),
-        ("asset_import", "Import one bounded project-relative OBJ mesh, bounded WAV, OGG, MP3 or FLAC sound, supported PNG texture, bounded UTF-8 Lua script or self-contained static GLB model into the immediately persisted typed catalog. GLB rejects normal_policy/texture_role; supports bounded hierarchies with optional names, representable node matrices, Point, Spot and Directional lights, perspective and orthographic cameras, and opaque dielectric materials with Base Color PNG and green-channel packed Roughness. Unsupported semantics reject; place separately with scene_model_place. Optional normal_policy selects a distinct OBJ interpretation: flat or authored_when_complete; omitted preserves flat. PNG-only texture_role selects base_color_srgb or roughness_linear; omission preserves base color. The two options cannot be combined. Another interpretation needs a distinct asset ID; Refresh preserves the accepted interpretation. Requires scene/session/catalog revisions. Does not assign it or save the scene."),
+        ("asset_import", "Import a project-relative OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua or GLB. OBJ defaults to flat normals; textures default to Base Color. Import a new ID for another role. Import persists the asset; use scene_model_place for GLB placement."),
         ("asset_refresh", "Reimport one registered sound, mesh, texture or GLB model, retaining last-good accepted content on failure. Model refresh accepts geometry/normal/UV/image changes only with the same named structure, transforms and material settings; it updates resources without rewriting placed scene copies. Catalog persists independently of scene history."),
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
@@ -762,8 +771,8 @@ fn tools() -> Value {
                 "description":"Sound-only Load Type. Automatic chooses Streaming at ten seconds or longer. Omission on Refresh preserves the existing setting."
             }));
         }
-        if name=="asset_import" {properties.insert("normal_policy".into(),json!({"type":"string","enum":["flat","authored_when_complete"],"description":"OBJ mesh import interpretation: flat geometric normals, or complete valid authored corner normals with flat fallback when incomplete. Omitted uses the existing flat route; PNG and GLB imports reject this field. Import another asset identity to change an accepted interpretation."}));}
-        if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear"],"description":"PNG-only immutable role. Omission uses base_color_srgb. Cannot combine with normal_policy."}));}
+        if name=="asset_import" {properties.insert("normal_policy".into(),json!({"type":"string","enum":["flat","authored_when_complete"],"description":"OBJ mesh import interpretation: flat geometric normals, or complete valid authored corner normals with flat fallback when incomplete. Omitted uses the existing flat route; Texture and GLB imports reject this field. Import another asset identity to change an accepted interpretation."}));}
+        if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear"],"description":"Immutable PNG, JPEG, TGA or HDR role. Omission uses base_color_srgb. HDR supports only the base color and emissive role IDs, both interpreted as linear HDR. Cannot combine with normal_policy."}));}
         if matches!(name, "scene_create" | "scene_rename" | "scene_delete") {
             properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Immutable object identity, distinct from its display name."}));
             required.push("object_id");
@@ -812,7 +821,7 @@ fn tools() -> Value {
                 {"not":{"required":["texture_role","sound_load_type"]}},
                 {"if":{"required":["sound_load_type"]},"then":{"properties":{"source":{"pattern":"\\.(wav|ogg|mp3|flac)$"}}}},
                 {"if":{"required":["normal_policy"]},"then":{"properties":{"source":{"pattern":"\\.obj$"}}}},
-                {"if":{"required":["texture_role"]},"then":{"properties":{"source":{"pattern":"\\.png$"}}}}
+                {"if":{"required":["texture_role"]},"then":{"properties":{"source":{"pattern":"\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[tT][gG][aA]|[hH][dD][rR])$"}}}}
             ]);
         }
         tools.push(json!({"name":name,"description":description,
@@ -2456,6 +2465,21 @@ mod tests {
         let mut color_import = import.clone();
         color_import["source"] = json!("images/finish.png");
         color_import["texture_role"] = json!("base_color_srgb");
+        for source in [
+            "images/finish.JPG",
+            "images/finish.Jpeg",
+            "images/finish.tga",
+            "images/finish.HDR",
+        ] {
+            let mut variant = color_import.clone();
+            variant["source"] = json!(source);
+            assert!(valid_arguments("asset_import", &variant));
+            variant["texture_role"] = json!("roughness_linear");
+            assert_eq!(
+                valid_arguments("asset_import", &variant),
+                !source.ends_with(".HDR")
+            );
+        }
         let mut roughness_import = color_import.clone();
         roughness_import["texture_role"] = json!("roughness_linear");
         let mut refresh = import.clone();

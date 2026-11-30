@@ -110,6 +110,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resourc
     let replacement_mesh = Arc::new(rot_assets::parse_obj(b"v -1 -1 0.5\nv 0 -1 0.5\nv 0 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n").unwrap());
     let replacement_texture = Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
         height: 1,
         mips: vec![rot_assets::TextureMip {
@@ -213,13 +214,14 @@ fn verify_uv_stream_switch(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut R
 fn verify_role_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue, gpu: &mut MaterialGpu) {
     use rot_assets::{Texture, TextureMip, TextureRole};
     let solid = |mut width: u32, mut height: u32, role: TextureRole| {
+        let format = rot_assets::TextureFormat::for_role(role);
         let (original_width, original_height) = (width, height);
         let mut mips = Vec::new();
         loop {
             mips.push(TextureMip {
                 width,
                 height,
-                bytes: vec![255; width as usize * height as usize * role.bytes_per_pixel()],
+                bytes: vec![255; width as usize * height as usize * format.bytes_per_pixel()],
             });
             if width == 1 && height == 1 {
                 break;
@@ -231,6 +233,7 @@ fn verify_role_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue, gpu: &mut
             width: original_width,
             height: original_height,
             role,
+            format,
             mips,
         })
     };
@@ -294,7 +297,7 @@ fn verify_role_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue, gpu: &mut
     );
     assert_eq!(
         replacement.count, 2,
-        "near-cap size swap must admit the valid final closure in one prepare"
+        "size swap must admit the valid final closure in one prepare"
     );
     assert_eq!(gpu.bytes(), bytes as u64);
     assert_eq!(
@@ -620,6 +623,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
     let tilted = Arc::new(rot_assets::parse_obj(b"v -1 -1 0\nv 1 -1 0.6\nv 1 1 1\nv -1 1 0.4\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n").unwrap());
     let texture = Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
         height: 1,
         mips: vec![rot_assets::TextureMip {
@@ -1234,6 +1238,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
             }
             Arc::new(rot_assets::Texture {
                 role: rot_assets::TextureRole::Roughness,
+                format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
                 width,
                 height: 1,
                 mips,
@@ -1245,6 +1250,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
         let odd = map(3, vec![255; 3], Some(255));
         let wrong_role = Arc::new(rot_assets::Texture {
             role: rot_assets::TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
             width: 1,
             height: 1,
             mips: vec![rot_assets::TextureMip {
@@ -1675,6 +1681,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
     assert!(quad.has_complete_tangents());
     let tex_2x1_metallic = Arc::new(Texture {
         role: TextureRole::Metallic,
+        format: rot_assets::TextureFormat::for_role(TextureRole::Metallic),
         width: 2,
         height: 1,
         mips: vec![
@@ -1692,6 +1699,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
     });
     let tex_normal_up = Arc::new(Texture {
         role: TextureRole::Normal,
+        format: rot_assets::TextureFormat::for_role(TextureRole::Normal),
         width: 1,
         height: 1,
         mips: vec![TextureMip {
@@ -1702,6 +1710,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
     });
     let tex_emissive_orange = Arc::new(Texture {
         role: TextureRole::Emissive,
+        format: rot_assets::TextureFormat::for_role(TextureRole::Emissive),
         width: 1,
         height: 1,
         mips: vec![TextureMip {
@@ -1710,8 +1719,18 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             bytes: vec![255, 128, 0, 255],
         }],
     });
+    let hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n\x80\x20\x10\x84";
+    let tex_emissive_hdr = Arc::new(
+        rot_assets::decode_texture_source(
+            rot_assets::TextureSourceFormat::Hdr,
+            hdr,
+            TextureRole::Emissive,
+        )
+        .unwrap(),
+    );
     let tex_ao_black = Arc::new(Texture {
         role: TextureRole::Occlusion,
+        format: rot_assets::TextureFormat::for_role(TextureRole::Occlusion),
         width: 1,
         height: 1,
         mips: vec![TextureMip {
@@ -1730,6 +1749,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         ("metal-split".into(), tex_2x1_metallic),
         ("norm-up".into(), tex_normal_up),
         ("emit-orange".into(), tex_emissive_orange),
+        ("emit-hdr".into(), tex_emissive_hdr),
         ("ao-black".into(), tex_ao_black),
     ]);
 
@@ -1820,7 +1840,13 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             camera_view: Mat4::IDENTITY.to_cols_array(),
             camera_projection: Mat4::IDENTITY.to_cols_array(),
             camera_eye_mode: [0., 0., 2., 1.],
-            display: DisplayProfile::SurfaceHdr { exposure_stops: 0. },
+            display: DisplayProfile::SurfaceHdr {
+                exposure_stops: if mat.emissive_texture.as_deref() == Some("emit-hdr") {
+                    -3.
+                } else {
+                    0.
+                },
+            },
             lighting: PackedLighting::try_pack(light).unwrap(),
             size: egui::vec2(256., 192.),
             cpu_us: 0.,
@@ -1964,6 +1990,22 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         "emissive map must match sRGB-decoded untextured emission under PBR Neutral display: tex={emit_px:?} ref={ref_px:?}"
     );
 
+    let hdr_material = OpaqueMaterial {
+        emissive_texture: Some("emit-hdr".into()),
+        ..emissive.clone()
+    };
+    let hdr_pixel = pixel(&render_case(&hdr_material, &dark), 128, 96);
+    let exposure_reference = OpaqueMaterial {
+        emissive_texture: None,
+        emission_color: [1., 0.25, 0.125],
+        ..emissive
+    };
+    let reference_pixel = pixel(&render_case(&exposure_reference, &dark), 128, 96);
+    assert!(
+        hdr_pixel.into_iter().zip(reference_pixel).all(|(a, b)| a.abs_diff(b) <= 1),
+        "HDR emission (8, 2, 1) after -3 stops must match linear (1, 0.25, 0.125): {hdr_pixel:?} vs {reference_pixel:?}"
+    );
+
     // 5. AO map darkens ambient fill proportionally to occlusion_strength, leaving direct light intact.
     let amb_only = Lighting::Authored {
         ambient: Ambient {
@@ -2014,6 +2056,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
     );
     let tex_ao_black = Arc::new(Texture {
         role: TextureRole::Occlusion,
+        format: rot_assets::TextureFormat::for_role(TextureRole::Occlusion),
         width: 1,
         height: 1,
         mips: vec![TextureMip {
@@ -2408,6 +2451,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
     let yellow = [255, 255, 0];
     let texture = Arc::new(Texture {
         role: TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(TextureRole::BaseColor),
         width: 2,
         height: 2,
         mips: vec![
@@ -2428,6 +2472,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
     });
     let roughness = Arc::new(Texture {
         role: TextureRole::Roughness,
+        format: rot_assets::TextureFormat::for_role(TextureRole::Roughness),
         width: 2,
         height: 2,
         mips: vec![
@@ -2613,27 +2658,23 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
 /// Real GPU readback checks for AlphaMode::Mask cutout and AlphaMode::Blend
 /// translucency compositing (in both LegacySdr and SurfaceHdr pipelines).
 fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
-    use rot_assets::{Texture, TextureMip, TextureRole};
+    use rot_assets::TextureRole;
     use rot_scene::{AlphaMode, Ambient, DisplayProfile, Lighting, OpaqueMaterial};
 
     // Left column (u < 0.5): opaque red; right column (u > 0.5): transparent alpha=0.
-    let cutout_texture = Arc::new(Texture {
-        role: TextureRole::BaseColor,
-        width: 2,
-        height: 2,
-        mips: vec![
-            TextureMip {
-                width: 2,
-                height: 2,
-                bytes: vec![255, 0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 255, 255, 0, 0, 0],
-            },
-            TextureMip {
-                width: 1,
-                height: 1,
-                bytes: vec![255, 0, 0, 128],
-            },
-        ],
-    });
+    let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 32, 0x38];
+    // Right-origin on disk. A decoder that ignores the origin reverses the mask.
+    for alpha in [0, 255, 0, 255] {
+        tga.extend([0, 0, 255, alpha]);
+    }
+    let cutout_texture = Arc::new(
+        rot_assets::decode_texture_source(
+            rot_assets::TextureSourceFormat::Tga,
+            &tga,
+            TextureRole::BaseColor,
+        )
+        .unwrap(),
+    );
 
     let mut r = Resources::new(device, queue, COLOR, 1);
     r.enable_hdr(device, 1);

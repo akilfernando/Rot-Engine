@@ -329,6 +329,7 @@ fn comparison_particles(z: f32, occluded: bool) -> Arc<ParticleFrame> {
 fn particle_billboard_probe() {
     let texture = Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
         height: 1,
         mips: vec![rot_assets::TextureMip {

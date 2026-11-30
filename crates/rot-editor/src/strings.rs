@@ -1237,7 +1237,7 @@ editor_text! {
 
     // Assets Browser
     AssetsBrowserAddsASecondAsset => "Adds a second asset that reads this file the other way",
-    AssetsBrowserImportGlbObjPng => "Import .glb, .gltf, .obj, .png, .wav or .lua files, or drop them here",
+    AssetsBrowserImportGlbObjPng => "Import models, textures, sounds or Lua scripts, or drop them here",
     AssetsBrowserOrDragItFrom => "Or drag it from Assets into the Scene view.",
     AssetsBrowserThisAssetIsNo => "This asset is no longer in the project.",
     Grid => "Grid",
@@ -2036,6 +2036,10 @@ editor_text! {
 
     // Scene Editor
     AssetModelPathHint => "meshes/prop.glb",
+    MaterialBaseColorMap => "Base Color Map",
+    MaterialEmissiveMap => "Emissive Map",
+    BaseColorHdr => "Base Color (Linear HDR)",
+    EmissiveMapHdr => "Emissive Map (Linear HDR)",
     BaseColorSrgb => "Base Color (sRGB)",
     EmissiveMapSrgb => "Emissive Map (sRGB)",
     FlatNormals => "Flat Normals",

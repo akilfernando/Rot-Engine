@@ -1,6 +1,6 @@
 # Owned mesh, texture and sound sources
 
-`rot-assets` provides bounded project-local Wavefront OBJ meshes, role-aware PNG textures and short PCM WAV sounds. Sources remain ordinary creator-owned files. A stable asset ID identifies a typed entry in `.rot-assets.json` independently of its filename. Genuine catalog1–3 remain readable without an implicit rewrite; their texture interpretation remains BaseColor. V3b adds an explicit immutable Roughness role inside the same texture owner/worker path. These source APIs do not by themselves establish the complete editor/MCP/render/runtime workflow.
+`rot-assets` provides bounded project-local Wavefront OBJ meshes, role-aware PNG, JPEG, TGA and HDR textures and project-local audio. Sources remain ordinary creator-owned files. A stable asset ID identifies a typed entry in `.rot-assets.json` independently of its filename. Genuine catalog1–3 remain readable without an implicit rewrite; their texture interpretation remains BaseColor. V3b adds an explicit immutable Roughness role inside the same texture owner/worker path. These source APIs do not by themselves establish the complete editor/MCP/render/runtime workflow.
 
 ```sh
 cargo run --locked -p rot-assets -- import /path/to/project roof meshes/roof.obj
@@ -11,7 +11,7 @@ cargo run --locked -p rot-assets -- refresh /path/to/project paint
 cargo run --locked -p rot-assets -- rename /path/to/project paint textures/paint-renamed.png
 ```
 
-Create source directories yourself. Import infers Mesh, Texture or Sound from the case-sensitive `.obj`, `.png` or `.wav` extension. `rename` physically moves a source, preserves its ID/kind/accepted hash, and refuses an existing destination or a kind-changing extension. A mesh source may be imported under distinct IDs with different immutable normal policies; a PNG source may have distinct IDs for BaseColor and Roughness. The same source and interpretation cannot be registered twice. Shared-source Rename is rejected rather than orphaning another identity. A no-op Rename remains valid. Import/rename persist the catalog immediately; scene save/Undo is a separate transaction. These commands operate on the explicit catalog. The v23 editor watches the project Assets folder and uses the same publication path for automatic import and refresh.
+Create source directories yourself. Import infers the asset kind from its extension. PNG, JPG, JPEG, TGA and HDR texture extensions are case-insensitive. `rename` physically moves a source, preserves its ID/kind/accepted hash, and refuses an existing destination or a change of asset kind or texture format. A mesh source may be imported under distinct IDs with different immutable normal policies; a texture source may have distinct IDs for its supported roles. The same source and interpretation cannot be registered twice. Shared-source Rename is rejected rather than orphaning another identity. A no-op Rename remains valid. Import/rename persist the catalog immediately; scene save/Undo is a separate transaction. These commands operate on the explicit catalog. The v23 editor watches the project Assets folder and uses the same publication path for automatic import and refresh.
 
 ## OBJ and UV policy
 
@@ -23,31 +23,48 @@ OBJ source size is at most1MiB; source positions/UVs/normals each at most98,304;
 
 The normal policy is immutable per asset identity and visible in `AssetInfo.mesh_normal_policy`. Existing catalog1/2 meshes migrate as Flat. Authored-normal cache4 has a distinct policy-aware identity; existing Flat cache3 semantics are unchanged, and an authored cache miss never falls back to an old flat cache. Refresh retains the accepted policy; changing policy requires a new import ID and explicit mesh assignment. Texture entries must omit mesh normal policy, including null.
 
-## PNG roles, pixels and mips
+## Texture roles, pixels and mips
 
-`decode_png(bytes)` and the existing `AssetStore::import`/CLI PNG route retain the opaque sRGB BaseColor interpretation. Explicit `decode_png_with_role(bytes, TextureRole::Roughness)` and `import_texture`/`import_texture_at` choose raw roughness data. `TextureRole::BaseColor` serializes as `base_color_srgb`; `TextureRole::Roughness` as `roughness_linear`. Role is immutable per asset identity and appears in `AssetInfo.texture_role`; it is not inferred from a filename, gamma tag or material slot. Import another ID and use the consuming scene's undoable assignment to change interpretation. Catalog import remains separately persistent.
-
-Both roles accept nonanimated, noninterlaced 8-bit PNG with standard compression/filtering, at most 32 MiB encoded and 4096 pixels on either edge. BaseColor accepts RGB/RGBA, retains RGB even at alpha0 and writes tightly packed RGBA8/alpha255, without premultiplication. Roughness accepts grayscale/RGB/RGBA and retains gray/red bytes exactly in tightly packed R8. Other channels and alpha, including transparency metadata, do not affect either opaque route. No importer V flip occurs: raw top-row-first order is retained and the renderer must flip OBJ V exactly once.
-
-A complete chunk preflight checks CRCs, bounded lengths, required header/end, consecutive IDAT chunks and absence of trailing bytes, including metadata after image data. The pinned PNG decoder additionally validates image structure/decompression. Neither role implements general color management.
-
-| PNG metadata/input | BaseColor | Roughness |
+| Source | Encoded cap | Color and data interpretation |
 | --- | --- | --- |
-| Untagged, valid sRGB intent0–3 | Fixed sRGB interpretation | Raw bytes; tag ignored |
-| gAMA | Exactly conventional45455 | Any nonzero four-byte value; ignored |
-| cHRM | Exactly canonical sRGB coordinates | Exactly32bytes; coordinates ignored, no colorimetry interpretation |
-| ICC/cICP/mDCV/cLLI profiles, APNG | Reject | Reject |
-| Text metadata | Ignore | Ignore |
-| Grayscale | Reject | Raw byte |
-| Grayscale+alpha, palette,16-bit, interlaced | Reject | Reject |
+| PNG | 32 MiB | sRGB color, straight Base Color alpha and linear map roles |
+| JPEG | 64 MiB | Opaque sRGB color or linear maps |
+| TGA | 272 MiB | All four origins, raw or run-length encoded, with declared straight Base Color alpha |
+| Radiance HDR | 192 MiB | Linear Base Color or Emissive, stored as RGBA16F |
 
-`Texture { role, width, height, mips }` contains the complete chain through1×1. `TextureMip { width, height, bytes }` contains exactly `width * height * role.bytes_per_pixel()` bytes:4for BaseColor,1for Roughness. The previous `rgba` field is renamed `bytes`; application-provided BaseColor fixtures must also set their explicit role. `validate_texture` checks dimensions, complete mip shapes, exact role-specific byte counts and BaseColor opacity.
+The default role is Base Color. PNG, JPEG and TGA support all six texture
+roles. Standalone scalar maps read red or grayscale. Embedded glTF
+metallic-roughness remains green for Roughness and blue for Metallic. TGA
+normal maps require RGB. TGA without declared alpha is opaque and
+premultiplied TGA requires re-export as straight alpha. HDR rejects map
+roles, values above finite half-float range and unsupported Radiance
+encodings. Its decode bounds include 64 KiB of header and 384 MiB of RGB32F
+scratch. Existing serialized role names remain stable for older projects.
+Import a new identity to use another role for the same source.
 
-BaseColor mip arithmetic and version1 cache bytes are unchanged: average RGB in linear light and encode back to sRGB, using area coverage to retain odd final rows/columns. An equal black/white average encodes188. Roughness uses the same complete area-weighted footprints but averages raw perceptual roughness bytes arithmetically and rounds once; black/white produces128 and `[0,0,255]` along either axis produces85. This is a declared filtering approximation, not exact BRDF integration or specular antialiasing.
+The full chain includes mip zero through 1×1 with top-row-first pixels.
+Color mips filter in linear light, weighting straight-alpha color by
+coverage. HDR mips use linear averages and retain values above one.
+Normal mips renormalize RGB vectors and scalar mips average their
+linear bytes. PNG preflight checks structure, CRCs, bounded chunk sizes
+and color metadata. Rot assumes sRGB for LDR color input and does not
+apply general color profiles. PNG RGB, RGBA and indexed color mips support
+alpha where the Base Color role uses it.
 
-`Texture::payload_bytes()` sums actual retained mip bytes. A full 4096² R8 chain uses 22,369,621 bytes; RGBA8 uses four times that (89,478,484 bytes). Limits are 96 MiB per chain and 256 MiB across **all accepted latest catalog texture identities, across both roles**. Distinct roles of the same source count separately. Shared material users do not create another asset owner. The replacement check excludes only the replaced ID before adding its candidate payload.
+Texture admission checks each edge against 8,192 pixels, each mip chain
+against 384 MiB, and the aggregate accepted texture payload against
+512 MiB. An 8,192² RGBA8 mip chain uses 357,913,940 bytes (341.33 MiB).
+The complete chain of a square HDR image can reach the byte limit before
+the edge limit. The renderer also checks the actual device's dimension
+limit before creating a texture. Distinct asset identities count separately.
+An old accepted snapshot can coexist with a candidate during reimport.
 
-The 256 MiB figure is not a lifetime/peak bound: staged candidates, decoder buffers, older immutable Arc snapshots, painted/runtime preview owners, retired stores, containers and GPU resources can coexist. The existing single texture map and bounded worker/publication/fenced-retirement ownership remain; no second roughness store or worker is added. A roughness RGB/RGBA decode can temporarily need four output bytes per pixel even though its accepted pixels use R8. That checked raw output is separate from the chain; PNG internal allocations retain a 96 MiB best-effort decoder limit. Root resource verification must account for these owners separately.
+The cache streams checked mip records and a SHA-256 checksum directly to and
+from disk. Existing RUSTTEX records v1–v6 retain their layout. HDR Base Color
+and Emissive use tags 7 and 8. The limits describe encoded or logical payload
+sizes. Decoder scratch, retired snapshots, GPU allocations and upload staging
+add to process or device peaks. Build preserves original standalone source
+bytes and the chosen role. It packages model-derived textures as PNG.
 
 ## Short WAV sound sources
 
@@ -78,7 +95,7 @@ Opening a Flat mesh prefers cache3, then2, then1; AuthoredWhenComplete reads onl
 
 BaseColor texture cache `.rot-cache/textures/v1-HASH.bin` preserves its exact prior format/bytes. Roughness uses `v2-HASH.bin` with the same120-byte header and per-level dimensions/byte count, followed by tight R8 bytes. Version is the immutable role identity. Both include source hash and a checksum covering semantic header/payload; expected role, counts, exact lengths and mip shapes are checked before allocation/use, plus BaseColor opacity. A cache never falls back to or reinterprets the other role, even when source hashes match. It preserves last-good texture content across reopen when sources change or disappear. Removing caches rebuilds unchanged valid sources. Cache keys contain importer version/source hash, never an asset ID or absolute local path. Do not commit derived data.
 
-Opening reads/hashes each source once. Matching accepted bytes plus a validated current cache skip parsing/decoding; valid legacy mesh caches trigger the UV recovery described above. Changed, missing or malformed sources retain usable accepted caches and report Invalid/Missing diagnostics. Refresh is the explicit acceptance boundary. Failed import/refresh/cache publication/catalog publication preserves previous accepted payload/hash/revision/catalog bytes; an orphan derived cache is disposable. A later valid Refresh recovers. Refresh accepts only the requested immutable identity. If the same PNG is registered under two roles, accepting changed bytes for one does not accept the other: its prior Arc/hash remain. A selected export involving the stale role rejects by source hash until it too is explicitly refreshed, even if its in-memory status has not yet been rechecked by open. Missing both accepted source bytes and a usable cache is irrecoverable; this crate never replaces failed content with a cube/placeholder.
+Opening reads/hashes each source once. Matching accepted bytes plus a validated current cache skip parsing/decoding; valid legacy mesh caches trigger the UV recovery described above. Changed, missing or malformed sources retain usable accepted caches and report Invalid/Missing diagnostics. Refresh is the explicit acceptance boundary. Failed import/refresh/cache publication/catalog publication preserves previous accepted payload/hash/revision/catalog bytes; an orphan derived cache is disposable. A later valid Refresh recovers. Refresh accepts only the requested immutable identity. If the same texture is registered under two roles, accepting changed bytes for one does not accept the other: its prior Arc/hash remain. A selected export involving the stale role rejects by source hash until it too is explicitly refreshed, even if its in-memory status has not yet been rechecked by open. Missing both accepted source bytes and a usable cache is irrecoverable; this crate never replaces failed content with a cube/placeholder.
 
 Rename rolls its file move back if catalog publication fails and reports both paths if rollback also fails. Catalog writes use same-directory temporary files, file sync and atomic replacement; this is not universal power-loss durability or a transaction across scene and catalog files.
 
@@ -88,15 +105,15 @@ Rename rolls its file move back if catalog publication fails and reports both pa
 
 Mutations compare expected revision and the complete on-disk catalog baseline under a project advisory lock. `import_at`, `import_mesh_at`, `import_texture_at`, `refresh_at` and `rename_at` reject stale revisions; convenience methods use the current revision. Session/draft permission guards belong to hosts. The nonblocking lock reports Busy for explicit retry and explicitly unlocks on drop even with inherited/duplicated descriptors. Reopen after a disk conflict. Regular-file preflight avoids blocking on FIFOs; special-file write destinations reject rather than being replaced. Confinement/symlink checks support trusted project use, not a hostile same-user filesystem race sandbox.
 
-`export_snapshot(&BTreeSet<String>)` captures metadata for selected resource IDs without filesystem I/O. `ExportSnapshot::read_sources()` returns only exact accepted source bytes, using kind-specific bounds/confinement and checking catalog baseline before/after reading. Changed bytes require Refresh. It does not acquire locks, open another store, write caches or include sources outside the selected IDs. `ExportSnapshot::texture_role(id)` and `mesh_normal_policy(id)` expose the frozen accepted interpretation without filesystem access. The caller must compute the complete current object/material dependency closure, including inactive authored map slots, and preserve exact roles in delivery descriptors. It must not infer role later from the PNG or omit a roughness reference. This method is not itself an exporter.
+`export_snapshot(&BTreeSet<String>)` captures metadata for selected resource IDs without filesystem I/O. `ExportSnapshot::read_sources()` returns only exact accepted source bytes, using kind-specific bounds/confinement and checking catalog baseline before/after reading. Changed bytes require Refresh. It does not acquire locks, open another store, write caches or include sources outside the selected IDs. `ExportSnapshot::texture_role(id)` and `mesh_normal_policy(id)` expose the frozen accepted interpretation without filesystem access. The caller must compute the complete current object/material dependency closure, including inactive authored map slots, and preserve exact roles in delivery descriptors. It must not infer role later from the source or omit a roughness reference. This method is not itself an exporter.
 
 ## Verification
 
 The owning command is `cargo test --locked -p rot-assets`. Existing cases cover supported mesh cache1/2 recovery and cache3/4 publication, UV seams/negative indices/partial legacy behavior, catalog1 no-write recovery/strict old labels, typed texture last-good refresh/reopen/mixed export, source-only Arc identity, PNG role/color/raw-data/mip/cache boundaries, same-source role separation/frozen export metadata, mixed-role64MiB accepted payload bounds, failed publication, rename rollback, path/symlink/conflict guards and CLI wiring. Unix CLI child checks exercise FIFOs and actual lock contention without risking a hung runner. Other platforms require their own filesystem evidence. Actual commands/results belong in session evidence; this API summary does not claim that unrun V3b checks passed. Source checks do not establish GPU, native editor, exported application or resource-performance acceptance. The package inherits the workspace MIT OR Apache-2.0 license and uses the pinned png crate for image decoding.
 
-Unchanged accepted PNG Refresh still checks confined source bytes/hash and repairs the disposable cache, but reuses immutable decoded pixels/mips instead of decoding again. A missing accepted snapshot takes the normal validation path. Cache write failures retain the accepted payload/catalog revision and report a diagnostic; repair and Refresh can clear it. Mesh Refresh continues parsing so old caches can recover UVs. This avoids redundant work; it does not make import/cache operations asynchronous.
+Unchanged accepted texture Refresh still checks confined source bytes/hash and repairs the disposable cache, but reuses immutable decoded pixels/mips instead of decoding again. A missing accepted snapshot takes the normal validation path. Cache write failures retain the accepted payload/catalog revision and report a diagnostic; repair and Refresh can clear it. Mesh Refresh continues parsing so old caches can recover UVs. This avoids redundant work; it does not make import/cache operations asynchronous.
 
-Opening a changed PNG marks it Invalid with “Source changed; Refresh to validate and accept” and retains last-good cached content where available. Open does not decode or validate the changed image. Explicit Refresh gives format diagnostics and accepts valid changes. Missing, oversized and unreadable files still report their specific read failures. Mesh-open diagnostics are unchanged.
+Opening a changed texture marks it Invalid with “Source changed; Refresh to validate and accept” and retains last-good cached content where available. Open does not decode or validate the changed image. Explicit Refresh gives format diagnostics and accepts valid changes. Missing, oversized and unreadable files still report their specific read failures. Mesh-open diagnostics are unchanged.
 
 `ExportSnapshot::source_ids` reads captured metadata only. `read_verified_sources` verifies bounded source buffers one at a time and passes ownership to a consumer; callback failure or final catalog mismatch rejects the entire traversal. Consumers must write disposable staging and publish only after success. `read_sources` remains a collecting compatibility API and can retain the complete encoded closure; the editor uses the visitor.
 

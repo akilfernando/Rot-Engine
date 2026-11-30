@@ -105,14 +105,11 @@ impl GpuTexture {
             mip_level_count: source.mips.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: match source.role {
-                rot_assets::TextureRole::BaseColor | rot_assets::TextureRole::Emissive => {
-                    wgpu::TextureFormat::Rgba8UnormSrgb
-                }
-                rot_assets::TextureRole::Normal => wgpu::TextureFormat::Rgba8Unorm,
-                rot_assets::TextureRole::Roughness
-                | rot_assets::TextureRole::Metallic
-                | rot_assets::TextureRole::Occlusion => wgpu::TextureFormat::R8Unorm,
+            format: match source.format {
+                rot_assets::TextureFormat::Rgba8Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+                rot_assets::TextureFormat::Rgba8Unorm => wgpu::TextureFormat::Rgba8Unorm,
+                rot_assets::TextureFormat::R8Unorm => wgpu::TextureFormat::R8Unorm,
+                rot_assets::TextureFormat::Rgba16Float => wgpu::TextureFormat::Rgba16Float,
             },
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
@@ -128,7 +125,7 @@ impl GpuTexture {
                 &mip.bytes,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(mip.width * source.role.bytes_per_pixel() as u32),
+                    bytes_per_row: Some(mip.width * source.format.bytes_per_pixel() as u32),
                     rows_per_image: Some(mip.height),
                 },
                 wgpu::Extent3d {
@@ -154,6 +151,7 @@ impl GpuTexture {
     ) -> Self {
         let source = Arc::new(rot_assets::Texture {
             role,
+            format: rot_assets::TextureFormat::for_role(role),
             width: 1,
             height: 1,
             mips: vec![rot_assets::TextureMip {

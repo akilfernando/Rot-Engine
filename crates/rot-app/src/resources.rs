@@ -133,8 +133,17 @@ impl ResourceRoot {
         relative: impl AsRef<Path>,
         role: rot_assets::TextureRole,
     ) -> Result<Arc<rot_assets::Texture>, String> {
-        let bytes = self.read(relative, rot_assets::MAX_TEXTURE_SOURCE_BYTES)?;
-        rot_assets::decode_png_with_role(&bytes, role)
+        let path = relative.as_ref();
+        let declared = rot_assets::TextureSourceFormat::from_path(path)
+            .unwrap_or(rot_assets::TextureSourceFormat::Png);
+        let bytes = self.read(path, declared.source_limit())?;
+        // Existing manifests could give a PNG any confined filename.
+        let format = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            rot_assets::TextureSourceFormat::Png
+        } else {
+            declared
+        };
+        rot_assets::decode_texture_source(format, &bytes, role)
             .map(Arc::new)
             .map_err(|error| format!("texture resource: {error}"))
     }

@@ -51,8 +51,9 @@ pub use project_files::{
     MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
 pub use texture::{
-    decode_png, decode_png_with_role, validate_texture, Texture, TextureMip, TextureRole,
-    MAX_TEXTURE_BYTES, MAX_TEXTURE_EDGE, MAX_TEXTURE_RESOLVED_BYTES, MAX_TEXTURE_SOURCE_BYTES,
+    decode_png, decode_png_with_role, decode_texture_source, display_rgba8, validate_texture,
+    Texture, TextureFormat, TextureMip, TextureRole, TextureSourceFormat, MAX_TEXTURE_BYTES,
+    MAX_TEXTURE_EDGE, MAX_TEXTURE_RESOLVED_BYTES, MAX_TEXTURE_SOURCE_BYTES,
 };
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PACKAGED_MESH_BYTES: usize = MAX_CACHE_BYTES;
@@ -268,7 +269,7 @@ impl AssetKind {
     fn from_source(source: &str) -> Result<Self, AssetError> {
         if source.ends_with(".obj") {
             Ok(Self::Mesh)
-        } else if source.ends_with(".png") {
+        } else if TextureSourceFormat::from_path(Path::new(source)).is_some() {
             Ok(Self::Texture)
         } else if sound_extension(source).is_some() {
             Ok(Self::Sound)
@@ -276,7 +277,7 @@ impl AssetKind {
             Ok(Self::Script)
         } else {
             Err(error(
-                "source must use a supported .obj, .png, .wav, .ogg, .mp3, .flac or .lua extension",
+                "source must use a supported .obj, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac or .lua extension",
             ))
         }
     }
@@ -288,10 +289,11 @@ impl AssetKind {
             Self::Script => "MAX_LUA_SOURCE_BYTES",
         }
     }
-    fn source_limit(self) -> usize {
+    fn source_limit(self, source: &str) -> usize {
         match self {
             Self::Mesh => MAX_SOURCE_BYTES,
-            Self::Texture => MAX_TEXTURE_SOURCE_BYTES,
+            Self::Texture => TextureSourceFormat::from_path(Path::new(source))
+                .map_or(MAX_TEXTURE_SOURCE_BYTES, TextureSourceFormat::source_limit),
             Self::Sound => MAX_SOUND_SOURCE_BYTES,
             Self::Script => MAX_LUA_SOURCE_BYTES,
         }
@@ -771,6 +773,16 @@ impl ExportSnapshot {
         })
     }
 
+    pub fn texture_package_extension(&self, id: &str) -> Option<&'static str> {
+        let source = self.sources.get(id)?;
+        source.texture_role?;
+        if source.model_id.is_some() {
+            Some("png")
+        } else {
+            Some(TextureSourceFormat::from_path(Path::new(&source.source))?.extension())
+        }
+    }
+
     /// Frozen interpretation of an accepted texture; meshes/unknown IDs return None.
     pub fn texture_role(&self, id: &str) -> Option<TextureRole> {
         self.sources.get(id).and_then(|source| source.texture_role)
@@ -967,6 +979,7 @@ impl AssetStore {
                         .read_texture_cache(
                             hash,
                             record.texture_role.expect("validated texture role"),
+                            &record.source,
                         )
                         .map(|texture| (Payload::Texture(texture), true)),
                     AssetKind::Sound => unreachable!("sound restored separately"),
@@ -982,6 +995,22 @@ impl AssetStore {
                 }
             }
             let mut info = store.info(&id, AssetStatus::Ready, None);
+            if current_cache && record.kind == AssetKind::Texture {
+                match source_hash(&store.root, &record.source, record.kind) {
+                    Ok(hash) if record.hash.as_ref() == Some(&hash) => (),
+                    Ok(_) => {
+                        info.status = AssetStatus::Invalid;
+                        info.diagnostic =
+                            Some("Source changed; Refresh to validate and accept".into());
+                    }
+                    Err(e) => {
+                        info.status = store.failure_status(&record.source);
+                        info.diagnostic = Some(e.to_string());
+                    }
+                }
+                store.infos.insert(id, Arc::new(info));
+                continue;
+            }
             match read_source_bytes(&store.root, &record.source, record.kind) {
                 Ok(bytes) => {
                     let hash = digest(&bytes);
@@ -1288,7 +1317,7 @@ impl AssetStore {
                     + texture.payload_bytes();
                 if total > MAX_TEXTURE_RESOLVED_BYTES {
                     return Err(error(
-                        "resolved texture payload exceeds 256 MiB project limit",
+                        "resolved texture payload exceeds 512 MiB project limit",
                     ));
                 }
             }
@@ -1535,22 +1564,28 @@ impl AssetStore {
 
     fn write_texture_cache(&self, hash: &str, texture: &Texture) -> Result<(), AssetError> {
         let directory = self.kind_cache_directory("textures", true)?;
-        atomic_write(
+        let version = texture.format.cache_version(texture.role)?;
+        atomic_write_with(
             &directory,
-            &directory.join(format!("v{}-{hash}.bin", texture.role.cache_version())),
-            &texture::encode_cache(hash, texture)?,
+            &directory.join(format!("v{version}-{hash}.bin")),
+            |file| texture::write_cache(file, hash, texture),
         )
+        .map(|_| ())
     }
-    fn read_texture_cache(&self, hash: &str, role: TextureRole) -> Result<Texture, AssetError> {
+    fn read_texture_cache(
+        &self,
+        hash: &str,
+        role: TextureRole,
+        source: &str,
+    ) -> Result<Texture, AssetError> {
         let directory = self.kind_cache_directory("textures", false)?;
-        texture::decode_cache_with_role(
-            &read_bounded(
-                &directory.join(format!("v{}-{hash}.bin", role.cache_version())),
-                texture::MAX_TEXTURE_CACHE_BYTES,
-            )?,
-            hash,
-            role,
-        )
+        let format = TextureSourceFormat::from_path(Path::new(source))
+            .ok_or_else(|| error("unsupported texture source extension"))?
+            .storage(role);
+        let version = format.cache_version(role)?;
+        let file = open_regular_file(&directory.join(format!("v{version}-{hash}.bin")))?;
+        let length = file.metadata()?.len();
+        texture::read_cache(file, length, hash, role, format)
     }
     fn cache_directory(&self, create: bool) -> Result<PathBuf, AssetError> {
         self.kind_cache_directory("meshes", create)
@@ -1901,7 +1936,10 @@ fn parse_source(
                 .map(Payload::Mesh)
         }
         AssetKind::Texture => {
-            decode_png_with_role(bytes, role.expect("validated texture role")).map(Payload::Texture)
+            let format = TextureSourceFormat::from_path(Path::new(source))
+                .ok_or_else(|| error("unsupported texture source extension"))?;
+            decode_texture_source(format, bytes, role.expect("validated texture role"))
+                .map(Payload::Texture)
         }
         AssetKind::Sound => unreachable!("sound resolved from a seekable source"),
         AssetKind::Script => std::str::from_utf8(bytes)
@@ -1993,6 +2031,25 @@ fn source_hash(root: &Path, source: &str, kind: AssetKind) -> Result<String, Ass
     if kind == AssetKind::Sound {
         return Ok(ResourcePin::sound_file(&mut open_source_sound(root, source)?)?.source_hash());
     }
+    if kind == AssetKind::Texture {
+        let limit = kind.source_limit(source) as u64;
+        let path = confined(root, source, false)?;
+        let file = open_regular_file(&path)?;
+        let too_big = || {
+            error(format!(
+                "source {source:?}: file exceeds {limit} byte limit ({})",
+                kind.source_limit_name()
+            ))
+        };
+        if file.metadata()?.len() > limit {
+            return Err(too_big());
+        }
+        let mut hash = Sha256::new();
+        if std::io::copy(&mut file.take(limit + 1), &mut hash)? > limit {
+            return Err(too_big());
+        }
+        return Ok(format!("{:x}", hash.finalize()));
+    }
     Ok(digest(&read_source_bytes(root, source, kind)?))
 }
 
@@ -2008,7 +2065,7 @@ fn read_bounded_sound(file: File) -> Result<Vec<u8>, AssetError> {
 
 fn read_source_bytes(root: &Path, source: &str, kind: AssetKind) -> Result<Vec<u8>, AssetError> {
     let path = confined(root, source, false)?;
-    read_bounded(&path, kind.source_limit()).map_err(|e| {
+    read_bounded(&path, kind.source_limit(source)).map_err(|e| {
         error(format!(
             "source {source:?}: {e} ({})",
             kind.source_limit_name()
@@ -2041,10 +2098,13 @@ pub fn open_regular_file(path: &Path) -> Result<File, AssetError> {
 }
 
 fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, AssetError> {
-    let mut bytes = Vec::new();
-    open_regular_file(path)?
-        .take((limit + 1) as u64)
-        .read_to_end(&mut bytes)?;
+    let file = open_regular_file(path)?;
+    let length = file.metadata()?.len();
+    if length > limit as u64 {
+        return Err(error(format!("file exceeds {limit} byte limit")));
+    }
+    let mut bytes = Vec::with_capacity(length as usize);
+    file.take((limit + 1) as u64).read_to_end(&mut bytes)?;
     if bytes.len() > limit {
         return Err(error(format!("file exceeds {limit} byte limit")));
     }
@@ -3287,27 +3347,27 @@ mod tests {
             &store.texture_snapshots()["roughness"]
         ));
 
-        // The accepted aggregate counts actual bytes across all roles. Two
-        // RGBA8 plus four R8 4096-square chains fit exactly four bytes below 256 MiB.
-        // A tiny valid new data image crosses the cap and must publish nothing.
+        // Count bytes for distinct asset identities, even if the same decoded
+        // allocation serves several identities in this fixture.
         let root = tempfile::tempdir().unwrap();
-        let large = texture::tests::png(
-            4096,
-            4096,
-            png::ColorType::Rgb,
-            png::BitDepth::Eight,
-            &vec![128; 4096 * 4096 * 3],
-        );
         let mut store = AssetStore::open(root.path()).unwrap();
-        for i in 0..4 {
-            let source = format!("large-{i}.png");
-            fs::write(root.path().join(&source), &large).unwrap();
-            store
-                .import_texture(&format!("data-{i}"), &source, TextureRole::Roughness)
-                .unwrap();
-            if i < 2 {
-                store.import(&format!("color-{i}"), &source).unwrap();
-            }
+        let mut mips = Vec::new();
+        for edge in (0..=12).rev().map(|power| 1u32 << power) {
+            mips.push(TextureMip {
+                width: edge,
+                height: edge,
+                bytes: vec![128; edge as usize * edge as usize * 4],
+            });
+        }
+        let texture = Arc::new(Texture {
+            role: TextureRole::BaseColor,
+            format: TextureFormat::Rgba8Srgb,
+            width: 4096,
+            height: 4096,
+            mips,
+        });
+        for i in 0..6 {
+            store.textures.insert(format!("color-{i}"), texture.clone());
         }
         assert_eq!(
             store
@@ -3315,11 +3375,22 @@ mod tests {
                 .values()
                 .map(|texture| texture.payload_bytes())
                 .sum::<usize>(),
-            MAX_TEXTURE_RESOLVED_BYTES - 4
+            MAX_TEXTURE_RESOLVED_BYTES - 8
         );
+        let ready = texture::tests::png(
+            1,
+            1,
+            png::ColorType::Grayscale,
+            png::BitDepth::Eight,
+            &[128],
+        );
+        fs::write(root.path().join("ready.png"), ready).unwrap();
+        store
+            .import_texture("ready", "ready.png", TextureRole::Roughness)
+            .unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
         let revision = store.revision();
-        let accepted = store.texture_snapshots()["data-0"].clone();
+        let accepted = store.texture_snapshots()["ready"].clone();
         let tiny = texture::tests::png(
             8,
             1,
@@ -3332,19 +3403,10 @@ mod tests {
             .import_texture("overflow", "overflow.png", TextureRole::Roughness)
             .unwrap_err()
             .to_string()
-            .contains("256 MiB"));
+            .contains("512 MiB"));
         assert_eq!(store.revision(), revision);
         assert_eq!(fs::read(root.path().join(REGISTRY)).unwrap(), before);
-        assert!(Arc::ptr_eq(&accepted, &store.texture_snapshots()["data-0"]));
-        assert_eq!(
-            AssetStore::open(root.path())
-                .unwrap()
-                .texture_snapshots()
-                .values()
-                .map(|texture| texture.payload_bytes())
-                .sum::<usize>(),
-            MAX_TEXTURE_RESOLVED_BYTES - 4
-        );
+        assert!(Arc::ptr_eq(&accepted, &store.texture_snapshots()["ready"]));
     }
 
     // File close alone does not end an advisory lock with duplicated/inherited

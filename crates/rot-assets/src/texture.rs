@@ -1,15 +1,21 @@
-//! Explicit opaque sRGB base-color and linear roughness-data decode; no pixels enter scenes.
+//! Bounded texture decoding and role-aware mip creation.
 use crate::{error, AssetError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io::Cursor;
+use std::{
+    io::{Cursor, Read, Seek, SeekFrom, Write},
+    path::Path,
+};
+
+mod source;
+pub use source::{decode_texture_source, display_rgba8};
 
 pub const MAX_TEXTURE_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 // Embedded JPEGs match the 64 MiB GLB container envelope.
 const MAX_EMBEDDED_JPEG_BYTES: usize = 64 * 1024 * 1024;
-pub const MAX_TEXTURE_EDGE: u32 = 4096;
-pub const MAX_TEXTURE_BYTES: usize = 96 * 1024 * 1024;
-pub const MAX_TEXTURE_RESOLVED_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_TEXTURE_EDGE: u32 = 8192;
+pub const MAX_TEXTURE_BYTES: usize = 384 * 1024 * 1024;
+pub const MAX_TEXTURE_RESOLVED_BYTES: usize = 512 * 1024 * 1024;
 pub(crate) const MAX_TEXTURE_CACHE_BYTES: usize = MAX_TEXTURE_BYTES + 1024;
 const CACHE_HEADER: usize = 120;
 const CACHE_HASH: usize = 88;
@@ -46,13 +52,6 @@ impl TextureRole {
     pub const fn is_srgb(self) -> bool {
         matches!(self, Self::BaseColor | Self::Emissive)
     }
-    pub const fn bytes_per_pixel(self) -> usize {
-        if self.is_scalar_linear() {
-            1
-        } else {
-            4
-        }
-    }
     pub(crate) const fn cache_version(self) -> u32 {
         match self {
             Self::BaseColor => 1,
@@ -61,6 +60,91 @@ impl TextureRole {
             Self::Normal => 4,
             Self::Emissive => 5,
             Self::Occlusion => 6,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureSourceFormat {
+    Png,
+    Jpeg,
+    Tga,
+    Hdr,
+}
+
+impl TextureSourceFormat {
+    pub fn from_path(path: &Path) -> Option<Self> {
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "png" => Some(Self::Png),
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "tga" => Some(Self::Tga),
+            "hdr" => Some(Self::Hdr),
+            _ => None,
+        }
+    }
+
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Tga => "tga",
+            Self::Hdr => "hdr",
+        }
+    }
+
+    pub const fn source_limit(self) -> usize {
+        match self {
+            Self::Png => MAX_TEXTURE_SOURCE_BYTES,
+            Self::Jpeg => 64 * 1024 * 1024,
+            Self::Tga => 272 * 1024 * 1024,
+            Self::Hdr => 192 * 1024 * 1024,
+        }
+    }
+
+    pub const fn storage(self, role: TextureRole) -> TextureFormat {
+        match self {
+            Self::Hdr => TextureFormat::Rgba16Float,
+            _ => TextureFormat::for_role(role),
+        }
+    }
+}
+
+/// Pixel encoding of the complete mip chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureFormat {
+    R8Unorm,
+    Rgba8Srgb,
+    Rgba8Unorm,
+    Rgba16Float,
+}
+
+impl TextureFormat {
+    pub const fn for_role(role: TextureRole) -> Self {
+        if role.is_scalar_linear() {
+            Self::R8Unorm
+        } else if role.is_srgb() {
+            Self::Rgba8Srgb
+        } else {
+            Self::Rgba8Unorm
+        }
+    }
+
+    pub const fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::R8Unorm => 1,
+            Self::Rgba8Srgb | Self::Rgba8Unorm => 4,
+            Self::Rgba16Float => 8,
+        }
+    }
+
+    pub(crate) fn cache_version(self, role: TextureRole) -> Result<u32, AssetError> {
+        match (self, role) {
+            (Self::Rgba16Float, TextureRole::BaseColor) => Ok(7),
+            (Self::Rgba16Float, TextureRole::Emissive) => Ok(8),
+            _ if self == Self::for_role(role) => Ok(role.cache_version()),
+            _ => Err(error(
+                "texture pixel format is unsupported for this import role",
+            )),
         }
     }
 }
@@ -76,12 +160,13 @@ enum PackedChannel {
 pub struct TextureMip {
     pub width: u32,
     pub height: u32,
-    /// Top-row-first tight pixels: BaseColor sRGB RGBA8 (straight alpha); Normal/Emissive RGBA8/alpha255; scalar linear R8.
+    /// Top-row-first tight pixels, with little-endian half floats for HDR.
     pub bytes: Vec<u8>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Texture {
     pub role: TextureRole,
+    pub format: TextureFormat,
     pub width: u32,
     pub height: u32,
     /// Complete chain, including level0 and the final1x1 level.
@@ -93,22 +178,26 @@ impl Texture {
         self.mips.iter().map(|mip| mip.bytes.len()).sum()
     }
 }
-fn image_bytes(width: u32, height: u32, role: TextureRole) -> Result<usize, AssetError> {
+fn image_bytes(width: u32, height: u32, format: TextureFormat) -> Result<usize, AssetError> {
     if width == 0 || height == 0 || width > MAX_TEXTURE_EDGE || height > MAX_TEXTURE_EDGE {
-        return Err(error("texture dimensions must be 1..4096 on each edge"));
+        return Err(error("texture dimensions must be 1..8192 on each edge"));
     }
     (width as usize)
         .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(role.bytes_per_pixel()))
+        .and_then(|n| n.checked_mul(format.bytes_per_pixel()))
         .ok_or_else(|| error("texture dimensions overflow byte accounting"))
 }
-fn chain_bytes(mut width: u32, mut height: u32, role: TextureRole) -> Result<usize, AssetError> {
+fn chain_bytes(
+    mut width: u32,
+    mut height: u32,
+    format: TextureFormat,
+) -> Result<usize, AssetError> {
     let mut total = 0usize;
     loop {
         total = total
-            .checked_add(image_bytes(width, height, role)?)
+            .checked_add(image_bytes(width, height, format)?)
             .filter(|&n| n <= MAX_TEXTURE_BYTES)
-            .ok_or_else(|| error("texture mip payload exceeds 96 MiB"))?;
+            .ok_or_else(|| error("texture mip payload exceeds 384 MiB"))?;
         if width == 1 && height == 1 {
             return Ok(total);
         }
@@ -117,17 +206,30 @@ fn chain_bytes(mut width: u32, mut height: u32, role: TextureRole) -> Result<usi
     }
 }
 pub fn validate_texture(texture: &Texture) -> Result<(), AssetError> {
-    let expected = chain_bytes(texture.width, texture.height, texture.role)?;
+    texture.format.cache_version(texture.role)?;
+    let expected = chain_bytes(texture.width, texture.height, texture.format)?;
     let (mut width, mut height) = (texture.width, texture.height);
     let mut finished = false;
     for mip in &texture.mips {
         if finished
             || mip.width != width
             || mip.height != height
-            || mip.bytes.len() != image_bytes(width, height, texture.role)?
-            || (!texture.role.is_scalar_linear()
-                && texture.role != TextureRole::BaseColor
-                && mip.bytes.as_chunks::<4>().0.iter().any(|p| p[3] != 255))
+            || mip.bytes.len() != image_bytes(width, height, texture.format)?
+            || match texture.format {
+                TextureFormat::Rgba16Float => mip.bytes.as_chunks::<8>().0.iter().any(|pixel| {
+                    pixel[6..8] != half::f16::ONE.to_le_bytes()
+                        || pixel[..6].as_chunks::<2>().0.iter().any(|c| {
+                            // Reject negative and non-finite bit patterns.
+                            u16::from_le_bytes([c[0], c[1]]) >= 0x7c00
+                        })
+                }),
+                TextureFormat::Rgba8Srgb | TextureFormat::Rgba8Unorm
+                    if texture.role != TextureRole::BaseColor =>
+                {
+                    mip.bytes.as_chunks::<4>().0.iter().any(|p| p[3] != 255)
+                }
+                _ => false,
+            }
         {
             return Err(error(
                 "texture must contain one complete mip chain matching its role",
@@ -222,7 +324,7 @@ fn preflight(bytes: &[u8], role: TextureRole, channel: PackedChannel) -> Result<
                 }
                 ihdr = true;
                 let (width, height) = (number(&data[..4]), number(&data[4..8]));
-                chain_bytes(width, height, role)?;
+                chain_bytes(width, height, TextureFormat::for_role(role))?;
                 let indexed =
                     (!role.is_scalar_linear() || channel != PackedChannel::Primary) && data[9] == 3;
                 let depth = data[8];
@@ -381,8 +483,8 @@ fn decode_png_channel(
     let header_depth = reader.info().bit_depth;
     // A scalar RGB/RGBA decoder buffer can still use four bytes per pixel;
     // it is a temporary owner, separate from the accepted R8 chain accounting.
-    let raw_limit = image_bytes(width, height, TextureRole::BaseColor)?;
-    let size = image_bytes(width, height, role)?;
+    let raw_limit = image_bytes(width, height, TextureFormat::Rgba8Srgb)?;
+    let size = image_bytes(width, height, TextureFormat::for_role(role))?;
     let output = reader
         .output_buffer_size()
         .filter(|&n| n <= raw_limit)
@@ -480,6 +582,16 @@ fn build_texture(
     height: u32,
     pixels: Vec<u8>,
 ) -> Result<Texture, AssetError> {
+    build_texture_with_format(role, TextureFormat::for_role(role), width, height, pixels)
+}
+
+fn build_texture_with_format(
+    role: TextureRole,
+    format: TextureFormat,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+) -> Result<Texture, AssetError> {
     let mut mips = vec![TextureMip {
         width,
         height,
@@ -490,6 +602,10 @@ fn build_texture(
         .is_some_and(|mip| mip.width != 1 || mip.height != 1)
     {
         let source = mips.last().expect("level0 exists");
+        if format == TextureFormat::Rgba16Float {
+            mips.push(source::downsample_hdr(source));
+            continue;
+        }
         mips.push(match role {
             TextureRole::BaseColor => downsample(source, true),
             TextureRole::Emissive => downsample(source, false),
@@ -501,6 +617,7 @@ fn build_texture(
     }
     let texture = Texture {
         role,
+        format,
         width,
         height,
         mips,
@@ -511,6 +628,12 @@ fn build_texture(
 
 /// Package an already admitted RGBA8 level zero as RGB or RGBA PNG for export/standalone loading.
 pub(crate) fn encode_rgb_source(texture: &Texture) -> Result<Vec<u8>, AssetError> {
+    if !matches!(
+        texture.format,
+        TextureFormat::Rgba8Srgb | TextureFormat::Rgba8Unorm
+    ) {
+        return Err(error("PNG export requires an RGBA8 texture"));
+    }
     let has_alpha = texture.role == TextureRole::BaseColor
         && texture.mips[0]
             .bytes
@@ -548,9 +671,16 @@ pub(crate) fn encode_rgb_source(texture: &Texture) -> Result<Vec<u8>, AssetError
     Ok(bytes)
 }
 
-fn decode_jpeg_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), AssetError> {
-    if bytes.len() > MAX_EMBEDDED_JPEG_BYTES {
-        return Err(error("embedded JPEG exceeds the 64 MiB source limit"));
+fn decode_jpeg_rgb(
+    bytes: &[u8],
+    role: TextureRole,
+    source_limit: usize,
+) -> Result<(u32, u32, Vec<u8>), AssetError> {
+    if bytes.len() > source_limit {
+        return Err(error(format!(
+            "JPEG exceeds the {} MiB source limit",
+            source_limit / (1024 * 1024)
+        )));
     }
     use zune_jpeg::zune_core::{
         bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
@@ -565,7 +695,7 @@ fn decode_jpeg_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), AssetError> {
         .ok_or_else(|| error("JPEG header is missing image dimensions"))?;
     let width = u32::try_from(w).map_err(|_| error("JPEG width exceeds bounds"))?;
     let height = u32::try_from(h).map_err(|_| error("JPEG height exceeds bounds"))?;
-    image_bytes(width, height, TextureRole::BaseColor)?;
+    chain_bytes(width, height, TextureFormat::for_role(role))?;
     let rgb = decoder
         .decode()
         .map_err(|e| error(format!("JPEG decode: {e}")))?;
@@ -577,16 +707,30 @@ fn decode_jpeg_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), AssetError> {
     Ok((width, height, rgb))
 }
 
+fn decode_jpeg_texture(
+    bytes: &[u8],
+    role: TextureRole,
+    source_limit: usize,
+    scalar_channel: usize,
+) -> Result<Texture, AssetError> {
+    let (width, height, rgb) = decode_jpeg_rgb(bytes, role, source_limit)?;
+    let mut pixels = Vec::with_capacity(image_bytes(width, height, TextureFormat::for_role(role))?);
+    for pixel in rgb.as_chunks::<3>().0 {
+        if role.is_scalar_linear() {
+            pixels.push(pixel[scalar_channel]);
+        } else {
+            pixels.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+    }
+    drop(rgb);
+    build_texture(role, width, height, pixels)
+}
+
 pub(crate) fn decode_jpeg_with_role(
     bytes: &[u8],
     role: TextureRole,
 ) -> Result<(Texture, Vec<u8>), AssetError> {
-    let (width, height, rgb) = decode_jpeg_rgb(bytes)?;
-    let mut pixels = Vec::with_capacity(image_bytes(width, height, role)?);
-    for pixel in rgb.as_chunks::<3>().0 {
-        pixels.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
-    }
-    let texture = build_texture(role, width, height, pixels)?;
+    let texture = decode_jpeg_texture(bytes, role, MAX_EMBEDDED_JPEG_BYTES, 0)?;
     let png_bytes = encode_rgb_source(&texture)?;
     Ok((texture, png_bytes))
 }
@@ -600,12 +744,7 @@ fn decode_glb_jpeg_scalar(
     role: TextureRole,
     channel: usize,
 ) -> Result<Texture, AssetError> {
-    let (width, height, rgb) = decode_jpeg_rgb(bytes)?;
-    let mut pixels = Vec::with_capacity(image_bytes(width, height, role)?);
-    for pixel in rgb.as_chunks::<3>().0 {
-        pixels.push(pixel[channel]);
-    }
-    build_texture(role, width, height, pixels)
+    decode_jpeg_texture(bytes, role, MAX_EMBEDDED_JPEG_BYTES, channel)
 }
 
 pub(crate) fn decode_glb_jpeg_roughness(bytes: &[u8]) -> Result<Texture, AssetError> {
@@ -801,92 +940,145 @@ fn downsample_roughness(source: &TextureMip) -> TextureMip {
     }
 }
 
+#[cfg(test)]
 fn checksum(bytes: &[u8]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(&bytes[..CACHE_HASH]);
     hash.update(&bytes[CACHE_HEADER..]);
     hash.finalize().into()
 }
+
+#[cfg(test)]
 pub(crate) fn encode_cache(hash: &str, texture: &Texture) -> Result<Vec<u8>, AssetError> {
+    let mut bytes = Cursor::new(Vec::new());
+    write_cache(&mut bytes, hash, texture)?;
+    Ok(bytes.into_inner())
+}
+
+pub(crate) fn write_cache(
+    mut file: impl Write + Seek,
+    hash: &str,
+    texture: &Texture,
+) -> Result<(), AssetError> {
     validate_texture(texture)?;
     if hash.len() != 64 {
         return Err(error("invalid texture source hash"));
     }
-    let mut bytes =
-        Vec::with_capacity(CACHE_HEADER + texture.payload_bytes() + texture.mips.len() * 12);
-    bytes.extend_from_slice(MAGIC);
-    for n in [
-        texture.role.cache_version(),
+    let mut header = [0; CACHE_HEADER];
+    header[..8].copy_from_slice(MAGIC);
+    for (i, n) in [
+        texture.format.cache_version(texture.role)?,
         texture.width,
         texture.height,
         texture.mips.len() as u32,
-    ] {
-        bytes.extend_from_slice(&n.to_le_bytes());
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        header[8 + i * 4..12 + i * 4].copy_from_slice(&n.to_le_bytes());
     }
-    bytes.extend_from_slice(hash.as_bytes());
-    bytes.extend_from_slice(&[0; 32]);
+    header[24..88].copy_from_slice(hash.as_bytes());
+    let mut sum = Sha256::new();
+    sum.update(&header[..CACHE_HASH]);
+    file.write_all(&header)?;
     for mip in &texture.mips {
         for n in [mip.width, mip.height, mip.bytes.len() as u32] {
-            bytes.extend_from_slice(&n.to_le_bytes());
+            let field = n.to_le_bytes();
+            sum.update(field);
+            file.write_all(&field)?;
         }
-        bytes.extend_from_slice(&mip.bytes);
+        sum.update(&mip.bytes);
+        file.write_all(&mip.bytes)?;
     }
-    let sum = checksum(&bytes);
-    bytes[CACHE_HASH..CACHE_HEADER].copy_from_slice(&sum);
-    Ok(bytes)
+    file.seek(SeekFrom::Start(CACHE_HASH as u64))?;
+    file.write_all(&sum.finalize())?;
+    Ok(())
 }
+
 #[cfg(test)]
 pub(crate) fn decode_cache(bytes: &[u8], hash: &str) -> Result<Texture, AssetError> {
     decode_cache_with_role(bytes, hash, TextureRole::BaseColor)
 }
+
+#[cfg(test)]
 pub(crate) fn decode_cache_with_role(
     bytes: &[u8],
     hash: &str,
     role: TextureRole,
 ) -> Result<Texture, AssetError> {
-    if bytes.len() < CACHE_HEADER
-        || bytes.len() > MAX_TEXTURE_CACHE_BYTES
-        || &bytes[..8] != MAGIC
-        || bytes[8..12] != role.cache_version().to_le_bytes()
-        || bytes[24..88] != *hash.as_bytes()
-        || checksum(bytes).as_ref() != &bytes[CACHE_HASH..CACHE_HEADER]
+    read_cache(
+        bytes,
+        bytes.len() as u64,
+        hash,
+        role,
+        TextureFormat::for_role(role),
+    )
+}
+
+pub(crate) fn read_cache(
+    mut file: impl Read,
+    length: u64,
+    hash: &str,
+    role: TextureRole,
+    format: TextureFormat,
+) -> Result<Texture, AssetError> {
+    if !(CACHE_HEADER as u64..=MAX_TEXTURE_CACHE_BYTES as u64).contains(&length) {
+        return Err(error("invalid texture cache length"));
+    }
+    let mut header = [0; CACHE_HEADER];
+    file.read_exact(&mut header)?;
+    if &header[..8] != MAGIC
+        || header[8..12] != format.cache_version(role)?.to_le_bytes()
+        || header[24..88] != *hash.as_bytes()
     {
-        return Err(error("invalid texture cache identity/version/checksum"));
+        return Err(error("invalid texture cache identity/version"));
     }
-    let num = |start: usize| {
-        u32::from_le_bytes(bytes[start..start + 4].try_into().expect("four byte field"))
-    };
-    let (width, height, levels) = (num(12), num(16), num(20));
-    let payload = chain_bytes(width, height, role)?;
-    let mut expected_levels = 1;
-    let (mut w, mut h) = (width, height);
-    while w != 1 || h != 1 {
-        expected_levels += 1;
-        w = (w / 2).max(1);
-        h = (h / 2).max(1);
+    let mut sum = Sha256::new();
+    sum.update(&header[..CACHE_HASH]);
+    fn number(bytes: &[u8]) -> u32 {
+        u32::from_le_bytes(bytes.try_into().expect("four byte field"))
     }
-    if levels != expected_levels || bytes.len() != CACHE_HEADER + levels as usize * 12 + payload {
+    let (width, height, levels) = (
+        number(&header[12..16]),
+        number(&header[16..20]),
+        number(&header[20..24]),
+    );
+    let payload = chain_bytes(width, height, format)?;
+    let expected_levels = width.max(height).ilog2() + 1;
+    if levels != expected_levels || length != (CACHE_HEADER + levels as usize * 12 + payload) as u64
+    {
         return Err(error("texture cache counts/length invalid"));
     }
-    let (mut w, mut h, mut offset) = (width, height, CACHE_HEADER);
+    let (mut w, mut h) = (width, height);
     let mut mips = Vec::with_capacity(levels as usize);
     for _ in 0..levels {
-        let size = image_bytes(w, h, role)?;
-        if num(offset) != w || num(offset + 4) != h || num(offset + 8) as usize != size {
+        let size = image_bytes(w, h, format)?;
+        let mut record = [0; 12];
+        file.read_exact(&mut record)?;
+        if number(&record[..4]) != w
+            || number(&record[4..8]) != h
+            || number(&record[8..]) as usize != size
+        {
             return Err(error("texture cache mip shape invalid"));
         }
-        offset += 12;
+        let mut bytes = vec![0; size];
+        file.read_exact(&mut bytes)?;
+        sum.update(record);
+        sum.update(&bytes);
         mips.push(TextureMip {
             width: w,
             height: h,
-            bytes: bytes[offset..offset + size].to_vec(),
+            bytes,
         });
-        offset += size;
         w = (w / 2).max(1);
         h = (h / 2).max(1);
     }
+    if sum.finalize()[..] != header[CACHE_HASH..] || file.read(&mut [0])? != 0 {
+        return Err(error("invalid texture cache checksum/length"));
+    }
     let texture = Texture {
         role,
+        format,
         width,
         height,
         mips,
@@ -1128,11 +1320,11 @@ pub(crate) mod tests {
         ))
         .is_err());
         assert!(decode_png(&png(
-            4097,
+            8193,
             1,
             png::ColorType::Rgb,
             png::BitDepth::Eight,
-            &vec![0; 4097 * 3]
+            &vec![0; 8193 * 3]
         ))
         .is_err());
         assert!(decode_png(&vec![0; MAX_TEXTURE_SOURCE_BYTES + 1]).is_err());
@@ -1313,15 +1505,15 @@ pub(crate) mod tests {
         wrong_shape.mips[0].bytes.push(0);
         assert!(validate_texture(&wrong_shape).is_err());
         assert_eq!(
-            chain_bytes(2048, 2048, TextureRole::Roughness).unwrap(),
+            chain_bytes(2048, 2048, TextureFormat::for_role(TextureRole::Roughness)).unwrap(),
             5_592_405
         );
         assert_eq!(
-            chain_bytes(4096, 4096, TextureRole::Roughness).unwrap(),
+            chain_bytes(4096, 4096, TextureFormat::for_role(TextureRole::Roughness)).unwrap(),
             22_369_621
         );
         assert_eq!(
-            chain_bytes(4096, 4096, TextureRole::BaseColor).unwrap(),
+            chain_bytes(4096, 4096, TextureFormat::for_role(TextureRole::BaseColor)).unwrap(),
             89_478_484
         );
         let wide_png = png(
@@ -1375,6 +1567,28 @@ pub(crate) mod tests {
         assert_eq!((tex.width, tex.height), (1, 1));
         assert!(tex.mips[0].bytes[0] > 170 && tex.mips[0].bytes[2] < 90);
         assert_eq!(decode_png(&png_bytes).unwrap(), tex);
+        let source = TextureSourceFormat::Jpeg;
+        assert_eq!(
+            decode_texture_source(source, jpeg, TextureRole::BaseColor).unwrap(),
+            tex
+        );
+        for role in [
+            TextureRole::Metallic,
+            TextureRole::Roughness,
+            TextureRole::Occlusion,
+        ] {
+            let data = decode_texture_source(source, jpeg, role).unwrap();
+            assert_eq!(data.format, TextureFormat::R8Unorm);
+            assert_eq!(data.mips[0].bytes, [tex.mips[0].bytes[0]]);
+        }
+        assert_eq!(
+            decode_glb_jpeg_roughness(jpeg).unwrap().mips[0].bytes,
+            [tex.mips[0].bytes[1]]
+        );
+        assert_eq!(
+            decode_glb_jpeg_metallic(jpeg).unwrap().mips[0].bytes,
+            [tex.mips[0].bytes[2]]
+        );
 
         let mut embedded = jpeg.to_vec();
         embedded.resize(MAX_TEXTURE_SOURCE_BYTES + 1, 0);

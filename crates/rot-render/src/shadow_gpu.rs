@@ -1874,6 +1874,7 @@ mod tests {
         // --- D. Alpha Mask cutout vs Blend exclusion in local shadow atlas ---
         let cutout = Arc::new(Texture {
             role: TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::for_role(TextureRole::BaseColor),
             width: 2,
             height: 2,
             mips: vec![

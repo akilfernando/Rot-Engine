@@ -154,19 +154,28 @@ enum Snapshot {
     Sound(Arc<ResolvedSound>),
     Script(Arc<str>),
 }
+#[derive(Debug)]
+enum StagedCache {
+    Bytes(Vec<u8>),
+    Texture,
+    Sound,
+}
+
 impl Snapshot {
-    fn encode(
+    fn stage_cache(
         &self,
         hash: &str,
         policy: Option<MeshNormalPolicy>,
         source: Vec<u8>,
-    ) -> Result<Vec<u8>, AssetError> {
+    ) -> Result<StagedCache, AssetError> {
         match self {
             Self::Mesh(mesh) => {
                 encode_mesh_cache(hash, mesh, policy.expect("validated mesh policy"))
+                    .map(StagedCache::Bytes)
             }
-            Self::Texture(texture) => texture::encode_cache(hash, texture),
-            Self::Sound(_) | Self::Script(_) => Ok(source),
+            Self::Texture(_) => Ok(StagedCache::Texture),
+            Self::Sound(_) => Ok(StagedCache::Sound),
+            Self::Script(_) => Ok(StagedCache::Bytes(source)),
         }
     }
 }
@@ -180,11 +189,10 @@ enum Plan {
     Content {
         kind: AssetKind,
         mesh_normal_policy: Option<MeshNormalPolicy>,
-        texture_role: Option<TextureRole>,
         source: String,
         hash: String,
         snapshot: Snapshot,
-        cache: Option<Vec<u8>>,
+        cache: StagedCache,
         registry: Option<PreparedRegistry>,
     },
     Model(Box<glb_catalog::PreparedModel>),
@@ -596,6 +604,12 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
             if AssetKind::from_source(source)? != record.kind {
                 return Err(error("rename cannot change an asset's kind"));
             }
+            if record.kind == AssetKind::Texture
+                && TextureSourceFormat::from_path(Path::new(source))
+                    != TextureSourceFormat::from_path(Path::new(&record.source))
+            {
+                return Err(error("rename cannot change a texture's file format"));
+            }
             if store.registry.assets.iter().any(|(other, candidate)| {
                 other != id
                     && candidate.source == *source
@@ -844,7 +858,7 @@ impl AssetRequest {
             }
         };
         let cache = snapshot
-            .encode(&hash, mesh_normal_policy, bytes)
+            .stage_cache(&hash, mesh_normal_policy, bytes)
             .map_err(failure)?;
         let registry = if let Some(record) = record {
             if record.hash.as_ref() == Some(&hash) {
@@ -872,11 +886,10 @@ impl AssetRequest {
         Ok(Plan::Content {
             kind,
             mesh_normal_policy,
-            texture_role,
             source: source.into(),
             hash,
             snapshot,
-            cache: Some(cache),
+            cache,
             registry,
         })
     }
@@ -952,11 +965,10 @@ impl AssetRequest {
         Ok(Plan::Content {
             kind,
             mesh_normal_policy: None,
-            texture_role: None,
             source: source.into(),
             hash,
             snapshot: Snapshot::Sound(sound),
-            cache: None,
+            cache: StagedCache::Sound,
             registry,
         })
     }
@@ -1093,7 +1105,6 @@ fn publish_plan(
         Plan::Content {
             kind,
             mesh_normal_policy,
-            texture_role,
             source,
             hash,
             snapshot,
@@ -1111,38 +1122,35 @@ fn publish_plan(
                 if !active() {
                     return Err(error("Project closed during asset preparation."));
                 }
-                if let Some(cache) = cache {
-                    let directory = store.kind_cache_directory(
-                        match kind {
-                            AssetKind::Mesh => "meshes",
-                            AssetKind::Texture => "textures",
-                            AssetKind::Sound => "sounds",
-                            AssetKind::Script => "scripts",
-                        },
-                        true,
-                    )?;
-                    let version = match kind {
-                        AssetKind::Mesh => mesh_normal_policy
-                            .expect("validated mesh policy")
-                            .cache_version(),
-                        AssetKind::Texture => texture_role
-                            .expect("validated texture role")
-                            .cache_version(),
-                        AssetKind::Sound => SOUND_CACHE_VERSION,
-                        AssetKind::Script => 1,
-                    };
-                    atomic_write(
-                        &directory,
-                        &directory.join(format!("v{version}-{hash}.bin")),
-                        &cache,
-                    )?;
-                } else {
-                    let cache = store.write_sound_cache(&source, &hash)?;
-                    if let Snapshot::Sound(sound) = &snapshot {
+                match (cache, &snapshot) {
+                    (StagedCache::Bytes(cache), _) => {
+                        let (directory, version) = match kind {
+                            AssetKind::Mesh => (
+                                "meshes",
+                                mesh_normal_policy
+                                    .expect("validated mesh policy")
+                                    .cache_version(),
+                            ),
+                            AssetKind::Script => ("scripts", 1),
+                            _ => unreachable!("only mesh and Lua caches are staged as bytes"),
+                        };
+                        let directory = store.kind_cache_directory(directory, true)?;
+                        atomic_write(
+                            &directory,
+                            &directory.join(format!("v{version}-{hash}.bin")),
+                            &cache,
+                        )?;
+                    }
+                    (StagedCache::Texture, Snapshot::Texture(texture)) => {
+                        store.write_texture_cache(&hash, texture)?;
+                    }
+                    (StagedCache::Sound, Snapshot::Sound(sound)) => {
+                        let cache = store.write_sound_cache(&source, &hash)?;
                         if let ResolvedSound::Streaming(stream) = sound.as_ref() {
                             stream.remember_verified(&cache)?;
                         }
                     }
+                    _ => unreachable!("cache and snapshot kinds match"),
                 }
                 if let Some(next) = &registry {
                     if !active() {

@@ -182,9 +182,10 @@ impl GameUiPainter {
             }
         }
         let mip = texture.mips.first()?;
+        let rgba = rot_assets::display_rgba8(texture.format, mip)?;
         let image = egui::ColorImage::from_rgba_unmultiplied(
             [mip.width as usize, mip.height as usize],
-            &mip.bytes,
+            &rgba,
         );
         let handle = painter
             .ctx()
@@ -409,6 +410,7 @@ mod tests {
             "pixel".into(),
             Arc::new(rot_assets::Texture {
                 role: rot_assets::TextureRole::BaseColor,
+                format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
                 width: 1,
                 height: 1,
                 mips: vec![rot_assets::TextureMip {

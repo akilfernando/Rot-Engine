@@ -1003,6 +1003,7 @@ fn verify_asset_submission_backpressure(
         ).as_bytes()).unwrap());
         let texture = Arc::new(rot_assets::Texture {
             role: rot_assets::TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
             width: 1,
             height: 1,
             mips: vec![rot_assets::TextureMip {

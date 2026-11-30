@@ -117,8 +117,8 @@ pub fn watched_project_source(name: &str) -> Option<&str> {
     }
     let source = name.strip_suffix(METADATA_EXTENSION).unwrap_or(name);
     (project_source_limit(source).is_some()
-        // glTF companions can change a model without being standalone assets.
-        || [".bin", ".jpg", ".jpeg"].iter().any(|extension| source.ends_with(extension)))
+        // An external glTF buffer can change a model without being an asset.
+        || source.ends_with(".bin"))
     .then_some(source)
 }
 
@@ -130,7 +130,7 @@ fn project_source_limit(source: &str) -> Option<usize> {
         return Some(materials::MAX_MATERIAL_BYTES);
     }
     match Importer::from_path(source)? {
-        Importer::Asset(kind) => Some(kind.source_limit()),
+        Importer::Asset(kind) => Some(kind.source_limit(source)),
         Importer::Model => Some(super::MAX_GLB_SOURCE_BYTES),
     }
 }
@@ -227,7 +227,7 @@ impl AssetStore {
         validate_project_relative(source)?;
         project_source_limit(source).ok_or_else(|| {
             error(
-                "Rot imports OBJ, PNG, WAV, OGG, MP3, FLAC, GLB, glTF, prefab, and material files.",
+                "Rot imports OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, GLB, glTF, prefab, and material files.",
             )
         })
     }
@@ -562,7 +562,7 @@ impl AssetStore {
             Path::new(".rot-cache")
                 .join(directory)
                 .join(format!("v{version}-{hash}.bin")),
-            info.kind.source_limit(),
+            info.kind.source_limit(&info.source),
         ))
     }
 
@@ -586,7 +586,8 @@ impl AssetStore {
                 "The asset sidecar does not match the accepted catalog identity.",
             ));
         }
-        if source.len() > info.kind.source_limit() || info.hash.as_deref() != Some(&digest(source))
+        if source.len() > info.kind.source_limit(&info.source)
+            || info.hash.as_deref() != Some(&digest(source))
         {
             return Err(error(
                 "The cached source failed its accepted SHA-256 check. Restore a backup.",
@@ -621,7 +622,7 @@ impl AssetStore {
         Ok(())
     }
 
-    /// Publish another interpretation of a managed PNG through the same
+    /// Publish another interpretation of a managed texture through the same
     /// transaction as a guarded asset import.
     pub fn interpret_project_texture(
         &mut self,
@@ -630,9 +631,11 @@ impl AssetStore {
         active: impl Fn() -> bool,
     ) -> Result<(), AssetError> {
         Self::project_source_limit(source)?;
-        if !source.ends_with(".png") || !Path::new(source).starts_with("Assets") {
-            return Err(error("Choose a PNG in the Assets folder."));
-        }
+        let path = Path::new(source);
+        let format = super::TextureSourceFormat::from_path(path)
+            .filter(|_| path.starts_with("Assets"))
+            .ok_or_else(|| error("Choose a supported texture in the Assets folder."))?;
+        format.storage(role).cache_version(role)?;
         let path = confined_path(&self.root, source, false)?;
         let sidecar = sidecar_path(&path);
         let metadata = existing_metadata(&sidecar)?.unwrap_or_default();
@@ -673,9 +676,10 @@ impl AssetStore {
         active: impl FnOnce() -> bool,
     ) -> Result<(), AssetError> {
         Self::project_source_limit(source)?;
-        if !source.ends_with(".png") || !Path::new(source).starts_with("Assets") {
-            return Err(error("Choose a PNG in the Assets folder."));
-        }
+        let path = Path::new(source);
+        let format = super::TextureSourceFormat::from_path(path)
+            .filter(|_| path.starts_with("Assets"))
+            .ok_or_else(|| error("Choose a supported texture in the Assets folder."))?;
         let sidecar = sidecar_path(&confined_path(&self.root, source, false)?);
         self.with_current_catalog(|| {
             let unavailable = || error("No failed Base Color import beside a ready Roughness map.");
@@ -704,7 +708,9 @@ impl AssetStore {
                             && info.hash.as_deref() == Some(hash.as_str())
                     })
             });
-            if !has_roughness || super::decode_png(&bytes).is_ok() {
+            if !has_roughness
+                || super::decode_texture_source(format, &bytes, TextureRole::BaseColor).is_ok()
+            {
                 return Err(unavailable());
             }
             if !active() {
@@ -790,6 +796,14 @@ impl AssetStore {
                         if record.kind != kind {
                             return Err(existing_asset_id(&entry.id));
                         }
+                        if kind == AssetKind::Texture
+                            && super::TextureSourceFormat::from_path(Path::new(&record.source))
+                                != super::TextureSourceFormat::from_path(Path::new(source))
+                        {
+                            return Err(error(
+                                "Moving a sidecar cannot change a texture's file format.",
+                            ));
+                        }
                         if (record.mesh_normal_policy, record.texture_role) != (policy, role)
                             || record.source != source
                                 && record.sound_load_type != entry.sound_load_type
@@ -809,7 +823,9 @@ impl AssetStore {
                         || entry.texture_role.is_some()
                         || entry.sound_load_type.is_some()
                     {
-                        return Err(error("GLB requires one ID without OBJ or PNG settings."));
+                        return Err(error(
+                            "GLB requires one ID without OBJ or texture settings.",
+                        ));
                     }
                     if self.registry.assets.contains_key(&entry.id) {
                         return Err(existing_asset_id(&entry.id));

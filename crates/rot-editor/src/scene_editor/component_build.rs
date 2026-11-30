@@ -603,7 +603,10 @@ impl BuildRequest {
                             "Texture {id} has the wrong import role."
                         )));
                     }
-                    ("png", &mut manifest.textures)
+                    let extension = assets.texture_package_extension(id).ok_or_else(|| {
+                        rot_assets::AssetError(format!("Texture {id} needs a supported extension."))
+                    })?;
+                    (extension, &mut manifest.textures)
                 } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
                     (
                         assets.sound_package_extension(id).ok_or_else(|| {

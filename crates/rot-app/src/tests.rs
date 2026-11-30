@@ -225,6 +225,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         .contains("missing texture color"));
     let texture = Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
         height: 1,
         mips: vec![rot_assets::TextureMip {
@@ -267,6 +268,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         .contains("missing texture roughness"));
     let roughness = Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::Roughness,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
         width: 1,
         height: 1,
         mips: vec![rot_assets::TextureMip {
@@ -292,13 +294,14 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         .contains("missing texture unavailable"));
 
     let mip_chain = |role: rot_assets::TextureRole| {
+        let format = rot_assets::TextureFormat::for_role(role);
         let mut edge = 4096;
         let mut mips = Vec::new();
         loop {
             mips.push(rot_assets::TextureMip {
                 width: edge,
                 height: edge,
-                bytes: vec![255; edge as usize * edge as usize * role.bytes_per_pixel()],
+                bytes: vec![255; edge as usize * edge as usize * format.bytes_per_pixel()],
             });
             if edge == 1 {
                 break;
@@ -307,6 +310,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         }
         Arc::new(rot_assets::Texture {
             role,
+            format,
             width: 4096,
             height: 4096,
             mips,
@@ -316,18 +320,19 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
     let data_chain = mip_chain(rot_assets::TextureRole::Roughness);
     let plain_scene = Scene::demo();
     // Shared immutable allocations still count once per mapped asset ID.
-    let near: TextureMap = (0..3)
+    let near: TextureMap = (0..6)
         .map(|index| (format!("color-{index}"), color_chain.clone()))
         .collect();
     assert_eq!(
         near.values()
             .map(|value| value.payload_bytes())
             .sum::<usize>(),
-        rot_assets::MAX_TEXTURE_RESOLVED_BYTES - 4
+        rot_assets::MAX_TEXTURE_RESOLVED_BYTES - 8
     );
     Content::with_textures(plain_scene.clone(), MeshMap::new(), near.clone()).unwrap();
     let mut exact = near;
-    exact.insert("tiny".into(), texture.clone());
+    exact.insert("tiny-a".into(), texture.clone());
+    exact.insert("tiny-b".into(), texture.clone());
     Content::with_textures(plain_scene.clone(), MeshMap::new(), exact.clone()).unwrap();
     let mut over = exact;
     over.insert("overflow".into(), roughness.clone());
@@ -335,22 +340,23 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         Content::with_textures(plain_scene.clone(), MeshMap::new(), over.clone())
             .err()
             .unwrap()
-            .contains("256 MiB")
+            .contains("512 MiB")
     );
-    let mixed: TextureMap = (0..2)
+    let mixed: TextureMap = (0..4)
         .map(|index| (format!("color-{index}"), color_chain.clone()))
-        .chain((0..4).map(|index| (format!("data-{index}"), data_chain.clone())))
+        .chain((0..8).map(|index| (format!("data-{index}"), data_chain.clone())))
         .collect();
     assert_eq!(
         mixed
             .values()
             .map(|value| value.payload_bytes())
             .sum::<usize>(),
-        rot_assets::MAX_TEXTURE_RESOLVED_BYTES - 4
+        rot_assets::MAX_TEXTURE_RESOLVED_BYTES - 8
     );
     Content::with_textures(plain_scene.clone(), MeshMap::new(), mixed).unwrap();
     let invalid_texture = Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
         height: 1,
         mips: vec![rot_assets::TextureMip {

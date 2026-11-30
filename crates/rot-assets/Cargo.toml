@@ -9,6 +9,8 @@ repository.workspace = true
 
 [dependencies]
 fs2 = "0.4"
+half = "2"
+image = { version = "0.25", default-features = false, features = ["tga", "hdr"] }
 glam = "0.30"
 hound = "=3.5.1"
 symphonia = { version = "=0.6.0", default-features = false, features = ["flac", "mp3", "ogg", "vorbis"] }

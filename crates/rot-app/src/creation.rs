@@ -2379,6 +2379,10 @@ mod tests {
         old_color.tick_millis = Some(100);
         old_color.tick_nanos = None;
         old_color.texture_roles = None;
+        std::fs::write(directory.path().join("legacy-color"), png).unwrap();
+        old_color
+            .textures
+            .insert("roughness".into(), "legacy-color".into());
         assert_eq!(
             old_color.load_textures(&root).unwrap()["roughness"].role,
             rot_assets::TextureRole::BaseColor
@@ -2410,12 +2414,14 @@ mod tests {
         let mut over_textures = manifest.clone();
         over_textures.meshes.clear();
         over_textures.mesh_normal_policies.clear();
-        over_textures.textures = (1..=4)
+        let first_over_texture_budget = rot_assets::MAX_TEXTURE_RESOLVED_BYTES / 89_478_484 + 1;
+        over_textures.textures = (1..=first_over_texture_budget)
             .map(|index| (format!("t{index:02}"), "large.png".into()))
             .collect();
-        over_textures
-            .textures
-            .insert("t05".into(), "after-budget.png".into());
+        over_textures.textures.insert(
+            format!("t{:02}", first_over_texture_budget + 1),
+            "after-budget.png".into(),
+        );
         over_textures.texture_roles = Some(
             over_textures
                 .textures
@@ -2452,8 +2458,8 @@ mod tests {
             .collect();
         let mesh_error = over_meshes.load_meshes(&root).unwrap_err();
         assert!(
-            texture_error.contains("256 MiB")
-                && texture_error.contains("t04")
+            texture_error.contains("512 MiB")
+                && texture_error.contains(&format!("t{first_over_texture_budget:02}"))
                 && mesh_error.contains(&geometry_budget)
                 && mesh_error.contains(&format!("m{first_over_budget:02}")),
             "first-crossing texture error {texture_error:?}; mesh error {mesh_error:?}"

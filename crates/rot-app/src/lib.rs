@@ -63,7 +63,12 @@ fn checked_texture_bytes(current: usize, additional: usize) -> Result<usize, Str
     current
         .checked_add(additional)
         .filter(|bytes| *bytes <= rot_assets::MAX_TEXTURE_RESOLVED_BYTES)
-        .ok_or_else(|| "application textures exceed 256 MiB resolved payload".into())
+        .ok_or_else(|| {
+            format!(
+                "application textures exceed {} MiB resolved payload",
+                rot_assets::MAX_TEXTURE_RESOLVED_BYTES / (1024 * 1024)
+            )
+        })
 }
 
 /// Validated immutable mesh snapshots alongside application-owned scene state.

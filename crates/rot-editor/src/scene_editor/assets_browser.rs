@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
 /// File types the importer reads.
-const IMPORTABLE: [&str; 9] = [
-    "glb", "gltf", "obj", "png", "wav", "ogg", "mp3", "flac", "lua",
+const IMPORTABLE: [&str; 13] = [
+    "glb", "gltf", "obj", "png", "jpg", "jpeg", "tga", "hdr", "wav", "ogg", "mp3", "flac", "lua",
 ];
 
 pub(super) type TextureThumbnails =
@@ -36,7 +36,9 @@ pub(super) fn texture_thumbnail(
     let image = if texture.role.is_scalar_linear() {
         egui::ColorImage::from_gray(size, &mip.bytes)
     } else {
-        egui::ColorImage::from_rgba_unmultiplied(size, &mip.bytes)
+        let rgba = rot_assets::display_rgba8(texture.format, mip)
+            .unwrap_or_else(|| std::borrow::Cow::Borrowed(&mip.bytes));
+        egui::ColorImage::from_rgba_unmultiplied(size, &rgba)
     };
     let handle = ctx.load_texture(
         format!("asset-thumb-{id}"),

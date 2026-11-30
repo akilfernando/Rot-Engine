@@ -594,7 +594,9 @@ fn execute_play_check(options: &Options) -> Result<bool, String> {
         pins.insert(id.clone(), root.mesh_pin(path, policy)?);
     }
     for (id, path) in &manifest.textures {
-        let bytes = root.read(path, rot_assets::MAX_TEXTURE_SOURCE_BYTES)?;
+        let format = rot_assets::TextureSourceFormat::from_path(std::path::Path::new(path))
+            .unwrap_or(rot_assets::TextureSourceFormat::Png);
+        let bytes = root.read(path, format.source_limit())?;
         let role = manifest
             .texture_roles
             .as_ref()

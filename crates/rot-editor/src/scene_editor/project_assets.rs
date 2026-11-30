@@ -1387,7 +1387,8 @@ fn copy_source(
     if !folder.starts_with("Assets") {
         return Err("Choose a destination inside Assets.".into());
     }
-    let bad_file = || "Choose a regular OBJ, PNG, WAV, GLB or glTF file.".to_owned();
+    let bad_file =
+        || "Choose a regular OBJ, PNG, JPEG, TGA, HDR, WAV, GLB or glTF file.".to_owned();
     let leaf = path
         .file_name()
         .and_then(|leaf| leaf.to_str())

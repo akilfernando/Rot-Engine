@@ -103,10 +103,12 @@ pub(super) fn asset_mutation(
                     load_type,
                 }
             } else if let Some(role) = map.get("texture_role") {
-                if !source.ends_with(".png") {
+                if rot_assets::TextureSourceFormat::from_path(std::path::Path::new(&source))
+                    .is_none()
+                {
                     return Err(error(
                         "invalid_arguments",
-                        "texture_role is available only for .png texture imports",
+                        "texture_role is available only for PNG, JPEG, TGA or HDR texture imports",
                     ));
                 }
                 let role = match role.as_str() {

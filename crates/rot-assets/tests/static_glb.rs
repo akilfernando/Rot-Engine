@@ -747,6 +747,23 @@ fn gltf_with_external_bin_and_jpeg_texture_imports_reopens_and_refreshes() {
         .unwrap()
         .clone();
     let initial_tex = store.texture(&tex_id).unwrap().clone();
+    let standalone_id = store
+        .infos()
+        .find(|info| info.source == "Assets/Textures/albedo.jpg")
+        .unwrap()
+        .id
+        .clone();
+    assert_ne!(standalone_id, tex_id);
+    assert_eq!(store.texture(&standalone_id), Some(&initial_tex));
+    let export = store
+        .export_snapshot(&BTreeSet::from([standalone_id.clone(), tex_id.clone()]))
+        .unwrap();
+    assert_eq!(
+        export.texture_package_extension(&standalone_id),
+        Some("jpg")
+    );
+    assert_eq!(export.texture_package_extension(&tex_id), Some("png"));
+    assert_eq!(export.read_sources().unwrap()[&standalone_id], RED_JPEG);
     assert!(initial_tex.mips[0].bytes[0] > 170 && initial_tex.mips[0].bytes[2] < 90);
     let snapshot_png = store
         .export_snapshot(&BTreeSet::from([tex_id.clone()]))
@@ -767,12 +784,14 @@ fn gltf_with_external_bin_and_jpeg_texture_imports_reopens_and_refreshes() {
     assert_ne!(refreshed.hash, first.hash);
     let updated_tex = store.texture(&tex_id).unwrap().clone();
     assert!(updated_tex.mips[0].bytes[2] > 170 && updated_tex.mips[0].bytes[0] < 90);
+    assert_eq!(store.texture(&standalone_id), Some(&updated_tex));
 
     // Accepted model survives deleting source .bin/.jpg and also supports data: URIs.
     fs::remove_file(assets.join("crate.bin")).unwrap();
     fs::remove_file(tex_dir.join("albedo.jpg")).unwrap();
     let reopened = AssetStore::open(directory.path()).unwrap();
     assert_eq!(reopened.model(&first.id), Some(&refreshed));
+    assert_eq!(reopened.texture(&standalone_id), Some(&updated_tex));
 
     let mut data_uri_gltf = gltf;
     data_uri_gltf["buffers"][0]["uri"] = json!(format!(

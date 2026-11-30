@@ -13,14 +13,18 @@ The last successful import stays available while you fix the source.
 ## Bring in a model or texture
 
 1. Copy a supported file into `Assets/`. Try a self-contained GLB for
-   a model or a PNG for a texture. For glTF with external files, keep
+   a model or a PNG, JPEG, TGA or Radiance HDR file for a texture. For glTF
+   with external files, keep
    its buffers and textures in their locations relative to the model.
 2. Locate the imported file in the **Assets** panel. Select it to see
    its import status and settings in the **Inspector**.
 3. For a model, click **Place in Scene** in the Inspector. The model's
    objects appear in the **Hierarchy**.
-4. For a PNG used as a color texture, check for **Base color (sRGB)**
-   in **Import Settings**. You can use that texture in a material.
+4. For a color texture, check **Import Settings**. PNG, JPEG and TGA color
+   textures use sRGB. HDR textures show **Base Color (Linear HDR)** and
+   keep highlights above display white for **Lit** shading with **Surface HDR**.
+   To use TGA transparency in a material, export straight alpha and set the
+   material's alpha mode to **Mask** or **Blend**.
 5. If import fails, select the file and read **Error Details**. Repair or
    replace the source at the same path, then use **Asset Actions →
    Reimport** to retry.
@@ -35,8 +39,8 @@ Assets** selects the model file.
 1. Choose **Assets → Create → Material…**. Enter a name such as
    **Paint** and click **Create**. Rot saves a `.material.json` file.
 2. Select the new material file and click **Edit Material…** in its
-   Inspector. In **PBR (Standard)**, use **Base color (sRGB)** to pick
-   your PNG. **Metallic** and **Roughness** set the surface response.
+   Inspector. In **PBR (Standard)**, use **Base Color Map** to pick
+   your imported texture. **Metallic** and **Roughness** set the surface response.
 3. Click **Done**. Select **Cube** in **Hierarchy** and choose the new
    material under **Mesh Renderer → Material**. Inspect the result in
    **Lit** shading with [Surface HDR](look.md) enabled.
