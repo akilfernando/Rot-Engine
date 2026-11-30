@@ -32,6 +32,7 @@ const FILE_ALL_ACCESS: u32 = 0x001f_01ff;
 const SYSTEM: &str = "S-1-5-18";
 const ADMINISTRATORS: &str = "S-1-5-32-544";
 const CREATOR_OWNER: &str = "S-1-3-0";
+const OWNER_RIGHTS: &str = "S-1-3-4";
 
 pub struct PrivateDir {
     path: PathBuf,
@@ -323,6 +324,10 @@ fn protect(file: &mut File, user: &str, directory: bool) -> io::Result<()> {
     let flags = if directory { "OICI" } else { "" };
     let descriptor: LocalBox<SecurityDescriptor> =
         format!("O:{user}D:P(A;{flags};FA;;;{user})").parse()?;
+    set_acl(file, &descriptor)
+}
+
+fn set_acl(file: &mut File, descriptor: &SecurityDescriptor) -> io::Result<()> {
     let dacl = descriptor
         .dacl()
         .ok_or_else(|| permission_denied("Missing private Windows DACL"))?;
@@ -377,7 +382,10 @@ fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
                 let sid = ConvertSidToStringSid(ace.sid().ok_or_else(invalid)?)?;
                 let creator_only =
                     !private && sid == CREATOR_OWNER && ace.flags().contains(AceFlags::InheritOnly);
-                if !trusted(&sid) && !creator_only {
+                // The Owner Rights SID only represents the owner already
+                // checked above. Managed child objects keep a user-only ACL.
+                let owner_only = !private && sid == OWNER_RIGHTS;
+                if !trusted(&sid) && !creator_only && !owner_only {
                     return Err(permission_denied("unexpected Windows IPC access grant"));
                 }
             }
@@ -426,6 +434,27 @@ mod tests {
         );
         directory.remove_if_same("record.json", second).unwrap();
         drop(lock);
+    }
+
+    #[test]
+    fn windows_discovery_base_accepts_owner_rights_for_its_verified_owner() {
+        let base = std::env::var_os("LOCALAPPDATA").unwrap();
+        let location = tempfile::Builder::new()
+            .prefix("rot-owner-rights-")
+            .tempdir_in(base)
+            .unwrap();
+        let user = current_user_sid().unwrap();
+        let mut handle =
+            directory_handle(location.path(), READ_CONTROL | WRITE_DAC | WRITE_OWNER).unwrap();
+        let descriptor: LocalBox<SecurityDescriptor> =
+            format!("O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;OW)")
+                .parse()
+                .unwrap();
+        set_acl(&mut handle, &descriptor).unwrap();
+        drop(handle);
+
+        let managed = PrivateDir::open_under(location.path(), "managed", true).unwrap();
+        assert!(managed.publish("record.json", b"private", None).is_ok());
     }
 
     #[test]
