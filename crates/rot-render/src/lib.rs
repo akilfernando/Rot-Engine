@@ -2816,6 +2816,45 @@ fn build_draw_groups<const CAPTURE: bool>(
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
 ) -> PreparedDraws {
+    if draw.lod_rows.is_some_and(|rows| !rows.is_empty()) {
+        build_draw_groups_inner::<CAPTURE, true>(
+            draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+        )
+    } else {
+        build_draw_groups_inner::<CAPTURE, false>(
+            draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
+    draw: &DrawScene<'_>,
+    scene: &Scene,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    selected: &[&str],
+    selection_feedback: bool,
+    view_projection: Mat4,
+    camera_eye_mode: [f32; 4],
+    shadow_enabled: bool,
+) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
     let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
@@ -2989,18 +3028,29 @@ fn build_draw_groups<const CAPTURE: bool>(
         visible_range: 0..0,
     };
     for (order_idx, (object, matrix)) in draw.objects().enumerate() {
+        let (mesh, key, primitive, imported, lod_bounds) = if HAS_LOD {
+            let (geometry, bounds) = draw.geometry_at(
+                order_idx,
+                object,
+                matrix,
+                meshes,
+                view_projection,
+                &mut mesh_bounds,
+            );
+            (
+                geometry.mesh,
+                geometry.mesh.and(geometry.asset),
+                geometry.primitive,
+                geometry.asset.is_some(),
+                bounds,
+            )
+        } else {
+            let mesh = object_mesh(object, meshes);
+            let key = mesh.and(object.mesh.as_deref());
+            let primitive = object.mesh.is_none().then_some(object.primitive).flatten();
+            (mesh, key, primitive, object.mesh.is_some(), None)
+        };
         let raw_skin = draw.skin_ranges.get(order_idx).copied().unwrap_or((0, 0));
-        let (geometry, lod_bounds) = draw.geometry_at(
-            order_idx,
-            object,
-            matrix,
-            meshes,
-            view_projection,
-            &mut mesh_bounds,
-        );
-        let mesh = geometry.mesh;
-        let key = mesh.and(geometry.asset);
-        let primitive = geometry.primitive;
         let skin_range = if raw_skin.1 > 0
             && mesh.is_some_and(|m| m.has_complete_skinning())
             && (raw_skin.0 as usize)
@@ -3036,10 +3086,15 @@ fn build_draw_groups<const CAPTURE: bool>(
             let (world_center, world_extents) = if let Some(skinned) = skinned_aabb {
                 skinned
             } else {
-                let local_bounds = lod_bounds.map_or_else(
-                    || geometry.bounds(&mut mesh_bounds),
-                    |[lo, hi]| ((lo + hi) * 0.5, (hi - lo) * 0.5),
-                );
+                let local_bounds = match (lod_bounds, key, mesh, primitive) {
+                    (Some([lo, hi]), _, _, _) => ((lo + hi) * 0.5, (hi - lo) * 0.5),
+                    (_, Some(id), Some(mesh), _) => mesh_bounds
+                        .entry(id)
+                        .or_insert_with(|| frustum::mesh_local_bounds(mesh))
+                        .unwrap_or(primitives::CUBE_BOUNDS),
+                    (_, _, _, Some(primitive)) => primitives::builtin_bounds(primitive),
+                    _ => primitives::CUBE_BOUNDS,
+                };
                 frustum::world_aabb(matrix, local_bounds.0, local_bounds.1)
             };
             frustum.intersects_aabb(world_center, world_extents)
@@ -3053,7 +3108,7 @@ fn build_draw_groups<const CAPTURE: bool>(
         if visible {
             triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
         }
-        let binding = draw_material_binding(geometry.asset.is_some(), mesh, material);
+        let binding = draw_material_binding(imported, mesh, material);
         let double_sided = material.is_some_and(|material| material.double_sided);
         let mut base_color = object.color;
         if let Some(material) = material {
@@ -3106,11 +3161,13 @@ fn build_draw_groups<const CAPTURE: bool>(
                     Vec::new(),
                 )
             });
-            if let Some([lo, hi]) = lod_bounds {
-                entry.0.lod_bounds =
-                    Some(entry.0.lod_bounds.map_or([lo, hi], |[old_lo, old_hi]| {
-                        [old_lo.min(lo), old_hi.max(hi)]
-                    }));
+            if HAS_LOD {
+                if let Some([lo, hi]) = lod_bounds {
+                    entry.0.lod_bounds =
+                        Some(entry.0.lod_bounds.map_or([lo, hi], |[old_lo, old_hi]| {
+                            [old_lo.min(lo), old_hi.max(hi)]
+                        }));
+                }
             }
             if visible {
                 entry.0.instances.push(instance);
