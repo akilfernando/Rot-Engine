@@ -1,7 +1,7 @@
 # Status
 
 Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
-Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
+Earlier: [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
 
@@ -36,10 +36,9 @@ Canvas menus accept mouse, keyboard and gamepad. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Audio supports streaming, mixer buses and FLAC cooking. Preview and script
 particle effects. Assets previews models and materials, and Profiler records
-frame and Lua timings. Frame Debugger shows passes and draws. Scene view shows
-Play contacts and joints.
-Build Settings set the export name, version, icon,
-window and anti-aliasing. Games open directly into the authored canvas.
+frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
+Play contacts and joints. Mesh Renderers support screen-relative LOD levels.
+Build Settings set the export name, version, icon, window and anti-aliasing. Games open directly into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit with
 a controller or keyboard and mouse. Jump with South or Space and rebind with
 F4. Collect 30 coins across three courses.
@@ -48,12 +47,11 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 957 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 962 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 13 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
   Game view and a relocated Linux player.
-
 - Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
   collected 30/30 coins. Physics release timings stayed within 1% of baseline.
 
