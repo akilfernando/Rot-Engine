@@ -26,6 +26,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Inbox
 
+- P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows proved folder publication, relocation and save replay.
 One line each. Anyone may add. The user or a planning pass orders them.
 
 - P4-EXIT walkthrough feedback: “I no longer hear the ticking.” “I clicked on build and nothing seemed to happen. There's no progress bar to show build status, it hasn't told me the build is complete or where it is stored or given me a button to go to it in file explorer.” The output folder was created. The user confirmed: “Ok the build runs as expected. App launches and I can play the game as usual and quitting closes the window.” Asked whether they had saved an edit and finished Level 1 with the controller in editor Play, the user replied “Yes to both”. Make build progress, completion, destination and Open Build Folder visible in the Build flow.
@@ -99,7 +100,7 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | in progress — Codex, 2026-11-30 |
+| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-05](briefs/P5A-05.md) | Ship a clean game window with build settings | Ship | open |
 | [P5A-06](briefs/P5A-06.md) | Import JPEG, TGA and HDR texture files | Assets | open |
 | [P5A-07](briefs/P5A-07.md) | Cook scenes and meshes into the player build | Assets | open |

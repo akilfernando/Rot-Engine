@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-Phase 5A has added Windows project authoring, asset refresh and local AI approval.
+Phase 5A has added Windows project editing, asset refresh, AI approval and folder builds.
 
 ## What a creator can do today
 
@@ -46,9 +46,9 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 915 Rust tests and 28 Python tests passed. Hosted Windows verified MCP approval,
-  remembered trust, edit and editor Undo, refusal, project isolation and revocation.
-  Canopy external asset edits and saved scene reopen passed on Linux and Windows.
+- 917 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+  refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
+  Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 11 Vulkan probes passed during P5A-01.
 
 - Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
@@ -98,8 +98,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Not verified
 
-- Windows audio playback, physical feel of the revised Canopy look controls,
-  and measured pointer-to-display latency for gizmos.
+- Windows hardware Vulkan, controller input and stereo output. Physical feel of
+  revised Canopy look controls and pointer-to-display latency for gizmos.
 
 ## Installed on this machine
 
