@@ -1204,10 +1204,13 @@ impl CreationManifest {
                 .copied()
                 .unwrap_or(rot_assets::TextureRole::BaseColor);
             let texture = root.texture_with_role(path, role)?;
-            bytes =
-                super::checked_texture_bytes(bytes, texture.payload_bytes()).map_err(|error| {
-                    format!("texture {id}: {error}; reduce the creation's texture content")
-                })?;
+            bytes = super::checked_texture_bytes(
+                bytes,
+                texture.payload_bytes().max(texture.fallback_upload_bytes()),
+            )
+            .map_err(|error| {
+                format!("texture {id}: {error}; reduce the creation's texture content")
+            })?;
             textures.insert(id.clone(), texture);
         }
         Ok(textures)

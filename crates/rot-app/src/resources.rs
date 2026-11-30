@@ -135,9 +135,12 @@ impl ResourceRoot {
         role: rot_assets::TextureRole,
     ) -> Result<Arc<rot_assets::Texture>, String> {
         let path = relative.as_ref();
-        let declared = rot_assets::TextureSourceFormat::from_path(path)
-            .unwrap_or(rot_assets::TextureSourceFormat::Png);
-        let bytes = self.read(path, declared.source_limit())?;
+        let (bytes, declared) = self.read_texture_source(path)?;
+        if is_cooked_texture(path, &bytes) {
+            return rot_assets::cooked_texture::decode(&bytes, role)
+                .map(Arc::new)
+                .map_err(|error| format!("texture resource {}: {error}", path.display()));
+        }
         // Existing manifests could give a PNG any confined filename.
         let format = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             rot_assets::TextureSourceFormat::Png
@@ -147,6 +150,37 @@ impl ResourceRoot {
         rot_assets::decode_texture_source(format, &bytes, role)
             .map(Arc::new)
             .map_err(|error| format!("texture resource: {error}"))
+    }
+
+    /// Recover the same source and role pin used before Build.
+    pub fn texture_pin(
+        &self,
+        relative: impl AsRef<Path>,
+        role: rot_assets::TextureRole,
+    ) -> Result<rot_assets::ResourcePin, String> {
+        let path = relative.as_ref();
+        let (bytes, _) = self.read_texture_source(path)?;
+        if is_cooked_texture(path, &bytes) {
+            rot_assets::cooked_texture::pin(&bytes, role)
+                .map_err(|error| format!("texture resource {}: {error}", path.display()))
+        } else {
+            Ok(rot_assets::ResourcePin::texture(&bytes, role))
+        }
+    }
+
+    fn read_texture_source(
+        &self,
+        path: &Path,
+    ) -> Result<(Vec<u8>, rot_assets::TextureSourceFormat), String> {
+        use rot_assets::{cooked_texture, TextureSourceFormat};
+        let declared = TextureSourceFormat::from_path(path).unwrap_or(TextureSourceFormat::Png);
+        let limit =
+            if path.extension().and_then(|ext| ext.to_str()) == Some(cooked_texture::EXTENSION) {
+                cooked_texture::MAX_BYTES
+            } else {
+                declared.source_limit()
+            };
+        self.read(path, limit).map(|bytes| (bytes, declared))
     }
 
     pub(crate) fn open_regular(&self, relative: impl AsRef<Path>) -> Result<std::fs::File, String> {
@@ -174,6 +208,13 @@ impl ResourceRoot {
             Err(error) => Err(format!("resource {relative}: {error}")),
         }
     }
+}
+
+fn is_cooked_texture(path: &Path, bytes: &[u8]) -> bool {
+    rot_assets::cooked_texture::has_magic(bytes)
+        || (path.extension().and_then(|ext| ext.to_str())
+            == Some(rot_assets::cooked_texture::EXTENSION)
+            && !bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
 }
 
 fn validate_relative(path: &Path) -> Result<(), String> {

@@ -1,4 +1,5 @@
 //! Retained GPU textures, weak CPU identities and four bounded material sampler variants.
+use rot_assets::{cooked_texture, Texture, TextureFormat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
@@ -93,8 +94,75 @@ struct GpuTexture {
     bytes: u64,
 }
 
+#[derive(Clone, Copy)]
+struct UploadLayout {
+    format: wgpu::TextureFormat,
+    block_bytes: Option<usize>,
+    pixel_bytes: usize,
+    expand: bool,
+}
+
+impl UploadLayout {
+    fn new(device: &wgpu::Device, source: &Texture) -> Self {
+        use wgpu::TextureFormat as Wgpu;
+        use TextureFormat::*;
+        let block_bytes = source.format.block_bytes();
+        // wgpu requires a block-aligned base image. Its lower mip extents
+        // remain logical; only the write footprint rounds to whole blocks.
+        let direct = block_bytes.is_some()
+            && device
+                .features()
+                .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+            && source.width.is_multiple_of(4)
+            && source.height.is_multiple_of(4);
+        if direct {
+            return Self {
+                format: match source.format {
+                    Bc1Srgb => Wgpu::Bc1RgbaUnormSrgb,
+                    Bc3Srgb => Wgpu::Bc3RgbaUnormSrgb,
+                    Bc4Unorm => Wgpu::Bc4RUnorm,
+                    Bc5Unorm => Wgpu::Bc5RgUnorm,
+                    _ => unreachable!(),
+                },
+                block_bytes,
+                pixel_bytes: 0,
+                expand: false,
+            };
+        }
+        Self {
+            format: match source.format {
+                Bc1Srgb | Bc3Srgb | Rgba8Srgb => Wgpu::Rgba8UnormSrgb,
+                Bc4Unorm | R8Unorm => Wgpu::R8Unorm,
+                Bc5Unorm => Wgpu::Rg8Unorm,
+                Rgba8Unorm => Wgpu::Rgba8Unorm,
+                Rgba16Float => Wgpu::Rgba16Float,
+            },
+            block_bytes: None,
+            pixel_bytes: cooked_texture::expanded_channels(source.format)
+                .unwrap_or_else(|| source.format.bytes_per_pixel()),
+            expand: block_bytes.is_some(),
+        }
+    }
+
+    fn bytes(self, source: &Texture) -> u64 {
+        if self.expand {
+            source.fallback_upload_bytes() as u64
+        } else {
+            source.payload_bytes() as u64
+        }
+    }
+
+    fn row_pitch(self, width: u32) -> u32 {
+        match self.block_bytes {
+            Some(size) => width.div_ceil(4) * size as u32,
+            None => width * self.pixel_bytes as u32,
+        }
+    }
+}
+
 impl GpuTexture {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, source: &Arc<rot_assets::Texture>) -> Self {
+        let layout = UploadLayout::new(device, source);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("retained role-aware material texture"),
             size: wgpu::Extent3d {
@@ -105,16 +173,19 @@ impl GpuTexture {
             mip_level_count: source.mips.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: match source.format {
-                rot_assets::TextureFormat::Rgba8Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
-                rot_assets::TextureFormat::Rgba8Unorm => wgpu::TextureFormat::Rgba8Unorm,
-                rot_assets::TextureFormat::R8Unorm => wgpu::TextureFormat::R8Unorm,
-                rot_assets::TextureFormat::Rgba16Float => wgpu::TextureFormat::Rgba16Float,
-            },
+            format: layout.format,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         for (level, mip) in source.mips.iter().enumerate() {
+            let expanded = layout.expand.then(|| {
+                cooked_texture::expand_mip(source.format, mip).expect("validated texture mip")
+            });
+            let extent = wgpu::Extent3d {
+                width: mip.width,
+                height: mip.height,
+                depth_or_array_layers: 1,
+            };
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,
@@ -122,23 +193,19 @@ impl GpuTexture {
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                &mip.bytes,
+                expanded.as_deref().unwrap_or(&mip.bytes),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(mip.width * source.format.bytes_per_pixel() as u32),
-                    rows_per_image: Some(mip.height),
+                    bytes_per_row: Some(layout.row_pitch(mip.width)),
+                    rows_per_image: None,
                 },
-                wgpu::Extent3d {
-                    width: mip.width,
-                    height: mip.height,
-                    depth_or_array_layers: 1,
-                },
+                extent.physical_size(layout.format),
             );
         }
         Self {
             view: texture.create_view(&Default::default()),
             _texture: texture,
-            bytes: source.payload_bytes() as u64,
+            bytes: layout.bytes(source),
             source: Some(Arc::downgrade(source)),
         }
     }
@@ -485,7 +552,7 @@ impl MaterialGpu {
             valid
         });
         let bytes = sources.values().try_fold(0u64, |sum, source| {
-            sum.checked_add(source.payload_bytes() as u64)
+            sum.checked_add(UploadLayout::new(device, source).bytes(source))
         });
         if bytes.is_none_or(|bytes| bytes > rot_assets::MAX_TEXTURE_RESOLVED_BYTES as u64) {
             invalid.extend(sources.keys().copied());

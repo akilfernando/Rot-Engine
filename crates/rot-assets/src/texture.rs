@@ -7,6 +7,7 @@ use std::{
     path::Path,
 };
 
+pub mod cooked;
 mod source;
 pub use source::{decode_texture_source, display_rgba8};
 
@@ -116,6 +117,10 @@ pub enum TextureFormat {
     Rgba8Srgb,
     Rgba8Unorm,
     Rgba16Float,
+    Bc1Srgb,
+    Bc3Srgb,
+    Bc4Unorm,
+    Bc5Unorm,
 }
 
 impl TextureFormat {
@@ -134,6 +139,15 @@ impl TextureFormat {
             Self::R8Unorm => 1,
             Self::Rgba8Srgb | Self::Rgba8Unorm => 4,
             Self::Rgba16Float => 8,
+            _ => panic!("block texture formats have no bytes per pixel"),
+        }
+    }
+
+    pub const fn block_bytes(self) -> Option<usize> {
+        match self {
+            Self::Bc1Srgb | Self::Bc4Unorm => Some(8),
+            Self::Bc3Srgb | Self::Bc5Unorm => Some(16),
+            _ => None,
         }
     }
 
@@ -177,10 +191,26 @@ impl Texture {
     pub fn payload_bytes(&self) -> usize {
         self.mips.iter().map(|mip| mip.bytes.len()).sum()
     }
+
+    /// Logical upload size on devices requiring a software expansion.
+    pub fn fallback_upload_bytes(&self) -> usize {
+        cooked::expanded_channels(self.format).map_or_else(
+            || self.payload_bytes(),
+            |channels| {
+                self.mips
+                    .iter()
+                    .map(|mip| mip.width as usize * mip.height as usize * channels)
+                    .sum()
+            },
+        )
+    }
 }
 fn image_bytes(width: u32, height: u32, format: TextureFormat) -> Result<usize, AssetError> {
     if width == 0 || height == 0 || width > MAX_TEXTURE_EDGE || height > MAX_TEXTURE_EDGE {
         return Err(error("texture dimensions must be 1..8192 on each edge"));
+    }
+    if let Some(block_bytes) = format.block_bytes() {
+        return Ok(width.div_ceil(4) as usize * height.div_ceil(4) as usize * block_bytes);
     }
     (width as usize)
         .checked_mul(height as usize)
@@ -206,7 +236,12 @@ fn chain_bytes(
     }
 }
 pub fn validate_texture(texture: &Texture) -> Result<(), AssetError> {
-    texture.format.cache_version(texture.role)?;
+    match texture.format.block_bytes() {
+        Some(_) if cooked::supports_role(texture.format, texture.role) => (),
+        _ => {
+            texture.format.cache_version(texture.role)?;
+        }
+    }
     let expected = chain_bytes(texture.width, texture.height, texture.format)?;
     let (mut width, mut height) = (texture.width, texture.height);
     let mut finished = false;

@@ -428,7 +428,10 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
         if dot(ortho_t, ortho_t) > 1e-12 {
             let t = safe_unit(ortho_t);
             let b = cross(n, t) * v.tangent.w;
-            let raw_n = textureSampleGrad(normal_texture, base_color_sampler, v.uv, uv_dx, uv_dy).xyz * 2.0 - vec3<f32>(1.0);
+            var raw_n = textureSampleGrad(normal_texture, base_color_sampler, v.uv, uv_dx, uv_dy).xyz * 2.0 - vec3<f32>(1.0);
+            if v.pbr_maps.y > 1.5 {
+                raw_n.z = sqrt(max(1.0 - dot(raw_n.xy, raw_n.xy), 0.0));
+            }
             let scaled_n = safe_unit(vec3<f32>(raw_n.xy * v.pbr_params.y, raw_n.z));
             n = safe_unit(t * scaled_n.x + b * scaled_n.y + n * scaled_n.z);
         }

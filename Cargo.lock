@@ -3523,6 +3523,7 @@ dependencies = [
  "sha2",
  "symphonia",
  "tempfile",
+ "texpresso",
  "zune-jpeg",
 ]
 
@@ -4208,6 +4209,15 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "texpresso"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8550677e2259d675a7841cb1403db35f330cc9e58674c8c5caa12dd12c51dc71"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

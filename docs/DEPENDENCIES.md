@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **512**. Packages with no discovered readable license text: **73**.
+External locked package versions: **513**. Packages with no discovered readable license text: **73**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -394,6 +394,7 @@ External locked package versions: **512**. Packages with no discovered readable 
 | sysinfo | 0.38.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/GuillaumeGomez/sysinfo](https://github.com/GuillaumeGomez/sysinfo) |
 | tar | 0.4.46 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/composefs/tar-rs](https://github.com/composefs/tar-rs) |
 | tempfile | 3.27.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/Stebalien/tempfile](https://github.com/Stebalien/tempfile) |
+| texpresso | 2.0.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/jansol/texpresso](https://github.com/jansol/texpresso) |
 | thiserror | 1.0.69 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror) |
 | thiserror | 2.0.21 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror) |
 | thiserror-impl | 1.0.69 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror) |

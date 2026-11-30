@@ -135,7 +135,10 @@ impl Content {
                 .map_err(|error| format!("texture {id}: {error}"))?;
         }
         textures.values().try_fold(0, |bytes, texture| {
-            checked_texture_bytes(bytes, texture.payload_bytes())
+            checked_texture_bytes(
+                bytes,
+                texture.payload_bytes().max(texture.fallback_upload_bytes()),
+            )
         })?;
         let content = Self {
             validation: Default::default(),

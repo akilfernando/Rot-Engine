@@ -773,14 +773,13 @@ fn execute_play_check(options: &Options) -> Result<bool, String> {
         pins.insert(id.clone(), ResourcePin::mesh(&bytes, policy));
     }
     for (id, path) in &manifest.textures {
-        let bytes = root.read(path, rot_assets::MAX_TEXTURE_SOURCE_BYTES)?;
         let role = manifest
             .texture_roles
             .as_ref()
             .and_then(|roles| roles.get(id))
             .copied()
             .unwrap_or(TextureRole::BaseColor);
-        pins.insert(id.clone(), ResourcePin::texture(&bytes, role));
+        pins.insert(id.clone(), root.texture_pin(path, role)?);
     }
     if let Some(sounds) = &manifest.sounds {
         for (id, path) in sounds {

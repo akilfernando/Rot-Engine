@@ -139,15 +139,22 @@ pub fn refresh_shader(render: &egui_wgpu::RenderState, source: &str) -> Result<(
     Ok(())
 }
 
-/// Enable optional timestamps and native format sample counts only where supported.
+/// Enable optional timestamps, native sample counts and BC where supported.
 pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
     let previous = setup.device_descriptor.clone();
+    let enable_bc = std::env::var("ROT_DISABLE_BC").as_deref() != Ok("1");
     setup.device_descriptor = Arc::new(move |adapter| {
         let mut desc = previous(adapter);
         desc.required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                 | wgpu::Features::POLYGON_MODE_LINE);
+        if enable_bc {
+            desc.required_features |= adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        } else {
+            desc.required_features
+                .remove(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        }
         desc
     });
 }
@@ -392,10 +399,11 @@ pub fn install(render: &egui_wgpu::RenderState) -> MetricsHandle {
     }
     let metrics = resources.metrics.clone();
     eprintln!(
-        "Rot Engine shared 3D: adapter={} backend={:?} timestamps={} msaa_requested={} msaa_effective={} target_payload_cap_bytes={}",
+        "Rot Engine shared 3D: adapter={} backend={:?} timestamps={} texture_compression_bc={} msaa_requested={} msaa_effective={} target_payload_cap_bytes={}",
         render.adapter.get_info().name,
         render.adapter.get_info().backend,
-        resources.timestamps.is_some(), requested, sample_count, MAX_TARGET_BYTES
+        resources.timestamps.is_some(), render.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+        requested, sample_count, MAX_TARGET_BYTES
     );
     render.renderer.write().callback_resources.insert(resources);
     metrics
@@ -2721,9 +2729,17 @@ fn build_draw_groups(
                     f32::from(u8::from(
                         material.metallic_texture.is_some() && !binding.missing_metallic,
                     )),
-                    f32::from(u8::from(
-                        material.normal_texture.is_some() && !binding.missing_normal,
-                    )),
+                    match binding.normal.filter(|_| !binding.missing_normal) {
+                        Some(id)
+                            if textures.get(id).is_some_and(|source| {
+                                source.format == rot_assets::TextureFormat::Bc5Unorm
+                            }) =>
+                        {
+                            2.0
+                        }
+                        Some(_) => 1.0,
+                        None => 0.0,
+                    },
                     f32::from(u8::from(
                         material.occlusion_texture.is_some() && !binding.missing_occlusion,
                     )),

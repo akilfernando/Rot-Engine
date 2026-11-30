@@ -51,6 +51,7 @@ pub use project_files::{
     verify_project_prefab, watched_project_source, MaterialFile, PrefabFile, ProjectFileIssue,
     MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
+pub use texture::cooked as cooked_texture;
 pub use texture::{
     decode_png, decode_png_with_role, decode_texture_source, display_rgba8, validate_texture,
     Texture, TextureFormat, TextureMip, TextureRole, TextureSourceFormat, MAX_TEXTURE_BYTES,
@@ -620,6 +621,7 @@ struct ExportSource {
     kind: AssetKind,
     mesh_normal_policy: Option<MeshNormalPolicy>,
     texture_role: Option<TextureRole>,
+    texture: Option<Arc<Texture>>,
     source: String,
     hash: String,
     model_id: Option<String>,
@@ -633,6 +635,10 @@ pub enum ExportPayload {
 }
 
 impl ExportPayload {
+    pub fn is_cooked_texture(&self) -> bool {
+        matches!(self, Self::Bytes(bytes) if cooked_texture::has_magic(bytes))
+    }
+
     pub fn write_to(self, path: &Path) -> Result<(), AssetError> {
         match self {
             Self::Bytes(bytes) => Ok(fs::write(path, bytes)?),
@@ -702,6 +708,10 @@ impl ResourcePin {
     }
 
     pub fn texture(bytes: &[u8], role: TextureRole) -> Self {
+        Self::texture_from_hash(Sha256::digest(bytes).into(), role)
+    }
+
+    fn texture_from_hash(source_sha256: [u8; 32], role: TextureRole) -> Self {
         let interpretation = match role {
             TextureRole::BaseColor => 3,
             TextureRole::Roughness => 4,
@@ -711,7 +721,7 @@ impl ResourcePin {
             TextureRole::Occlusion => 10,
         };
         Self {
-            source_sha256: Sha256::digest(bytes).into(),
+            source_sha256,
             interpretation,
         }
     }
@@ -892,7 +902,7 @@ impl ExportSnapshot {
         self.read_verified_payloads_inner(None, visit)
     }
 
-    /// Build traverses the same pinned closure but emits resolved mesh buffers.
+    /// Build traverses the same pinned closure and cooks eligible meshes and textures.
     /// Cache lookups occur only after verification of the selected source bytes.
     pub fn read_verified_build_payloads(
         &self,
@@ -950,6 +960,26 @@ impl ExportSnapshot {
                             cooked
                         }
                     }
+                } else if let Some((cache, texture)) = cook.zip(source.texture.as_deref()) {
+                    if let Some(format) = cooked_texture::select_format(texture) {
+                        let pin = Sha256::digest(&bytes).into();
+                        let generation = source.hash.as_bytes();
+                        match cooked_texture::cached(
+                            cache,
+                            texture,
+                            format,
+                            generation,
+                            None,
+                            Some(pin),
+                        ) {
+                            Some(cooked) => cooked,
+                            None => {
+                                cooked_texture::cook(cache, texture, format, generation, None, pin)?
+                            }
+                        }
+                    } else {
+                        bytes
+                    }
                 } else {
                     bytes
                 };
@@ -984,6 +1014,15 @@ impl ExportSnapshot {
                     .and_then(|(cache, key)| cache.read(MeshArtifact, key, MAX_PACKAGED_MESH_BYTES))
                 {
                     visit(id, ExportPayload::Bytes(payload))?;
+                } else if let Some(payload) =
+                    cook.zip(model_identity.as_ref())
+                        .and_then(|(cache, model)| {
+                            let texture = source.texture.as_deref()?;
+                            let format = cooked_texture::select_format(texture)?;
+                            cooked_texture::cached(cache, texture, format, model, Some(id), None)
+                        })
+                {
+                    visit(id, ExportPayload::Bytes(payload))?;
                 } else {
                     pending.insert(id, key);
                 }
@@ -994,7 +1033,22 @@ impl ExportSnapshot {
             let decoded = glb_catalog::decode_generation(info, &bytes)?;
             for (id, resource) in decoded.resources {
                 if let Some(key) = pending.remove(&id) {
-                    let bytes = resource.export_bytes()?;
+                    let cooked = cook
+                        .zip(model_identity.as_ref())
+                        .and_then(|(cache, model)| {
+                            let Payload::Texture(texture) = &resource.payload else {
+                                return None;
+                            };
+                            let format = cooked_texture::select_format(texture)?;
+                            Some((cache, model, texture, format))
+                        });
+                    let bytes = if let Some((cache, model, texture, format)) = cooked {
+                        // The replay pin is the exact former per-role encoded export.
+                        let pin = resource.texture_source_pin(texture)?;
+                        cooked_texture::cook(cache, texture, format, model, Some(&id), pin)?
+                    } else {
+                        resource.export_bytes()?
+                    };
                     if let Some((cache, key)) = cook.zip(key) {
                         cache.write(MeshArtifact, key, &bytes);
                     }
@@ -1269,6 +1323,7 @@ impl AssetStore {
                         } else {
                             None
                         },
+                        texture: self.textures.get(id).cloned(),
                         source: model.source.clone(),
                         hash: model.hash.clone(),
                         model_id: Some(model.id.clone()),
@@ -1309,6 +1364,7 @@ impl AssetStore {
                     kind: record.kind,
                     mesh_normal_policy: record.mesh_normal_policy,
                     texture_role: record.texture_role,
+                    texture: self.textures.get(id).cloned(),
                     source: record.source.clone(),
                     hash: hash.clone(),
                     model_id: None,

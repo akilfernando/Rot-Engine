@@ -12,6 +12,7 @@ use std::{
 pub enum Artifact {
     Scene,
     Mesh,
+    Texture,
 }
 
 const HEADER_BYTES: usize = 64;
@@ -43,6 +44,7 @@ impl CookCache<'_> {
         let name = match artifact {
             Artifact::Scene => "scene",
             Artifact::Mesh => "mesh",
+            Artifact::Texture => "texture",
         };
         Some(cook.join(format!("v1-{name}-{}.bin", hex_hash(key))))
     }

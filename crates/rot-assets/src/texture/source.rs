@@ -293,6 +293,9 @@ pub(super) fn downsample_hdr(source: &TextureMip) -> TextureMip {
 pub fn display_rgba8(format: TextureFormat, mip: &TextureMip) -> Option<Cow<'_, [u8]>> {
     match format {
         TextureFormat::Rgba8Srgb => Some(Cow::Borrowed(&mip.bytes)),
+        TextureFormat::Bc1Srgb | TextureFormat::Bc3Srgb => {
+            super::cooked::expand_mip(format, mip).map(Cow::Owned)
+        }
         TextureFormat::Rgba16Float => {
             let mut rgba = Vec::with_capacity(mip.bytes.len() / 2);
             for pixel in mip.bytes.as_chunks::<8>().0 {

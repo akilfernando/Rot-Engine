@@ -295,6 +295,18 @@ pub(super) struct ModelResource {
 }
 
 impl ModelResource {
+    pub(super) fn texture_source_pin(&self, texture: &Texture) -> Result<[u8; 32], AssetError> {
+        use sha2::{Digest, Sha256};
+        let hash = match &self.bytes {
+            Some(bytes) => Sha256::digest(bytes),
+            None if texture.role.is_scalar_linear() => {
+                Sha256::digest(texture::encode_roughness_source(texture)?)
+            }
+            None => Sha256::digest(texture::encode_rgb_source(texture)?),
+        };
+        Ok(hash.into())
+    }
+
     pub(super) fn export_bytes(self) -> Result<Vec<u8>, AssetError> {
         if let Some(bytes) = self.bytes {
             return Ok(bytes);
