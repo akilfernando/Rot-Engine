@@ -90,8 +90,7 @@ impl StartupTransition {
         }
         let resources = ResourceRoot::new(child)?;
         let manifest = CreationManifest::load(&resources)?;
-        let snapshot = SceneSnapshot::from_file(resources.open_regular(&manifest.scene)?)
-            .map_err(snapshot_error)?;
+        let snapshot = manifest.load_snapshot(&resources)?;
         let SceneSnapshot::Components(target) = snapshot else {
             return Err("Start Transition requires a packaged component scene".into());
         };
@@ -976,9 +975,22 @@ impl CreationManifest {
 
     pub fn load_runtime_scene(&self, root: &ResourceRoot) -> Result<RuntimeScene, String> {
         self.validate()?;
-        let snapshot =
-            SceneSnapshot::from_file(root.open_regular(&self.scene)?).map_err(snapshot_error)?;
-        self.runtime_scene(snapshot)
+        self.runtime_scene(self.load_snapshot(root)?)
+    }
+
+    fn load_snapshot(&self, root: &ResourceRoot) -> Result<SceneSnapshot, String> {
+        use rot_scene::cooked_scene;
+        if Path::new(&self.scene)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            == Some(cooked_scene::EXTENSION)
+        {
+            let bytes = root.read(&self.scene, cooked_scene::MAX_BYTES)?;
+            return cooked_scene::decode(&bytes)
+                .map(SceneSnapshot::Components)
+                .map_err(|error| format!("scene resource {}: {error}", self.scene));
+        }
+        SceneSnapshot::from_file(root.open_regular(&self.scene)?).map_err(snapshot_error)
     }
 
     fn runtime_scene(&self, snapshot: SceneSnapshot) -> Result<RuntimeScene, String> {
@@ -1066,8 +1078,7 @@ impl CreationManifest {
 
     pub fn load_session(&self, root: &ResourceRoot) -> Result<Session, String> {
         self.validate()?;
-        let snapshot =
-            SceneSnapshot::from_file(root.open_regular(&self.scene)?).map_err(snapshot_error)?;
+        let snapshot = self.load_snapshot(root)?;
         let SceneSnapshot::Legacy(session) = snapshot else {
             return Err("Component scenes use load_runtime_scene.".into());
         };
