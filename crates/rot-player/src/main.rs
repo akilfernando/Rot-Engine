@@ -604,7 +604,7 @@ fn execute_play_check(options: &Options) -> Result<bool, String> {
     }
     if let Some(sounds) = &manifest.sounds {
         for (id, path) in sounds {
-            pins.insert(id.clone(), root.sound_pin(path)?);
+            pins.insert(id.clone(), manifest.sound_pin(&root, id, path)?);
         }
     }
     let clip_payloads = manifest.load_animations(&root)?;

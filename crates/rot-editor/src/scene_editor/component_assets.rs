@@ -618,8 +618,10 @@ impl Browser {
             let mut row = AssetRow::new(&info.id, &info.source, kind, info.status.clone());
             row.diagnostic = info.diagnostic.as_deref().map(diagnostic);
             row.settings = match (info.mesh_normal_policy, info.texture_role) {
-                (Some(MeshNormalPolicy::Flat), _) => Some("Normals: Flat"),
-                (Some(MeshNormalPolicy::AuthoredWhenComplete), _) => Some("Normals: From the file"),
+                (Some(MeshNormalPolicy::Flat), _) => Some(Text::AssetNormalsFlat.plain()),
+                (Some(MeshNormalPolicy::AuthoredWhenComplete), _) => {
+                    Some(Text::AssetNormalsFromFile.plain())
+                }
                 (_, Some(role)) => Some(texture_role_label(&info.source, role)),
                 _ => None,
             };
@@ -1281,7 +1283,15 @@ impl Browser {
         if let Some(settings) = row.settings {
             ui.separator();
             ui.strong(Text::AssetImportSettings.plain());
-            ui.label(settings);
+            let field = if row.kind == "Mesh" {
+                Text::AssetNormalPolicy
+            } else {
+                Text::AssetTextureRole
+            };
+            ui.horizontal(|ui| {
+                ui.label(field.plain());
+                ui.label(settings);
+            });
         }
         if row.status != AssetStatus::Ready {
             let (message, recovery) = import_issue_text(&row.status);

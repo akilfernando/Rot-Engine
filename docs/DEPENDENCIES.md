@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **513**. Packages with no discovered readable license text: **73**.
+External locked package versions: **519**. Packages with no discovered readable license text: **74**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -56,6 +56,7 @@ External locked package versions: **513**. Packages with no discovered readable 
 | block2 | 0.6.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | blocking | 1.7.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/smol-rs/blocking](https://github.com/smol-rs/blocking) |
 | bstr | 1.13.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/BurntSushi/bstr](https://github.com/BurntSushi/bstr) |
+| built | 0.7.7 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/lukaslueg/built](https://github.com/lukaslueg/built) |
 | bumpalo | 3.20.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/fitzgen/bumpalo](https://github.com/fitzgen/bumpalo) |
 | bytemuck | 1.25.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR Apache-2.0 OR MIT` | [https://github.com/Lokathor/bytemuck](https://github.com/Lokathor/bytemuck) |
 | bytemuck_derive | 1.12.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR Apache-2.0 OR MIT` | [https://github.com/Lokathor/bytemuck](https://github.com/Lokathor/bytemuck) |
@@ -82,6 +83,8 @@ External locked package versions: **513**. Packages with no discovered readable 
 | coreaudio-rs | 0.14.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/RustAudio/coreaudio-rs.git](https://github.com/RustAudio/coreaudio-rs.git) |
 | cpal | 0.18.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/RustAudio/cpal](https://github.com/RustAudio/cpal) |
 | cpufeatures | 0.2.17 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/RustCrypto/utils](https://github.com/RustCrypto/utils) |
+| crc | 3.4.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/mrhooray/crc-rs.git](https://github.com/mrhooray/crc-rs.git) |
+| crc-catalog | 2.5.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/akhilles/crc-catalog.git](https://github.com/akhilles/crc-catalog.git) |
 | crc32fast | 1.5.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/srijs/rust-crc32fast](https://github.com/srijs/rust-crc32fast) |
 | crossbeam-utils | 0.8.23 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/crossbeam-rs/crossbeam](https://github.com/crossbeam-rs/crossbeam) |
 | crunchy | 0.2.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/eira-fransham/crunchy](https://github.com/eira-fransham/crunchy) |
@@ -133,6 +136,7 @@ External locked package versions: **513**. Packages with no discovered readable 
 | filetime | 0.2.30 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/alexcrichton/filetime](https://github.com/alexcrichton/filetime) |
 | find-msvc-tools | 0.1.15 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/cc-rs](https://github.com/rust-lang/cc-rs) |
 | fixedbitset | 0.5.7 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/petgraph/fixedbitset](https://github.com/petgraph/fixedbitset) |
+| flacenc | 0.5.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/yotarok/flacenc-rs/](https://github.com/yotarok/flacenc-rs/) |
 | flate2 | 1.1.10 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/flate2-rs](https://github.com/rust-lang/flate2-rs) |
 | fnv | 1.0.7 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 / MIT` | [https://github.com/servo/rust-fnv](https://github.com/servo/rust-fnv) |
 | foldhash | 0.1.5 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib` | [https://github.com/orlp/foldhash](https://github.com/orlp/foldhash) |
@@ -221,6 +225,7 @@ External locked package versions: **513**. Packages with no discovered readable 
 | luajit-src | 210.7.4+c6ffc14 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/mlua-rs/luajit-src-rs](https://github.com/mlua-rs/luajit-src-rs) |
 | mach2 | 0.6.0 | `registry+https://github.com/rust-lang/crates.io-index` | `BSD-2-Clause OR MIT OR Apache-2.0` | [https://github.com/JohnTitor/mach2](https://github.com/JohnTitor/mach2) |
 | matrixmultiply | 0.3.11 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/bluss/matrixmultiply/](https://github.com/bluss/matrixmultiply/) |
+| md-5 | 0.10.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/RustCrypto/hashes](https://github.com/RustCrypto/hashes) |
 | memchr | 2.8.3 | `registry+https://github.com/rust-lang/crates.io-index` | `Unlicense OR MIT` | [https://github.com/BurntSushi/memchr](https://github.com/BurntSushi/memchr) |
 | memmap2 | 0.9.12 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/RazrFalcon/memmap2-rs](https://github.com/RazrFalcon/memmap2-rs) |
 | memoffset | 0.9.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/Gilnaa/memoffset](https://github.com/Gilnaa/memoffset) |
@@ -356,6 +361,7 @@ External locked package versions: **513**. Packages with no discovered readable 
 | self_cell | 1.3.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR GPL-2.0-only` | [https://github.com/Voultapher/self_cell](https://github.com/Voultapher/self_cell) |
 | semver | 1.0.28 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/semver](https://github.com/dtolnay/semver) |
 | send_wrapper | 0.6.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/thk1/send_wrapper](https://github.com/thk1/send_wrapper) |
+| seq-macro | 0.3.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/seq-macro](https://github.com/dtolnay/seq-macro) |
 | serde | 1.0.229 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
 | serde_core | 1.0.229 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
 | serde_derive | 1.0.229 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
@@ -551,6 +557,7 @@ No readable matching source text was found for the following packages; metadata 
 - `block2 0.5.1`
 - `block2 0.6.2`
 - `clipboard-win 5.4.3`
+- `crc-catalog 2.5.0`
 - `dasp_sample 0.11.0`
 - `dispatch 0.2.0`
 - `dispatch2 0.3.1`

@@ -355,7 +355,9 @@ only when the callback pass succeeds.
 Use `host.self:component("AudioSource")` to get the first source, or pass the
 component ID as the second argument. Setters and transport actions publish
 when the callback's tick commits. Getters read the committed source state
-from the start of the tick.
+from the start of the tick. The assigned clip uses its asset's
+[Compression and Load Type settings](guide/assets.md#choose-how-sound-is-packaged)
+in a built game.
 
 | Signature | Behavior |
 | --- | --- |

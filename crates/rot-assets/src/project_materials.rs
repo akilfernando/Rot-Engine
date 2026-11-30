@@ -99,6 +99,7 @@ fn metadata(id: String) -> Metadata {
         mesh_normal_policy: None,
         texture_role: None,
         sound_load_type: None,
+        sound_encoding: Default::default(),
     }
 }
 
@@ -107,7 +108,8 @@ fn material_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
         [entry]
             if entry.mesh_normal_policy.is_none()
                 && entry.texture_role.is_none()
-                && entry.sound_load_type.is_none() =>
+                && entry.sound_load_type.is_none()
+                && entry.sound_encoding.is_preserve() =>
         {
             Ok(entry)
         }

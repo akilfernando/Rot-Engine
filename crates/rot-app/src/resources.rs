@@ -118,10 +118,14 @@ impl ResourceRoot {
             .map_err(|error| format!("sound resource {relative}: {error}"))
     }
 
-    pub(crate) fn sound_stream(&self, relative: &str) -> Result<rot_assets::SoundStream, String> {
+    pub(crate) fn sound_stream(
+        &self,
+        relative: &str,
+        cooked: Option<rot_assets::audio_cook::CookedSoundPin>,
+    ) -> Result<rot_assets::SoundStream, String> {
         let path = self.resolve(relative)?;
         let canonical_relative = path.strip_prefix(&self.0).expect("confined path");
-        rot_assets::SoundStream::packaged(&self.0, canonical_relative, relative)
+        rot_assets::SoundStream::packaged_with_pin(&self.0, canonical_relative, relative, cooked)
             .map_err(|error| format!("sound resource {relative}: {error}"))
     }
 

@@ -2,19 +2,49 @@
 use super::ComponentWorkspace;
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
-use rot_assets::{AssetStore, ResolvedSound, SoundLoadType};
-use rot_scene::{component_scene::ProjectPlayerEdit, SceneError};
+use rot_assets::{AssetStore, ResolvedSound, SoundEncoding, SoundImportSettings, SoundLoadType};
+#[cfg(any(target_os = "linux", windows))]
+use rot_scene::component_scene::ProjectPlayerEdit;
+use rot_scene::SceneError;
 use std::sync::Arc;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct SoundLoadHistory {
+pub(super) struct SoundSettingsHistory {
     sound_asset: String,
     source: String,
-    load_type: Option<SoundLoadType>,
+    settings: SoundImportSettings,
 }
 
-impl SoundLoadHistory {
+impl SoundSettingsHistory {
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn edit(
+        info: &rot_assets::AssetInfo,
+        settings: SoundImportSettings,
+    ) -> Result<Option<ProjectPlayerEdit>, SceneError> {
+        let before = Self {
+            sound_asset: info.id.clone(),
+            source: info.source.clone(),
+            settings: info.sound_settings(),
+        };
+        if before.settings == settings {
+            return Ok(None);
+        }
+        let after = Self {
+            settings,
+            ..before.clone()
+        };
+        let encode = |state: &Self| {
+            serde_json::to_vec(state)
+                .map(Into::into)
+                .map_err(|failure| SceneError::Invalid(failure.to_string()))
+        };
+        Ok(Some(ProjectPlayerEdit {
+            before: encode(&before)?,
+            after: encode(&after)?,
+        }))
+    }
+
     pub(super) fn publish(
         &self,
         after: &Self,
@@ -27,42 +57,14 @@ impl SoundLoadHistory {
         }
         store
             .ok_or_else(|| SceneError::Invalid("Wait for project assets to load.".into()))?
-            .edit_sound_load_type(
+            .edit_sound_settings(
                 &self.sound_asset,
                 &self.source,
-                self.load_type,
-                after.load_type,
+                self.settings,
+                after.settings,
             )
             .map_err(|failure| SceneError::Invalid(failure.to_string()))
     }
-}
-
-fn publish_load_type(
-    session: &mut rot_scene::component_scene::ComponentSession,
-    store: &AssetStore,
-    before: SoundLoadHistory,
-    load_type: Option<SoundLoadType>,
-) -> Result<(), SceneError> {
-    let after = SoundLoadHistory {
-        load_type,
-        ..before.clone()
-    };
-    let encode = |state: &SoundLoadHistory| {
-        serde_json::to_vec(state)
-            .map(Into::into)
-            .map_err(|failure| SceneError::Invalid(failure.to_string()))
-    };
-    let edit = ProjectPlayerEdit {
-        before: encode(&before)?,
-        after: encode(&after)?,
-    };
-    session.edit_project_player(
-        session.revision(),
-        Text::SoundLoadType.plain(),
-        edit,
-        || before.publish(&after, Some(store)),
-    )?;
-    Ok(())
 }
 
 fn load_type_label(load_type: SoundLoadType) -> &'static str {
@@ -274,47 +276,79 @@ impl ComponentWorkspace {
             Text::SoundChannels.plain(),
             clip.metadata().channels
         ));
-        if info.source.starts_with("Assets/") {
-            let before = SoundLoadHistory {
-                sound_asset: id.into(),
-                source: info.source.clone(),
-                load_type: info.sound_load_type,
-            };
-            let mut selected = before.load_type;
-            let automatic = format!(
-                "{} ({})",
-                Text::SoundLoadAutomatic.plain(),
-                load_type_label(SoundLoadType::automatic(clip.metadata()))
-            );
-            let label: &str = match selected {
-                Some(mode) => load_type_label(mode),
-                None => &automatic,
-            };
-            ui.add_enabled_ui(!blocked, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(Text::SoundLoadType.plain());
-                    egui::ComboBox::from_id_salt(("sound-load-type", id))
-                        .selected_text(label)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut selected, None, &automatic);
-                            for mode in [SoundLoadType::DecompressOnLoad, SoundLoadType::Streaming]
-                            {
-                                ui.selectable_value(
-                                    &mut selected,
-                                    Some(mode),
-                                    load_type_label(mode),
-                                );
+        let before = info.sound_settings();
+        let mut selected = before;
+        let automatic = format!(
+            "{} ({})",
+            Text::SoundLoadAutomatic.plain(),
+            load_type_label(SoundLoadType::automatic(clip.metadata()))
+        );
+        let editable = !blocked && info.source.starts_with("Assets/");
+        #[cfg(any(target_os = "linux", windows))]
+        let editable = editable && !self.sound_settings_busy();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let editable = false;
+        ui.separator();
+        ui.strong(Text::AssetImportSettings.plain());
+        ui.push_id(id, |ui| {
+            ui.add_enabled_ui(editable, |ui| {
+                egui::Grid::new("sound-import-settings")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        selected.load_type = import_choice(
+                            ui,
+                            "sound-load-type",
+                            Text::SoundLoadType,
+                            before.load_type,
+                            before
+                                .load_type
+                                .map(load_type_label)
+                                .unwrap_or(automatic.as_str()),
+                            [
+                                (None, automatic.as_str()),
+                                (
+                                    Some(SoundLoadType::DecompressOnLoad),
+                                    Text::SoundDecompress.plain(),
+                                ),
+                                (Some(SoundLoadType::Streaming), Text::SoundStreaming.plain()),
+                            ],
+                        );
+                        let flac = !before.encoding.is_preserve();
+                        let compress = import_choice(
+                            ui,
+                            "sound-compression",
+                            Text::SoundCompression,
+                            flac,
+                            if flac {
+                                Text::SoundFlac
+                            } else {
+                                Text::SoundPreserveSource
                             }
-                        });
-                });
+                            .plain(),
+                            [
+                                (false, Text::SoundPreserveSource.plain()),
+                                (true, Text::SoundFlac.plain()),
+                            ],
+                        );
+                        selected.encoding = match (flac, compress) {
+                            (_, false) => SoundEncoding::PreserveSource,
+                            (false, true) => SoundEncoding::FlacHigh,
+                            (true, true) => import_choice(
+                                ui,
+                                "sound-quality",
+                                Text::SoundQuality,
+                                before.encoding,
+                                encoding_label(before.encoding),
+                                [
+                                    (SoundEncoding::FlacEconomy, Text::SoundFlacEconomy.plain()),
+                                    (SoundEncoding::FlacBalanced, Text::SoundFlacBalanced.plain()),
+                                    (SoundEncoding::FlacHigh, Text::SoundFlacHigh.plain()),
+                                ],
+                            ),
+                        };
+                    });
             });
-            if selected != before.load_type {
-                match publish_load_type(&mut self.session, store, before, selected) {
-                    Ok(()) => self.error = None,
-                    Err(error) => self.error = Some(error.to_string()),
-                }
-            }
-        }
+        });
         self.sound_audition.controls(
             ui,
             Preview::Asset,
@@ -323,15 +357,62 @@ impl ComponentWorkspace {
             blocked,
             None,
         );
+        #[cfg(any(target_os = "linux", windows))]
+        if selected != before {
+            self.queue_sound_settings(id.to_owned(), selected);
+        }
     }
+}
+
+fn encoding_label(encoding: SoundEncoding) -> &'static str {
+    match encoding {
+        SoundEncoding::PreserveSource => Text::SoundPreserveSource,
+        SoundEncoding::FlacEconomy => Text::SoundFlacEconomy,
+        SoundEncoding::FlacBalanced => Text::SoundFlacBalanced,
+        SoundEncoding::FlacHigh => Text::SoundFlacHigh,
+    }
+    .plain()
+}
+
+fn import_choice<'a, T: Copy + Eq>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    field: Text,
+    previous: T,
+    shown: &str,
+    options: impl IntoIterator<Item = (T, &'a str)>,
+) -> T {
+    let mut value = previous;
+    let label = ui.label(field.plain());
+    let focus = super::super::combo_focus::ComboFocus::capture(ui, salt);
+    let response = egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            let mut changed = false;
+            for (option, label) in options {
+                if ui.selectable_value(&mut value, option, label).clicked() {
+                    changed = true;
+                    ui.close();
+                }
+            }
+            changed
+        });
+    focus.restore(ui, &response.response, response.inner.unwrap_or(false));
+    response
+        .response
+        .labelled_by(label.id)
+        .on_hover_text(field.plain());
+    ui.end_row();
+    value
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
-    fn sound_load_type_uses_guarded_project_history() {
+    fn sound_import_settings_use_guarded_project_history() {
         use rot_scene::component_scene::{ComponentScene, ComponentSession, ProjectFileEdit};
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
@@ -343,15 +424,28 @@ mod tests {
         assert!(errors.is_empty());
         let sidecar = root.join("Assets/cue.wav.rotmeta");
         let sound_asset = store.inspect()[0].id.clone();
-        let before = SoundLoadHistory {
-            sound_asset: sound_asset.clone(),
-            source: source.into(),
-            load_type: None,
+        let requested = SoundImportSettings {
+            load_type: Some(SoundLoadType::Streaming),
+            encoding: SoundEncoding::FlacBalanced,
         };
+        let edit = SoundSettingsHistory::edit(store.asset_info(&sound_asset).unwrap(), requested)
+            .unwrap()
+            .unwrap();
         let legacy = rot_scene::Session::new(rot_scene::Scene::empty("sound-history")).unwrap();
         let mut session =
             ComponentSession::new(ComponentScene::from_legacy(&legacy).unwrap()).unwrap();
-        publish_load_type(&mut session, &store, before, Some(SoundLoadType::Streaming)).unwrap();
+        session
+            .edit_project_player(0, "sound settings", edit, || {
+                store
+                    .edit_sound_settings(
+                        &sound_asset,
+                        source,
+                        SoundImportSettings::default(),
+                        requested,
+                    )
+                    .map_err(|error| SceneError::Invalid(error.to_string()))
+            })
+            .unwrap();
         let changed = [sidecar.clone()].into();
         assert!(store.update_project_files(&changed, || true).is_empty());
         assert_eq!(
@@ -367,7 +461,8 @@ mod tests {
                     let ProjectFileEdit::Player(edit) = edit else {
                         unreachable!()
                     };
-                    let before: SoundLoadHistory = serde_json::from_slice(&edit.before).unwrap();
+                    let before: SoundSettingsHistory =
+                        serde_json::from_slice(&edit.before).unwrap();
                     let after = serde_json::from_slice(&edit.after).unwrap();
                     before.publish(&after, Some(store))
                 },
@@ -382,11 +477,14 @@ mod tests {
         move_history(&mut session, false, &store).unwrap();
         assert!(store.update_project_files(&changed, || true).is_empty());
         store
-            .edit_sound_load_type(
+            .edit_sound_settings(
                 &sound_asset,
                 source,
-                Some(SoundLoadType::Streaming),
-                Some(SoundLoadType::DecompressOnLoad),
+                requested,
+                SoundImportSettings {
+                    load_type: Some(SoundLoadType::DecompressOnLoad),
+                    ..requested
+                },
             )
             .unwrap();
         assert!(move_history(&mut session, true, &store).is_err());

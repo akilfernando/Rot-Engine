@@ -141,7 +141,7 @@ mod persistence;
 pub(super) mod asset_panel;
 use asset_panel::AssetDrag;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_asset_writes.rs"]
 pub(super) mod asset_writes;
 
@@ -388,9 +388,9 @@ pub(super) struct ComponentWorkspace {
     asset_import_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     #[cfg(target_os = "linux")]
     asset_move: Option<(String, PathBuf)>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_import_error: Option<String>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ai_asset_write: Option<asset_writes::PendingWrite>,
     #[cfg(all(target_os = "linux", feature = "inspection"))]
     inspection_asset_drop: bool,
@@ -698,9 +698,9 @@ impl ComponentWorkspace {
             asset_import_cancel: None,
             #[cfg(target_os = "linux")]
             asset_move: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_import_error: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             ai_asset_write: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
             inspection_asset_drop: false,
@@ -1073,7 +1073,7 @@ impl ComponentWorkspace {
         if self.build.is_open() || self.build_after_save.is_some() {
             return true;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if self.asset_publish_pending() {
             return true;
         }
@@ -2408,6 +2408,10 @@ impl ComponentWorkspace {
     }
 
     fn command(&mut self, action: Action) -> Handled {
+        #[cfg(any(target_os = "linux", windows))]
+        if self.asset_publish_pending() {
+            return Handled::Done;
+        }
         if self.authored_edit_pending() {
             return Handled::Done;
         }
@@ -3696,9 +3700,9 @@ impl ComponentWorkspace {
         let build_open = self.build.is_open() || self.build_after_save.is_some();
         #[cfg(not(any(target_os = "linux", windows)))]
         let build_open = false;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let publishing = self.asset_publish_pending();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let publishing = false;
         if publishing || self.project_settings.is_some() {
             ui.disable();

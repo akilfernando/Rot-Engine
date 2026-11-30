@@ -223,7 +223,7 @@ impl ComponentWorkspace {
                 match edit {
                     ProjectFileEdit::Player(edit) => {
                         if let Ok(before) = serde_json::from_slice::<
-                            super::component_sound_audition::SoundLoadHistory,
+                            super::component_sound_audition::SoundSettingsHistory,
                         >(&edit.before)
                         {
                             let after = serde_json::from_slice(&edit.after)

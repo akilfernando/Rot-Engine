@@ -23,6 +23,7 @@ const MAX_MODEL_ITEMS: usize = 1024;
 pub const MAX_SKIN_JOINTS: usize = 256;
 pub const MAX_RESOLVED_BYTES: usize = 256 * 1024 * 1024;
 mod audio;
+pub mod audio_cook;
 pub mod cook_cache;
 use audio::SOUND_CACHE_VERSION;
 mod glb;
@@ -31,8 +32,8 @@ mod mutations;
 mod project_files;
 pub use audio::{
     decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
-    ResolvedSound, SoundDecoder, SoundLoadType, SoundMetadata, SoundStream,
-    MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
+    ResolvedSound, SoundDecoder, SoundEncoding, SoundImportSettings, SoundLoadType, SoundMetadata,
+    SoundStream, MAX_SOUND_RESOLVED_BYTES, MAX_SOUND_SECONDS, MAX_SOUND_SOURCE_BYTES,
 };
 pub use glb::{
     ClipProperty, ClipTarget, ModelAlphaMode, ModelCamera, ModelClip, ModelInfo, ModelLight,
@@ -317,11 +318,21 @@ pub struct AssetInfo {
     pub texture_role: Option<TextureRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound_load_type: Option<SoundLoadType>,
+    #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
+    pub sound_encoding: SoundEncoding,
     pub id: String,
     pub source: String,
     pub hash: Option<String>,
     pub status: AssetStatus,
     pub diagnostic: Option<String>,
+}
+impl AssetInfo {
+    pub fn sound_settings(&self) -> SoundImportSettings {
+        SoundImportSettings {
+            load_type: self.sound_load_type,
+            encoding: self.sound_encoding,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -356,9 +367,20 @@ struct Record {
     texture_role: Option<TextureRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sound_load_type: Option<SoundLoadType>,
+    #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
+    sound_encoding: SoundEncoding,
     source: String,
     hash: Option<String>,
 }
+impl Record {
+    fn sound_settings(&self) -> SoundImportSettings {
+        SoundImportSettings {
+            load_type: self.sound_load_type,
+            encoding: self.sound_encoding,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Registry {
@@ -504,6 +526,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             mesh_normal_policy: Some(MeshNormalPolicy::Flat),
                             texture_role: None,
                             sound_load_type: None,
+                            sound_encoding: SoundEncoding::PreserveSource,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -531,6 +554,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                                 .then_some(TextureRole::BaseColor),
                             kind: r.kind,
                             sound_load_type: None,
+                            sound_encoding: SoundEncoding::PreserveSource,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -557,6 +581,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             texture_role: (r.kind == AssetKind::Texture)
                                 .then_some(TextureRole::BaseColor),
                             sound_load_type: None,
+                            sound_encoding: SoundEncoding::PreserveSource,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -626,12 +651,22 @@ struct ExportSource {
     hash: String,
     model_id: Option<String>,
     streamed_sound: bool,
+    sound_metadata: Option<SoundMetadata>,
+    sound_settings: SoundImportSettings,
 }
 
 /// Verified package input. Streamed sound bytes stay on disk during export.
 pub enum ExportPayload {
     Bytes(Vec<u8>),
-    StreamedSound { file: File, pin: ResourcePin },
+    StreamedSound {
+        file: File,
+        pin: ResourcePin,
+    },
+    CookedSound {
+        bytes: Vec<u8>,
+        pin: audio_cook::CookedSoundPin,
+        streaming: bool,
+    },
 }
 
 impl ExportPayload {
@@ -641,7 +676,7 @@ impl ExportPayload {
 
     pub fn write_to(self, path: &Path) -> Result<(), AssetError> {
         match self {
-            Self::Bytes(bytes) => Ok(fs::write(path, bytes)?),
+            Self::Bytes(bytes) | Self::CookedSound { bytes, .. } => Ok(fs::write(path, bytes)?),
             Self::StreamedSound { mut file, pin } => {
                 let actual = audio::copy_sound_source(&mut file, File::create(path)?)?;
                 if actual != pin.source_sha256 {
@@ -663,8 +698,12 @@ pub struct ResourcePin {
 
 impl ResourcePin {
     pub fn sound(bytes: &[u8]) -> Self {
+        Self::sound_from_hash(Sha256::digest(bytes).into())
+    }
+
+    fn sound_from_hash(source_sha256: [u8; 32]) -> Self {
         Self {
-            source_sha256: Sha256::digest(bytes).into(),
+            source_sha256,
             interpretation: 5,
         }
     }
@@ -821,6 +860,7 @@ impl ExportSnapshot {
         self.read_verified_payloads(|id, payload| {
             let bytes = match payload {
                 ExportPayload::Bytes(bytes) => bytes,
+                ExportPayload::CookedSound { .. } => unreachable!("raw export cannot cook"),
                 ExportPayload::StreamedSound { pin, .. } => {
                     resources.insert(id.to_owned(), pin);
                     return Ok(());
@@ -883,6 +923,7 @@ impl ExportSnapshot {
         self.read_verified_payloads(|id, payload| {
             let bytes = match payload {
                 ExportPayload::Bytes(bytes) => bytes,
+                ExportPayload::CookedSound { .. } => unreachable!("raw export cannot cook"),
                 ExportPayload::StreamedSound { file, pin } => {
                     let bytes = read_bounded_sound(file)?;
                     if ResourcePin::sound(&bytes).source_sha256 != pin.source_sha256 {
@@ -919,6 +960,9 @@ impl ExportSnapshot {
     ) -> Result<(), AssetError> {
         use cook_cache::Artifact::Mesh as MeshArtifact;
         self.check_baseline()?;
+        if cook.is_some() {
+            self.check_sound_settings()?;
+        }
         for (id, source) in &self.sources {
             if source.model_id.is_some() {
                 continue;
@@ -928,7 +972,23 @@ impl ExportSnapshot {
                 "asset {id:?} ({}) source changed since its accepted content; Refresh the asset and retry export", source.source,
             ))
             };
-            let payload = if source.streamed_sound {
+            let cooked_sound = cook
+                .zip(source.sound_metadata)
+                .filter(|_| !source.sound_settings.encoding.is_preserve());
+            let payload = if let Some((cache, metadata)) = cooked_sound {
+                let mut file = open_source_sound(&self.root, &source.source)?;
+                let raw = ResourcePin::sound_file(&mut file)?;
+                if raw.source_hash() != source.hash {
+                    return Err(changed());
+                }
+                let (bytes, pin) =
+                    audio_cook::cook(cache, file, raw, metadata, source.sound_settings.encoding)?;
+                ExportPayload::CookedSound {
+                    bytes,
+                    pin,
+                    streaming: source.streamed_sound,
+                }
+            } else if source.streamed_sound {
                 let mut file = open_source_sound(&self.root, &source.source)?;
                 let pin = ResourcePin::sound_file(&mut file)?;
                 if pin.source_hash() != source.hash {
@@ -1062,6 +1122,23 @@ impl ExportSnapshot {
             }
         }
         self.check_baseline()?;
+        if cook.is_some() {
+            self.check_sound_settings()?;
+        }
+        Ok(())
+    }
+
+    fn check_sound_settings(&self) -> Result<(), AssetError> {
+        for (id, source) in &self.sources {
+            if source.kind == AssetKind::Sound {
+                project_files::check_sound_settings(
+                    &self.root,
+                    id,
+                    &source.source,
+                    source.sound_settings,
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -1328,6 +1405,8 @@ impl AssetStore {
                         hash: model.hash.clone(),
                         model_id: Some(model.id.clone()),
                         streamed_sound: false,
+                        sound_metadata: None,
+                        sound_settings: SoundImportSettings::default(),
                     },
                 );
                 continue;
@@ -1368,6 +1447,8 @@ impl AssetStore {
                     source: record.source.clone(),
                     hash: hash.clone(),
                     model_id: None,
+                    sound_metadata: self.sounds.get(id).map(|sound| sound.metadata()),
+                    sound_settings: record.sound_settings(),
                     streamed_sound: self
                         .sounds
                         .get(id)
@@ -1403,6 +1484,7 @@ impl AssetStore {
             mesh_normal_policy: record.mesh_normal_policy,
             texture_role: record.texture_role,
             sound_load_type: record.sound_load_type,
+            sound_encoding: record.sound_encoding,
             id: id.into(),
             source: record.source.clone(),
             hash: record.hash.clone(),
@@ -1679,6 +1761,19 @@ impl AssetStore {
         source: &str,
         load_type: Option<SoundLoadType>,
     ) -> Result<ResolvedSound, AssetError> {
+        let (file, pin) = self.open_verified_sound_cache(hash)?;
+        let sound = self.resolve_sound(file.try_clone()?, source, hash, pin, load_type)?;
+        if let ResolvedSound::Streaming(stream) = &sound {
+            stream.remember_verified(&file)?;
+        }
+        Ok(sound)
+    }
+
+    fn verified_sound_cache(&self, hash: &str) -> Result<File, AssetError> {
+        self.open_verified_sound_cache(hash).map(|(file, _)| file)
+    }
+
+    fn open_verified_sound_cache(&self, hash: &str) -> Result<(File, ResourcePin), AssetError> {
         self.kind_cache_directory("sounds", false)?;
         let path = self.root.join(Self::sound_cache_relative(hash));
         let mut file = open_regular_file(&path)?;
@@ -1686,11 +1781,7 @@ impl AssetStore {
         if pin.source_hash() != hash {
             return Err(error("Sound cache source SHA-256 mismatch"));
         }
-        let sound = self.resolve_sound(file.try_clone()?, source, hash, pin, load_type)?;
-        if let ResolvedSound::Streaming(stream) = &sound {
-            stream.remember_verified(&file)?;
-        }
-        Ok(sound)
+        Ok((file, pin))
     }
 
     fn write_sound_cache(&self, source: &str, hash: &str) -> Result<File, AssetError> {
@@ -2410,14 +2501,17 @@ fn validate_registry(registry: &Registry) -> Result<(), AssetError> {
                 "texture assets require texture_role; non-texture assets omit it",
             ));
         }
-        if record.kind != AssetKind::Sound && record.sound_load_type.is_some() {
-            return Err(error("Only sound assets have sound_load_type"));
+        if record.kind != AssetKind::Sound
+            && record.sound_settings() != SoundImportSettings::default()
+        {
+            return Err(error("Only sound assets have audio import settings"));
         }
         if !sources.insert((
             &record.source,
             record.mesh_normal_policy,
             record.texture_role,
             record.sound_load_type,
+            record.sound_encoding,
         )) {
             return Err(error(format!(
                 "duplicate registered source {:?}; one stable asset ID is required per source path and import interpretation",

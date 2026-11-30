@@ -21,6 +21,50 @@ pub enum SoundLoadType {
     Streaming,
 }
 
+/// Encoding used by Build. Preview and source import keep the accepted source.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundEncoding {
+    #[default]
+    PreserveSource,
+    FlacEconomy,
+    FlacBalanced,
+    FlacHigh,
+}
+
+impl SoundEncoding {
+    pub fn is_preserve(&self) -> bool {
+        *self == Self::PreserveSource
+    }
+
+    pub fn precision(self) -> Option<u8> {
+        match self {
+            Self::PreserveSource => None,
+            Self::FlacEconomy => Some(8),
+            Self::FlacBalanced => Some(12),
+            Self::FlacHigh => Some(16),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundImportSettings {
+    pub load_type: Option<SoundLoadType>,
+    pub encoding: SoundEncoding,
+}
+
 impl SoundLoadType {
     pub fn automatic(metadata: SoundMetadata) -> Self {
         if metadata.frame_count < metadata.sample_rate as usize * 10 {
@@ -140,11 +184,31 @@ impl SoundStream {
 
     /// Validate audio already located by the packaged resource resolver.
     pub fn packaged(root: &Path, relative: &Path, extension: &str) -> Result<Self, AssetError> {
+        Self::packaged_with_pin(root, relative, extension, None)
+    }
+
+    pub fn packaged_with_pin(
+        root: &Path,
+        relative: &Path,
+        extension: &str,
+        cooked: Option<crate::audio_cook::CookedSoundPin>,
+    ) -> Result<Self, AssetError> {
         let mut file = open_sound_file(root, relative)?;
         #[cfg(unix)]
         let stamp = FileStamp::read(&file)?;
         let pin = crate::ResourcePin::sound_file(&mut file)?;
+        if let Some(cooked) = cooked {
+            let mut header = [0; 42];
+            file.read_exact(&mut header)?;
+            file.rewind()?;
+            if pin.source_sha256() != cooked.encoded_sha256 || !cooked.matches_header(&header) {
+                return Err(error("Cooked sound differs from its package pin"));
+            }
+        }
         let metadata = inspect_sound_source(extension, file.try_clone()?)?;
+        if cooked.is_some_and(|cooked| cooked.metadata != metadata) {
+            return Err(error("Cooked sound differs from its accepted metadata"));
+        }
         let stream = Self::new(root, relative.into(), pin.source_sha256, metadata);
         #[cfg(unix)]
         if FileStamp::read(&file)? == stamp {
@@ -237,7 +301,8 @@ pub struct AudioClip {
 }
 
 /// Validated source metadata, independent of decoded sample storage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SoundMetadata {
     pub sample_rate: u32,
     pub channels: u16,
@@ -463,7 +528,7 @@ enum SoundReader {
 }
 
 impl SoundDecoder {
-    fn new(mut file: File, metadata: SoundMetadata) -> Result<Self, AssetError> {
+    pub(super) fn new(mut file: File, metadata: SoundMetadata) -> Result<Self, AssetError> {
         let mut header = [0; 4];
         file.read_exact(&mut header)?;
         file.rewind()?;
@@ -488,6 +553,22 @@ impl SoundDecoder {
     }
 
     pub fn decode(&mut self) -> Result<impl Iterator<Item = [f32; 2]> + '_, AssetError> {
+        self.fill_samples()?;
+        // Kira requests indices below the validated frame count only.
+        if self.samples.is_empty() {
+            return Err(error("Unexpected end of audio stream"));
+        }
+        Ok(self.frames())
+    }
+
+    pub(super) fn decode_batch(
+        &mut self,
+    ) -> Result<impl Iterator<Item = [f32; 2]> + '_, AssetError> {
+        self.fill_samples()?;
+        Ok(self.frames())
+    }
+
+    fn fill_samples(&mut self) -> Result<(), AssetError> {
         self.at_start = false;
         self.samples.clear();
         match &mut self.reader {
@@ -509,16 +590,14 @@ impl SoundDecoder {
                 }
             }
         }
-        // Kira requests indices below the validated frame count only. Report
-        // unexpected EOF to its scheduler so it cannot spin on empty packets.
-        if self.samples.is_empty() {
-            return Err(error("Unexpected end of audio stream"));
-        }
+        Ok(())
+    }
+
+    fn frames(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
         let channels = usize::from(self.metadata.channels);
-        Ok(self
-            .samples
+        self.samples
             .chunks_exact(channels)
-            .map(move |frame| [frame[0], frame[channels - 1]]))
+            .map(move |frame| [frame[0], frame[channels - 1]])
     }
 
     pub fn seek(&mut self, frame: usize) -> Result<usize, AssetError> {

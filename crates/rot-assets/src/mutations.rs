@@ -37,11 +37,11 @@ pub enum AssetMutation {
     ImportSound {
         id: String,
         source: String,
-        load_type: Option<SoundLoadType>,
+        settings: SoundImportSettings,
     },
-    SetSoundLoadType {
+    SetSoundSettings {
         id: String,
-        load_type: Option<SoundLoadType>,
+        settings: SoundImportSettings,
     },
     Refresh {
         id: String,
@@ -65,7 +65,7 @@ impl AssetMutation {
             | Self::ImportMesh { id, .. }
             | Self::ImportTexture { id, .. }
             | Self::ImportSound { id, .. }
-            | Self::SetSoundLoadType { id, .. }
+            | Self::SetSoundSettings { id, .. }
             | Self::Refresh { id }
             | Self::ImportGlb { id, .. }
             | Self::RefreshGlb { id }
@@ -158,7 +158,7 @@ enum Snapshot {
 enum StagedCache {
     Bytes(Vec<u8>),
     Texture,
-    Sound,
+    Sound { reuse_cache: bool },
 }
 
 impl Snapshot {
@@ -174,7 +174,7 @@ impl Snapshot {
                     .map(StagedCache::Bytes)
             }
             Self::Texture(_) => Ok(StagedCache::Texture),
-            Self::Sound(_) => Ok(StagedCache::Sound),
+            Self::Sound(_) => Ok(StagedCache::Sound { reuse_cache: false }),
             Self::Script(_) => Ok(StagedCache::Bytes(source)),
         }
     }
@@ -531,13 +531,13 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
                 }
                 _ => (kind == AssetKind::Texture).then_some(TextureRole::BaseColor),
             };
-            let load_type = if let AssetMutation::ImportSound { load_type, .. } = mutation {
+            let settings = if let AssetMutation::ImportSound { settings, .. } = mutation {
                 if kind != AssetKind::Sound {
                     return Err(error("ImportSound requires an audio source"));
                 }
-                *load_type
+                *settings
             } else {
-                None
+                SoundImportSettings::default()
             };
             validate_id(id)?;
             validate_relative(source)?;
@@ -548,7 +548,7 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
                 record.source == *source
                     && record.mesh_normal_policy == policy
                     && record.texture_role == role
-                    && record.sound_load_type == load_type
+                    && record.sound_settings() == settings
             }) {
                 return Err(error(format!(
                     "source {source:?} is already registered with this import interpretation; use its existing asset ID"
@@ -561,22 +561,22 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
         AssetMutation::RefreshGlb { .. } => {
             store.validate_model_request(id, None)?;
         }
-        AssetMutation::SetSoundLoadType { load_type, .. } => {
+        AssetMutation::SetSoundSettings { settings, .. } => {
             let record = store
                 .registry
                 .assets
                 .get(id)
                 .ok_or_else(|| error(format!("unknown asset ID {id:?}")))?;
             if record.kind != AssetKind::Sound {
-                return Err(error("Only sound assets have a Load Type"));
+                return Err(error("Only sound assets have audio import settings"));
             }
             if store.registry.assets.iter().any(|(other, candidate)| {
                 other != id
                     && candidate.source == record.source
-                    && candidate.sound_load_type == *load_type
+                    && candidate.sound_settings() == *settings
             }) {
                 return Err(error(
-                    "Another import from this source already has this Load Type",
+                    "Another import from this source already has these audio import settings",
                 ));
             }
         }
@@ -703,11 +703,11 @@ impl AssetRequest {
             AssetMutation::ImportSound {
                 id,
                 source,
-                load_type,
-            } => self.prepare_sound(id, source, *load_type, None),
-            AssetMutation::SetSoundLoadType { id, load_type } => {
+                settings,
+            } => self.prepare_sound(id, source, *settings, None),
+            AssetMutation::SetSoundSettings { id, settings } => {
                 let record = &self.store.registry.assets[id];
-                self.prepare_sound(id, &record.source, *load_type, Some(record))
+                self.prepare_sound(id, &record.source, *settings, Some(record))
             }
             AssetMutation::ImportGlb { id, source } => self
                 .store
@@ -779,7 +779,7 @@ impl AssetRequest {
             return self.prepare_sound(
                 id,
                 source,
-                record.and_then(|record| record.sound_load_type),
+                record.map(Record::sound_settings).unwrap_or_default(),
                 record,
             );
         }
@@ -877,6 +877,7 @@ impl AssetRequest {
                     mesh_normal_policy,
                     texture_role,
                     sound_load_type: None,
+                    sound_encoding: SoundEncoding::PreserveSource,
                     source: source.into(),
                     hash: Some(hash.clone()),
                 },
@@ -898,7 +899,7 @@ impl AssetRequest {
         &self,
         id: &str,
         source: &str,
-        load_type: Option<SoundLoadType>,
+        settings: SoundImportSettings,
         record: Option<&Record>,
     ) -> Result<Plan, PreparedFailure> {
         let read = || {
@@ -926,15 +927,17 @@ impl AssetRequest {
             }),
             refresh_diagnostic: refresh,
         };
-        let unchanged = record.is_some_and(|record| {
-            record.hash.as_ref() == Some(&hash) && record.sound_load_type == load_type
-        });
-        let sound = if let Some(sound) = unchanged.then(|| self.store.sounds.get(id)).flatten() {
+        let same_source = record.is_some_and(|record| record.hash.as_ref() == Some(&hash));
+        let same_load = same_source
+            && record.is_some_and(|record| record.sound_load_type == settings.load_type);
+        let unchanged =
+            same_source && record.is_some_and(|record| record.sound_settings() == settings);
+        let sound = if let Some(sound) = same_load.then(|| self.store.sounds.get(id)).flatten() {
             sound.clone()
         } else {
             let payload = Payload::Sound(
                 self.store
-                    .resolve_sound(file, source, &hash, pin, load_type)
+                    .resolve_sound(file, source, &hash, pin, settings.load_type)
                     .map_err(failure)?,
             );
             self.store
@@ -955,7 +958,8 @@ impl AssetRequest {
                     kind,
                     mesh_normal_policy: None,
                     texture_role: None,
-                    sound_load_type: load_type,
+                    sound_load_type: settings.load_type,
+                    sound_encoding: settings.encoding,
                     source: source.into(),
                     hash: Some(hash.clone()),
                 },
@@ -968,7 +972,10 @@ impl AssetRequest {
             source: source.into(),
             hash,
             snapshot: Snapshot::Sound(sound),
-            cache: StagedCache::Sound,
+            cache: StagedCache::Sound {
+                reuse_cache: same_load
+                    && matches!(self.mutation, AssetMutation::SetSoundSettings { .. }),
+            },
             registry,
         })
     }
@@ -1144,25 +1151,42 @@ fn publish_plan(
                     (StagedCache::Texture, Snapshot::Texture(texture)) => {
                         store.write_texture_cache(&hash, texture)?;
                     }
-                    (StagedCache::Sound, Snapshot::Sound(sound)) => {
-                        let cache = store.write_sound_cache(&source, &hash)?;
+                    (StagedCache::Sound { reuse_cache }, Snapshot::Sound(sound)) => {
+                        let cache = if reuse_cache {
+                            store
+                                .verified_sound_cache(&hash)
+                                .or_else(|_| store.write_sound_cache(&source, &hash))?
+                        } else {
+                            store.write_sound_cache(&source, &hash)?
+                        };
                         if let ResolvedSound::Streaming(stream) = sound.as_ref() {
                             stream.remember_verified(&cache)?;
                         }
                     }
                     _ => unreachable!("cache and snapshot kinds match"),
                 }
+                if registry.is_none()
+                    && publish_sidecar
+                    && matches!(mutation, AssetMutation::SetSoundSettings { .. })
+                {
+                    super::project_files::check_sound_settings(
+                        &store.root,
+                        id,
+                        &source,
+                        store.registry.assets[id].sound_settings(),
+                    )?;
+                }
                 if let Some(next) = &registry {
                     if !active() {
                         return Err(error("Project closed during asset preparation."));
                     }
                     let setting_change = match mutation {
-                        AssetMutation::SetSoundLoadType { load_type, .. }
+                        AssetMutation::SetSoundSettings { settings, .. }
                             if publish_sidecar && source.starts_with("Assets/") =>
                         {
-                            let before = store.registry.assets[id].sound_load_type;
-                            store.write_sound_load_type(id, &source, before, *load_type)?;
-                            Some((before, *load_type))
+                            let before = store.registry.assets[id].sound_settings();
+                            store.write_sound_settings(id, &source, before, *settings)?;
+                            Some((before, *settings))
                         }
                         _ => None,
                     };
@@ -1170,7 +1194,7 @@ fn publish_plan(
                         atomic_write(&store.root, &store.root.join(REGISTRY), &next.bytes)
                     {
                         if let Some((before, after)) = setting_change {
-                            store.write_sound_load_type(id, &source, after, before)?;
+                            store.write_sound_settings(id, &source, after, before)?;
                         }
                         return Err(failure);
                     }

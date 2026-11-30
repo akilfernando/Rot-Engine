@@ -570,6 +570,7 @@ impl BuildRequest {
             texture_roles: Some(roles.clone()),
             sounds: sound.uses_sound.then(BTreeMap::new),
             streamed_sounds: BTreeSet::new(),
+            cooked_sounds: BTreeMap::new(),
             animations: animated.then(BTreeMap::new),
             tick_millis: None,
             tick_nanos: Some(rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64),
@@ -620,11 +621,15 @@ impl BuildRequest {
                     (extension, &mut manifest.textures)
                 } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
                     (
-                        assets.sound_package_extension(id).ok_or_else(|| {
-                            rot_assets::AssetError(format!(
-                                "Sound {id} needs a supported extension."
-                            ))
-                        })?,
+                        if matches!(payload, rot_assets::ExportPayload::CookedSound { .. }) {
+                            rot_assets::audio_cook::EXTENSION
+                        } else {
+                            assets.sound_package_extension(id).ok_or_else(|| {
+                                rot_assets::AssetError(format!(
+                                    "Sound {id} needs a supported extension."
+                                ))
+                            })?
+                        },
                         manifest.sounds.as_mut().expect("sound map"),
                     )
                 } else {
@@ -641,6 +646,20 @@ impl BuildRequest {
                             extension.to_owned()
                         };
                         cook_dependencies.source("asset", id, &interpretation, bytes);
+                    }
+                    rot_assets::ExportPayload::CookedSound { pin, streaming, .. } => {
+                        if *streaming {
+                            manifest.streamed_sounds.insert(id.into());
+                        }
+                        manifest.cooked_sounds.insert(id.into(), *pin);
+                        let interpretation =
+                            format!("{:?}:{}:{:?}", pin.encoding, streaming, pin.source_sha256);
+                        cook_dependencies.pin(
+                            "cooked sound",
+                            id,
+                            &interpretation,
+                            pin.encoded_sha256,
+                        );
                     }
                     rot_assets::ExportPayload::StreamedSound { pin, .. } => {
                         manifest.streamed_sounds.insert(id.into());
@@ -1774,6 +1793,12 @@ mod tests {
 
     #[test]
     fn build_loads_streamed_music_from_relocated_package() {
+        for encoding in ["preserve_source", "flac_high"] {
+            check_relocated_streamed_music(encoding);
+        }
+    }
+
+    fn check_relocated_streamed_music(encoding: &str) {
         use rot_scene::{
             component_audio::AudioSource,
             component_scene::{Component, ComponentInstance},
@@ -1785,7 +1810,9 @@ mod tests {
         fs::write(root.join("Assets/music.ogg"), music).unwrap();
         fs::write(
             root.join("Assets/music.ogg.rotmeta"),
-            br#"{"id":"music","sound_load_type":"streaming"}"#,
+            format!(
+                r#"{{"id":"music","sound_load_type":"streaming","sound_encoding":"{encoding}"}}"#
+            ),
         )
         .unwrap();
         let (assets, errors) = AssetStore::open_project(&root).unwrap();
@@ -1814,9 +1841,27 @@ mod tests {
         let relocated = directory.path().join("relocated");
         fs::rename(build, &relocated).unwrap();
         fs::rename(root, directory.path().join("offline-source")).unwrap();
-        let packaged = rot_app::ResourceRoot::new(relocated).unwrap();
+        let packaged = rot_app::ResourceRoot::new(&relocated).unwrap();
         let manifest = CreationManifest::load(&packaged).unwrap();
         assert!(manifest.streamed_sounds.contains("music"));
+        let sound = &manifest.sounds.as_ref().unwrap()["music"];
+        assert_eq!(
+            manifest.cooked_sounds.contains_key("music"),
+            encoding != "preserve_source"
+        );
+        assert_eq!(
+            manifest
+                .sound_pin(&packaged, "music", sound)
+                .unwrap()
+                .source_sha256(),
+            rot_assets::ResourcePin::sound(music).source_sha256()
+        );
+        let extension = if encoding == "preserve_source" {
+            ".ogg"
+        } else {
+            ".flac"
+        };
+        assert!(sound.ends_with(extension));
         assert_eq!(
             manifest.load_runtime_scene(&packaged).unwrap().scene(),
             &scene
@@ -1826,11 +1871,28 @@ mod tests {
             panic!("music did not stream")
         };
         let mut decoder = stream.decoder().unwrap();
-        let mut audible = false;
-        for _ in 0..8 {
-            audible |= decoder.decode().unwrap().any(|[left, _]| left.abs() > 0.05);
+        let mut frames = Vec::new();
+        while frames.len() < decoder.metadata().frame_count {
+            frames.extend(decoder.decode().unwrap());
         }
-        assert!(audible);
+        assert!(frames.iter().any(|[left, _]| left.abs() > 0.05));
+        assert_eq!(frames.len(), decoder.metadata().frame_count);
+        assert_eq!(decoder.seek(0).unwrap(), 0);
+        assert_eq!(decoder.decode().unwrap().next().unwrap(), frames[0]);
+        assert_eq!(
+            stream.decoder().unwrap().decode().unwrap().next().unwrap(),
+            frames[0]
+        );
+        if encoding == "flac_high" {
+            use std::io::Write;
+            let mut bad = fs::OpenOptions::new()
+                .append(true)
+                .open(relocated.join(sound))
+                .unwrap();
+            bad.write_all(b"wrong encoded hash").unwrap();
+            assert!(manifest.load_sounds(&packaged).is_err());
+            assert!(manifest.sound_pin(&packaged, "music", sound).is_err());
+        }
     }
 
     #[cfg(target_os = "linux")]

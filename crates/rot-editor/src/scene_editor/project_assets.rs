@@ -28,7 +28,6 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::thread::JoinHandle;
-#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
 pub(super) struct Snapshot {
@@ -60,23 +59,19 @@ struct ImportBatch {
     result: SyncSender<ImportResult>,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct PublishedAsset {
     pub(super) outcome: rot_assets::AssetOutcome,
     pub(super) warning: Option<String>,
 }
 
-#[cfg(target_os = "linux")]
 type AssetResult = Result<PublishedAsset, String>;
 
-#[cfg(target_os = "linux")]
 pub(super) struct AssetWrite {
     pub(super) prepared: Receiver<()>,
     pub(super) publish: SyncSender<()>,
     pub(super) result: Receiver<AssetResult>,
 }
 
-#[cfg(target_os = "linux")]
 struct AssetJob {
     deadline: Instant,
     request: rot_assets::AssetRequest,
@@ -146,7 +141,6 @@ enum Job {
     ImportFiles(ImportBatch),
     #[cfg(target_os = "linux")]
     FileAction(FileJob),
-    #[cfg(target_os = "linux")]
     AssetWrite(Box<AssetJob>),
 }
 
@@ -226,7 +220,6 @@ impl ProjectAssets {
         Ok(reply)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn write_asset(
         &self,
         request: rot_assets::AssetRequest,
@@ -350,7 +343,6 @@ fn run(
         }
         #[cfg(target_os = "linux")]
         let mut import = None;
-        #[cfg(target_os = "linux")]
         let mut asset_write = None;
         #[cfg(target_os = "linux")]
         let mut reimport = None;
@@ -440,7 +432,6 @@ fn run(
                 };
                 import = Some((job.result, failures));
             }
-            #[cfg(target_os = "linux")]
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
                     &mut store,
@@ -458,7 +449,7 @@ fn run(
         #[cfg(target_os = "linux")]
         let operation_pending = import.is_some() || asset_write.is_some();
         #[cfg(windows)]
-        let operation_pending = false;
+        let operation_pending = asset_write.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
                 break;
@@ -466,12 +457,11 @@ fn run(
             paths = changed;
             continue;
         }
-        #[cfg(target_os = "linux")]
         let write_succeeded = asset_write
             .as_ref()
             .is_some_and(|(_, outcome)| outcome.is_ok());
         #[cfg(windows)]
-        let (reimport, write_succeeded): (Option<PathBuf>, bool) = (None, false);
+        let reimport: Option<PathBuf> = None;
         let (issues, prefabs, materials): (
             Vec<ProjectFileIssue>,
             Vec<PrefabFile>,
@@ -497,7 +487,6 @@ fn run(
                 )| { (issues.clone(), prefabs.clone(), materials.clone()) },
             )
         };
-        #[cfg(target_os = "linux")]
         let write_warning = asset_write.as_ref().and_then(|(_, result)| {
             let source = match result.as_ref().ok()? {
                 rot_assets::AssetOutcome::Asset(info) => &info.source,
@@ -593,7 +582,6 @@ fn run(
             });
             _context.request_repaint();
         }
-        #[cfg(target_os = "linux")]
         if let Some((result, outcome)) = asset_write {
             let _ = result.try_send(outcome.map(|outcome| PublishedAsset {
                 outcome,
@@ -612,7 +600,6 @@ fn run(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn finish_asset_write(
     store: &mut AssetStore,
     context: &Context,

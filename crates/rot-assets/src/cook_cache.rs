@@ -13,6 +13,7 @@ pub enum Artifact {
     Scene,
     Mesh,
     Texture,
+    Audio,
 }
 
 const HEADER_BYTES: usize = 64;
@@ -45,6 +46,7 @@ impl CookCache<'_> {
             Artifact::Scene => "scene",
             Artifact::Mesh => "mesh",
             Artifact::Texture => "texture",
+            Artifact::Audio => "audio",
         };
         Some(cook.join(format!("v1-{name}-{}.bin", hex_hash(key))))
     }

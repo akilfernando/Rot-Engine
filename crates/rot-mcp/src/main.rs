@@ -539,9 +539,15 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             if name == "scene_model_place" {
                 &["name"]
             } else if name == "asset_import" {
-                &["normal_policy", "texture_role", "sound_load_type"]
+                &[
+                    "normal_policy",
+                    "texture_role",
+                    "sound_load_type",
+                    "sound_compression",
+                    "sound_quality",
+                ]
             } else if name == "asset_refresh" {
-                &["sound_load_type"]
+                &["sound_load_type", "sound_compression", "sound_quality"]
             } else {
                 &[]
             },
@@ -563,6 +569,11 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     && (args["asset_id"].is_null() || bounded_string(&args["asset_id"], 128))
             }
             _ => {
+                let audio = ["sound_load_type", "sound_compression", "sound_quality"]
+                    .into_iter()
+                    .any(|key| args.contains_key(key));
+                let mesh = args.contains_key("normal_policy");
+                let texture = args.contains_key("texture_role");
                 bounded_string(&args["asset_id"], 128)
                     && (name != "asset_import" || bounded_string(&args["source"], 256))
                     && args.get("normal_policy").is_none_or(|value| {
@@ -600,16 +611,28 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                         matches!(
                             value.as_str(),
                             Some("automatic" | "decompress_on_load" | "streaming")
-                        ) && (name == "asset_refresh"
-                            || args["source"].as_str().is_some_and(|source| {
-                                [".wav", ".ogg", ".mp3", ".flac"]
-                                    .iter()
-                                    .any(|extension| source.ends_with(extension))
-                            }))
+                        )
                     })
-                    && ["normal_policy", "texture_role", "sound_load_type"]
+                    && args.get("sound_compression").is_none_or(|value| {
+                        matches!(value.as_str(), Some("preserve_source" | "flac"))
+                    })
+                    && args.get("sound_quality").is_none_or(|value| {
+                        matches!(value.as_str(), Some("economy" | "balanced" | "high"))
+                            && args
+                                .get("sound_compression")
+                                .is_none_or(|format| format == "flac")
+                            && (name == "asset_refresh" || args["sound_compression"] == "flac")
+                    })
+                    && (!audio
+                        || name == "asset_refresh"
+                        || args["source"].as_str().is_some_and(|source| {
+                            [".wav", ".ogg", ".mp3", ".flac"]
+                                .iter()
+                                .any(|suffix| source.ends_with(suffix))
+                        }))
+                    && [audio, mesh, texture]
                         .into_iter()
-                        .filter(|key| args.contains_key(*key))
+                        .filter(|set| *set)
                         .count()
                         <= 1
             }
@@ -693,7 +716,7 @@ fn tools() -> Value {
     for (name, description) in [
         ("asset_inspect", "Inspect pages of project assets, GLB models, prefabs, materials, and import issues. Follow *_next_offset fields using the matching offsets."),
         ("asset_import", "Import a project-relative OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua or GLB. OBJ defaults to flat normals; textures default to Base Color. Import a new ID for another role. Import persists the asset; use scene_model_place for GLB placement."),
-        ("asset_refresh", "Reimport one registered sound, mesh, texture or GLB model, retaining last-good accepted content on failure. Model refresh accepts geometry/normal/UV/image changes only with the same named structure, transforms and material settings; it updates resources without rewriting placed scene copies. Catalog persists independently of scene history."),
+        ("asset_refresh", "Reimport one asset, retaining last-good content on failure. For sound, set Load Type, Compression or Precision together in one Undo. GLB refresh preserves named structure, transforms, materials and placed scene copies."),
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
@@ -768,7 +791,17 @@ fn tools() -> Value {
         if matches!(name, "asset_import" | "asset_refresh") {
             properties.insert("sound_load_type".into(), json!({
                 "type":"string", "enum":["automatic","decompress_on_load","streaming"],
-                "description":"Sound-only Load Type. Automatic chooses Streaming at ten seconds or longer. Omission on Refresh preserves the existing setting."
+                "description":"Automatic streams clips at least ten seconds long."
+            }));
+        }
+        if matches!(name, "asset_import" | "asset_refresh") {
+            properties.insert("sound_compression".into(), json!({
+                "enum":["preserve_source","flac"],
+                "description":"Build encoding. Defaults to preserve_source for new sounds."
+            }));
+            properties.insert("sound_quality".into(), json!({
+                "enum":["economy","balanced","high"],
+                "description":"FLAC precision: 8, 12 or 16 bits. Defaults to high."
             }));
         }
         if name=="asset_import" {properties.insert("normal_policy".into(),json!({"type":"string","enum":["flat","authored_when_complete"],"description":"OBJ mesh import interpretation: flat geometric normals, or complete valid authored corner normals with flat fallback when incomplete. Omitted uses the existing flat route; Texture and GLB imports reject this field. Import another asset identity to change an accepted interpretation."}));}
@@ -817,12 +850,14 @@ fn tools() -> Value {
         if name == "asset_import" {
             input_schema["allOf"] = json!([
                 {"not":{"required":["normal_policy","texture_role"]}},
-                {"not":{"required":["normal_policy","sound_load_type"]}},
-                {"not":{"required":["texture_role","sound_load_type"]}},
-                {"if":{"required":["sound_load_type"]},"then":{"properties":{"source":{"pattern":"\\.(wav|ogg|mp3|flac)$"}}}},
+                {"if":{"anyOf":[{"required":["sound_load_type"]},{"required":["sound_compression"]},{"required":["sound_quality"]}]},"then":{"properties":{"source":{"pattern":"\\.(wav|ogg|mp3|flac)$"}},"not":{"anyOf":[{"required":["normal_policy"]},{"required":["texture_role"]}]}}},
+                {"if":{"required":["sound_quality"]},"then":{"required":["sound_compression"],"properties":{"sound_compression":{"const":"flac"}}}},
                 {"if":{"required":["normal_policy"]},"then":{"properties":{"source":{"pattern":"\\.obj$"}}}},
                 {"if":{"required":["texture_role"]},"then":{"properties":{"source":{"pattern":"\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[tT][gG][aA]|[hH][dD][rR])$"}}}}
             ]);
+        }
+        if name == "asset_refresh" {
+            input_schema["not"] = json!({"required":["sound_compression","sound_quality"],"properties":{"sound_compression":{"const":"preserve_source"}}});
         }
         tools.push(json!({"name":name,"description":description,
             "inputSchema":input_schema,
@@ -942,6 +977,9 @@ fn listed() -> Value {
         if name == "asset_import" {
             // Exact extension and option combinations are in the full schema.
             schema.as_object_mut().expect("tool schema").remove("allOf");
+        }
+        if name == "asset_refresh" {
+            schema.as_object_mut().expect("tool schema").remove("not");
         }
         if name == "scene_display_set" {
             // Advertise compact fog/post shapes; rot_tools describe exposes full bounds.
@@ -2493,6 +2531,16 @@ mod tests {
         stream_import["sound_load_type"] = json!("streaming");
         let mut reset_load_type = refresh.clone();
         reset_load_type["sound_load_type"] = json!("automatic");
+        let mut cooked_refresh = refresh.clone();
+        cooked_refresh["sound_compression"] = json!("flac");
+        cooked_refresh["sound_quality"] = json!("balanced");
+        cooked_refresh["sound_load_type"] = json!("streaming");
+        let mut invalid_quality = cooked_refresh.clone();
+        invalid_quality["sound_compression"] = json!("preserve_source");
+        assert!(!valid_arguments("asset_refresh", &invalid_quality));
+        invalid_quality["sound_compression"] = json!("flac");
+        invalid_quality["sound_quality"] = json!(12);
+        assert!(!valid_arguments("asset_refresh", &invalid_quality));
         let mut invalid_load_type = import.clone();
         invalid_load_type["sound_load_type"] = json!("streaming");
         assert!(!valid_arguments("asset_import", &invalid_load_type));
@@ -2508,6 +2556,7 @@ mod tests {
             ("asset_import", sound_import.clone()),
             ("asset_import", stream_import),
             ("asset_refresh", reset_load_type),
+            ("asset_refresh", cooked_refresh),
             ("scene_model_place", placement.clone()),
             ("scene_model_place", named_placement.clone()),
             ("asset_import", import.clone()),
@@ -2706,7 +2755,7 @@ mod tests {
                 json!(["automatic", "decompress_on_load", "streaming"])
             );
         }
-        assert_eq!(schema("asset_import")["allOf"].as_array().unwrap().len(), 6);
+        assert_eq!(schema("asset_import")["allOf"].as_array().unwrap().len(), 5);
         assert_eq!(
             schema("scene_model_place")["required"],
             json!([

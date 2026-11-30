@@ -712,6 +712,12 @@ pub struct CreationManifest {
     pub sounds: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub streamed_sounds: BTreeSet<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_mapping"
+    )]
+    pub cooked_sounds: BTreeMap<String, rot_assets::audio_cook::CookedSoundPin>,
     /// Descriptor7 carries the accepted `rot-clip` payload for every clip a
     /// current Scene22 animation binding uses, including an empty map.
     #[serde(
@@ -857,6 +863,16 @@ impl CreationManifest {
                 .is_none_or(|sounds| !sounds.contains_key(id))
         }) {
             return Err("Streamed sounds must be present in the sound map".into());
+        }
+        for (id, pin) in &self.cooked_sounds {
+            let path = self.sounds.as_ref().and_then(|sounds| sounds.get(id));
+            if !pin.validate()
+                || path.is_none_or(|path| {
+                    rot_assets::sound_extension(path) != Some(rot_assets::audio_cook::EXTENSION)
+                })
+            {
+                return Err(format!("Invalid cooked sound metadata for {id}"));
+            }
         }
         if (self.version == NO_ANIMATION_VERSION && self.sounds.is_none())
             || (self.version < NO_ANIMATION_VERSION && self.sounds.is_some())
@@ -1153,19 +1169,46 @@ impl CreationManifest {
         Ok(())
     }
 
+    pub fn sound_pin(
+        &self,
+        root: &ResourceRoot,
+        id: &str,
+        path: &str,
+    ) -> Result<rot_assets::ResourcePin, String> {
+        if let Some(pin) = self.cooked_sounds.get(id).copied() {
+            root.sound_stream(path, Some(pin))?;
+            Ok(pin.source_pin())
+        } else {
+            root.sound_pin(path)
+        }
+    }
+
     pub fn load_sounds(&self, root: &ResourceRoot) -> Result<crate::audio::Sounds, String> {
         self.validate()?;
         let mut sounds = BTreeMap::new();
         let mut total_bytes = 0;
         for (id, path) in self.sounds.iter().flatten() {
+            let cooked = self.cooked_sounds.get(id).copied();
             let clip = if self.streamed_sounds.contains(id) {
-                rot_assets::ResolvedSound::Streaming(root.sound_stream(path)?)
+                rot_assets::ResolvedSound::Streaming(root.sound_stream(path, cooked)?)
             } else {
                 let source = root.read(path, rot_assets::MAX_SOUND_SOURCE_BYTES)?;
+                if cooked.is_some_and(|pin| {
+                    !pin.matches_header(&source)
+                        || rot_assets::ResourcePin::sound(&source).source_sha256()
+                            != pin.encoded_sha256
+                }) {
+                    return Err(format!("Cooked sound {id} differs from its package pin"));
+                }
                 let clip = rot_assets::decode_sound_source(path, &source)
                     .map_err(|error| format!("sound {id}: {error}"))?;
                 rot_assets::ResolvedSound::Decoded(Arc::new(clip))
             };
+            if cooked.is_some_and(|pin| pin.metadata != clip.metadata()) {
+                return Err(format!(
+                    "Cooked sound {id} differs from its accepted metadata"
+                ));
+            }
             total_bytes += clip.payload_bytes();
             if total_bytes > rot_assets::MAX_SOUND_RESOLVED_BYTES {
                 return Err("Application samples exceed MAX_SOUND_RESOLVED_BYTES".into());
@@ -2074,6 +2117,7 @@ mod tests {
             texture_roles: Some(BTreeMap::new()),
             sounds: None,
             streamed_sounds: BTreeSet::new(),
+            cooked_sounds: BTreeMap::new(),
             animations: None,
             tick_millis: None,
             tick_nanos: Some(16_666_667),

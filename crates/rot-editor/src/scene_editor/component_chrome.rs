@@ -472,7 +472,7 @@ impl ComponentWorkspace {
             self.console
                 .observe(slot, source, level, message.unwrap_or_default());
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.console.observe(
                 "import",

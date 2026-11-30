@@ -1,9 +1,14 @@
 //! Deferred asset writes on the active v23 project's worker.
+use super::component_sound_audition::SoundSettingsHistory;
 use super::ComponentWorkspace;
 use crate::bridge::{CommitLease, RequestLease};
-use crate::scene_editor::{asset_commands, asset_inspection, project_assets::AssetWrite};
+#[cfg(target_os = "linux")]
+use crate::scene_editor::asset_commands;
+use crate::scene_editor::{asset_inspection, project_assets::AssetWrite};
+use crate::strings::Text;
 use eframe::egui;
-use rot_assets::{AssetOutcome, AssetStateIdentity};
+use rot_assets::{AssetMutation, AssetOutcome, AssetStateIdentity, SoundImportSettings};
+use rot_scene::component_scene::ProjectPlayerEdit;
 use serde_json::{json, Value};
 use std::sync::mpsc::TryRecvError;
 
@@ -13,18 +18,21 @@ pub(super) struct PendingWrite {
     catalog: AssetStateIdentity,
     worker: AssetWrite,
     phase: Phase,
+    history: Option<ProjectPlayerEdit>,
 }
 
 enum Phase {
-    Preparing(RequestLease),
-    Publishing(CommitLease),
+    Preparing(Option<RequestLease>),
+    Publishing(Option<CommitLease>),
 }
 
+#[cfg(target_os = "linux")]
 pub(in crate::scene_editor) fn supported(op: &str) -> bool {
     matches!(op, "asset_import" | "asset_refresh")
 }
 
 impl ComponentWorkspace {
+    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn dispatch_asset_write(
         &mut self,
         token: &str,
@@ -64,44 +72,102 @@ impl ComponentWorkspace {
                     "Inspect the project assets again.".into(),
                 ));
             }
-            if self.ai_asset_write.is_some() || self.asset_import.is_some() {
-                return Err(("asset_busy".into(), "An asset operation is running.".into()));
-            }
-            if self.ai_transition_pending() || self.authored_edit_pending() {
-                return Err((
-                    "drafts_pending".into(),
-                    "Finish the pending editor change first.".into(),
-                ));
-            }
             let mutation = asset_commands::asset_mutation(store, op, args, map)?;
-            let request = store
-                .request_at(asset_revision, mutation)
-                .map_err(|error| ("asset_error".into(), error.to_string()))?;
-            let watcher = self.asset_watcher.as_ref().ok_or_else(|| {
-                (
-                    "assets_unavailable".to_owned(),
-                    "The project asset worker is unavailable.".to_owned(),
-                )
-            })?;
-            let worker = watcher
-                .write_asset(request, lease.deadline())
-                .map_err(|message| ("asset_busy".into(), message))?;
-            Ok((revision, store.state_identity(), worker))
+            self.prepare_asset_write(mutation, lease.deadline())
         })();
         match result {
-            Ok((scene_revision, catalog, worker)) => {
-                self.ai_asset_write = Some(PendingWrite {
-                    token: token.into(),
-                    scene_revision,
-                    catalog,
-                    worker,
-                    phase: Phase::Preparing(lease),
-                });
+            Ok(mut pending) => {
+                pending.token = token.into();
+                pending.phase = Phase::Preparing(Some(lease));
+                self.ai_asset_write = Some(pending);
             }
             Err(failure) => {
                 lease.respond(self.ai_response(token, Err(failure)));
             }
         }
+    }
+
+    pub(super) fn queue_sound_settings(&mut self, id: String, settings: SoundImportSettings) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        match self.prepare_asset_write(AssetMutation::SetSoundSettings { id, settings }, deadline) {
+            Ok(pending) => {
+                self.ai_asset_write = Some(pending);
+                self.asset_import_error = None;
+            }
+            Err((_, message)) => self.asset_import_error = Some(message),
+        }
+    }
+
+    fn prepare_asset_write(
+        &self,
+        mutation: AssetMutation,
+        deadline: std::time::Instant,
+    ) -> Result<PendingWrite, (String, String)> {
+        let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
+        #[cfg(target_os = "linux")]
+        let importing = self.asset_import.is_some();
+        #[cfg(windows)]
+        let importing = false;
+        if self.ai_asset_write.is_some() || importing {
+            return Err(failed("asset_busy", "An asset operation is running."));
+        }
+        if self.ai_transition_pending() || self.authored_edit_pending() {
+            return Err(failed(
+                "drafts_pending",
+                "Finish the pending editor change first.",
+            ));
+        }
+        let store = self
+            .assets
+            .as_ref()
+            .ok_or_else(|| failed("assets_unavailable", "Wait for the project assets to load."))?;
+        let history = if let AssetMutation::SetSoundSettings { id, settings } = &mutation {
+            if !self.input_action_editable() {
+                return Err(failed("play_active", Text::AudioStopPlay.plain()));
+            }
+            let before = store
+                .asset_info(id)
+                .ok_or_else(|| failed("asset_error", "Sound asset is unavailable."))?;
+            if before.source.starts_with("Assets/") {
+                SoundSettingsHistory::edit(before, *settings)
+                    .map_err(|error| failed("asset_error", &error.to_string()))?
+            } else {
+                // Catalog-only imports have no project sidecar history.
+                None
+            }
+        } else {
+            None
+        };
+        let scene_revision = self.session.revision();
+        if history.is_some() {
+            if scene_revision == u64::MAX {
+                return Err(failed("asset_error", "The scene revision is exhausted."));
+            }
+            self.session
+                .scene()
+                .validate()
+                .map_err(|error| failed("asset_error", &error.to_string()))?;
+        }
+        let request = store
+            .request_at(store.revision(), mutation)
+            .map_err(|error| failed("asset_error", &error.to_string()))?;
+        let watcher = self.asset_watcher.as_ref().ok_or_else(|| {
+            failed(
+                "assets_unavailable",
+                "The project asset worker is unavailable.",
+            )
+        })?;
+        let worker = watcher
+            .write_asset(request, deadline)
+            .map_err(|error| failed("asset_busy", &error))?;
+        Ok(PendingWrite {
+            token: String::new(),
+            scene_revision,
+            catalog: store.state_identity(),
+            worker,
+            phase: Phase::Preparing(None),
+            history,
+        })
     }
 
     pub(in crate::scene_editor) fn poll_asset_write(&mut self, ctx: &egui::Context, paused: bool) {
@@ -113,17 +179,20 @@ impl ComponentWorkspace {
         self.poll_assets(ctx);
         match pending.phase {
             Phase::Preparing(lease) => {
-                if lease.is_expired() {
+                if lease.as_ref().is_some_and(RequestLease::is_expired) {
                     return;
                 }
-                let refusal = if paused {
+                let refusal = if paused && lease.is_some() {
                     Some(("ai_paused", "The creator paused AI edits."))
                 } else if self.session.revision() != pending.scene_revision {
                     Some((
                         "stale_revision",
                         "The scene changed during asset preparation.",
                     ))
-                } else if self.ai_transition_pending() || self.authored_edit_pending() {
+                } else if self.ai_transition_pending()
+                    || self.authored_edit_pending()
+                    || (pending.history.is_some() && self.runtime.in_play_mode())
+                {
                     Some(("drafts_pending", "Finish the pending editor change first."))
                 } else if self
                     .assets
@@ -138,23 +207,28 @@ impl ComponentWorkspace {
                     None
                 };
                 if let Some((code, message)) = refusal {
-                    lease.respond(
-                        self.ai_response(&pending.token, Err((code.into(), message.into()))),
+                    self.asset_prepare_failure(
+                        &pending.token,
+                        lease,
+                        (code.into(), message.into()),
                     );
                     return;
                 }
                 match pending.worker.prepared.try_recv() {
                     Ok(()) => {
-                        if let Ok(commit) = lease.try_commit() {
-                            if pending.worker.publish.try_send(()).is_ok() {
-                                pending.phase = Phase::Publishing(commit);
-                                self.ai_asset_write = Some(pending);
-                                ctx.request_repaint();
-                            } else {
-                                commit.complete(
-                                    self.ai_response(&pending.token, Err(worker_stopped())),
-                                );
-                            }
+                        let commit = match lease {
+                            Some(lease) => match lease.try_commit() {
+                                Ok(commit) => Some(commit),
+                                Err(_) => return,
+                            },
+                            None => None,
+                        };
+                        if pending.worker.publish.try_send(()).is_ok() {
+                            pending.phase = Phase::Publishing(commit);
+                            self.ai_asset_write = Some(pending);
+                            ctx.request_repaint();
+                        } else {
+                            self.asset_publish_reply(&pending.token, commit, Err(worker_stopped()));
                         }
                     }
                     Err(TryRecvError::Empty) => {
@@ -162,22 +236,16 @@ impl ComponentWorkspace {
                         self.ai_asset_write = Some(pending);
                     }
                     Err(TryRecvError::Disconnected) => match pending.worker.result.try_recv() {
-                        Ok(Err(message)) => {
-                            lease.respond(
-                                self.ai_response(
-                                    &pending.token,
-                                    Err(("asset_error".into(), message)),
-                                ),
-                            );
-                        }
+                        Ok(Err(message)) => self.asset_prepare_failure(
+                            &pending.token,
+                            lease,
+                            ("asset_error".into(), message),
+                        ),
                         Err(TryRecvError::Empty) => {
-                            // Result publication follows the catalog snapshot.
                             pending.phase = Phase::Preparing(lease);
                             self.ai_asset_write = Some(pending);
                         }
-                        _ => {
-                            lease.respond(self.ai_response(&pending.token, Err(worker_stopped())));
-                        }
+                        _ => self.asset_prepare_failure(&pending.token, lease, worker_stopped()),
                     },
                 }
             }
@@ -185,7 +253,18 @@ impl ComponentWorkspace {
                 Ok(outcome) => {
                     self.poll_assets(ctx);
                     let reply = outcome
-                        .map(|published| {
+                        .map_err(|message| ("asset_error".into(), message))
+                        .and_then(|published| {
+                            if let Some(history) = pending.history.take() {
+                                self.session
+                                    .edit_project_player(
+                                        pending.scene_revision,
+                                        Text::AssetImportSettings.plain(),
+                                        history,
+                                        || Ok(()),
+                                    )
+                                    .map_err(|error| ("asset_error".into(), error.to_string()))?;
+                            }
                             let revision = self
                                 .assets
                                 .as_ref()
@@ -200,20 +279,49 @@ impl ComponentWorkspace {
                                     info["model"] = asset_inspection::model_summary(&model)
                                 }
                             }
-                            info
-                        })
-                        .map_err(|message| ("asset_error".into(), message));
-                    commit.complete(self.ai_response(&pending.token, reply));
+                            Ok(info)
+                        });
+                    self.asset_publish_reply(&pending.token, commit, reply);
                 }
                 Err(TryRecvError::Empty) => {
                     pending.phase = Phase::Publishing(commit);
                     self.ai_asset_write = Some(pending);
                 }
                 Err(TryRecvError::Disconnected) => {
-                    commit.complete(self.ai_response(&pending.token, Err(worker_stopped())));
+                    self.asset_publish_reply(&pending.token, commit, Err(worker_stopped()));
                 }
             },
         }
+    }
+
+    fn asset_prepare_failure(
+        &mut self,
+        token: &str,
+        lease: Option<RequestLease>,
+        failure: (String, String),
+    ) {
+        if let Some(lease) = lease {
+            lease.respond(self.ai_response(token, Err(failure)));
+        } else {
+            self.asset_import_error = Some(failure.1);
+        }
+    }
+
+    fn asset_publish_reply(
+        &mut self,
+        token: &str,
+        commit: Option<CommitLease>,
+        reply: Result<Value, (String, String)>,
+    ) {
+        if let Some(commit) = commit {
+            commit.complete(self.ai_response(token, reply));
+        } else {
+            self.asset_import_error = reply.err().map(|(_, message)| message);
+        }
+    }
+
+    pub(super) fn sound_settings_busy(&self) -> bool {
+        self.ai_asset_write.is_some()
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
@@ -230,7 +338,7 @@ fn worker_stopped() -> (String, String) {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::workspace::Action;
@@ -242,6 +350,102 @@ mod tests {
         fs,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn native_and_approved_sound_edits_share_chronological_undo() {
+        use rot_assets::{SoundEncoding, SoundLoadType};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("sound-edits")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        fs::create_dir(root.join("Assets")).unwrap();
+        fs::write(
+            root.join("Assets/beep.wav"),
+            b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0@\x1f\0\0\x80>\0\0\x02\0\x10\0data\x02\0\0\0\0\0",
+        ).unwrap();
+        let sidecar = root.join("Assets/beep.wav.rotmeta");
+        fs::write(&sidecar, br#"{"id":"beep"}"#).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let wait = |editor: &mut ComponentWorkspace,
+                    mut done: Box<dyn FnMut(&ComponentWorkspace) -> bool>| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !done(editor) {
+                assert!(
+                    Instant::now() < limit,
+                    "waiting for accepted sound settings"
+                );
+                editor.poll_asset_write(&ctx, false);
+                editor.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait(&mut editor, Box::new(|editor| !editor.assets_loading()));
+        let high = SoundImportSettings {
+            encoding: SoundEncoding::FlacHigh,
+            ..Default::default()
+        };
+        let economy = SoundImportSettings {
+            load_type: Some(SoundLoadType::Streaming),
+            encoding: SoundEncoding::FlacEconomy,
+        };
+        let has_settings = |settings| {
+            Box::new(move |editor: &ComponentWorkspace| {
+                !editor.sound_settings_busy()
+                    && editor
+                        .assets
+                        .as_ref()
+                        .unwrap()
+                        .asset_info("beep")
+                        .unwrap()
+                        .sound_settings()
+                        == settings
+            })
+        };
+        editor.queue_sound_settings("beep".into(), high);
+        wait(&mut editor, has_settings(high));
+        assert_eq!(editor.session.revision(), 1);
+        assert!(!editor.session.is_dirty());
+        editor.command(Action::CreateEmpty);
+        assert!(editor.session.is_dirty());
+        let args = json!({
+            "expected_session_token":"test-token",
+            "expected_revision":editor.session.revision().to_string(),
+            "expected_asset_revision":editor.assets.as_ref().unwrap().revision().to_string(),
+            "asset_id":"beep", "sound_compression":"flac",
+            "sound_quality":"economy", "sound_load_type":"streaming"
+        });
+        let (lease, mut reply) =
+            crate::bridge::preparing_test_lease(Instant::now() + Duration::from_secs(5));
+        editor.dispatch_asset_write("test-token", "asset_refresh", &args, lease);
+        wait(&mut editor, has_settings(economy));
+        assert_eq!(reply().unwrap()["ok"], true);
+        assert_eq!(editor.session.revision(), 3);
+        editor.prefab_history(3, true).unwrap();
+        wait(&mut editor, has_settings(high));
+        assert_eq!(editor.session.scene().objects.len(), 1);
+        editor.prefab_history(4, true).unwrap();
+        assert_eq!(editor.session.scene().objects.len(), 0);
+        editor.prefab_history(5, true).unwrap();
+        wait(&mut editor, has_settings(SoundImportSettings::default()));
+        editor.prefab_history(6, false).unwrap();
+        wait(&mut editor, has_settings(high));
+
+        fs::write(
+            &sidecar,
+            br#"{"id":"beep","sound_encoding":"flac_balanced"}"#,
+        )
+        .unwrap();
+        assert!(editor.prefab_history(7, true).is_err());
+        assert_eq!(editor.session.revision(), 7);
+        assert!(fs::read_to_string(&sidecar)
+            .unwrap()
+            .contains("flac_balanced"));
+    }
 
     #[test]
     fn v23_asset_publication_requires_current_document_catalog_and_connection() {

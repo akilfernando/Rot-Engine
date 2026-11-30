@@ -97,6 +97,19 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
             });
             if info.kind == rot_assets::AssetKind::Sound {
                 asset["sound_load_type"] = json!(info.sound_load_type);
+                use rot_assets::SoundEncoding;
+                let quality = match info.sound_encoding {
+                    SoundEncoding::PreserveSource => None,
+                    SoundEncoding::FlacEconomy => Some("economy"),
+                    SoundEncoding::FlacBalanced => Some("balanced"),
+                    SoundEncoding::FlacHigh => Some("high"),
+                };
+                asset["sound_compression"] = json!(if quality.is_some() {
+                    "flac"
+                } else {
+                    "preserve_source"
+                });
+                asset["sound_quality"] = json!(quality);
                 if let Some(clip) = store.sound(&info.id) {
                     asset["load_type"] = json!(clip.load_type());
                     asset["duration_seconds"] = json!(clip.duration_seconds());

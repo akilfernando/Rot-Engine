@@ -2,7 +2,8 @@
 use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
-    AssetStatus, AssetStore, MeshNormalPolicy, SoundLoadType, TextureRole, REGISTRY,
+    AssetStatus, AssetStore, MeshNormalPolicy, SoundEncoding, SoundImportSettings, SoundLoadType,
+    TextureRole, REGISTRY,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,6 +62,17 @@ struct Metadata {
     texture_role: Option<TextureRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sound_load_type: Option<SoundLoadType>,
+    #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
+    sound_encoding: SoundEncoding,
+}
+
+impl Metadata {
+    fn sound_settings(&self) -> SoundImportSettings {
+        SoundImportSettings {
+            load_type: self.sound_load_type,
+            encoding: self.sound_encoding,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -106,6 +118,7 @@ impl Importer {
             texture_role: matches!(self, Self::Asset(AssetKind::Texture))
                 .then_some(TextureRole::BaseColor),
             sound_load_type: None,
+            sound_encoding: SoundEncoding::PreserveSource,
         }
     }
 }
@@ -167,26 +180,64 @@ fn project_paths(root: &Path, suffix: &str) -> Result<Vec<String>, AssetError> {
     Ok(sources)
 }
 
+/// Prevent Build from publishing an earlier interpretation while the project
+/// worker is adopting a sidecar edit (including Undo or Redo).
+pub(super) fn check_sound_settings(
+    root: &Path,
+    id: &str,
+    source: &str,
+    expected: SoundImportSettings,
+) -> Result<(), AssetError> {
+    if !source.starts_with("Assets/") {
+        return Ok(());
+    }
+    let path = sidecar_path(&confined_path(root, source, false)?);
+    if let Some(entries) = existing_metadata(&path)? {
+        if !entries
+            .iter()
+            .any(|entry| entry.id == id && entry.sound_settings() == expected)
+        {
+            return Err(error(format!("Sound import settings for {id:?} changed; wait for the asset to refresh and retry.")));
+        }
+    }
+    Ok(())
+}
+
 impl AssetStore {
     /// Apply a guarded sidecar preference. The project worker adopts the new
     /// interpretation through its normal file reconciliation.
-    pub fn edit_sound_load_type(
+    pub fn edit_sound_settings(
         &self,
         id: &str,
         source: &str,
-        expected: Option<SoundLoadType>,
-        replacement: Option<SoundLoadType>,
+        expected: SoundImportSettings,
+        replacement: SoundImportSettings,
     ) -> Result<(), AssetError> {
-        self.with_current_catalog(|| self.write_sound_load_type(id, source, expected, replacement))
+        self.with_current_catalog(|| {
+            let record = self
+                .registry
+                .assets
+                .get(id)
+                .ok_or_else(|| error("The sound asset no longer exists."))?;
+            if record.hash.as_ref().is_none_or(|hash| {
+                !super::source_hash(&self.root, source, AssetKind::Sound)
+                    .is_ok_and(|current| current == *hash)
+            }) {
+                return Err(error(
+                    "The sound source changed; reimport it before changing its settings.",
+                ));
+            }
+            self.write_sound_settings(id, source, expected, replacement)
+        })
     }
 
     /// Caller owns the current catalog lock.
-    pub(super) fn write_sound_load_type(
+    pub(super) fn write_sound_settings(
         &self,
         id: &str,
         source: &str,
-        expected: Option<SoundLoadType>,
-        replacement: Option<SoundLoadType>,
+        expected: SoundImportSettings,
+        replacement: SoundImportSettings,
     ) -> Result<(), AssetError> {
         if self
             .registry
@@ -204,15 +255,16 @@ impl AssetStore {
             .iter_mut()
             .find(|entry| entry.id == id)
             .ok_or_else(|| error("The sound sidecar no longer has the accepted ID."))?;
-        if entry.sound_load_type != expected {
+        if entry.sound_settings() != expected {
             return Err(error(
-                "The sound Load Type changed on disk; refresh and retry.",
+                "The sound import settings changed on disk; refresh and retry.",
             ));
         }
         if expected == replacement {
             return Ok(());
         }
-        entry.sound_load_type = replacement;
+        entry.sound_load_type = replacement.load_type;
+        entry.sound_encoding = replacement.encoding;
         self.verify_sidecar(
             source,
             Importer::Asset(AssetKind::Sound),
@@ -580,7 +632,7 @@ impl AssetStore {
         }
         let info = self.asset_info(id).expect("accepted missing asset");
         let imports = parse_metadata(sidecar)?;
-        if !matches!(&imports[..], [metadata] if metadata.id == id && metadata.mesh_normal_policy.is_none() && metadata.texture_role.is_none() && metadata.sound_load_type == info.sound_load_type)
+        if !matches!(&imports[..], [metadata] if metadata.id == id && metadata.mesh_normal_policy.is_none() && metadata.texture_role.is_none() && metadata.sound_settings() == info.sound_settings())
         {
             return Err(error(
                 "The asset sidecar does not match the accepted catalog identity.",
@@ -758,6 +810,7 @@ impl AssetStore {
                 mesh_normal_policy: record.mesh_normal_policy,
                 texture_role: record.texture_role,
                 sound_load_type: record.sound_load_type,
+                sound_encoding: record.sound_encoding,
             })
             .chain(
                 self.registry
@@ -785,7 +838,7 @@ impl AssetStore {
             let registered_source = match importer {
                 Importer::Asset(kind) => {
                     let (policy, role) = settings(kind, entry)?;
-                    let mode = (policy, role, entry.sound_load_type);
+                    let mode = (policy, role, entry.sound_load_type, entry.sound_encoding);
                     if !settings_seen.insert(mode) {
                         return Err(error("Multiple asset IDs use the same import settings."));
                     }
@@ -806,7 +859,7 @@ impl AssetStore {
                         }
                         if (record.mesh_normal_policy, record.texture_role) != (policy, role)
                             || record.source != source
-                                && record.sound_load_type != entry.sound_load_type
+                                && record.sound_settings() != entry.sound_settings()
                         {
                             return Err(error(
                                 "Sidecar import settings differ from the accepted catalog.",
@@ -821,7 +874,7 @@ impl AssetStore {
                     if metadata.len() != 1
                         || entry.mesh_normal_policy.is_some()
                         || entry.texture_role.is_some()
-                        || entry.sound_load_type.is_some()
+                        || entry.sound_settings() != SoundImportSettings::default()
                     {
                         return Err(error(
                             "GLB requires one ID without OBJ or texture settings.",
@@ -872,11 +925,12 @@ impl AssetStore {
                 let (policy, role) = settings(kind, &metadata)?;
                 if let Some(record) = self.registry.assets.get(&metadata.id) {
                     let ready = self.infos[&metadata.id].status == AssetStatus::Ready;
-                    if record.sound_load_type != metadata.sound_load_type {
+                    if record.sound_settings() != metadata.sound_settings() {
+                        let settings = metadata.sound_settings();
                         return self.publish_project_change(
-                            AssetMutation::SetSoundLoadType {
+                            AssetMutation::SetSoundSettings {
                                 id: metadata.id,
-                                load_type: metadata.sound_load_type,
+                                settings,
                             },
                             active,
                         );
@@ -892,6 +946,7 @@ impl AssetStore {
                     }
                     AssetMutation::Refresh { id: metadata.id }
                 } else {
+                    let settings = metadata.sound_settings();
                     match kind {
                         AssetKind::Mesh => AssetMutation::ImportMesh {
                             id: metadata.id,
@@ -906,7 +961,7 @@ impl AssetStore {
                         AssetKind::Sound => AssetMutation::ImportSound {
                             id: metadata.id,
                             source: source.into(),
-                            load_type: metadata.sound_load_type,
+                            settings,
                         },
                         AssetKind::Script => AssetMutation::Import {
                             id: metadata.id,
@@ -1046,8 +1101,9 @@ impl AssetStore {
         if let AssetMutation::ImportTexture { role, .. } = mutation {
             requested.texture_role = Some(*role);
         }
-        if let AssetMutation::ImportSound { load_type, .. } = mutation {
-            requested.sound_load_type = *load_type;
+        if let AssetMutation::ImportSound { settings, .. } = mutation {
+            requested.sound_load_type = settings.load_type;
+            requested.sound_encoding = settings.encoding;
         }
         let path = confined_path(&self.root, source, false)?;
         let sidecar = sidecar_path(&path);
@@ -1061,7 +1117,7 @@ impl AssetStore {
             let agrees = match importer {
                 Importer::Asset(kind) => {
                     settings(kind, entry)? == settings(kind, &requested)?
-                        && entry.sound_load_type == requested.sound_load_type
+                        && entry.sound_settings() == requested.sound_settings()
                 }
                 Importer::Model => entry == &requested,
             };
@@ -1202,7 +1258,7 @@ fn settings(
     let texture = kind == AssetKind::Texture;
     if metadata.mesh_normal_policy.is_some() && !mesh
         || metadata.texture_role.is_some() && !texture
-        || metadata.sound_load_type.is_some() && kind != AssetKind::Sound
+        || metadata.sound_settings() != SoundImportSettings::default() && kind != AssetKind::Sound
     {
         return Err(error(
             "Sidecar import settings do not apply to this source type.",
@@ -1507,6 +1563,7 @@ mod tests {
             mesh_normal_policy: Some(MeshNormalPolicy::Flat),
             texture_role: None,
             sound_load_type: None,
+            sound_encoding: SoundEncoding::PreserveSource,
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -1560,6 +1617,7 @@ mod tests {
             mesh_normal_policy: Some(MeshNormalPolicy::Flat),
             texture_role: None,
             sound_load_type: None,
+            sound_encoding: SoundEncoding::PreserveSource,
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

@@ -34,6 +34,28 @@ an imported model mesh, **Mesh Renderer → Geometry** shows the model file
 and node name. Hover over a shortened name to read it in full. **Reveal in
 Assets** selects the model file.
 
+## Choose how sound is packaged
+
+Import a WAV, OGG, MP3 or FLAC and select it in **Assets**. Under **Import
+Settings**, **Compression** defaults to **Preserve Source** and packages the
+original file. Select **FLAC** to compress the clip during Build. **Precision**
+sets how many bits are retained per sample. **Economy** uses 8, **Balanced**
+uses 12, and **High** uses 16. The cook preserves the clip's channel count,
+sample rate and duration. Compare the package sizes with your own source files.
+
+**Load Type** controls playback independently of compression. **Streaming**
+reads from disk, **Decompress On Load** keeps decoded samples in memory, and
+**Automatic** streams clips at least ten seconds long. Settings follow the
+asset's `.rotmeta` file. Each Inspector edit can be undone through **Edit →
+Undo**, and a failed Reimport keeps the last accepted clip. Repair the source
+before building again.
+
+Connected apps can read these settings with `asset_inspect` and change them
+together in one Undo entry with `asset_refresh` using the current scene and
+asset guards. Pass `sound_compression` as `preserve_source` or `flac`. Set
+`sound_quality` to `economy`, `balanced`, or `high` when FLAC is selected.
+Use `sound_load_type` to change how the clip is loaded.
+
 ## Make and assign a material
 
 1. Choose **Assets → Create → Material…**. Enter a name such as

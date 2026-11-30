@@ -85,10 +85,12 @@ impl Host {
             return;
         }
         self.input.bridge_serviced = true;
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(component) = &mut self.editor.component {
+            component.poll_asset_write(ctx, self.editor.ai_status.paused);
+        }
         #[cfg(unix)]
         if let Some(component) = &mut self.editor.component {
-            #[cfg(target_os = "linux")]
-            component.poll_asset_write(ctx, self.editor.ai_status.paused);
             component.poll_save(
                 self.editor.save_grant.as_ref(),
                 self.editor.ai_status.paused,
