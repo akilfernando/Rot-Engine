@@ -111,7 +111,7 @@ production tools can proceed.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5B-02](briefs/P5B-02.md) | Preview a custom WGSL screen color shader | Look | open |
+| [P5B-02](briefs/P5B-02.md) | Preview a custom WGSL screen color shader | Look | in progress — Sol, 2026-11-30 |
 
 - **Phase 6 — High end and reach.**
 
