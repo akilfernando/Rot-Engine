@@ -342,6 +342,7 @@ impl OpaqueMaterial {
     }
     pub fn has_any_texture(&self) -> bool {
         self.base_color_texture.is_some()
+            || self.base_color_render_texture.is_some()
             || self.roughness_texture.is_some()
             || self.metallic_texture.is_some()
             || self.normal_texture.is_some()

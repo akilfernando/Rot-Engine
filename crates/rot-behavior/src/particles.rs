@@ -117,6 +117,7 @@ struct Particle {
 #[derive(Clone, Debug)]
 struct Emitter {
     owner: usize,
+    owner_id: Option<Arc<str>>,
     authored: ParticleSystem,
     texture: Option<Arc<str>>,
     particles: Vec<Particle>,
@@ -132,6 +133,7 @@ impl Emitter {
     fn new(id: &str, owner: usize, authored: &ParticleSystem) -> Self {
         let mut emitter = Self {
             owner,
+            owner_id: None,
             authored: authored.clone(),
             texture: None,
             particles: Vec::new(),
@@ -349,6 +351,7 @@ impl Emitter {
         let count = frame.particles.len() - start;
         if count != 0 {
             frame.systems.push(DrawParticleSystem {
+                owner_id: self.owner_id.clone(),
                 start,
                 count,
                 center: center.to_array(),
@@ -422,12 +425,15 @@ impl ParticleRuntime {
                 let Component::ParticleSystem(authored) = &component.kind else {
                     continue;
                 };
-                let emitter = if let Some(mut retained) = previous.remove(&component.id) {
+                let mut emitter = if let Some(mut retained) = previous.remove(&component.id) {
                     retained.update_authored(owner, authored);
                     retained
                 } else {
                     Emitter::new(&component.id, owner, authored)
                 };
+                if emitter.owner_id.as_deref() != Some(object.id.as_str()) {
+                    emitter.owner_id = Some(object.id.as_str().into());
+                }
                 set_playing(&mut self.playing, &component.id, emitter.playing);
                 self.emitters.insert(component.id.clone(), emitter);
             }

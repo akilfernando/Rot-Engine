@@ -3,9 +3,13 @@ use rot_assets::{cooked_texture, Texture, TextureFormat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct RenderTargetId<Id>(pub Id);
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct BindingKey<Id = String> {
     pub texture: Option<Id>,
+    pub render_texture: Option<RenderTargetId<Id>>,
     pub roughness: Option<Id>,
     pub metallic: Option<Id>,
     pub normal: Option<Id>,
@@ -26,6 +30,9 @@ impl BindingKey<&str> {
     pub(super) fn into_owned(self) -> BindingKey {
         BindingKey {
             texture: self.texture.map(str::to_owned),
+            render_texture: self
+                .render_texture
+                .map(|id| RenderTargetId(id.0.to_owned())),
             roughness: self.roughness.map(str::to_owned),
             metallic: self.metallic.map(str::to_owned),
             normal: self.normal.map(str::to_owned),
@@ -46,6 +53,10 @@ impl BindingKey {
     pub(super) fn as_borrowed(&self) -> BindingKey<&str> {
         BindingKey {
             texture: self.texture.as_deref(),
+            render_texture: self
+                .render_texture
+                .as_ref()
+                .map(|id| RenderTargetId(id.0.as_str())),
             roughness: self.roughness.as_deref(),
             metallic: self.metallic.as_deref(),
             normal: self.normal.as_deref(),
@@ -254,6 +265,8 @@ pub(super) struct MaterialGpu {
     textures: BTreeMap<String, GpuTexture>,
     bindings: BTreeMap<BindingKey, wgpu::BindGroup>,
     samplers: Vec<wgpu::Sampler>,
+    pub camera_bindings: BTreeMap<BindingKey, wgpu::BindGroup>,
+    pub source_generation: u64,
     white: GpuTexture,
     missing: GpuTexture,
     roughness_white: GpuTexture,
@@ -401,6 +414,8 @@ impl MaterialGpu {
             textures: BTreeMap::new(),
             bindings: BTreeMap::new(),
             samplers,
+            camera_bindings: BTreeMap::new(),
+            source_generation: 0,
             white,
             missing,
             roughness_white,
@@ -590,6 +605,7 @@ impl MaterialGpu {
         self.textures
             .retain(|id, _| sources.contains_key(id.as_str()));
         if self.textures.len() != old_count {
+            self.source_generation += 1;
             self.bindings.clear();
         }
         self.bindings.retain(|key, _| requested.contains_key(key));
@@ -616,6 +632,7 @@ impl MaterialGpu {
             let gpu = GpuTexture::new(device, queue, source);
             uploads.count += 1;
             uploads.bytes += gpu.bytes;
+            self.source_generation += 1;
             self.textures.insert(id.to_owned(), gpu);
         }
         for (key, inputs) in requested {
@@ -634,64 +651,98 @@ impl MaterialGpu {
                         .map_or(&self.missing.view, |gpu| &gpu.view)
                 }
                 Some(_) => &self.missing.view,
+                None if key.render_texture.is_some() => &self.missing.view,
                 None => &self.white.view,
             };
-            let roughness = resolve_secondary_view(
-                &key.roughness,
-                inputs.roughness,
-                key.missing_roughness,
-                TextureRole::Roughness,
-                &self.textures,
-                &self.roughness_white,
-            );
-            let metallic = resolve_secondary_view(
-                &key.metallic,
-                inputs.metallic,
-                key.missing_metallic,
-                TextureRole::Metallic,
-                &self.textures,
-                &self.metallic_white,
-            );
-            let normal = resolve_secondary_view(
-                &key.normal,
-                inputs.normal,
-                key.missing_normal,
-                TextureRole::Normal,
-                &self.textures,
-                &self.normal_flat,
-            );
-            let emissive = resolve_secondary_view(
-                &key.emissive,
-                inputs.emissive,
-                key.missing_emissive,
-                TextureRole::Emissive,
-                &self.textures,
-                &self.emissive_white,
-            );
-            let occlusion = resolve_secondary_view(
-                &key.occlusion,
-                inputs.occlusion,
-                key.missing_occlusion,
-                TextureRole::Occlusion,
-                &self.textures,
-                &self.occlusion_white,
-            );
             if let Some(sampler) = self.samplers.get(usize::from(key.sampling)) {
                 self.bindings.insert(
                     key.clone(),
-                    Self::binding(
-                        device,
-                        &self.layout,
-                        [color, roughness, metallic, normal, emissive, occlusion],
-                        sampler,
-                    ),
+                    self.binding_with_base(device, key, inputs, color, sampler),
                 );
             }
         }
         uploads
     }
 
+    fn binding_with_base(
+        &self,
+        device: &wgpu::Device,
+        key: &BindingKey,
+        inputs: MaterialTextureInputs<'_>,
+        color: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        use rot_assets::TextureRole;
+        let roughness = resolve_secondary_view(
+            &key.roughness,
+            inputs.roughness,
+            key.missing_roughness,
+            TextureRole::Roughness,
+            &self.textures,
+            &self.roughness_white,
+        );
+        let metallic = resolve_secondary_view(
+            &key.metallic,
+            inputs.metallic,
+            key.missing_metallic,
+            TextureRole::Metallic,
+            &self.textures,
+            &self.metallic_white,
+        );
+        let normal = resolve_secondary_view(
+            &key.normal,
+            inputs.normal,
+            key.missing_normal,
+            TextureRole::Normal,
+            &self.textures,
+            &self.normal_flat,
+        );
+        let emissive = resolve_secondary_view(
+            &key.emissive,
+            inputs.emissive,
+            key.missing_emissive,
+            TextureRole::Emissive,
+            &self.textures,
+            &self.emissive_white,
+        );
+        let occlusion = resolve_secondary_view(
+            &key.occlusion,
+            inputs.occlusion,
+            key.missing_occlusion,
+            TextureRole::Occlusion,
+            &self.textures,
+            &self.occlusion_white,
+        );
+        Self::binding(
+            device,
+            &self.layout,
+            [color, roughness, metallic, normal, emissive, occlusion],
+            sampler,
+        )
+    }
+
+    pub fn camera_binding(
+        &self,
+        device: &wgpu::Device,
+        key: &BindingKey,
+        inputs: MaterialTextureInputs<'_>,
+        color: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        self.binding_with_base(
+            device,
+            key,
+            inputs,
+            color,
+            &self.samplers[usize::from(key.sampling)],
+        )
+    }
+
     pub fn bind(&self, key: &BindingKey) -> &wgpu::BindGroup {
+        if key.render_texture.is_some() {
+            if let Some(binding) = self.camera_bindings.get(key) {
+                return binding;
+            }
+        }
         self.bindings.get(key).unwrap_or(&self.missing_bind)
     }
 

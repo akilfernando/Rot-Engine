@@ -641,6 +641,69 @@ pub struct ComponentDrawPlan {
     audio: Option<crate::component_audio::AudioPlan>,
 }
 
+impl ComponentScene {
+    /// The authored Scene view uses the same producer order as the runtime.
+    pub fn camera_texture_outputs(
+        &self,
+        hierarchy: &crate::component_scene::ObjectHierarchy,
+        world: &[DMat4],
+    ) -> Result<Option<Arc<[CameraOutputView]>>, SceneError> {
+        if !self
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .any(|component| {
+                matches!(
+                    component.kind,
+                    Component::Camera {
+                        output: Some(CameraOutput::Texture { .. }),
+                        ..
+                    }
+                )
+            })
+        {
+            return Ok(None);
+        }
+        let indices = self
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(index, object)| (object.id.as_str(), index))
+            .collect::<HashMap<_, _>>();
+        let outputs = ordered_outputs(self, &indices)?
+            .into_iter()
+            .filter(|entry| {
+                entry.component.enabled
+                    && hierarchy.effectively_enabled[entry.owner]
+                    && matches!(entry.output, CameraOutput::Texture { .. })
+            })
+            .map(|entry| {
+                let Component::Camera { view, .. } = &entry.component.kind else {
+                    unreachable!("ordered camera output");
+                };
+                let pose = match view {
+                    CameraView::Transform(lens) => {
+                        self.transform_camera_pose(entry.owner, hierarchy, world, lens)?
+                    }
+                    CameraView::Orbit(view) => {
+                        let position = view
+                            .followed_target()
+                            .and_then(|id| indices.get(id))
+                            .map(|&index| world[index].w_axis.truncate().to_array());
+                        orbit_pose(view.resolve_world_anchor(position)?)
+                    }
+                };
+                Ok(CameraOutputView {
+                    component_id: entry.component.id.as_str().into(),
+                    output: Arc::new(entry.output.clone()),
+                    pose,
+                })
+            })
+            .collect::<Result<Vec<_>, SceneError>>()?;
+        Ok((!outputs.is_empty()).then(|| outputs.into()))
+    }
+}
+
 impl ComponentDrawPlan {
     pub fn new(
         scene: &ComponentScene,
