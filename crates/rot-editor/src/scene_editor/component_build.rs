@@ -2728,10 +2728,19 @@ f 1 2 3
             .replacen("Object 0", "Object X", 1);
         assert_eq!(changed.len(), original.len());
         fs::write(&input, changed).unwrap();
+        let refused = root.join("stale-scene");
         assert!(matches!(
-            session.saved_bytes(),
-            Err(rot_scene::SceneError::Conflict)
+            BuildRequest::capture(&session, None).unwrap().publish(
+                &refused,
+                &player,
+                &AtomicBool::new(false)
+            ),
+            Err(PublishError::Failed(BuildFailure {
+                kind: BuildFailureKind::SceneUnavailable,
+                ..
+            }))
         ));
+        assert!(!refused.exists());
         fs::write(&input, original).unwrap();
 
         let prefab = PrefabSource::from_selection(session.scene(), "object-0").unwrap();
