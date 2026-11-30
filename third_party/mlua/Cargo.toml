@@ -65,6 +65,7 @@ anyhow = [
 ]
 async = ["dep:futures-util"]
 error-send = []
+fast-pose-experiment = []
 lua51 = ["ffi/lua51"]
 lua52 = ["ffi/lua52"]
 lua53 = ["ffi/lua53"]

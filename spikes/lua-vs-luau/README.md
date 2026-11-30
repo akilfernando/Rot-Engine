@@ -151,3 +151,57 @@ The JSON marks the native request. The Stage 1 capability probe can confirm
 host support, and individual functions may still fall back to the VM.
 Run the in-flight watchdog test under `luau-native-experiment` before using
 that binary for timing.
+
+## Matched validated raw pose comparison
+
+The experiment branch adds `fast-pose-experiment` for a common stack-only
+batched pose transfer. The generic-pose dependency on Luau stays enabled
+for the earlier controls. The fast feature takes precedence and reports
+`pose_accessor: "fast"` in new benchmark binaries. The report also exposes
+`native_requested` and `watchdog_hooks`. Keep the earlier binaries and
+their data immutable.
+
+| Build | Features | Pose transfer |
+| --- | --- | --- |
+| F | `lua54,watchdog-experiment` | Historical Lua 5.4 specialized transfer |
+| H | `lua54,watchdog-experiment,fast-pose-experiment` | Validated stack transfer on Lua 5.4 |
+| G | `luau-experiment,fast-pose-experiment` | The same validated stack transfer on Luau |
+| G native | `luau-native-experiment,fast-pose-experiment` | G with the separately enabled native code generator |
+
+```sh
+build_step step-lua54-shipping-watchdog lua54,watchdog-experiment
+build_step step-lua54-fast lua54,watchdog-experiment,fast-pose-experiment
+build_step step-luau-fast luau-experiment,fast-pose-experiment
+build_step step-luau-native-fast luau-native-experiment,fast-pose-experiment
+```
+
+Use H and G for the VM comparison under the same validation and matched
+watchdog policy. Compare H with C and G with D to estimate the cost of the
+generic table bridge. Compare F with A for the instruction-budget control
+and H with F for the difference between historical and full validation.
+For the full-key read comparison, every vector is raw-iterated and must
+supply each of indices 1 through 3 once with finite values representable as
+`f32`. Writable vectors with canonical keys keep their identity during
+resync. Damaged vectors and Luau-only integer-tagged key tables are replaced
+so ordinary array-index access continues to work. Reads can interpret discrete
+Luau integer payloads and keys, and reject duplicate logical indices.
+For example, the historical reader resumes iteration at key 3 and can miss
+a hash-backed extra key 0 placed before it. Compare that historical baseline
+as shipped. The steady-state Step cases predominantly exercise reads.
+Initial sync and live resync writes are covered by dedicated correctness tests.
+
+Before taking timings, run the accessor and engine regression tests for each
+control with an external timeout. Use its existing target directory and
+feature string from the build instructions. The historical control F runs
+the historical characterization test in `fast_pose` and the shared engine
+regressions. Run the full accessor test target on each fast variant.
+
+```sh
+timeout 180s cargo +1.99.1 test --locked -p rot-behavior \
+    --no-default-features --features luau-experiment,fast-pose-experiment \
+    --target-dir target/lua-vs-luau/step-luau-fast --test fast_pose
+timeout 180s cargo +1.99.1 test --locked -p rot-behavior \
+    --no-default-features --features luau-experiment,fast-pose-experiment \
+    --target-dir target/lua-vs-luau/step-luau-fast --lib experiment_step
+timeout 90s target/lua-vs-luau/step-luau-fast/release/examples/compare_step --verify-only
+```

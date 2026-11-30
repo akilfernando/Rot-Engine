@@ -13,6 +13,7 @@ lua54 = ["mlua/lua54", "mlua/vendored"]
 luau-experiment = ["mlua/luau", "generic-pose", "watchdog-experiment"]
 luau-native-experiment = ["luau-experiment", "mlua/luau-jit"]
 generic-pose = []
+fast-pose-experiment = ["mlua/fast-pose-experiment"]
 watchdog-experiment = []
 
 [dependencies]

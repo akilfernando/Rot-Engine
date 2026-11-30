@@ -164,6 +164,9 @@ use crate::types::{Integer, ValueRef};
 use crate::util::{StackGuard, assert_stack, check_stack, get_metatable_ptr};
 use crate::value::{Nil, Value};
 
+#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "luau")))]
+mod fast_pose;
+
 #[cfg(feature = "async")]
 use crate::function::AsyncCallFuture;
 

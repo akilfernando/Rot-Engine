@@ -390,7 +390,14 @@ fn main() -> Result<()> {
         },
         "native_requested": cfg!(feature = "luau-native-experiment"),
         "vm_source": if cfg!(feature = "luau-experiment") { "luau0-src 0.22.0+luau740" } else { "lua-src 551.0.2 (Lua 5.4.9)" },
-        "generic_pose": cfg!(feature = "generic-pose"),
+        "generic_pose": cfg!(all(feature = "generic-pose", not(feature = "fast-pose-experiment"))),
+        "pose_accessor": if cfg!(feature = "fast-pose-experiment") {
+            "fast"
+        } else if cfg!(feature = "generic-pose") {
+            "generic"
+        } else {
+            "shipping"
+        },
         "watchdog_hooks": cfg!(feature = "watchdog-experiment"),
         "watchdog_armed": false,
         "verify_only": verify_only,

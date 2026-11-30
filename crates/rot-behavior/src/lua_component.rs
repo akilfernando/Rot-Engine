@@ -218,7 +218,7 @@ fn read_fast_num(value: Value) -> mlua::Result<f64> {
     Ok(n)
 }
 
-#[cfg(feature = "generic-pose")]
+#[cfg(all(feature = "generic-pose", not(feature = "fast-pose-experiment")))]
 fn read_pose_batch_generic(
     poses: &Table,
     keys: &TransformScratch,
@@ -244,7 +244,7 @@ fn read_pose_batch_generic(
     Ok(())
 }
 
-#[cfg(feature = "generic-pose")]
+#[cfg(all(feature = "generic-pose", not(feature = "fast-pose-experiment")))]
 fn write_pose_batch_generic(
     lua: &Lua,
     table: &Table,
@@ -1333,12 +1333,16 @@ impl BatchState {
                 t.scale[2],
             ]
         });
-        #[cfg(not(feature = "generic-pose"))]
+        #[cfg(not(any(feature = "generic-pose", feature = "fast-pose-experiment")))]
         let result = self
             .trs
             .write_pose_batch(&scratch.k_tr, &scratch.k_rot, &scratch.k_sc, poses);
-        #[cfg(feature = "generic-pose")]
+        #[cfg(all(feature = "generic-pose", not(feature = "fast-pose-experiment")))]
         let result = write_pose_batch_generic(&engine.lua, &self.trs, scratch, poses);
+        #[cfg(feature = "fast-pose-experiment")]
+        let result =
+            self.trs
+                .write_pose_batch_fast(&scratch.k_tr, &scratch.k_rot, &scratch.k_sc, poses);
         result.map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))
     }
 
@@ -1455,7 +1459,7 @@ impl BatchState {
                 invalid = Some((failing_slot, err));
             }
         };
-        #[cfg(not(feature = "generic-pose"))]
+        #[cfg(not(any(feature = "generic-pose", feature = "fast-pose-experiment")))]
         let read_res = self.trs.read_pose_batch(
             &scratch.k_tr,
             &scratch.k_rot,
@@ -1463,8 +1467,16 @@ impl BatchState {
             self.count,
             &mut visit,
         );
-        #[cfg(feature = "generic-pose")]
+        #[cfg(all(feature = "generic-pose", not(feature = "fast-pose-experiment")))]
         let read_res = read_pose_batch_generic(&self.trs, scratch, self.count, &mut visit);
+        #[cfg(feature = "fast-pose-experiment")]
+        let read_res = self.trs.read_pose_batch_fast(
+            &scratch.k_tr,
+            &scratch.k_rot,
+            &scratch.k_sc,
+            self.count,
+            &mut visit,
+        );
         if let Err((cursor, err)) = read_res {
             let failing_slot = cursor
                 .checked_sub(1)
