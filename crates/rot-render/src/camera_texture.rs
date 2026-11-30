@@ -159,8 +159,11 @@ impl CameraTextureBank {
         let mut remaining = budget;
         let mut admitted = BTreeSet::new();
         for producer in &packets.producers {
-            let (_, format, _) = producer.scene.target_mode(shared, true);
-            let cost = format_target_bytes(producer.size, 1, format) + color_bytes(producer.size);
+            // The scene uses its regular MSAA attachments and resolves before
+            // display conversion writes the published single-sample texture.
+            let (_, format, samples) = producer.scene.target_mode(shared);
+            let cost =
+                format_target_bytes(producer.size, samples, format) + color_bytes(producer.size);
             if cost > remaining
                 || producer
                     .size
@@ -449,7 +452,7 @@ mod tests {
     #[test]
     #[ignore = "requires a Vulkan adapter for camera texture readback"]
     fn named_camera_texture_gpu_probe() {
-        let harness = crate::particle_probe::Harness::new([193, 97], 1);
+        let harness = crate::particle_probe::Harness::new([193, 97], 4);
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("camera-monitor")).unwrap())
                 .unwrap();
@@ -565,6 +568,24 @@ mod tests {
         );
         let initial_target = target(ViewKey::Game, "source").unwrap();
         assert_eq!(initial_target.0, [93, 49]);
+        {
+            let renderer = harness.render.renderer.read();
+            let resources = renderer.callback_resources.get::<Resources>().unwrap();
+            let source = &resources.camera_textures[ViewKey::Game.index()]
+                .as_ref()
+                .unwrap()
+                .targets[&RenderTextureName("source".into())];
+            let expected_samples =
+                supported_samples(&harness.render.adapter, &harness.render.device, 4);
+            let intermediate = source.scene.target.as_ref().unwrap();
+            assert_eq!(intermediate.samples, expected_samples);
+            assert_eq!(
+                intermediate.depth.texture().sample_count(),
+                expected_samples
+            );
+            assert_eq!(source.color.texture().sample_count(), 1);
+            eprintln!("camera render texture intermediate uses {expected_samples}× MSAA");
+        }
 
         scene.objects[3].transform.translation[0] = 4.;
         let moved = draw(&scene, ViewKey::Game);

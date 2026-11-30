@@ -554,7 +554,7 @@ impl Presentation {
             .filter(|region| region.primary)
             .chain(self.regions.iter().filter(|region| !region.primary))
         {
-            let (_, format, samples) = region.scene.target_mode(shared, false);
+            let (_, format, samples) = region.scene.target_mode(shared);
             let size = format_target_size(
                 region.scene.size,
                 screen.pixels_per_point,
