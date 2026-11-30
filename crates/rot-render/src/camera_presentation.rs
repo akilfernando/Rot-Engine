@@ -57,8 +57,14 @@ fn snap_rect(rect: egui::Rect, dpi: f32) -> ([f64; 2], [u32; 2]) {
 }
 
 fn viewport_pixels(size: [u32; 2], [x, y, w, h]: [f32; 4]) -> Option<PixelRect> {
-    let edge =
-        |v: f32, axis: usize| (f64::from(v.clamp(0., 1.)) * f64::from(size[axis])).round() as u32;
+    let edge = |v: f32, axis: usize| {
+        let extent = f64::from(size[axis]);
+        // An endpoint computed as start + length can differ from the same
+        // authored start by one f32 ulp (for example 0.1 + 0.6 and 0.7).
+        // Treat both sides of a half-pixel tie as the upper pixel.
+        let precise = (f64::from(v.clamp(0., 1.)) + f64::from(f32::EPSILON)) * extent;
+        (precise.round() as u32).min(size[axis])
+    };
     // Round vertical edges in the authored bottom-left direction as well so
     // every occurrence of a shared boundary snaps to the same physical pixel.
     let rect = PixelRect {
@@ -657,6 +663,11 @@ mod tests {
         let clipped = viewport_pixels(odd_size, [0.8, 0., 0.25, 1.]).unwrap();
         assert_eq!(clipped.max, odd_size);
         assert!(viewport_pixels(odd_size, [0., 0., 0.001, 1.]).is_none());
+
+        let first = viewport_pixels([5, 5], [0.1, 0.1, 0.6, 0.6]).unwrap();
+        let following = viewport_pixels([5, 5], [0.7, 0.7, 0.3, 0.3]).unwrap();
+        assert_eq!(first.max[0], following.min[0]);
+        assert_eq!(first.min[1], following.max[1]);
     }
 
     fn node(id: &str, translation: [f32; 3], scale: [f32; 3], kind: Component) -> ObjectNode {
