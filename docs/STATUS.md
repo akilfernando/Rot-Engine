@@ -38,11 +38,11 @@ Audio supports streaming, mixer buses and FLAC cooking. Preview and script
 particle effects. Assets previews models and materials, and Profiler records
 frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
 contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
-Mesh Renderers support screen-relative LODs. Opaque cube walls can hide covered draws.
+Mesh Renderers support LODs and occlusion by opaque cube walls.
+Scene and Game can dock beside the selected Camera preview.
 Build Settings set the export name, version, icon, window and anti-aliasing. Games open directly into the authored canvas.
-In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit with
-a controller or keyboard and mouse. Jump with South or Space and rebind with
-F4. Collect 30 coins across three courses.
+In [Canopy Crossing](../examples/rot-platformer/README.md), jump with South
+or Space, rebind with F4 and collect 30 coins across three courses.
 
 See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
@@ -51,7 +51,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - 962 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
-- All 14 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
+- All 15 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
   Game view and a relocated Linux player.
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
   Physics timings stayed within 1% of baseline.
