@@ -45,14 +45,19 @@ impl Adapter {
                     },
                     several => return several_running("project_ambiguous", several),
                 };
-                if let Err(error) = self.select(&editor) {
-                    return error;
+                let reused_stream = match self.select(&editor) {
+                    Ok(reused_stream) => reused_stream,
+                    Err(error) => return error,
+                };
+                let mut observed = self.call_selected("scene_inspect", &json!({}));
+                // An explicit connect can discover EOF before any ordinary call
+                // did. Open a new stream to this exact selection once.
+                if reused_stream && self.client.is_none() {
+                    if let Err(error) = self.select(&editor) {
+                        return error;
+                    }
+                    observed = self.call_selected("scene_inspect", &json!({}));
                 }
-                let mut observed = self
-                    .client
-                    .as_mut()
-                    .unwrap()
-                    .call("scene_inspect", &json!({}));
                 if observed["ok"] == true {
                     observed["result"]["editor"] = editor.describe();
                     observed["result"]["connection"] = self.binding.clone();
@@ -60,18 +65,23 @@ impl Adapter {
                 observed
             }
             "project_disconnect" => {
-                if let Some(client) = &mut self.client {
+                if arguments
+                    .get("connection")
+                    .is_some_and(|binding| binding != &self.binding)
+                {
+                    return connection_changed();
+                }
+                if let Some(mut client) = self.client.take() {
                     client.disconnect();
                 }
-                self.client = None;
-                self.pinned = None;
+                self.disconnected = true;
                 self.binding = Value::Null;
                 json!({"ok":true,"result":{"disconnected":true}})
             }
             _ => {
                 if let Some(binding) = arguments.get("connection") {
                     if binding != &self.binding {
-                        return domain_error("connection_changed", "That connection is no longer current. Call project_connect again, or leave out connection.");
+                        return connection_changed();
                     }
                 }
                 if let Err(error) = self.reach(directory, cwd.as_deref()) {
@@ -79,49 +89,50 @@ impl Adapter {
                 }
                 let mut native = arguments.clone();
                 native.as_object_mut().unwrap().remove("connection");
-                self.client.as_mut().unwrap().call(name, &native)
+                self.call_selected(name, &native)
             }
         }
     }
 
-    /// Keep the current editor connection, or find the editor to use.
+    fn call_selected(&mut self, name: &str, arguments: &Value) -> Value {
+        let client = self.client.as_mut().expect("selected editor");
+        let result = client.call(name, arguments);
+        if result["error"]["code"] == "bridge_unavailable" && !client.available() {
+            self.client = None;
+            self.binding = Value::Null;
+        }
+        result
+    }
+
+    /// Lazy selection is only for adapters that have never selected or disconnected.
     fn reach(&mut self, directory: &Path, cwd: Option<&Path>) -> Result<(), Value> {
-        if self.client.as_ref().is_some_and(|c| c.available()) {
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.available())
+        {
             return Ok(());
         }
-        // After a dropped connection the editor listens again within a frame
-        // or two; wait briefly for it rather than failing the call.
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            match self.reach_once(directory, cwd) {
-                Err(error)
-                    if error["error"]["code"] == "bridge_unavailable"
-                        && Instant::now() < deadline =>
-                {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                result => return result,
-            }
+        self.client = None;
+        self.binding = Value::Null;
+        if self.disconnected {
+            return Err(project_disconnected());
         }
-    }
-
-    fn reach_once(&mut self, directory: &Path, cwd: Option<&Path>) -> Result<(), Value> {
         let running = discovery::list(directory);
         if let Some(pinned) = &self.pinned {
-            if let Some(editor) = running.iter().find(|editor| editor.selection() == *pinned) {
-                return self.select(editor);
+            if !pinned.is_alive() {
+                return Err(domain_error("editor_closed", "The Rot Engine editor this app was connected to has closed. Call project_connect to choose another."));
             }
-            self.client = None;
-            if running.iter().any(|editor| editor.pid == pinned.pid()) {
-                return Err(domain_error("connection_changed", "The selected editor or document changed. Call project_connect to choose the active document."));
+            if running
+                .iter()
+                .any(|editor| editor.pid == pinned.pid() && editor.selection() != *pinned)
+            {
+                return Err(connection_changed());
             }
-            if pinned.is_alive() {
-                return Err(bridge_unavailable());
-            }
-            return Err(domain_error("editor_closed", "The Rot Engine editor this app was connected to has closed. Call project_connect to choose another."));
+            return Err(project_disconnected());
         }
         match discovery::choose(running, cwd) {
-            discovery::Choice::One(editor) => self.select(&editor),
+            discovery::Choice::One(editor) => self.select(&editor).map(|_| ()),
             discovery::Choice::None => Err(domain_error("rot_not_running", NOT_RUNNING)),
             discovery::Choice::Several(several) => {
                 Err(several_running("editor_choice_required", &several))
@@ -129,36 +140,54 @@ impl Adapter {
         }
     }
 
-    fn select(&mut self, editor: &discovery::Running) -> Result<(), Value> {
+    /// Returns whether the existing stream was reused.
+    fn select(&mut self, editor: &discovery::Running) -> Result<bool, Value> {
         let selection = editor.selection();
-        if self.pinned.as_ref() != Some(&selection) {
-            self.client = None;
-            self.pinned = Some(selection);
-            self.binding = json!({"project_id":editor.pid.to_string(),"epoch":connection::unpredictable().map_err(|_| bridge_unavailable())?});
+        let current = self.pinned.as_ref() == Some(&selection)
+            && self
+                .client
+                .as_ref()
+                .is_some_and(|client| editor.matches_client(client) && client.available());
+        if current {
+            return Ok(true);
         }
-        let current = self
-            .client
-            .as_ref()
-            .is_some_and(|client| editor.matches_client(client) && client.available());
-        if !current {
-            let mut client = editor.open_client().map_err(|_| bridge_unavailable())?;
-            // Name the app and present its token, so an app the creator
-            // allowed always connects without asking again.
-            let name = self.client_name.clone().unwrap_or_else(|| "AI app".into());
-            match trust::Store::token_for(&trust::path(), &name) {
-                Ok(token) => client.identify(json!({"name":name,"token":token})),
-                Err(error) => eprintln!("rot-mcp: cannot read trusted AI apps: {error}"),
-            }
-            self.client = Some(client);
+
+        self.client = None;
+        self.binding = Value::Null;
+        self.pinned = Some(selection);
+        self.disconnected = false;
+        let mut client = editor.open_client().map_err(|_| bridge_unavailable())?;
+        let epoch = connection::unpredictable().map_err(|_| bridge_unavailable())?;
+        // Name the app and present its token so the editor can apply remembered trust.
+        let name = self.client_name.clone().unwrap_or_else(|| "AI app".into());
+        match trust::Store::token_for(&trust::path(), &name) {
+            Ok(token) => client.identify(json!({"name":name,"token":token})),
+            Err(error) => eprintln!("rot-mcp: cannot read trusted AI apps: {error}"),
         }
-        Ok(())
+        self.binding = json!({"project_id":editor.pid.to_string(),"epoch":epoch});
+        self.client = Some(client);
+        Ok(false)
     }
+}
+
+fn connection_changed() -> Value {
+    domain_error(
+        "connection_changed",
+        "The selected connection changed. Call project_connect to choose the active document.",
+    )
+}
+
+fn project_disconnected() -> Value {
+    domain_error(
+        "project_disconnected",
+        "The selected connection is disconnected. Call project_connect to reconnect.",
+    )
 }
 
 fn bridge_unavailable() -> Value {
     domain_error(
         "bridge_unavailable",
-        "Rot Engine is still opening or another AI app is connected to it. Try again shortly.",
+        "The selected editor connection is unavailable. Call project_connect to try again.",
     )
 }
 
@@ -318,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn same_process_relisten_preserves_selection_but_new_document_requires_explicit_connect() {
+    fn same_process_relisten_preserves_the_retired_selection_until_explicit_connect() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path().canonicalize().unwrap();
         let directory = root.join("rot");
@@ -335,6 +364,36 @@ mod tests {
         assert_eq!(original.selection(), relistened.selection());
         assert!(original.open_client().is_err());
         assert!(relistened.open_client().is_ok());
+
+        let mut adapter = Adapter::default();
+        adapter.select(&relistened).unwrap();
+        let old_binding = adapter.binding.clone();
+        assert_eq!(
+            adapter.call_discovered(
+                &directory,
+                "project_disconnect",
+                &json!({"connection":{"project_id":"other","epoch":"old"}})
+            )["error"]["code"],
+            "connection_changed"
+        );
+        assert_eq!(adapter.binding, old_binding);
+        assert_eq!(
+            adapter.call_discovered(
+                &directory,
+                "project_disconnect",
+                &json!({"connection":old_binding})
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            adapter.reach(&directory, None).unwrap_err()["error"]["code"],
+            "project_disconnected"
+        );
+        assert_eq!(adapter.pinned.as_ref(), Some(&original.selection()));
+        adapter.select(&relistened).unwrap();
+        assert_ne!(adapter.binding, old_binding);
+        assert!(adapter.reach(&directory, None).is_ok());
+
         drop(listener);
         fs::remove_file(connection::socket_path(&record)).unwrap();
         fs::remove_file(&record).unwrap();
@@ -345,11 +404,65 @@ mod tests {
             ..Adapter::default()
         };
         for _ in 0..2 {
-            let error = adapter.reach_once(&directory, None).unwrap_err();
+            let error = adapter.reach(&directory, None).unwrap_err();
             assert_eq!(error["error"]["code"], "connection_changed");
             assert_eq!(adapter.pinned.as_ref(), Some(&original.selection()));
             assert!(adapter.client.is_none());
         }
+    }
+
+    #[test]
+    fn uncertain_write_retires_transport_without_reconnecting_to_the_same_editor() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().canonicalize().unwrap().join("rot");
+        discovery::prepare(&directory).unwrap();
+        let (listener, _) = advertise(&directory, "Project", "first");
+        let mut adapter = Adapter::default();
+        std::thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut framing = connection::Framing::default();
+                let mut next_frame = |stream: &mut _| {
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    loop {
+                        assert!(Instant::now() < deadline, "frame did not arrive");
+                        if let Some(value) = framing.poll(stream).unwrap() {
+                            break value;
+                        }
+                    }
+                };
+                let hello = next_frame(&mut stream);
+                let binding = &hello["binding"];
+                connection::send(
+                    &mut stream,
+                    &json!({"state":"approval_required","binding":binding}),
+                )
+                .unwrap();
+                assert_eq!(next_frame(&mut stream)["bind"], hello["hello"]);
+                connection::send(
+                    &mut stream,
+                    &json!({"capability":"test-capability","binding":binding}),
+                )
+                .unwrap();
+                assert_eq!(next_frame(&mut stream)["operation"], "scene_transform");
+                // The request reached the editor, but its outcome is unknown.
+            });
+            assert_eq!(
+                adapter.call_discovered(&directory, "scene_transform", &json!({}))["error"]["code"],
+                "bridge_unavailable"
+            );
+            server.join().unwrap();
+        });
+        assert_eq!(
+            adapter.call_discovered(&directory, "scene_inspect", &json!({}))["error"]["code"],
+            "project_disconnected"
+        );
+        assert!(adapter.client.is_none());
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
@@ -388,7 +501,7 @@ mod tests {
             ..Adapter::default()
         };
         for _ in 0..2 {
-            let error = adapter.reach_once(&directory, None).unwrap_err();
+            let error = adapter.reach(&directory, None).unwrap_err();
             assert_eq!(error["error"]["code"], "editor_closed");
             assert_eq!(adapter.pinned.as_ref(), Some(&old));
             assert!(adapter.client.is_none());

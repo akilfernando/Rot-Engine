@@ -181,8 +181,9 @@ impl Listener {
             .accept_remote(false)
             .inheritable(false)
             .nonblocking(true)
-            // Accept creates a replacement before returning the connected instance.
-            .instance_limit(NonZeroU8::new(2))
+            // Eight admitted peers, one transient rejection and the listener.
+            // Accept creates the replacement before returning the connected instance.
+            .instance_limit(NonZeroU8::new(10))
             .create_duplex::<Bytes>()
             .map(Self)
     }

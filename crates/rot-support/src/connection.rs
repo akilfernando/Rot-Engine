@@ -353,10 +353,6 @@ impl Client {
         self.stream.take();
         self.capability.take();
         self.failed = true;
-        let deadline = Instant::now() + DEADLINE;
-        while self.validate().is_ok() && Instant::now() < deadline {
-            std::thread::sleep(POLL);
-        }
     }
     pub fn available(&self) -> bool {
         !self.failed && self.validate().is_ok()
