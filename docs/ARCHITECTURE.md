@@ -29,7 +29,10 @@ The editor's Play and the shipped player run the same runtime.
   thread that holds a `rot_behavior::Engine`. The editor sends it the scene
   and live edits and receives draw frames.
 - **Shipped game:** `rot-player/src/player.rs` reads `app.json` and the scene
-  from the build folder and drives the same `Engine`.
+  from the build folder and drives the same `Engine`. Build stages binary
+  scenes and resolved mesh buffers on its worker and copies verified entries
+  from the disposable project cook cache when available. Creation manifests
+  still dispatch older JSON scenes, OBJ files and resolved model meshes.
 - **Scene changes:** Project Settings orders the scenes in a build. The export
   writes their IDs, filenames and manifests to `scenes-in-build.json`.
   `rot-behavior/src/scene_flow.rs` commits Lua requests and session globals.

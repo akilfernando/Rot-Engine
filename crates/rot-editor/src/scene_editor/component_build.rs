@@ -1,4 +1,4 @@
-//! Stage a runnable v23 creation and publish a folder or archive atomically.
+//! Stage a runnable cooked creation and publish a folder or archive atomically.
 #[cfg(target_os = "linux")]
 use super::build_archive;
 use super::project_picker::{self, BrowseKind, BrowseResult};
@@ -17,8 +17,8 @@ use rot_app::creation::{
     StartupTransition, DESCRIPTOR_NAME, FORMAT, NO_ANIMATION_VERSION, NO_AUDIO_VERSION,
     SCENE_CATALOG_NAME, STARTUP_TARGET_DIRECTORY, STARTUP_TRANSITION_NAME, VERSION,
 };
-use rot_assets::{AssetKind, AssetStore};
-use rot_scene::component_scene::{ComponentScene, ComponentSession};
+use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
+use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
@@ -28,6 +28,8 @@ use std::sync::{
     mpsc, Arc,
 };
 
+mod cook;
+use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
 
@@ -218,8 +220,9 @@ struct BuildRequest {
     input: rot_scene::input::InputSettings,
     audio: rot_scene::audio_mixer::AudioMixerSettings,
     physics: rot_scene::physics_settings::PhysicsSettings,
-    bytes: Vec<u8>,
-    lua_scene: Option<ComponentScene>,
+    project_root: PathBuf,
+    source: SavedComponentPin,
+    bake_scripts: bool,
     scene: RuntimeScene,
     dependencies: DrawDependencies,
     assets: Option<rot_assets::ExportSnapshot>,
@@ -234,17 +237,17 @@ impl BuildRequest {
         session: &ComponentSession,
         store: Option<&AssetStore>,
     ) -> Result<Self, BuildFailure> {
-        let mut bytes = session
-            .saved_bytes()
-            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
-        let mut authored = session.scene().clone();
-        if !authored.prefabs.is_empty() {
-            authored.prefabs.clear();
-            bytes.clear();
-            authored
-                .write_json(&mut bytes)
-                .map_err(|error| error.to_string())?;
-        }
+        let source = session.saved_pin().ok_or_else(|| {
+            BuildFailureKind::SceneUnavailable.detail("Save the scene before building.")
+        })?;
+        let project_root = store
+            .map_or_else(
+                || source.path().parent().expect("saved scene has a parent"),
+                AssetStore::root,
+            )
+            .to_owned();
+        let mut authored = source.scene().clone();
+        authored.prefabs.clear();
         let kinematic_file = authored
             .objects
             .iter()
@@ -269,10 +272,8 @@ impl BuildRequest {
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
         let resolved = super::script_assets::resolved(&authored, store, false, &script_prefabs)
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
-        let (runtime, lua_scene) = match resolved {
-            Some(resolved) => (resolved, Some(authored)),
-            None => (authored, None),
-        };
+        let bake_scripts = resolved.is_some();
+        let runtime = resolved.unwrap_or(authored);
         let scene = RuntimeScene::from_components_checked(Box::new(runtime))
             .map_err(|error| BuildFailure::from(error.to_string()))?;
         if kinematic_file {
@@ -318,8 +319,9 @@ impl BuildRequest {
             input: Default::default(),
             audio: Default::default(),
             physics: Default::default(),
-            bytes,
-            lua_scene,
+            project_root,
+            source,
+            bake_scripts,
             scene,
             dependencies,
             assets,
@@ -531,6 +533,11 @@ impl BuildRequest {
         cancel: &AtomicBool,
         cancelled: impl Fn() -> Result<(), PublishError>,
     ) -> Result<(), PublishError> {
+        self.source
+            .with_verified_saved(|| ())
+            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+        let cache = CookCache(&self.project_root);
+        let mut cook_dependencies = SceneDependencies::default();
         let sound = self.scene.sound_asset_references();
         let DrawDependencies {
             meshes: mesh_ids,
@@ -556,7 +563,7 @@ impl BuildRequest {
             input: self.input,
             audio: self.audio,
             physics: self.physics,
-            scene: "scene.json".into(),
+            scene: COOKED_SCENE_NAME.into(),
             meshes: BTreeMap::new(),
             mesh_normal_policies: BTreeMap::new(),
             textures: BTreeMap::new(),
@@ -572,7 +579,7 @@ impl BuildRequest {
         let resource_dir = stage.join("assets");
         if let Some(assets) = self.assets {
             fs::create_dir(&resource_dir).map_err(|error| error.to_string())?;
-            let copied = assets.read_verified_payloads(|id, payload| {
+            let copied = assets.read_verified_build_payloads(&cache, |id, payload| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(rot_assets::AssetError("Cancelled".into()));
                 }
@@ -582,6 +589,7 @@ impl BuildRequest {
                             "Lua source {path} is a streamed sound."
                         )));
                     };
+                    cook_dependencies.source("lua", id, path, &bytes);
                     let text = String::from_utf8(bytes).map_err(|_| {
                         rot_assets::AssetError(format!("Lua source {path} must be UTF-8."))
                     })?;
@@ -589,14 +597,11 @@ impl BuildRequest {
                     return Ok(());
                 }
                 let (extension, map) = if mesh_ids.contains(id) {
-                    let (policy, extension) = assets
-                        .mesh_normal_policy(id)
-                        .zip(assets.mesh_package_extension(id))
-                        .ok_or_else(|| {
-                            rot_assets::AssetError(format!("Mesh {id} needs a valid import."))
-                        })?;
+                    let policy = assets.mesh_normal_policy(id).ok_or_else(|| {
+                        rot_assets::AssetError(format!("Mesh {id} needs a valid import."))
+                    })?;
                     manifest.mesh_normal_policies.insert(id.into(), policy);
-                    (extension, &mut manifest.meshes)
+                    (rot_assets::PACKAGED_MESH_EXTENSION, &mut manifest.meshes)
                 } else if let Some(role) = roles.get(id) {
                     if assets.texture_role(id) != Some(*role) {
                         return Err(rot_assets::AssetError(format!(
@@ -622,8 +627,19 @@ impl BuildRequest {
                     )));
                 };
                 let path = format!("assets/{id}.{extension}");
-                if matches!(payload, rot_assets::ExportPayload::StreamedSound { .. }) {
-                    manifest.streamed_sounds.insert(id.into());
+                match &payload {
+                    rot_assets::ExportPayload::Bytes(bytes) => {
+                        let interpretation = if let Some(role) = roles.get(id) {
+                            format!("{extension}:{role:?}")
+                        } else {
+                            extension.to_owned()
+                        };
+                        cook_dependencies.source("asset", id, &interpretation, bytes);
+                    }
+                    rot_assets::ExportPayload::StreamedSound { pin, .. } => {
+                        manifest.streamed_sounds.insert(id.into());
+                        cook_dependencies.pin("streamed sound", id, extension, pin.source_sha256());
+                    }
                 }
                 payload.write_to(&stage.join(&path))?;
                 map.insert(id.into(), path);
@@ -634,6 +650,7 @@ impl BuildRequest {
             for (id, bytes) in assets.clips() {
                 cancelled()?;
                 let path = format!("assets/{id}.json");
+                cook_dependencies.source("animation", id, "", bytes);
                 fs::write(stage.join(&path), bytes.as_slice())
                     .map_err(|error| error.to_string())?;
                 manifest
@@ -643,8 +660,20 @@ impl BuildRequest {
                     .insert(id.clone(), path);
             }
         }
-        let scene_path = stage.join(&manifest.scene);
-        if let Some(mut authored) = self.lua_scene {
+        self.script_prefabs
+            .verify()
+            .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+        for (id, hash) in self.script_prefabs.identities() {
+            cook_dependencies.source("prefab", id, "", hash.as_bytes());
+        }
+        let identity = cook_dependencies.identity(self.source.digest(), &manifest)?;
+        let bytes = cook::scene(&cache, identity, || {
+            if !self.bake_scripts {
+                return rot_scene::cooked_scene::encode(self.scene.scene(), identity)
+                    .map_err(PublishError::from);
+            }
+            let mut authored = self.source.scene().clone();
+            authored.prefabs.clear();
             let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
                 .map_err(|error| error.to_string())?;
             for (id, source) in &lua_sources {
@@ -655,18 +684,14 @@ impl BuildRequest {
                 })?;
             }
             self.script_prefabs
-                .verify()
-                .and_then(|()| self.script_prefabs.bake(&mut authored, &lua_sources))
+                .bake(&mut authored, &lua_sources)
                 .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
             super::script_assets::bake_verified_files(&mut authored, lua_sources)
                 .map_err(|error| error.to_string())?;
-            let file = fs::File::create(scene_path).map_err(|error| error.to_string())?;
-            authored
-                .write_json(std::io::BufWriter::new(file))
-                .map_err(|error| error.to_string())?;
-        } else {
-            fs::write(scene_path, self.bytes).map_err(|error| error.to_string())?;
-        }
+            rot_scene::cooked_scene::encode(&authored, identity).map_err(PublishError::from)
+        })?;
+        cancelled()?;
+        fs::write(stage.join(&manifest.scene), bytes).map_err(|error| error.to_string())?;
         manifest.validate()?;
         let resources = rot_app::ResourceRoot::new(stage)?;
         let scene = manifest.load_runtime_scene(&resources)?;
@@ -1508,6 +1533,7 @@ impl BuildUi {
                 let audio = observation.observed.audio_settings()?;
                 let physics = observation.observed.physics_settings()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
+                    request.project_root = observation.observed.project_root().to_owned();
                     request.game_name = observation
                         .observed
                         .project_root()
@@ -1522,6 +1548,7 @@ impl BuildUi {
                             .map_err(|failure| {
                                 failure.at_transition_target(&transition.session.scene().id)
                             })?;
+                        target.project_root = request.project_root.clone();
                         target.input = input;
                         target.audio = audio.clone();
                         target.physics = physics.clone();
@@ -1558,6 +1585,7 @@ impl BuildUi {
                             });
                             if index > 0 && !reused_transition {
                                 let mut extra = BuildRequest::capture(scene, assets)?;
+                                extra.project_root = request.project_root.clone();
                                 extra.input = input;
                                 extra.audio = audio.clone();
                                 extra.physics = physics.clone();
@@ -1630,6 +1658,16 @@ mod tests {
         Scene, Session, Transform,
     };
     use serde_json::json;
+
+    fn built_scene(path: &Path) -> Box<ComponentScene> {
+        let resources = rot_app::ResourceRoot::new(path).unwrap();
+        let manifest = CreationManifest::load(&resources).unwrap();
+        assert_eq!(manifest.scene, COOKED_SCENE_NAME);
+        manifest
+            .load_runtime_scene(&resources)
+            .unwrap()
+            .into_scene()
+    }
 
     fn executable_fixture(path: &Path, mode: u32) {
         #[cfg(target_os = "linux")]
@@ -1985,7 +2023,14 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".rot-")
+                .starts_with(".rot-build-")
+        }));
+        assert!(fs::read_dir(root).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".rot-archive-")
         }));
     }
 
@@ -2121,8 +2166,7 @@ mod tests {
             assert_eq!(manifest.audio, audio);
             assert_eq!(manifest.physics, physics);
             if relative == "scenes/1" {
-                let built =
-                    ComponentSession::open(output.join(relative).join(&manifest.scene)).unwrap();
+                let built = manifest.load_runtime_scene(&root).unwrap();
                 let assignment = built.scene().objects[0].layer_assignment();
                 assert_eq!(manifest.physics.effective_layer(assignment), 31);
             }
@@ -2446,7 +2490,11 @@ f 1 2 3
             .capture_project_request(&active, Some(&assets))
             .unwrap();
         assert_eq!(request.scene.scene().id, "title");
-        assert_eq!(request.bytes, title_bytes);
+        use sha2::{Digest, Sha256};
+        assert_eq!(
+            request.source.digest(),
+            <[u8; 32]>::from(Sha256::digest(&title_bytes))
+        );
         assert_eq!(
             request.dependencies.meshes,
             ["startup-mesh".to_string()].into()
@@ -2576,10 +2624,8 @@ f 1 2 3
         capture(&assets)
             .publish(&destination, &player, &not_cancelled)
             .unwrap();
-        let bytes = fs::read(destination.join("scene.json")).unwrap();
-        let baked = ComponentScene::read_json(bytes.as_slice()).unwrap();
-        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert!(wire["scene"].get("sources").is_none());
+        let baked = built_scene(&destination);
+        assert!(baked.sources.is_empty());
         assert!(baked.script_asset_ids().is_empty());
         assert_eq!(baked.script_files.len(), 2);
         assert!(baked.script_files.values().all(|file| {
@@ -2648,11 +2694,14 @@ f 1 2 3
 
     #[test]
     fn prefab_only_script_and_mesh_survive_asset_move_build_and_play_check() {
+        use super::super::project_startup::ProjectDirectory;
         use rot_scene::component_scene::{
             Component, ComponentInstance, Geometry, ObjectNode, PrefabSource, ScriptMovement,
             ScriptSourceKind,
         };
-        use rot_scene::{BehaviorBinding, BindingTarget, PropertyValue};
+        use rot_scene::{
+            BehaviorBinding, BindingTarget, ColliderRole, ColliderShape, PropertyValue,
+        };
 
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
@@ -2688,7 +2737,10 @@ f 1 2 3
                 "v 0 0 0
 v 1 0 0
 v 0 1 0
-f 1 2 3
+vt 0 0
+vt 1 0
+vt 0 1
+f 1/1 2/2 3/3
 ",
             ),
         ] {
@@ -2756,6 +2808,17 @@ f 1 2 3
                         material: None,
                     },
                 },
+                ComponentInstance {
+                    id: "mesh-collider".into(),
+                    enabled: true,
+                    kind: Component::Collider {
+                        shape: ColliderShape::Mesh { convex: false },
+                        role: ColliderRole::Blocker,
+                        offset: [0.0; 3],
+                        friction: 0.5,
+                        bounciness: 0.0,
+                    },
+                },
             ],
         ));
         let source = PrefabSource::from_selection(&source_scene, "root").unwrap();
@@ -2812,22 +2875,28 @@ f 1 2 3
         )
         .unwrap();
         let session = ComponentSession::open(&path).unwrap();
-        let (store, issues) = AssetStore::open_project(root).unwrap();
+        let (mut store, issues) = AssetStore::open_project(root).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
 
-        let execute = |scene: &ComponentScene| {
+        let execute = |scene: &ComponentScene, meshes: rot_app::MeshMap| {
             assert_eq!(scene.runtime_prefabs.keys().collect::<Vec<_>>(), ["pair"]);
             let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+            engine.set_collision_meshes(Arc::new(meshes));
             let mut runtime = engine.reset_component(scene, 0).unwrap();
             engine.step(&mut runtime).unwrap();
             assert!(runtime
                 .script_logs()
                 .iter()
                 .any(|log| log.message == "prefab only script ran"));
+            (
+                runtime.tick(),
+                runtime.component_transforms().unwrap().to_vec(),
+            )
         };
+        let preview_meshes = store.mesh_snapshots();
         let (preview, _) =
             super::super::script_assets::resolved_for_play(session.scene(), Some(&store)).unwrap();
-        execute(&preview.unwrap());
+        let expected_replay = execute(&preview.unwrap(), preview_meshes.clone());
         let super::super::play_checks::CheckResources {
             assets: check_assets,
             prefabs: check_prefabs,
@@ -2852,25 +2921,189 @@ f 1 2 3
             &check_prefabs,
         )
         .unwrap();
-        execute(checked.scene());
+        assert_eq!(
+            execute(checked.scene(), preview_meshes.clone()),
+            expected_replay
+        );
 
         let executable = root.join("player");
         fs::write(&executable, b"test player").unwrap();
         executable_fixture(&executable, 0o755);
-        let destination = root.join("game");
-        BuildRequest::capture(&session, Some(&store))
-            .unwrap()
-            .publish(&destination, &executable, &AtomicBool::new(false))
+        let mut direct = source_scene;
+        direct.id = "direct".into();
+        direct.objects[1].components.remove(0);
+        direct.save_new(root.join("direct.scene.json")).unwrap();
+
+        let other_asset = "Assets/Independent.obj";
+        fs::write(
+            root.join(other_asset),
+            b"v 0 0 0\nv 2 0 0\nv 0 2 0\nvn 0 0 1\nf 1//1 2//1 3//1\n",
+        )
+        .unwrap();
+        store
+            .import_mesh(
+                "independent-mesh",
+                other_asset,
+                rot_assets::MeshNormalPolicy::AuthoredWhenComplete,
+            )
             .unwrap();
+        let mut independent = direct;
+        independent.id = "independent".into();
+        let Component::MeshRenderer { geometry, .. } =
+            &mut independent.objects[1].components[0].kind
+        else {
+            panic!("expected mesh renderer");
+        };
+        *geometry = Geometry::Imported {
+            asset: "independent-mesh".into(),
+        };
+        independent
+            .save_new(root.join("independent.scene.json"))
+            .unwrap();
+
+        let project = ProjectDirectory::capture(root).unwrap();
+        project
+            .edit_build_scenes(vec![
+                ("level.scene.json".into(), "prefab-build".into()),
+                ("direct.scene.json".into(), "direct".into()),
+                ("independent.scene.json".into(), "independent".into()),
+            ])
+            .unwrap();
+        let observed = project.observe().unwrap();
+        let scenes = observed.explicit_build_scenes().unwrap();
+        let saved = observed.load_startup().unwrap();
+        let ui = BuildUi {
+            startup: Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
+                observed,
+                saved: Some(Box::new(saved)),
+                transition: None,
+                scenes,
+            })))),
+            ..Default::default()
+        };
+        let publish = |name, store: &AssetStore| {
+            let destination = root.join(name);
+            ui.capture_project_request(&session, Some(store))
+                .unwrap()
+                .publish(&destination, &executable, &AtomicBool::new(false))
+                .map(|_| destination)
+        };
+        let check = |path: &Path, store: &AssetStore, id: &str| {
+            let resources = rot_app::ResourceRoot::new(path).unwrap();
+            let manifest = CreationManifest::load(&resources).unwrap();
+            let mesh_path = &manifest.meshes[id];
+            assert!(mesh_path.ends_with(".rotmesh"));
+            let meshes = manifest.load_meshes(&resources).unwrap();
+            assert_eq!(meshes[id].as_ref(), store.mesh(id).unwrap());
+            let exported = store.export_snapshot(&[id.to_owned()].into()).unwrap();
+            let pin = resources
+                .mesh_pin(mesh_path, manifest.mesh_normal_policies[id])
+                .unwrap();
+            assert_eq!(
+                rot_assets::resource_identity(&[(id.to_owned(), pin)].into()),
+                exported.resource_identity().unwrap(),
+            );
+            (built_scene(path), meshes)
+        };
+        let outputs = |path: &Path| {
+            ["", "scenes/1", "scenes/2"]
+                .map(|relative| fs::read(path.join(relative).join(COOKED_SCENE_NAME)).unwrap())
+        };
+        let cache = root.join(".rot-cache/cook");
+        let entries = || {
+            fs::read_dir(&cache)
+                .unwrap()
+                .map(|entry| {
+                    let entry = entry.unwrap();
+                    (entry.path(), entry.metadata().unwrap().modified().unwrap())
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let cold = publish("cold", &store).unwrap();
+        let cold_bytes = outputs(&cold);
+        let (baked, meshes) = check(&cold, &store, "prefab-mesh");
+        assert_eq!(execute(&baked, meshes), expected_replay);
+        check(&cold.join("scenes/2"), &store, "independent-mesh");
+        assert_eq!(entries().len(), 5);
+        for path in entries().keys() {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+                .unwrap();
+        }
+        let initial_entries = entries();
+        let warm = publish("warm", &store).unwrap();
+        assert_eq!(outputs(&warm), cold_bytes);
+        assert_eq!(entries(), initial_entries);
+
+        let original_mesh = fs::read_to_string(assets_dir.join("Shape.obj")).unwrap();
+        fs::write(
+            assets_dir.join("Shape.obj"),
+            original_mesh.replace("v 1 0 0", "v 4 0 0"),
+        )
+        .unwrap();
+        assert!(matches!(
+            publish("stale", &store),
+            Err(PublishError::Failed(_))
+        ));
+        assert!(!root.join("stale").exists());
+        store.refresh("prefab-mesh").unwrap();
+        let changed = publish("changed", &store).unwrap();
+        let changed_bytes = outputs(&changed);
+        assert_ne!(changed_bytes[0], cold_bytes[0]);
+        assert_ne!(changed_bytes[1], cold_bytes[1]);
+        assert_eq!(changed_bytes[2], cold_bytes[2]);
+        assert_eq!(entries().len(), 8);
+        for (path, modified) in &initial_entries {
+            assert_eq!(entries()[path], *modified);
+        }
+        check(&changed, &store, "prefab-mesh");
+        check(&changed.join("scenes/1"), &store, "prefab-mesh");
+
+        let fresh_entries = entries();
+        let mut new_scenes = fresh_entries.keys().filter(|path| {
+            !initial_entries.contains_key(*path)
+                && path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("v1-scene-")
+        });
+        let first = new_scenes.next().unwrap();
+        let second = new_scenes.next().unwrap();
+        fs::copy(first, second).unwrap();
+        let mesh_entry = fresh_entries
+            .keys()
+            .find(|path| {
+                !initial_entries.contains_key(*path)
+                    && path
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("v1-mesh-")
+            })
+            .unwrap();
+        fs::write(mesh_entry, b"truncated cache entry").unwrap();
+        let recovered = publish("recovered", &store).unwrap();
+        assert_eq!(outputs(&recovered), changed_bytes);
+        check(&recovered, &store, "prefab-mesh");
+        fs::remove_dir_all(&cache).unwrap();
+        let rebuilt = publish("rebuilt", &store).unwrap();
+        assert_eq!(outputs(&rebuilt), changed_bytes);
+
         let moved = root.join("relocated-game");
-        fs::rename(destination, &moved).unwrap();
+        fs::rename(rebuilt, &moved).unwrap();
+        fs::remove_dir_all(&cache).unwrap();
+        let (baked, meshes) = check(&moved, &store, "prefab-mesh");
+        assert_eq!(execute(&baked, meshes), expected_replay);
+        fs::write(moved.join(COOKED_SCENE_NAME), b"truncated package").unwrap();
         let resources = rot_app::ResourceRoot::new(&moved).unwrap();
         let manifest = CreationManifest::load(&resources).unwrap();
-        assert!(manifest
-            .load_meshes(&resources)
-            .unwrap()
-            .contains_key("prefab-mesh"));
-        execute(manifest.load_runtime_scene(&resources).unwrap().scene());
+        assert!(
+            matches!(manifest.load_runtime_scene(&resources), Err(error) if error.contains("cooked scene size"))
+        );
     }
 
     #[test]
@@ -2897,7 +3130,7 @@ f 1 2 3
             destination
         };
         let plain = build("plain", &session);
-        assert_eq!(fs::read(plain.join("scene.json")).unwrap(), original);
+        assert_eq!(fs::read(&input).unwrap(), original);
         let resources = rot_app::ResourceRoot::new(&plain).unwrap();
         let manifest = CreationManifest::load(&resources).unwrap();
         let runtime = manifest.load_runtime_scene(&resources).unwrap();
@@ -2928,7 +3161,7 @@ f 1 2 3
         assert!(BuildRequest::capture(&session, None).is_err());
         session.save(&input).unwrap();
         let built = build("baked", &session);
-        let baked = ComponentScene::open(built.join("scene.json")).unwrap();
+        let baked = built_scene(&built);
         assert_eq!(baked.objects, session.scene().objects);
         assert!(baked.prefabs.is_empty());
         assert_eq!(ComponentScene::open(&input).unwrap().prefabs.len(), 1);
@@ -3245,6 +3478,27 @@ f 1 2 3
             export.resource_identity().unwrap()
         );
 
+        let warm = root.join("warm");
+        BuildRequest::capture(&session, Some(&assets))
+            .unwrap()
+            .publish(&warm, &player, &AtomicBool::new(false))
+            .unwrap();
+        for file in manifest.meshes.values() {
+            assert_eq!(
+                fs::read(warm.join(file)).unwrap(),
+                fs::read(destination.join(file)).unwrap()
+            );
+        }
+        let generation = root.join(".rot-models").join(format!("{}.glb", model.hash));
+        fs::write(generation, b"tampered accepted model generation").unwrap();
+        let refused = root.join("refused");
+        assert!(matches!(
+            BuildRequest::capture(&session, Some(&assets)).unwrap()
+                .publish(&refused, &player, &AtomicBool::new(false)),
+            Err(PublishError::Failed(failure)) if failure.diagnostic.contains("hash mismatch")
+        ));
+        assert!(!refused.exists());
+
         let obj = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
         fs::write(destination.join("legacy.obj"), obj).unwrap();
         assert_eq!(resources.mesh("legacy.obj").unwrap().indices.len(), 3);
@@ -3289,7 +3543,7 @@ f 1 2 3
             .unwrap()
             .publish(&destination, &player, &cancel)
             .unwrap();
-        let baked = ComponentScene::open(destination.join("scene.json")).unwrap();
+        let baked = built_scene(&destination);
         assert!(baked.script_files.is_empty());
         assert_eq!(
             baked.script_modules["Assets/Scripts/helper.lua"].text,
@@ -3401,7 +3655,7 @@ f 1 2 3
             .publish(&destination, &player, &not_cancelled)
             .unwrap();
         assert_eq!(fs::read(executable).unwrap(), b"test player bytes");
-        assert_eq!(fs::read(destination.join("scene.json")).unwrap(), original);
+        assert_eq!(fs::read(&input).unwrap(), original);
         let resources = rot_app::ResourceRoot::new(&destination).unwrap();
         let manifest = CreationManifest::load(&resources).unwrap();
         let runtime = manifest.load_runtime_scene(&resources).unwrap();
@@ -3429,13 +3683,12 @@ f 1 2 3
         let mut changed = original;
         changed.push(b' ');
         fs::write(&input, &changed).unwrap();
-        assert!(matches!(
-            BuildRequest::capture(&session, Some(&assets)),
-            Err(BuildFailure {
-                kind: BuildFailureKind::SceneUnavailable,
-                ..
-            }),
-        ));
+        let conflict = root.join("scene-conflict");
+        assert_issue(
+            capture().publish(&conflict, &player, &not_cancelled),
+            BuildFailureKind::SceneUnavailable,
+        );
+        assert!(!conflict.exists());
     }
 
     #[test]

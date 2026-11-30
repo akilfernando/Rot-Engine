@@ -99,6 +99,10 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
    (**Ctrl+B**) and a new output folder. Windows builds use the Windows
    editor and the matching `rot-player.exe` beside it.
 
+Build cooks the scenes and meshes into the output folder. Later builds can
+reuse matching results from the project's `.rot-cache/cook/` folder. You can
+delete that folder to free space and Build will recreate it as needed.
+
 For a source-built Windows x64 editor and player, use a native MSVC Rust
 toolchain. This recipe links the C runtime into the Windows executables.
 

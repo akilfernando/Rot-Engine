@@ -45,6 +45,14 @@ impl SavedComponentPin {
         &self.scene
     }
 
+    pub fn path(&self) -> &Path {
+        &self.saved.path
+    }
+
+    pub fn digest(&self) -> [u8; 32] {
+        self.saved.digest
+    }
+
     pub fn sha256(&self) -> String {
         format!(
             "{:x}",
