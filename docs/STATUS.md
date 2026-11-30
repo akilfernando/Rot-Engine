@@ -16,7 +16,7 @@ Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5A adds Windows support and binary builds.
+Phase 5B production tools proceed. Windows hardware checks are deferred.
 
 ## What a creator can do today
 

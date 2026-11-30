@@ -8,8 +8,8 @@ instructions for a package are in its brief under `docs/briefs/`.
   one whose brief names a dependency that is not done. With no lane given:
   the Repair lane until it is empty, then the UX lane.
 - **Read.** Its brief, and nothing else in `docs/briefs/`.
-- **Status.** `open`, `open — from step N`, `in progress — who, date`, or
-  `review — commit`. Keep it to that one phrase. What you did and how you
+- **Status.** `open`, `open — from step N`, `in progress — who, date`,
+  `review — commit`, or `deferred — dependency`. What you did and how you
   checked it go in the commit message. A finished package leaves the table:
   delete its brief and add its id under Done.
 - **Size.** S is half a session. M is one session.
@@ -101,10 +101,14 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
-| [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | open |
+| [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
+| [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
-- **Phase 5B — Production tools.** World, look, motion and tool depth.
+### Phase 5B — Production tools
+
+The user deferred the remaining Windows check on 2026-11-30 so independent
+production tools can proceed.
+
 - **Phase 6 — High end and reach.**
 
 ## Done
