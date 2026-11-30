@@ -16,9 +16,6 @@ pub struct HostOptions {
     pub player_window: PlayerWindow,
     /// Enable F11 and compositor status for packaged players.
     pub player_window_controls: bool,
-    /// Show the development toolbar, viewport controls and diagnostics sidebar.
-    pub development: bool,
-    pub player_icon: Option<Arc<egui::IconData>>,
     pub app_id: String,
     pub tick_duration: Duration,
     pub max_frames: Option<u64>,
@@ -32,8 +29,6 @@ impl Default for HostOptions {
             title: "Application".into(),
             player_window: PlayerWindow::default(),
             player_window_controls: false,
-            development: true,
-            player_icon: None,
             app_id: "org.rot.application".into(),
             tick_duration: Duration::from_millis(100),
             max_frames: None,
@@ -60,7 +55,7 @@ static DIAGNOSTICS: Diagnostics = Diagnostics;
 /// Launch a single shared scene viewport. No editor, MCP listener, cache writes or new GPU path.
 /// Existing caller loggers are preserved; otherwise warning/error diagnostics go to stderr.
 pub fn run<A: Application>(app: A, options: HostOptions) -> Result<(), String> {
-    run_host(app, options, false)
+    run_host(app, options, false, true, None)
 }
 
 /// Launch with scene resources deferred while the view can use a solid SDR
@@ -69,13 +64,26 @@ pub fn run_with_deferred_scene_renderer<A: Application>(
     app: A,
     options: HostOptions,
 ) -> Result<(), String> {
-    run_host(app, options, true)
+    run_host(app, options, true, true, None)
+}
+
+/// Launch the packaged player and defer scene resources until they are needed.
+/// Development mode exposes the host toolbar and diagnostics.
+pub fn run_packaged_player<A: Application>(
+    app: A,
+    options: HostOptions,
+    development: bool,
+    icon: Option<Arc<egui::IconData>>,
+) -> Result<(), String> {
+    run_host(app, options, true, development, icon)
 }
 
 fn run_host<A: Application>(
     mut app: A,
     options: HostOptions,
     defer_scene_renderer: bool,
+    development: bool,
+    icon: Option<Arc<egui::IconData>>,
 ) -> Result<(), String> {
     if options.title.trim().is_empty() || options.app_id.trim().is_empty() {
         return Err("application title and app_id must not be empty".into());
@@ -113,12 +121,7 @@ fn run_host<A: Application>(
                 options.player_window.effective_mode() == PlayerWindowMode::BorderlessFullscreen,
             )
             .with_app_id(&options.app_id)
-            .with_icon(
-                options
-                    .player_icon
-                    .clone()
-                    .unwrap_or_else(rot_render::window_icon),
-            ),
+            .with_icon(icon.unwrap_or_else(rot_render::window_icon)),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             wgpu_setup: WgpuSetup::CreateNew(setup),
@@ -142,6 +145,7 @@ fn run_host<A: Application>(
             rot_render::install_with_sample_limit(render, options.player_window.effective_quality().samples())
         });
         Ok(Box::new(Host {
+            development,
             window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &options.player_window)),
             game_ui_needs_focus: true,
             action_surface: None,
@@ -159,7 +163,7 @@ fn run_host<A: Application>(
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions {
                 camera: options.initial_camera,
-                show_controls: options.development,
+                show_controls: development,
                 ..Default::default()
             },
             runtime, metrics, render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
@@ -178,6 +182,7 @@ fn run_host<A: Application>(
 struct Host<A: Application> {
     runtime: Runtime<A>,
     options: HostOptions,
+    development: bool,
     window_mode: Option<WindowMode>,
     last_frame: Instant,
     metrics: Option<rot_render::MetricsHandle>,
@@ -217,7 +222,7 @@ impl<A: Application> Host<A> {
         match self.runtime.reset() {
             Ok(()) => {
                 self.error = None;
-                if !self.options.development {
+                if !self.development {
                     self.runtime.set_running(true);
                 }
             }
@@ -234,7 +239,7 @@ impl<A: Application> Host<A> {
         // UI gets first refusal: editing text or keyboard-focused widgets must not drive behavior.
         let mut input = InputFrame::default();
         if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.focused) {
-            if self.options.development
+            if self.development
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
                 && self.error.is_none()
                 && !self.runtime.app().completed()
@@ -251,14 +256,14 @@ impl<A: Application> Host<A> {
                             pressed: true,
                             repeat: false,
                             ..
-                        } if !self.options.development || *key != egui::Key::Space => Some(*key),
+                        } if !self.development || *key != egui::Key::Space => Some(*key),
                         _ => None,
                     })
                     .collect(),
                 held: i
                     .keys_down
                     .iter()
-                    .filter(|key| !self.options.development || **key != egui::Key::Space)
+                    .filter(|key| !self.development || **key != egui::Key::Space)
                     .copied()
                     .collect(),
                 modifiers: i.modifiers,
@@ -306,7 +311,7 @@ impl<A: Application> Host<A> {
                 && self.runtime.app().binding_capture_active())
         {
             self.release_action_control(ctx);
-            if self.options.development
+            if self.development
                 && !ctx.egui_wants_keyboard_input()
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
             {
@@ -342,7 +347,7 @@ impl<A: Application> Host<A> {
         }
         if !self.action_control_owned {
             self.runtime.app_mut().cancel_action_input();
-            if self.options.development
+            if self.development
                 && !ctx.egui_wants_keyboard_input()
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
             {
@@ -425,7 +430,7 @@ impl<A: Application> Host<A> {
     }
     fn scene_ui_with_input_time(&mut self, root: &mut egui::Ui, input_time: Option<Duration>) {
         let ctx = root.ctx().clone();
-        if self.options.development {
+        if self.development {
             self.development_panels(root, &ctx);
         } else if let Some(error) = self.error.clone() {
             egui::Panel::top("application-error").show(root, |ui| {
@@ -622,7 +627,7 @@ impl<A: Application> Host<A> {
         let can_render = valid.is_ok();
         self.report(valid);
         let mut panel = egui::CentralPanel::default();
-        if !self.options.development {
+        if !self.development {
             panel = panel.frame(egui::Frame::NONE);
         }
         panel.show(root, |ui| {
@@ -653,7 +658,7 @@ impl<A: Application> Host<A> {
                     }
                 };
                 let mut game_input = crate::GameUiInput::default();
-                let can_claim_surface = !self.options.development
+                let can_claim_surface = !self.development
                     && !self.action_control_owned
                     && self.runtime.is_running()
                     && self.error.is_none()
@@ -1019,10 +1024,7 @@ mod tests {
             (false, false, [800.0, 620.0]),
             (true, false, [1920.0, 1080.0]),
         ] {
-            let options = HostOptions {
-                development,
-                ..Default::default()
-            };
+            let options = HostOptions::default();
             let drawable = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
             let app = OverlayApp {
                 content: Content::new(rot_scene::Scene::demo(), MeshMap::new()).unwrap(),
@@ -1034,6 +1036,7 @@ mod tests {
                 phases: Vec::new(),
             };
             let mut host = Host {
+                development,
                 window_mode: None,
                 game_ui_needs_focus: true,
                 action_surface: None,
@@ -1255,6 +1258,7 @@ mod tests {
         };
         let options = HostOptions::default();
         let mut host = Host {
+            development: true,
             window_mode: None,
             game_ui_needs_focus: true,
             action_surface: None,
@@ -1602,7 +1606,7 @@ mod tests {
 
         // Reuse the same real routing fixture as a fresh packaged no-HUD
         // viewport. There is no toolbar for acquiring or restoring control.
-        host.options.development = false;
+        host.development = false;
         host.navigation.show_controls = false;
         host.release_action_control(&ctx);
         host.game_ui_needs_focus = true;
@@ -1660,6 +1664,7 @@ mod tests {
         };
         let options = HostOptions::default();
         let mut host = Host {
+            development: true,
             window_mode: None,
             game_ui_needs_focus: true,
             action_surface: None,

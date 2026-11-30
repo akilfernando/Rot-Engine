@@ -522,14 +522,12 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         Ok(())
     } else {
         app.prepare_start_on_worker();
-        rot_app::run_with_deferred_scene_renderer(
+        rot_app::run_packaged_player(
             app,
             HostOptions {
                 title: manifest.title,
                 player_window: manifest.player,
                 player_window_controls: true,
-                development: options.development,
-                player_icon,
                 app_id: "rot-creation".into(),
                 tick_duration,
                 max_frames: options.frames,
@@ -539,6 +537,8 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                     .map(|camera| camera.camera_state())
                     .transpose()?,
             },
+            options.development,
+            player_icon,
         )
     }
 }
