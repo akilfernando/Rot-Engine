@@ -26,18 +26,17 @@ Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR materials, lighting, sky, fog and
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
-Play imported animation and export Windows or Linux builds.
+Play imported animations. Export Windows and Linux builds.
 Undo History attributes edits. AI Connection lists approved apps.
-Use `rot_tools` to discover
-the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
-[creator guide](guide/README.md).
+Use `rot_tools` for [Lua](LUA-API.md) and component docs. Help → Documentation
+opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keyboard and gamepad. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
-Preview WGSL screen color in the renderer CLI. Assets previews models
-and materials. Profiler records frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
+Author and ship WGSL screen color via Scene Display or MCP.
+Preview models and materials in Assets. Profiler records frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
 contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
 Mesh Renderers support LODs and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview. Split Game or show camera feeds on materials.
@@ -47,10 +46,10 @@ or Space, rebind with F4 and collect 30 coins across three courses.
 
 See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
-## Checked on 2026-11-30
+## Checked through 2026-12-01
 
 - The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
-- 1,006 Rust and 28 Python checks. Split cameras passed in the Linux editor,
+- 1,013 Rust and 28 Python checks. Split cameras passed in the Linux editor,
   relocated builds and hosted Windows. The Vulkan gate passed 18 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
