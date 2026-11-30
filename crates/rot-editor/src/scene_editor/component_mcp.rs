@@ -346,7 +346,7 @@ impl ComponentWorkspace {
             }
             return self.inspect_assets(args);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if op == "creation_export_inspect" {
             if !map.is_empty() {
                 return Err(invalid());

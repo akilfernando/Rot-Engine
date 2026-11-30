@@ -462,7 +462,7 @@ editor_text! {
     BuildChooseNewFolder => "Choose a new output path.",
     BuildParentUnavailable => "Couldn't build. The parent folder is unavailable.",
     BuildChooseWritableParent => "Choose an existing folder you can write to.",
-    BuildPlayerUnavailable => "Couldn't build. The Linux player is missing or unusable.",
+    BuildPlayerUnavailable => "Couldn't build. The player is missing or unusable.",
     BuildInstallPlayer => "Reinstall Rot Engine or rebuild the player for this platform.",
     BuildSceneUnavailable => "Couldn't build. The saved scene is unavailable or changed.",
     BuildAssetUnavailable => "Couldn't build. A required asset couldn't be packaged.",

@@ -2,7 +2,7 @@
 use super::*;
 use crate::behavior_worker::Operation;
 use crate::console::Level;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::strings::tr;
 use crate::ui_kit::tokens::*;
 
@@ -30,7 +30,7 @@ impl ComponentWorkspace {
                     ui.separator();
                     self.menu_action(ui, Action::NewProject);
                     self.menu_action(ui, Action::OpenProject);
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     {
                         ui.separator();
                         self.menu_action(ui, Action::Export);
@@ -480,6 +480,9 @@ impl ComponentWorkspace {
                 Level::Error,
                 self.asset_import_error.as_deref().unwrap_or_default(),
             );
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        {
             let build = self.build.status();
             self.console.observe(
                 "build_result",
@@ -488,7 +491,7 @@ impl ComponentWorkspace {
                 build.map(|(_, status)| tr(ctx, status)).unwrap_or_default(),
             );
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let _ = ctx;
     }
 
@@ -501,14 +504,16 @@ impl ComponentWorkspace {
             egui::Stroke::new(1.0, palette.divider),
         );
         let inset = rect.shrink2(egui::vec2(SPACE_S, SPACE_XXS));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let build_progress = self.build.progress();
         #[cfg(target_os = "linux")]
         let import_progress = self.asset_import.is_some();
-        #[cfg(target_os = "linux")]
+        #[cfg(windows)]
+        let import_progress = false;
+        #[cfg(any(target_os = "linux", windows))]
         let progress_width =
             230.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let progress_width = 0.0;
         let split = (inset.right() - progress_width - 104.0).max(inset.left());
         let slot = |id, left, right| {
@@ -532,7 +537,7 @@ impl ComponentWorkspace {
                 self.prefab_feedback = None;
                 self.prefab_details_open = false;
             } else if self.prefab_feedback.is_none() {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 if let Some(error) = self.build.show_artifact(ui) {
                     self.error = Some(error);
                 }
@@ -549,7 +554,7 @@ impl ComponentWorkspace {
                 }
             }
         });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         ui.scope_builder(
             slot("status_progress", split, inset.right() - 104.0),
             |ui| {
@@ -561,6 +566,7 @@ impl ComponentWorkspace {
                         self.build.cancel_progress();
                     }
                 }
+                #[cfg(target_os = "linux")]
                 if import_progress {
                     use std::sync::atomic::Ordering;
                     let cancelling = self
@@ -702,7 +708,7 @@ pub(super) fn viewport_shortcut(
     workspace.shortcut_hint(action)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn status_progress(ui: &mut egui::Ui, status: Text) {
     ui.add(egui::Spinner::new().size(ICON));
     ui.add(egui::Label::new(egui::RichText::new(tr(ui.ctx(), status)).small()).truncate());

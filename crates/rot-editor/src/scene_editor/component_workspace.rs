@@ -493,9 +493,9 @@ pub(super) struct ComponentWorkspace {
     new_scene: Option<component_new_scene::NewScene>,
     open_focused: bool,
     browser: project_picker::FileBrowser,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     build: super::component_build::BuildUi,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     build_after_save: Option<Action>,
     close_pending: bool,
     clear_play_save_data_pending: bool,
@@ -763,9 +763,9 @@ impl ComponentWorkspace {
             new_scene: None,
             open_focused: false,
             browser: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             build: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             build_after_save: None,
             close_pending: false,
             clear_play_save_data_pending: false,
@@ -856,8 +856,9 @@ impl ComponentWorkspace {
         let blocked = blocked
             || self.asset_publish_pending()
             || self.asset_import.is_some()
-            || self.ai_asset_write.is_some()
-            || self.build.is_open()
+            || self.ai_asset_write.is_some();
+        #[cfg(any(target_os = "linux", windows))]
+        let blocked = blocked || self.build.is_open()
             || self.build_after_save.is_some();
         blocked
     }
@@ -1069,8 +1070,12 @@ impl ComponentWorkspace {
 
     // Native camera authoring and the approved bridge share these transition guards.
     pub(super) fn ai_transition_pending(&self) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        if self.build.is_open() || self.build_after_save.is_some() {
+            return true;
+        }
         #[cfg(target_os = "linux")]
-        if self.build.is_open() || self.build_after_save.is_some() || self.asset_publish_pending() {
+        if self.asset_publish_pending() {
             return true;
         }
         self.close_pending
@@ -2474,7 +2479,7 @@ impl ComponentWorkspace {
                 });
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::Export | Action::BuildAndRun => {
                 if self.session.is_dirty() {
                     self.build_after_save = Some(action);
@@ -2737,7 +2742,9 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(target_os = "linux"))]
-            Action::ImportAsset | Action::Export | Action::BuildAndRun => {
+            Action::ImportAsset => return Handled::Package("not available on this platform"),
+            #[cfg(not(any(target_os = "linux", windows)))]
+            Action::Export | Action::BuildAndRun => {
                 return Handled::Package("not available on this platform")
             }
             #[cfg(not(any(target_os = "linux", windows)))]
@@ -3270,7 +3277,7 @@ impl ComponentWorkspace {
         self.show_workspace_with_ai(ui, true, Some(ai))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn open_build(&mut self, action: Action) {
         let startup = self
             .startup_project
@@ -3282,7 +3289,7 @@ impl ComponentWorkspace {
         self.build.prefer_run(action == Action::BuildAndRun);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn show_build_save_prompt(&mut self, ctx: &egui::Context) {
         let Some(action) = self.build_after_save else {
             return;
@@ -3316,7 +3323,7 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
     }
@@ -3686,9 +3693,9 @@ impl ComponentWorkspace {
                 .expect("active Hierarchy rename");
             self.hierarchy_focus = Some((draft.index, false));
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let build_open = self.build.is_open() || self.build_after_save.is_some();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let build_open = false;
         #[cfg(target_os = "linux")]
         let publishing = self.asset_publish_pending();
@@ -3879,11 +3886,9 @@ impl ComponentWorkspace {
                             | Action::ShadingCascades
                             | Action::ShadingCycle
                     ) || cfg!(any(target_os = "linux", windows)) && action == Action::RefreshAssets
-                        || cfg!(target_os = "linux")
-                            && matches!(
-                                action,
-                                Action::ImportAsset | Action::Export | Action::BuildAndRun
-                            )
+                        || cfg!(target_os = "linux") && action == Action::ImportAsset
+                        || cfg!(any(target_os = "linux", windows))
+                            && matches!(action, Action::Export | Action::BuildAndRun)
                 },
                 |action| {
                     !blocked
@@ -3930,7 +3935,7 @@ impl ComponentWorkspace {
             self.apply_panel_selection(&ctx, selection);
         }
         self.status_bar(ui, status_rect);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let draft_dirty = self.inspector_scrub.is_some();
             self.build.show(

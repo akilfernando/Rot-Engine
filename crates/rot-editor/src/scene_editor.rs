@@ -12,7 +12,6 @@ mod combo_focus;
 mod component_animation;
 mod component_animator_motion;
 #[cfg(any(target_os = "linux", windows))]
-#[cfg_attr(windows, allow(dead_code))]
 mod component_build;
 mod component_field;
 mod component_history_label;

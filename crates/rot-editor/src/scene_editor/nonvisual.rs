@@ -57,7 +57,7 @@ impl Host {
         }
         if let Some(component) = &mut self.editor.component {
             component.poll_runtime(ctx);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             component.poll_build();
             #[cfg(any(unix, windows))]
             component.retire_ai_capture();
