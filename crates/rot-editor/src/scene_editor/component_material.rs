@@ -5,10 +5,11 @@ use crate::scene_editor::component_field;
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, MaterialFile, ProjectFileIssue, TextureRole};
+use rot_scene::camera_output::{CameraOutput, RenderTextureName};
 use rot_scene::component_scene::{Component, ComponentScene, Geometry, ObjectNode};
 use rot_scene::{MaterialResponse, MaterialSource, OpaqueMaterial, SceneError, TextureAddress};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -88,6 +89,7 @@ pub(super) struct Draft {
     affected: usize,
     copy_scope: Option<String>,
     base_colors: BTreeMap<String, String>,
+    render_textures: BTreeSet<RenderTextureName>,
     roughness_maps: BTreeMap<String, String>,
     metallic_maps: BTreeMap<String, String>,
     normal_maps: BTreeMap<String, String>,
@@ -384,13 +386,15 @@ impl ComponentWorkspace {
     ) -> Result<(), SceneError> {
         for (id, geometry, new_assignment) in changed_bindings(previous, next) {
             let material = self.resolve_material(id)?;
-            for (texture, role) in textures(&material) {
-                if let Some(texture) = texture {
-                    if new_assignment {
+            if new_assignment {
+                for (texture, role) in textures(&material) {
+                    if let Some(texture) = texture {
                         validate_texture(self.assets.as_ref(), texture, role)?;
                     }
-                    self.validate_user(next, geometry)?;
                 }
+            }
+            if material.has_any_texture() {
+                self.validate_user(next, geometry)?;
             }
         }
         Ok(())
@@ -431,7 +435,15 @@ impl ComponentWorkspace {
                 .and_then(|file| MaterialSource::read_json(&file.bytes).ok())
                 .map(MaterialSource::into_material)
         };
-        let mut introduced = false;
+        let mut introduced = value
+            .base_color_render_texture
+            .as_ref()
+            .is_some_and(|name| {
+                previous
+                    .as_ref()
+                    .and_then(|old| old.base_color_render_texture.as_ref())
+                    != Some(name)
+            });
         for ((texture, role), old) in textures(&value).into_iter().zip(
             previous
                 .as_ref()
@@ -548,6 +560,7 @@ impl ComponentWorkspace {
             affected: self.material_usage.users(id).len(),
             copy_scope: None,
             base_colors: ready_texture_choices(self.assets.as_ref(), TextureRole::BaseColor),
+            render_textures: render_texture_names(self.session.scene()),
             roughness_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Roughness),
             metallic_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Metallic),
             normal_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Normal),
@@ -596,9 +609,7 @@ impl ComponentWorkspace {
                     ..
                 } = &mesh.kind
                 {
-                    if bound == old_id
-                        && textures(&value).into_iter().any(|(slot, _)| slot.is_some())
-                    {
+                    if bound == old_id && value.has_any_texture() {
                         self.validate_user(object, geometry)?;
                     }
                 }
@@ -795,6 +806,7 @@ impl ComponentWorkspace {
             affected,
             copy_scope,
             base_colors: ready_texture_choices(self.assets.as_ref(), TextureRole::BaseColor),
+            render_textures: render_texture_names(self.session.scene()),
             roughness_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Roughness),
             metallic_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Metallic),
             normal_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Normal),
@@ -1000,11 +1012,11 @@ impl ComponentWorkspace {
                                 .labelled_by(label)
                                 .on_hover_text(Text::MaterialUiFilterAndWrapAffect.plain());
                         });
-                        texture_choice(
+                        base_color_choice(
                             ui,
-                            Text::MaterialBaseColorMap,
-                            &mut draft.value.base_color_texture,
+                            &mut draft.value,
                             &draft.base_colors,
+                            &draft.render_textures,
                         );
                         texture_choice(
                             ui,
@@ -1155,7 +1167,11 @@ impl ComponentWorkspace {
                     draft.error = None;
                 }
                 Err(error) => {
-                    if !creating {
+                    if !creating
+                        && (draft.value.base_color_render_texture.is_none()
+                            || draft.value.base_color_render_texture
+                                == prior.base_color_render_texture)
+                    {
                         draft.value = prior;
                     }
                     draft.error = Some(error.to_string());
@@ -1214,6 +1230,111 @@ fn material_uv_row(ui: &mut egui::Ui, text: Text, values: &mut [f32; 2]) {
             }
         });
     });
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum BaseColorSource {
+    None,
+    Imported(String),
+    RenderTexture(RenderTextureName),
+}
+
+impl BaseColorSource {
+    fn from_material(material: &OpaqueMaterial) -> Self {
+        if let Some(name) = &material.base_color_render_texture {
+            Self::RenderTexture(name.clone())
+        } else if let Some(id) = &material.base_color_texture {
+            Self::Imported(id.clone())
+        } else {
+            Self::None
+        }
+    }
+
+    fn assign(self, material: &mut OpaqueMaterial) {
+        (
+            material.base_color_texture,
+            material.base_color_render_texture,
+        ) = match self {
+            Self::None => (None, None),
+            Self::Imported(id) => (Some(id), None),
+            Self::RenderTexture(name) => (None, Some(name)),
+        };
+    }
+}
+
+fn render_texture_names(scene: &ComponentScene) -> BTreeSet<RenderTextureName> {
+    scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter_map(|component| match &component.kind {
+            Component::Camera {
+                output: Some(CameraOutput::Texture { name, .. }),
+                ..
+            } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn base_color_choice(
+    ui: &mut egui::Ui,
+    material: &mut OpaqueMaterial,
+    imported: &BTreeMap<String, String>,
+    render_textures: &BTreeSet<RenderTextureName>,
+) {
+    let text = Text::MaterialBaseColorMap;
+    let current = BaseColorSource::from_material(material);
+    let mut chosen = current.clone();
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        let selected = match &current {
+            BaseColorSource::None => Text::ComponentNoTexture.plain().into(),
+            BaseColorSource::Imported(id) => imported.get(id).unwrap_or(id).clone(),
+            BaseColorSource::RenderTexture(name) => {
+                format!("{} · {}", Text::CameraOutputTexture.plain(), name.0)
+            }
+        };
+        egui::ComboBox::from_id_salt(text.plain())
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut chosen,
+                    BaseColorSource::None,
+                    Text::ComponentNoTexture.plain(),
+                );
+                if !imported.is_empty() {
+                    ui.separator();
+                    ui.weak(Text::MaterialImportedTexture.plain());
+                    for (id, name) in imported {
+                        ui.selectable_value(
+                            &mut chosen,
+                            BaseColorSource::Imported(id.clone()),
+                            name,
+                        )
+                        .on_hover_text(id);
+                    }
+                }
+                if !render_textures.is_empty() {
+                    ui.separator();
+                    ui.weak(Text::CameraOutputTexture.plain());
+                    for name in render_textures {
+                        ui.selectable_value(
+                            &mut chosen,
+                            BaseColorSource::RenderTexture(name.clone()),
+                            &name.0,
+                        );
+                    }
+                }
+            })
+            .response
+            .labelled_by(label);
+    });
+    if chosen != current {
+        chosen.assign(material);
+        component_field::note(ui, text);
+    }
 }
 
 fn texture_choice(
@@ -1567,7 +1688,7 @@ impl ComponentWorkspace {
             let users = self.material_usage.users(id);
             let mut invalid = 0;
             let mut invalid_ids = Vec::new();
-            if textures(value).into_iter().any(|(slot, _)| slot.is_some()) {
+            if value.has_any_texture() {
                 for &index in users {
                     let node = &scene.objects[index];
                     if node.components.iter().any(|component| matches!(&component.kind,
@@ -1586,7 +1707,7 @@ impl ComponentWorkspace {
                     "name":value.name,"tint":value.tint,"emission_color":value.emission_color,
                     "metallic":value.metallic,"normal_scale":value.normal_scale,"occlusion_strength":value.occlusion_strength,
                     "double_sided":value.double_sided,"opacity":value.opacity,"alpha_mode":value.alpha_mode,"alpha_cutoff":value.alpha_cutoff,"uv_tiling":value.uv_tiling,"uv_offset":value.uv_offset,"base_color_texture":value.base_color_texture,
-                    "roughness_texture":value.roughness_texture,"metallic_texture":value.metallic_texture,"normal_texture":value.normal_texture,
+                    "base_color_render_texture":value.base_color_render_texture, "roughness_texture":value.roughness_texture,"metallic_texture":value.metallic_texture,"normal_texture":value.normal_texture,
                     "emissive_texture":value.emissive_texture,"occlusion_texture":value.occlusion_texture,"filter":value.filter,"address":value.address,
                     "response":value.response,
                 },
@@ -1654,6 +1775,89 @@ mod tests {
             .write_image_data(&[255, 128, 0])
             .unwrap();
         std::fs::write(path, png).unwrap();
+    }
+
+    #[test]
+    fn base_color_render_texture_choice_is_atomic_and_shares_undo() {
+        use rot_scene::camera_output::RenderTextureFormat;
+        use rot_scene::component_scene::CameraView;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("studio.scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let mut scene = ComponentScene::from_legacy(&legacy).unwrap();
+        let owner = scene.objects[0].id.clone();
+        let component = scene.objects[0].components[0].id.clone();
+        let Component::MeshRenderer { material, .. } = &mut scene.objects[0].components[0].kind
+        else {
+            unreachable!()
+        };
+        *material = Some("monitor".into());
+        scene.materials.insert(
+            "monitor".into(),
+            OpaqueMaterial {
+                base_color_texture: Some("imported-color".into()),
+                ..Default::default()
+            },
+        );
+        for (name, excluded_objects) in [("feed", vec![owner.clone()]), ("feedback", Vec::new())] {
+            let mut object = scene.objects[0].clone();
+            object.id = name.into();
+            object.components = vec![ComponentInstance {
+                id: format!("{name}-camera"),
+                enabled: false,
+                kind: Component::Camera {
+                    view: CameraView::transform_perspective(45.0),
+                    priority: 0,
+                    output: Some(CameraOutput::Texture {
+                        name: RenderTextureName(name.into()),
+                        size: [512, 512],
+                        format: RenderTextureFormat::Rgba8Srgb,
+                        excluded_objects,
+                    }),
+                },
+            }];
+            scene.objects.push(object);
+        }
+        let mut editor =
+            ComponentWorkspace::new(path, ComponentSession::new(scene.clone()).unwrap());
+        editor.assets = Some(AssetStore::open(directory.path()).unwrap());
+        editor.select(Some(owner));
+        editor.begin_material(Request {
+            component,
+            intent: Intent::Edit("monitor".into()),
+        });
+        let mut draft = editor.material_draft.take().unwrap();
+        let names = render_texture_names(editor.session.scene());
+        assert_eq!(
+            names.iter().map(|name| name.0.as_str()).collect::<Vec<_>>(),
+            ["feed", "feedback"]
+        );
+
+        BaseColorSource::RenderTexture(RenderTextureName("feedback".into()))
+            .assign(&mut draft.value);
+        assert!(draft.value.base_color_texture.is_none());
+        let rejected = editor.apply_material(&draft).unwrap_err().to_string();
+        assert!(rejected.contains("samples itself"), "{rejected}");
+        assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(editor.session.revision(), 0);
+
+        BaseColorSource::RenderTexture(RenderTextureName("feed".into())).assign(&mut draft.value);
+        editor.apply_material(&draft).unwrap();
+        assert_eq!(editor.session.revision(), 1);
+        let material = &editor.session.scene().materials["monitor"];
+        assert!(material.base_color_texture.is_none());
+        assert_eq!(
+            material.base_color_render_texture,
+            Some(RenderTextureName("feed".into()))
+        );
+        assert_eq!(
+            editor.inspect_materials(0, 5)["materials"][0]["material"]["base_color_render_texture"],
+            "feed"
+        );
+        editor.session.undo(1).unwrap();
+        assert_eq!(editor.session.scene(), &scene);
+        assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
     }
 
     #[test]

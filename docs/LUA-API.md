@@ -153,7 +153,7 @@ seed.
 | `host.set_cursor_locked(locked)` | Requests a cursor grab while the Game view owns input. Mouse X and Y use raw motion while grabbed. Escape releases input and the native grab. |
 | `host.set_cursor_visible(visible)` | Shows or hides the cursor while Game owns input. The host restores visibility when you release input. |
 | `host.active_camera()` | Returns the current Camera handle from the committed game state, or `nil` when no enabled camera is available. The destination is active during a blend. Compare Camera handles with `==`. |
-| `host.set_active_camera(camera [, { blend = seconds }])` | Raises an enabled Camera in this Play session above the others. `blend` is a finite non-negative number of seconds. Omit it or pass `0` for a cut. |
+| `host.set_active_camera(camera [, { blend = seconds }])` | Raises an enabled gameplay Camera in this Play session above the others. Independent viewports and render texture cameras are unavailable to this operation. `blend` is a finite non-negative number of seconds. Omit it or pass `0` for a cut. |
 | `host.find(id_or_name)` | Finds an exact object ID first, then the first exact, case-sensitive name in scene order. Returns an Object or `nil`. Input IDs and lookup strings are limited to 128 UTF-8 bytes. |
 | `host.find_all(name)` | Returns all exact, case-sensitive object name matches in scene order as a 1-based array. |
 | `host.find_with_tag(tag)` | Returns the first exact tag match in scene order or `nil`. |
