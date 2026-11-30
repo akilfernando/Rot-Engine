@@ -11,9 +11,8 @@ Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
 - **Push policy (user, 2026-11-17):** fully autonomous. Push, open pull
   requests, review, merge and keep branches tidy without asking.
 - **Leftovers:** cleaned on 2026-11-27. Run `python3 scripts/tidy.py` at the
-  end of a package and remove what is yours. Worktrees under
-  `~/Projects/Ruster-Audits` and `~/Projects/Ruster-Creations` are kept on
-  purpose.
+  end of a package and remove what is yours. Keep worktrees under
+  `~/Projects/Ruster-Audits` and `~/Projects/Ruster-Creations`.
 
 ## Now
 
@@ -27,7 +26,7 @@ fog and post-processing. Attach Lua scripts with shared modules, coroutines,
 events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation, test live in Play and export a Windows or Linux game.
-Approved AI apps share Undo through MCP. Use `rot_tools` to discover
+Undo History shows editor and approved AI edits. Use `rot_tools` to discover
 the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
 [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
@@ -84,7 +83,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
   p50 and 3.70–3.85 ms p95 per full step at steady state over five pinned
   runs. The settling period reached 4.20 ms p95.
-- Codex built a three-cottage village. Shared Undo worked. Save and Build kept 19 render objects and three imported roofs.
+- Codex built a three-cottage village. Shared Undo worked. Save and Build kept 19 render objects and three roofs.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published nine-page guide in a private Firefox profile.
