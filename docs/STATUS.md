@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-Phase 5A has added Windows project authoring and external asset refresh.
+Phase 5A has added Windows project authoring, asset refresh and local AI approval.
 
 ## What a creator can do today
 
@@ -46,10 +46,9 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 912 Rust tests and 28 Python tests passed. Linux and hosted Windows refreshed
-  external Canopy assets, kept Lua through an invalid edit and recovered after
-  correction. Windows opened a Unicode project and kept a saved edit after
-  reopening. Save As, recovery and replacement failure passed.
+- 915 Rust tests and 28 Python tests passed. Hosted Windows verified MCP approval,
+  remembered trust, edit and editor Undo, refusal, project isolation and revocation.
+  Canopy external asset edits and saved scene reopen passed on Linux and Windows.
 - All 11 Vulkan probes passed during P5A-01.
 
 - Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
