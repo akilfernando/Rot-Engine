@@ -106,6 +106,7 @@ impl AssetWatcher {
     }
 
     fn watch_root(&mut self) -> io::Result<()> {
+        let _root = file_identity::open_directory(&self.root)?;
         self.backend
             .as_mut()
             .expect("active backend")
@@ -228,6 +229,9 @@ impl AssetWatcher {
             || matches!(event.kind, EventKind::Modify(ModifyKind::Name(_)));
         let mut folders_changed = false;
         for path in event.paths {
+            if topology && path == self.root {
+                return Err(io::Error::other("The project folder moved or was removed."));
+            }
             let Ok(relative) = path.strip_prefix(&self.root) else {
                 continue;
             };
@@ -296,7 +300,14 @@ fn visible(name: &std::ffi::OsStr) -> bool {
 fn direct_metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
     match path.symlink_metadata() {
         Ok(metadata) => Ok(file_identity::is_direct(&metadata).then_some(metadata)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(error),
     }
 }
@@ -308,7 +319,7 @@ fn notify_error(error: notify::Error) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notify::event::Flag;
+    use notify::event::{Flag, RemoveKind};
 
     #[test]
     fn windows_rescan_notification_rebuilds_assets() {
@@ -333,5 +344,8 @@ mod tests {
             [PathBuf::from(ASSETS), PathBuf::from("Assets/Added")]
         );
         assert!(watcher.assets_id.is_some());
+
+        let root_removed = Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(root);
+        assert!(watcher.record(root_removed, &mut BTreeSet::new()).is_err());
     }
 }
