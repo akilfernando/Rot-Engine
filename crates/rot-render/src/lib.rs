@@ -119,10 +119,18 @@ impl DisplayStatus {
     pub fn warning(self) -> Option<&'static str> {
         match self {
             Self::LegacySdr | Self::SurfaceHdr => None,
-            Self::CustomShader => Some("Surface HDR needs the built-in shader. Surface settings are retained; this custom shader uses Legacy SDR."),
-            Self::UnsupportedDevice => Some("Surface HDR is unavailable on this GPU. Surface settings are retained; the viewport uses Legacy SDR."),
-            Self::InvalidSettings => Some("Surface display settings are invalid. Repair the scene display settings."),
-            Self::Pending => Some("Applying scene or resource changes. The viewport is still showing the previous image."),
+            Self::CustomShader => Some(
+                "Surface HDR needs the built-in shader. Surface settings are retained; this custom shader uses Legacy SDR.",
+            ),
+            Self::UnsupportedDevice => Some(
+                "Surface HDR is unavailable on this GPU. Surface settings are retained; the viewport uses Legacy SDR.",
+            ),
+            Self::InvalidSettings => {
+                Some("Surface display settings are invalid. Repair the scene display settings.")
+            }
+            Self::Pending => Some(
+                "Applying scene or resource changes. The viewport is still showing the previous image.",
+            ),
             Self::PendingUnavailable => Some("Waiting for the viewport to finish rendering."),
         }
     }
@@ -471,8 +479,14 @@ pub fn install_with_sample_limit(
         "Rot Engine shared 3D: adapter={} backend={:?} timestamps={} texture_compression_bc={} msaa_requested={} msaa_effective={} target_payload_cap_bytes={}",
         render.adapter.get_info().name,
         render.adapter.get_info().backend,
-        metrics.lock().expect("metrics lock").timestamp_enabled, render.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
-        requested, sample_count, MAX_TARGET_BYTES
+        metrics.lock().expect("metrics lock").timestamp_enabled,
+        render
+            .device
+            .features()
+            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+        requested,
+        sample_count,
+        MAX_TARGET_BYTES
     );
     render.renderer.write().callback_resources.insert(resources);
     metrics
@@ -1343,6 +1357,21 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
 }
 
 impl<'a> DrawScene<'a> {
+    fn from_frame(frame: &'a rot_scene::SceneDrawFrame) -> Self {
+        let prepared = frame.hierarchy().map(Arc::as_ref);
+        Self {
+            prepared,
+            matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
+            skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
+            skin_ranges: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_ranges),
+            lod_rows: prepared
+                .map(rot_scene::HierarchyDraw::lod_rows)
+                .filter(|rows| !rows.is_empty()),
+            particles: frame.particles(),
+            ..frame.scene().into()
+        }
+    }
+
     #[cfg(test)]
     fn pickable_objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
         self.objects()
@@ -2345,20 +2374,11 @@ pub fn render_viewport_draw_frame(
     navigation: &mut NavigationOptions,
     surface: ViewportSurface,
 ) -> ViewportInteraction {
-    let prepared = frame.hierarchy().map(Arc::as_ref);
     render_draw_scene(
         ui,
         DrawScene {
-            prepared,
-            matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
-            skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
-            skin_ranges: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_ranges),
-            lod_rows: prepared
-                .map(rot_scene::HierarchyDraw::lod_rows)
-                .filter(|rows| !rows.is_empty()),
-            particles: frame.particles(),
             transform_camera: surface.transform_camera.or(frame.transform_camera()),
-            ..frame.scene().into()
+            ..DrawScene::from_frame(frame)
         },
         selected,
         meshes,
@@ -2704,26 +2724,7 @@ fn render_draw_scene(
         None => data.remove::<egui::Pos2>(box_id),
     });
     let start = Instant::now();
-    let (lighting, invalid_lighting) = match PackedLighting::try_pack(
-        draw.prepared
-            .map_or(&scene.lighting, rot_scene::HierarchyDraw::lighting),
-    ) {
-        Ok(packet) => (packet, false),
-        Err(_) => (PackedLighting::authored_dark(), true),
-    };
-    let shadow = if invalid_lighting {
-        None
-    } else {
-        scene
-            .lighting
-            .lights()
-            .find_map(|(_, light)| match &light.kind {
-                rot_scene::LightKind::Directional { shadow } if light.enabled && shadow.enabled => {
-                    Some(*shadow)
-                }
-                _ => None,
-            })
-    };
+    let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw);
     let shadow_enabled = shadow.is_some() || !lighting.local_shadow_casters.is_empty();
     let PreparedDraws {
         groups,
@@ -2806,7 +2807,7 @@ fn render_draw_scene(
         }
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             draw_rect,
-            render_views::ViewportCallback(Arc::new(SceneCallback {
+            render_views::RegisteredCallback::Scene(Arc::new(SceneCallback {
                 receipt: receipt.clone(),
                 groups,
                 particles,
@@ -2893,6 +2894,31 @@ fn render_draw_scene(
         projection: projection.to_cols_array_2d(),
         gizmo_projection: gizmo_projection.to_cols_array_2d(),
     }
+}
+
+fn pack_view_lighting(draw: DrawScene<'_>) -> (PackedLighting, Option<rot_scene::SunShadow>, bool) {
+    let scene = draw.scene;
+    let (lighting, invalid_lighting) = match PackedLighting::try_pack(
+        draw.prepared
+            .map_or(&scene.lighting, rot_scene::HierarchyDraw::lighting),
+    ) {
+        Ok(packet) => (packet, false),
+        Err(_) => (PackedLighting::authored_dark(), true),
+    };
+    let shadow = if invalid_lighting {
+        None
+    } else {
+        scene
+            .lighting
+            .lights()
+            .find_map(|(_, light)| match &light.kind {
+                rot_scene::LightKind::Directional { shadow } if light.enabled && shadow.enabled => {
+                    Some(*shadow)
+                }
+                _ => None,
+            })
+    };
+    (lighting, shadow, invalid_lighting)
 }
 
 struct PreparedDraws {
@@ -3855,7 +3881,9 @@ struct Timestamps {
     read: wgpu::Buffer,
     pending: Arc<Mutex<bool>>,
 }
+mod camera_presentation;
 mod render_views;
+pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 use render_views::{Resources, ViewResources};
 
 struct SharedResources {
