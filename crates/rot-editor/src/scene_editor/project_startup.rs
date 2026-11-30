@@ -1,11 +1,12 @@
 //! Project startup selection is independent of active document authority.
+use crate::platform::file_identity::{self, Identity};
 use rot_app::creation::PlayerWindow;
 use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::input::InputSettings;
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
 use serde::{Deserialize, Serialize};
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -93,55 +94,12 @@ pub(crate) struct TransitionInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Identity {
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
-    #[cfg(not(unix))]
-    created: Option<std::time::SystemTime>,
-}
-
-impl Identity {
-    fn new(meta: &Metadata) -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            Self {
-                device: meta.dev(),
-                inode: meta.ino(),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            Self {
-                created: meta.created().ok(),
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 struct Stamp {
     identity: Identity,
     bytes: u64,
     modified: Option<std::time::SystemTime>,
     #[cfg(unix)]
     changed: (i64, i64),
-}
-
-impl Stamp {
-    fn new(meta: &Metadata) -> Self {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt;
-        Self {
-            identity: Identity::new(meta),
-            bytes: meta.len(),
-            modified: meta.modified().ok(),
-            #[cfg(unix)]
-            changed: (meta.ctime(), meta.ctime_nsec()),
-        }
-    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -235,7 +193,9 @@ impl ProjectDirectory {
     }
 
     pub(super) fn direct_sibling(&self, path: &Path) -> bool {
-        path.parent() == Some(self.root.as_path()) && self.verify().is_ok()
+        path.file_name().is_some()
+            && same_project_parent(path, &self.root, &self.identity)
+            && self.verify().is_ok()
     }
 
     pub(super) fn prepare_scene(
@@ -251,7 +211,7 @@ impl ProjectDirectory {
         let mut staged = {
             use rustix::fs::{openat, Mode, OFlags};
             let directory = open_project_directory(&self.root)?;
-            if Identity::new(&directory.metadata().map_err(error)?) != self.identity {
+            if Identity::from_file(&directory).map_err(error)? != self.identity {
                 return Err("The project folder moved or was replaced. Reopen the project.".into());
             }
             check_free(rustix::fs::statat(
@@ -559,9 +519,7 @@ impl PreparedSibling {
                 .staged
                 .persist_noclobber(&self.path)
                 .map_err(|failure| scene_create_error(failure.error))?;
-            if !self.path.symlink_metadata().map_err(error)?.is_file()
-                || stamp(&File::open(&self.path).map_err(error)?)? != stamp(&published)?
-            {
+            if stamp(&open_direct_regular(&self.path).map_err(error)?)? != stamp(&published)? {
                 return Err("The new scene was replaced before it could be opened.".into());
             }
         }
@@ -609,26 +567,87 @@ fn validate_filename(file: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn same_project_parent(path: &Path, root: &Path, identity: &Identity) -> bool {
+    let parent = path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if parent == root {
+        return true;
+    }
+    directory(parent).is_ok_and(|(canonical, current)| canonical == root && current == *identity)
+}
+
 fn directory(path: &Path) -> Result<(PathBuf, Identity), String> {
     let root = std::path::absolute(path).map_err(error)?;
-    let meta = root.symlink_metadata().map_err(error)?;
-    if !meta.is_dir() {
-        return Err("Project Startup needs a direct, non-symlink project folder.".into());
+    #[cfg(windows)]
+    {
+        let opened = file_identity::open_directory(&root).map_err(error)?;
+        let identity = Identity::from_file(&opened).map_err(error)?;
+        let canonical = root.canonicalize().map_err(error)?;
+        if canonical != root {
+            let canonical_handle = file_identity::open_directory(&canonical).map_err(error)?;
+            if Identity::from_file(&canonical_handle).map_err(error)? != identity {
+                return Err(CHANGED.into());
+            }
+        }
+        Ok((canonical, identity))
     }
-    let canonical = root.canonicalize().map_err(error)?;
-    #[cfg(unix)]
-    if canonical != root {
-        return Err("Project Startup needs a direct, non-symlink project folder.".into());
+    #[cfg(not(windows))]
+    {
+        let meta = root.symlink_metadata().map_err(error)?;
+        if !meta.is_dir() {
+            return Err("Project Startup needs a direct, non-symlink project folder.".into());
+        }
+        let canonical = root.canonicalize().map_err(error)?;
+        #[cfg(unix)]
+        let identity = {
+            if canonical != root {
+                return Err("Project Startup needs a direct, non-symlink project folder.".into());
+            }
+            Identity::from_metadata(&meta)
+        };
+        #[cfg(not(unix))]
+        let identity =
+            Identity::from_file(&File::open(&canonical).map_err(error)?).map_err(error)?;
+        Ok((canonical, identity))
     }
-    Ok((canonical, Identity::new(&meta)))
 }
 
 fn stamp(file: &File) -> Result<Stamp, String> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
     let meta = file.metadata().map_err(error)?;
-    if !meta.is_file() {
+    if !meta.is_file() || !file_identity::is_direct(&meta) {
         return Err("Startup needs a regular file without symlinks.".into());
     }
-    Ok(Stamp::new(&meta))
+    Ok(Stamp {
+        #[cfg(unix)]
+        identity: Identity::from_metadata(&meta),
+        #[cfg(not(unix))]
+        identity: Identity::from_file(file).map_err(error)?,
+        bytes: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        changed: (meta.ctime(), meta.ctime_nsec()),
+    })
+}
+
+#[cfg(not(unix))]
+fn open_direct_regular(path: &Path) -> io::Result<File> {
+    #[cfg(windows)]
+    return file_identity::open_regular(path);
+
+    #[cfg(not(windows))]
+    {
+        if !path.symlink_metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected a regular file.",
+            ));
+        }
+        File::open(path)
+    }
 }
 
 #[cfg(unix)]
@@ -756,7 +775,7 @@ impl Observation {
         #[cfg(unix)]
         let parent = open_project_directory(&root)?;
         #[cfg(unix)]
-        if Identity::new(&parent.metadata().map_err(error)?) != identity {
+        if Identity::from_file(&parent).map_err(error)? != identity {
             return Err(CHANGED.into());
         }
         Ok(Self {
@@ -790,16 +809,7 @@ impl Observation {
             .map_err(Into::into)
         }
         #[cfg(not(unix))]
-        {
-            let path = self.root.join(name);
-            if !path.symlink_metadata()?.is_file() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "Expected a regular file.",
-                ));
-            }
-            File::open(path)
-        }
+        open_direct_regular(&self.root.join(name))
     }
 
     fn child_stamp(&self, name: &str) -> Result<Stamp, String> {
@@ -1309,11 +1319,7 @@ impl Observation {
             .ok_or("Startup Scene needs a UTF-8 filename.")?;
         validate_filename(file)?;
         let local = self.root.join(file);
-        let active_root = active
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        if directory(active_root)? != (self.root.clone(), self.identity.clone())
+        if !same_project_parent(active, &self.root, &self.identity)
             || session.path() != Some(local.as_path())
         {
             return Err("Save the current scene directly in this project folder.".into());
@@ -1420,7 +1426,12 @@ impl Observation {
             staged.write_all(bytes).map_err(error)?;
             staged.as_file().sync_all().map_err(error)?;
             verify()?;
-            staged.persist(self.root.join(SETTINGS)).map_err(error)?;
+            let settings = self.root.join(SETTINGS);
+            if self.settings.is_none() {
+                staged.persist_noclobber(settings).map_err(error)?;
+            } else {
+                staged.persist(settings).map_err(error)?;
+            }
             Ok(())
         }
     }
@@ -1926,6 +1937,74 @@ pub(super) fn context(
     }
     *cached = observed.ok();
     result
+}
+
+#[cfg(test)]
+#[test]
+fn portable_project_scene_paths_reject_replaced_identities() {
+    use std::fs;
+
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("Canopy Étage");
+    fs::create_dir(&root).unwrap();
+    let project = ProjectDirectory::capture(&root).unwrap();
+    let filename = "Fougère Ledge.scene.json";
+    let original_path = root.join(filename);
+    let scene = ComponentScene::from_legacy(
+        &rot_scene::Session::new(rot_scene::Scene::empty("canopy")).unwrap(),
+    )
+    .unwrap();
+    let (published, session) = project
+        .prepare_scene(filename, &scene)
+        .unwrap()
+        .publish()
+        .unwrap();
+    assert!(project.direct_sibling(&original_path));
+    assert!(project.direct_sibling(&published));
+    assert!(!project.direct_sibling(&root.join("nested").join(filename)));
+    assert_eq!(
+        ComponentSession::open(&original_path).unwrap().scene(),
+        session.scene()
+    );
+
+    project
+        .validated()
+        .unwrap()
+        .use_saved(&original_path, &session)
+        .unwrap();
+    assert_eq!(
+        project.validated().unwrap().choice(),
+        Ok(Some((filename, "canopy")))
+    );
+
+    let rows = project.scene_rows(filename, &Default::default()).unwrap();
+    let mut pin = project.pin_scene(&rows[0]);
+    assert!(pin.load(false).is_ok());
+    let original = fs::metadata(&original_path).unwrap();
+    let replacement = root.join("replacement.scene.json");
+    fs::copy(&original_path, &replacement).unwrap();
+    let replacement_file = fs::OpenOptions::new()
+        .write(true)
+        .open(&replacement)
+        .unwrap();
+    let times = std::fs::FileTimes::new().set_modified(original.modified().unwrap());
+    #[cfg(windows)]
+    let times = {
+        use std::os::windows::fs::FileTimesExt;
+        times.set_created(original.created().unwrap())
+    };
+    replacement_file.set_times(times).unwrap();
+    drop(replacement_file);
+    fs::rename(&original_path, root.join("archived.scene.json")).unwrap();
+    fs::rename(&replacement, &original_path).unwrap();
+    assert!(pin.verify().is_err());
+    assert!(pin.load(false).is_err());
+
+    fs::rename(&root, parent.path().join("archived project")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert!(!project.direct_sibling(&original_path));
+    assert!(!project.direct_sibling(&published));
+    assert!(project.verify().is_err());
 }
 
 #[cfg(all(test, unix))]

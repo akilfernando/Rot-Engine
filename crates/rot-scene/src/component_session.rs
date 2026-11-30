@@ -2866,6 +2866,95 @@ mod tests {
     }
 
     #[test]
+    fn portable_canopy_scene_persistence() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Canopy Étage");
+        std::fs::create_dir(&project).unwrap();
+        let path = project.join("Fougère Ledge.scene.json");
+        std::fs::write(
+            &path,
+            include_bytes!("../../../examples/rot-platformer/level-1.scene.json"),
+        )
+        .unwrap();
+        let mut session = ComponentSession::open(&path).unwrap();
+        let original = session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.name == "Fern Ledge")
+            .unwrap()
+            .clone();
+        let mut moved = original.clone();
+        moved.transform.translation[0] += 1.0;
+        let ledge = |session: &ComponentSession| {
+            session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| object.id == original.id)
+                .unwrap()
+                .transform
+                .clone()
+        };
+        session
+            .put_object(session.revision(), moved.clone())
+            .unwrap();
+        assert!(session.is_dirty());
+        session.undo(session.revision()).unwrap();
+        assert_eq!(ledge(&session), original.transform);
+        assert!(!session.is_dirty());
+        session.redo(session.revision()).unwrap();
+        assert_eq!(ledge(&session), moved.transform);
+        assert!(session.is_dirty());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+            let previous = std::fs::read(&path).unwrap();
+            // The other handle permits the digest read but withholds
+            // FILE_SHARE_DELETE, so the final replacement must fail.
+            let held = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(SHARE_READ_WRITE)
+                .open(&path)
+                .unwrap();
+            let revision = session.revision();
+            let failure = session.save(&path).unwrap_err();
+            assert!(
+                matches!(
+                    failure,
+                    SceneError::Io(ref error) if matches!(error.raw_os_error(), Some(5 | 32))
+                ),
+                "{failure:?}"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), previous);
+            assert_eq!(
+                ledge(&ComponentSession::open(&path).unwrap()),
+                original.transform
+            );
+            assert_eq!(session.revision(), revision);
+            assert!(session.is_dirty());
+            session.undo(session.revision()).unwrap();
+            assert_eq!(ledge(&session), original.transform);
+            session.redo(session.revision()).unwrap();
+            assert_eq!(ledge(&session), moved.transform);
+            drop(held);
+        }
+
+        session.save(&path).unwrap();
+        assert!(!session.is_dirty());
+        let save_as = project.join("Copie Fougère.scene.json");
+        session.save(&save_as).unwrap();
+        drop(session);
+        for destination in [&path, &save_as] {
+            let reopened = ComponentSession::open(destination).unwrap();
+            assert_eq!(ledge(&reopened), moved.transform);
+            assert!(!reopened.is_dirty());
+        }
+    }
+
+    #[test]
     fn grouped_edits_admit_the_final_hierarchy_and_restore_order() {
         let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mut session = ComponentSession::new(scene.clone()).unwrap();

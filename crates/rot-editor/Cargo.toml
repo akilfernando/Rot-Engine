@@ -39,6 +39,9 @@ tar = { version = "0.4", default-features = false }
 # Native file dialogs through the desktop portal on Linux.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
+[target.'cfg(windows)'.dependencies]
+fs-id = "1"
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rfd = { version = "0.18", default-features = false }
 

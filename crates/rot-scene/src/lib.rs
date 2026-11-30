@@ -7873,6 +7873,30 @@ mod tests {
         assert!(session.document.validate().is_err());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn portable_canopy_scene_persistence_failed_replace_keeps_previous_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Canopy Étage.scene.json");
+        let previous = include_bytes!("../../../examples/rot-platformer/level-1.scene.json");
+        std::fs::write(&path, previous).unwrap();
+        let (temporary, ()) = prepare_scene_write(&path, |writer| {
+            writer.write_all(b"unpublished scene")?;
+            Ok(())
+        })
+        .unwrap();
+
+        // Remove the staging name after preparing the replacement. The native
+        // rename fails with ENOENT and must leave the destination readable.
+        std::fs::remove_file(temporary.path()).unwrap();
+        assert!(matches!(
+            publish_scene_write(temporary, &path, false),
+            Err(SceneError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), previous);
+        assert!(component_scene::ComponentSession::open(&path).is_ok());
+    }
+
     // Unique risk: failed atomic saves, full-baseline conflicts and lock/path
     // aliases overwrite external work or mark unsaved work as clean.
     #[test]

@@ -6912,6 +6912,31 @@ SOFTWARE.
 
 ==============================================================================
 Associated package source files:
+  fs-id 1.0.0: LICENSE
+==============================================================================
+
+zlib License
+
+(C) 2024-2026 Rosy.iso <rosy.iso@blossomdevs.com>
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+==============================================================================
+Associated package source files:
   fs2 0.4.3: LICENSE-MIT
   unicode-properties 0.1.5: LICENSE-MIT
   unicode-segmentation 1.13.3: LICENSE-MIT
@@ -16699,17 +16724,27 @@ Associated package source files:
   windows-strings 0.5.1: license-apache-2.0
   windows-sys 0.52.0: license-apache-2.0
   windows-sys 0.59.0: license-apache-2.0
+  windows-sys 0.60.2: license-apache-2.0
   windows-sys 0.61.2: license-apache-2.0
   windows-targets 0.52.6: license-apache-2.0
+  windows-targets 0.53.5: license-apache-2.0
   windows-threading 0.2.1: license-apache-2.0
   windows_aarch64_gnullvm 0.52.6: license-apache-2.0
+  windows_aarch64_gnullvm 0.53.1: license-apache-2.0
   windows_aarch64_msvc 0.52.6: license-apache-2.0
+  windows_aarch64_msvc 0.53.1: license-apache-2.0
   windows_i686_gnu 0.52.6: license-apache-2.0
+  windows_i686_gnu 0.53.1: license-apache-2.0
   windows_i686_gnullvm 0.52.6: license-apache-2.0
+  windows_i686_gnullvm 0.53.1: license-apache-2.0
   windows_i686_msvc 0.52.6: license-apache-2.0
+  windows_i686_msvc 0.53.1: license-apache-2.0
   windows_x86_64_gnu 0.52.6: license-apache-2.0
+  windows_x86_64_gnu 0.53.1: license-apache-2.0
   windows_x86_64_gnullvm 0.52.6: license-apache-2.0
+  windows_x86_64_gnullvm 0.53.1: license-apache-2.0
   windows_x86_64_msvc 0.52.6: license-apache-2.0
+  windows_x86_64_msvc 0.53.1: license-apache-2.0
 ==============================================================================
 
                                  Apache License
@@ -16928,17 +16963,27 @@ Associated package source files:
   windows-strings 0.5.1: license-mit
   windows-sys 0.52.0: license-mit
   windows-sys 0.59.0: license-mit
+  windows-sys 0.60.2: license-mit
   windows-sys 0.61.2: license-mit
   windows-targets 0.52.6: license-mit
+  windows-targets 0.53.5: license-mit
   windows-threading 0.2.1: license-mit
   windows_aarch64_gnullvm 0.52.6: license-mit
+  windows_aarch64_gnullvm 0.53.1: license-mit
   windows_aarch64_msvc 0.52.6: license-mit
+  windows_aarch64_msvc 0.53.1: license-mit
   windows_i686_gnu 0.52.6: license-mit
+  windows_i686_gnu 0.53.1: license-mit
   windows_i686_gnullvm 0.52.6: license-mit
+  windows_i686_gnullvm 0.53.1: license-mit
   windows_i686_msvc 0.52.6: license-mit
+  windows_i686_msvc 0.53.1: license-mit
   windows_x86_64_gnu 0.52.6: license-mit
+  windows_x86_64_gnu 0.53.1: license-mit
   windows_x86_64_gnullvm 0.52.6: license-mit
+  windows_x86_64_gnullvm 0.53.1: license-mit
   windows_x86_64_msvc 0.52.6: license-mit
+  windows_x86_64_msvc 0.53.1: license-mit
 ==============================================================================
 
     MIT License
