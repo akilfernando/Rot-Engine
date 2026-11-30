@@ -126,7 +126,7 @@ impl ComponentWorkspace {
                             });
                         },
                     );
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(!blocked, |ui| self.menu_action(ui, Action::RefreshAssets));
                     self.menu_action(ui, Action::FindContent);
                 });

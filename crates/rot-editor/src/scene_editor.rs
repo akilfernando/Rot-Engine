@@ -33,7 +33,7 @@ mod palette;
 mod persistence_commands;
 mod play_checks;
 mod player_view;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod project_assets;
 mod project_picker;
 mod project_scenes;

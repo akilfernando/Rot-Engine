@@ -47,8 +47,8 @@ pub use mutations::{
 };
 pub use project_files::{
     publish_project_material, publish_project_prefab, verify_project_material,
-    verify_project_prefab, MaterialFile, PrefabFile, ProjectFileIssue, MATERIAL_EXTENSION,
-    MAX_PROJECT_SIDECAR_BYTES,
+    verify_project_prefab, watched_project_source, MaterialFile, PrefabFile, ProjectFileIssue,
+    MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
 pub use texture::{
     decode_png, decode_png_with_role, validate_texture, Texture, TextureMip, TextureRole,
@@ -1949,9 +1949,20 @@ fn lock(root: &Path) -> Result<AssetLock, AssetError> {
     })?;
     Ok(AssetLock(file))
 }
+fn is_direct_entry(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT_ATTRIBUTE: u32 = 0x400;
+        metadata.file_attributes() & REPARSE_POINT_ATTRIBUTE == 0
+    }
+    #[cfg(not(windows))]
+    !metadata.is_symlink()
+}
+
 fn reject_symlink(path: &Path) -> Result<(), AssetError> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(error(format!(
+        Ok(meta) if !is_direct_entry(&meta) => Err(error(format!(
             "symlink paths are unsupported: {}",
             path.display()
         ))),

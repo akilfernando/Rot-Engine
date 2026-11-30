@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **498**. Packages with no discovered readable license text: **72**.
+External locked package versions: **503**. Packages with no discovered readable license text: **72**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -200,6 +200,8 @@ External locked package versions: **498**. Packages with no discovered readable 
 | js-sys | 0.3.107 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys) |
 | khronos_api | 3.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/brendanzab/gl-rs/](https://github.com/brendanzab/gl-rs/) |
 | kira | 0.12.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/tesselode/kira](https://github.com/tesselode/kira) |
+| kqueue | 1.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.com/rust-kqueue/rust-kqueue](https://gitlab.com/rust-kqueue/rust-kqueue) |
+| kqueue-sys | 1.1.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.com/rust-kqueue/rust-kqueue-sys](https://gitlab.com/rust-kqueue/rust-kqueue-sys) |
 | kurbo | 0.13.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/linebender/kurbo](https://github.com/linebender/kurbo) |
 | lazy_static | 1.5.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang-nursery/lazy-static.rs](https://github.com/rust-lang-nursery/lazy-static.rs) |
 | libc | 0.2.191 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/libc](https://github.com/rust-lang/libc) |
@@ -237,6 +239,8 @@ External locked package versions: **498**. Packages with no discovered readable 
 | nix | 0.31.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/nix-rust/nix](https://github.com/nix-rust/nix) |
 | nohash-hasher | 0.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/paritytech/nohash-hasher](https://github.com/paritytech/nohash-hasher) |
 | nom | 8.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-bakery/nom](https://github.com/rust-bakery/nom) |
+| notify | 9.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `CC0-1.0` | [https://github.com/notify-rs/notify.git](https://github.com/notify-rs/notify.git) |
+| notify-types | 2.3.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/notify-rs/notify.git](https://github.com/notify-rs/notify.git) |
 | num-bigint | 0.4.8 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-bigint](https://github.com/rust-num/num-bigint) |
 | num-complex | 0.4.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-complex](https://github.com/rust-num/num-complex) |
 | num-derive | 0.4.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-derive](https://github.com/rust-num/num-derive) |
@@ -491,6 +495,7 @@ External locked package versions: **498**. Packages with no discovered readable 
 | xkbcommon-dl | 0.4.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-windowing/xkbcommon-dl](https://github.com/rust-windowing/xkbcommon-dl) |
 | xkeysym | 0.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0 OR Zlib` | [https://github.com/notgull/xkeysym](https://github.com/notgull/xkeysym) |
 | xml-rs | 0.8.29 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/kornelski/xml-rs](https://github.com/kornelski/xml-rs) |
+| xxhash-rust | 0.8.21 | `registry+https://github.com/rust-lang/crates.io-index` | `BSL-1.0` | [https://github.com/DoumanAsh/xxhash-rust](https://github.com/DoumanAsh/xxhash-rust) |
 | zbus | 5.19.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/z-galaxy/zbus/](https://github.com/z-galaxy/zbus/) |
 | zbus-lockstep | 0.5.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/luukvanderduim/zbus-lockstep](https://github.com/luukvanderduim/zbus-lockstep) |
 | zbus-lockstep-macros | 0.5.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/luukvanderduim/zbus-lockstep](https://github.com/luukvanderduim/zbus-lockstep) |

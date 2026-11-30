@@ -41,6 +41,7 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(windows)'.dependencies]
 fs-id = "1"
+notify = { version = "9.0.0", default-features = false }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rfd = { version = "0.18", default-features = false }

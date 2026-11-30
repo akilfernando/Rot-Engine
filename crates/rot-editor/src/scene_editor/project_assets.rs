@@ -1,18 +1,25 @@
-//! Watch the open Linux project's Assets tree without polling the filesystem.
+//! Watch the open project's Assets tree without polling the filesystem.
+#[cfg(target_os = "linux")]
 use crate::behavior_files::LaunchSpec;
 use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};
 use eframe::egui::Context;
-use rot_assets::{
-    AssetKind, AssetStatus, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue,
-    MATERIAL_EXTENSION,
-};
+#[cfg(target_os = "linux")]
+use rot_assets::{AssetKind, AssetStatus, MATERIAL_EXTENSION};
+use rot_assets::{AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
+#[cfg(target_os = "linux")]
 use rustix::fd::OwnedFd;
+#[cfg(target_os = "linux")]
 use rustix::fs as at;
+#[cfg(target_os = "linux")]
 use rustix::io::Errno;
+#[cfg(target_os = "linux")]
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io;
+#[cfg(target_os = "linux")]
+use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -20,7 +27,9 @@ use std::sync::{
     mpsc::{self, Receiver, SyncSender},
     Arc, Mutex,
 };
-use std::time::Instant;
+use std::thread::JoinHandle;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 pub(super) struct Snapshot {
     pub(super) store: AssetStore,
@@ -34,6 +43,7 @@ pub(super) struct Snapshot {
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
 
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(super) struct ImportResult {
     pub(super) errors: Vec<String>,
@@ -42,6 +52,7 @@ pub(super) struct ImportResult {
     pub(super) created_material: Option<(String, PathBuf)>,
 }
 
+#[cfg(target_os = "linux")]
 struct ImportBatch {
     cancel: Arc<AtomicBool>,
     folder: PathBuf,
@@ -49,19 +60,23 @@ struct ImportBatch {
     result: SyncSender<ImportResult>,
 }
 
+#[cfg(target_os = "linux")]
 pub(super) struct PublishedAsset {
     pub(super) outcome: rot_assets::AssetOutcome,
     pub(super) warning: Option<String>,
 }
 
+#[cfg(target_os = "linux")]
 type AssetResult = Result<PublishedAsset, String>;
 
+#[cfg(target_os = "linux")]
 pub(super) struct AssetWrite {
     pub(super) prepared: Receiver<()>,
     pub(super) publish: SyncSender<()>,
     pub(super) result: Receiver<AssetResult>,
 }
 
+#[cfg(target_os = "linux")]
 struct AssetJob {
     deadline: Instant,
     request: rot_assets::AssetRequest,
@@ -70,6 +85,7 @@ struct AssetJob {
     result: SyncSender<AssetResult>,
 }
 
+#[cfg(target_os = "linux")]
 pub(super) enum FileAction {
     Reimport(PathBuf),
     InterpretRoughness(PathBuf),
@@ -111,11 +127,13 @@ pub(super) enum FileAction {
     },
 }
 
+#[cfg(target_os = "linux")]
 pub(super) struct ScriptLocation {
     pub expected_hash: String,
     pub line: Option<u32>,
 }
 
+#[cfg(target_os = "linux")]
 struct FileJob {
     action: FileAction,
     catalog: rot_assets::AssetStateIdentity,
@@ -124,8 +142,11 @@ struct FileJob {
 
 enum Job {
     Refresh,
+    #[cfg(target_os = "linux")]
     ImportFiles(ImportBatch),
+    #[cfg(target_os = "linux")]
     FileAction(FileJob),
+    #[cfg(target_os = "linux")]
     AssetWrite(Box<AssetJob>),
 }
 
@@ -135,6 +156,7 @@ pub(super) struct ProjectAssets {
     jobs: SyncSender<Job>,
     active: Arc<AtomicBool>,
     latest: Mailbox,
+    worker: Option<JoinHandle<()>>,
 }
 
 impl ProjectAssets {
@@ -146,7 +168,7 @@ impl ProjectAssets {
         let worker_active = active.clone();
         let worker_latest = latest.clone();
         let ctx = context.clone();
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("rot-project-assets".into())
             .spawn(move || {
                 let mut send = |update| {
@@ -164,6 +186,7 @@ impl ProjectAssets {
             jobs,
             active,
             latest,
+            worker: Some(worker),
         })
     }
 
@@ -171,6 +194,7 @@ impl ProjectAssets {
         self.submit(Job::Refresh)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn import_files(
         &self,
         folder: PathBuf,
@@ -187,6 +211,7 @@ impl ProjectAssets {
         Ok(reply)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn file_action(
         &self,
         action: FileAction,
@@ -201,6 +226,7 @@ impl ProjectAssets {
         Ok(reply)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn write_asset(
         &self,
         request: rot_assets::AssetRequest,
@@ -241,7 +267,17 @@ impl ProjectAssets {
 
 impl Drop for ProjectAssets {
     fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl ProjectAssets {
+    fn stop(&mut self) {
         self.active.store(false, Ordering::Release);
+        let _ = self.signal.signal();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -250,18 +286,25 @@ fn run(
     wake: &WakeReceiver,
     active: &AtomicBool,
     queued: &Receiver<Job>,
-    context: &Context,
+    #[cfg_attr(windows, allow(unused_variables))] context: &Context,
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
     let root = fs::canonicalize(root).map_err(|err| err.to_string())?;
+    #[cfg(target_os = "linux")]
     let held_root = fs::File::open(&root).map_err(|err| err.to_string())?;
+    #[cfg(target_os = "linux")]
     let metadata = held_root.metadata().map_err(|err| err.to_string())?;
+    #[cfg(target_os = "linux")]
     let same_root = || {
         fs::symlink_metadata(&root).is_ok_and(|current| {
             current.is_dir() && current.ino() == metadata.ino() && current.dev() == metadata.dev()
         })
     };
-    let watcher = AssetWatcher::new(&root);
+    #[cfg(windows)]
+    let project = super::project_startup::ProjectDirectory::capture(&root)?;
+    #[cfg(windows)]
+    let same_root = || project.verify().is_ok();
+    let watcher = AssetWatcher::new(&root, wake);
     let attached = || active.load(Ordering::Acquire);
     let active = || attached() && same_root();
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
@@ -305,18 +348,27 @@ fn run(
                 }
             }
         }
+        #[cfg(target_os = "linux")]
         let mut import = None;
+        #[cfg(target_os = "linux")]
         let mut asset_write = None;
+        #[cfg(target_os = "linux")]
         let mut reimport = None;
+        #[cfg(target_os = "linux")]
         let mut moved = None;
+        #[cfg(target_os = "linux")]
         let mut restored = None;
+        #[cfg(target_os = "linux")]
         let mut created_script = None;
+        #[cfg(target_os = "linux")]
         let mut created_material = None;
+        #[cfg(target_os = "linux")]
         let mut import_cancelled = false;
         match queued.try_recv() {
             Ok(Job::Refresh) => {
                 paths.insert(PathBuf::from("Assets"));
             }
+            #[cfg(target_os = "linux")]
             Ok(Job::ImportFiles(batch)) => {
                 let keep_copying = || active() && !batch.cancel.load(Ordering::Acquire);
                 let mut failures = Vec::new();
@@ -337,6 +389,7 @@ fn run(
                 import_cancelled = batch.cancel.load(Ordering::Acquire);
                 import = Some((batch.result, failures));
             }
+            #[cfg(target_os = "linux")]
             Ok(Job::FileAction(job)) => {
                 let is_create_script = matches!(&job.action, FileAction::CreateScript { .. });
                 let is_create_material = matches!(&job.action, FileAction::CreateMaterial { .. });
@@ -387,6 +440,7 @@ fn run(
                 };
                 import = Some((job.result, failures));
             }
+            #[cfg(target_os = "linux")]
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
                     &mut store,
@@ -401,28 +455,28 @@ fn run(
             }
             Err(_) => {}
         }
-        if paths.is_empty()
-            && delivered.is_some()
-            && warning.is_none()
-            && import.is_none()
-            && asset_write.is_none()
-        {
+        #[cfg(target_os = "linux")]
+        let operation_pending = import.is_some() || asset_write.is_some();
+        #[cfg(windows)]
+        let operation_pending = false;
+        if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
                 break;
             };
             paths = changed;
             continue;
         }
+        #[cfg(target_os = "linux")]
+        let write_succeeded = asset_write
+            .as_ref()
+            .is_some_and(|(_, outcome)| outcome.is_ok());
+        #[cfg(windows)]
+        let (reimport, write_succeeded): (Option<PathBuf>, bool) = (None, false);
         let (issues, prefabs, materials): (
             Vec<ProjectFileIssue>,
             Vec<PrefabFile>,
             Vec<MaterialFile>,
-        ) = if !paths.is_empty()
-            || delivered.is_none()
-            || asset_write
-                .as_ref()
-                .is_some_and(|(_, outcome)| outcome.is_ok())
-        {
+        ) = if !paths.is_empty() || delivered.is_none() || write_succeeded {
             let mut issues =
                 store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
             let (prefabs, prefab_issues) = store.read_project_prefabs();
@@ -443,6 +497,7 @@ fn run(
                 )| { (issues.clone(), prefabs.clone(), materials.clone()) },
             )
         };
+        #[cfg(target_os = "linux")]
         let write_warning = asset_write.as_ref().and_then(|(_, result)| {
             let source = match result.as_ref().ok()? {
                 rot_assets::AssetOutcome::Asset(info) => &info.source,
@@ -482,6 +537,7 @@ fn run(
             }));
             delivered = Some((state, issues, warning, folders, prefabs, materials.clone()));
         }
+        #[cfg(target_os = "linux")]
         if let Some((result, mut failures)) = import {
             if let Some((id, path, hash)) = moved {
                 if !store.asset_info(&id).is_some_and(|info| {
@@ -537,6 +593,7 @@ fn run(
             });
             context.request_repaint();
         }
+        #[cfg(target_os = "linux")]
         if let Some((result, outcome)) = asset_write {
             let _ = result.try_send(outcome.map(|outcome| PublishedAsset {
                 outcome,
@@ -555,6 +612,7 @@ fn run(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn finish_asset_write(
     store: &mut AssetStore,
     context: &Context,
@@ -572,17 +630,25 @@ fn finish_asset_write(
         .try_send(())
         .map_err(|_| "The asset request was cancelled.")?;
     context.request_repaint();
-    if publish
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .is_err()
-    {
-        return Err("The asset request was cancelled.".into());
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if !active() || remaining.is_zero() {
+            return Err("The asset request was cancelled.".into());
+        }
+        match publish.recv_timeout(remaining.min(Duration::from_millis(10))) {
+            Ok(()) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("The asset request was cancelled.".into());
+            }
+        }
     }
     store
         .publish_project_request(prepared, active)
         .map_err(|err| err.to_string())
 }
 
+#[cfg(target_os = "linux")]
 fn open_folder(root: &fs::File, folder: &Path) -> rustix::io::Result<OwnedFd> {
     at::openat2(
         root,
@@ -593,6 +659,7 @@ fn open_folder(root: &fs::File, folder: &Path) -> rustix::io::Result<OwnedFd> {
     )
 }
 
+#[cfg(target_os = "linux")]
 fn ensure_assets(root: &fs::File, folder: &Path) -> Result<(), String> {
     if folder == Path::new("Assets") {
         match at::mkdirat(root, folder, at::Mode::from_raw_mode(0o755)) {
@@ -603,6 +670,7 @@ fn ensure_assets(root: &fs::File, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn file_action(
     store: &mut AssetStore,
     held_root: &fs::File,
@@ -861,6 +929,7 @@ fn file_action(
     }
 }
 
+#[cfg(target_os = "linux")]
 const OBJECT_LUA_TEMPLATE: &str = r#"-- Attach this file to an object's Script component.
 return {
     on_start = function(transform, properties, host)
@@ -889,6 +958,7 @@ pub(super) fn material_filename(input: &str) -> Result<String, String> {
     Ok(format!("{stem}{MATERIAL_EXTENSION}"))
 }
 
+#[cfg(target_os = "linux")]
 fn create_material(
     store: &AssetStore,
     root: &fs::File,
@@ -911,6 +981,7 @@ fn create_material(
     create_project_text_asset(store, root, folder, &file_name, &bytes, active)
 }
 
+#[cfg(target_os = "linux")]
 fn create_project_text_asset(
     store: &AssetStore,
     root: &fs::File,
@@ -992,6 +1063,7 @@ pub(super) fn script_filename(input: &str) -> Result<String, String> {
     Ok(format!("{stem}.lua"))
 }
 
+#[cfg(target_os = "linux")]
 fn create_script(
     store: &AssetStore,
     root: &fs::File,
@@ -1012,6 +1084,7 @@ fn create_script(
 
 // Read one bounded file under an already verified directory, retaining the
 // opened file's identity and change timestamps for the publication check.
+#[cfg(target_os = "linux")]
 fn read_restore_input(
     parent: &OwnedFd,
     leaf: &str,
@@ -1044,6 +1117,7 @@ fn read_restore_input(
     Ok((bytes, after))
 }
 
+#[cfg(target_os = "linux")]
 fn same_restore_input(before: &at::Stat, now: &at::Stat) -> bool {
     before.st_ino == now.st_ino
         && before.st_dev == now.st_dev
@@ -1054,6 +1128,7 @@ fn same_restore_input(before: &at::Stat, now: &at::Stat) -> bool {
         && before.st_ctime_nsec == now.st_ctime_nsec
 }
 
+#[cfg(target_os = "linux")]
 fn restore_missing_source(
     store: &AssetStore,
     root: &fs::File,
@@ -1139,6 +1214,7 @@ fn restore_missing_source(
     Ok(source.to_owned())
 }
 
+#[cfg(target_os = "linux")]
 fn project_script_command(
     store: &AssetStore,
     root: &fs::File,
@@ -1223,6 +1299,7 @@ fn project_script_command(
     Ok(command)
 }
 
+#[cfg(target_os = "linux")]
 fn validate_leaf(name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err("Enter a valid name.".into());
@@ -1230,6 +1307,7 @@ fn validate_leaf(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn open_source_folder<'a>(root: &fs::File, source: &'a Path) -> Result<(OwnedFd, &'a str), String> {
     if !source.starts_with("Assets") {
         return Err("Move the source and sidecar into Assets first.".into());
@@ -1248,6 +1326,7 @@ fn open_source_folder<'a>(root: &fs::File, source: &'a Path) -> Result<(OwnedFd,
     Ok((folder, leaf))
 }
 
+#[cfg(target_os = "linux")]
 fn move_asset_pair(
     origin: &OwnedFd,
     old: &str,
@@ -1293,6 +1372,7 @@ fn move_asset_pair(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn copy_source(
     root: &Path,
     held_root: &fs::File,
@@ -1418,6 +1498,10 @@ fn copy_source(
 }
 
 #[cfg(test)]
+#[path = "project_assets_watch_tests.rs"]
+mod watch_tests;
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;

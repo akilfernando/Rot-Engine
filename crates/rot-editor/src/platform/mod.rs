@@ -3,4 +3,5 @@
 pub mod dialogs;
 pub(crate) mod file_identity;
 pub mod shell;
+#[cfg(any(target_os = "linux", windows))]
 pub mod watcher;

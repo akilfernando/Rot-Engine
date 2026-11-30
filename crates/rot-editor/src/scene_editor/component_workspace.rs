@@ -378,7 +378,7 @@ pub(super) struct ComponentWorkspace {
     prefab_feedback: Option<prefabs::PrefabFeedback>,
     prefab_details_open: bool,
     unpack_prefab_draft: Option<prefabs::UnpackDraft>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_watcher: Option<super::project_assets::ProjectAssets>,
     #[cfg(target_os = "linux")]
     asset_picker: Option<(PathBuf, std::sync::mpsc::Receiver<Vec<PathBuf>>)>,
@@ -549,11 +549,11 @@ impl ComponentWorkspace {
         let (assets, asset_error) = match prior.as_deref_mut() {
             Some(prior) => (prior.assets.take(), prior.asset_error.take()),
             None => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 {
                     (None, None)
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", windows)))]
                 match rot_assets::AssetStore::open_project(project_directory(&path)) {
                     Ok((assets, diagnostics)) => (Some(assets), diagnostics.into_iter().next()),
                     Err(error) => (None, Some(error.to_string())),
@@ -688,7 +688,7 @@ impl ComponentWorkspace {
             prefab_feedback: None,
             prefab_details_open: false,
             unpack_prefab_draft: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
             #[cfg(target_os = "linux")]
             asset_picker: None,
@@ -868,7 +868,7 @@ impl ComponentWorkspace {
 
     pub(super) fn poll_runtime(&mut self, ctx: &egui::Context) {
         self.play_checks.poll();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.poll_assets(ctx);
         self.reconcile_materials();
         self.update_sound_audition();
@@ -881,7 +881,7 @@ impl ComponentWorkspace {
         self.runtime.reload_scripts(ctx, self.assets.as_ref());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn poll_assets(&mut self, ctx: &egui::Context) {
         if self.asset_watcher.is_none() && self.asset_error.is_none() {
             match super::project_assets::ProjectAssets::start(
@@ -2484,7 +2484,7 @@ impl ComponentWorkspace {
                 }
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::RefreshAssets => {
                 if let Some(watcher) = &self.asset_watcher {
                     if let Err(error) = watcher.refresh() {
@@ -2737,9 +2737,11 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(target_os = "linux"))]
-            Action::ImportAsset | Action::Export | Action::BuildAndRun | Action::RefreshAssets => {
+            Action::ImportAsset | Action::Export | Action::BuildAndRun => {
                 return Handled::Package("not available on this platform")
             }
+            #[cfg(not(any(target_os = "linux", windows)))]
+            Action::RefreshAssets => return Handled::Package("not available on this platform"),
             Action::ScriptDebugger => {
                 self.show_pane(Pane::ScriptDebugger, true);
                 return Handled::Done;
@@ -3876,14 +3878,12 @@ impl ComponentWorkspace {
                             | Action::ShadingClusters
                             | Action::ShadingCascades
                             | Action::ShadingCycle
-                    ) || cfg!(target_os = "linux")
-                        && matches!(
-                            action,
-                            Action::ImportAsset
-                                | Action::Export
-                                | Action::BuildAndRun
-                                | Action::RefreshAssets
-                        )
+                    ) || cfg!(any(target_os = "linux", windows)) && action == Action::RefreshAssets
+                        || cfg!(target_os = "linux")
+                            && matches!(
+                                action,
+                                Action::ImportAsset | Action::Export | Action::BuildAndRun
+                            )
                 },
                 |action| {
                     !blocked

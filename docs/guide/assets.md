@@ -4,6 +4,12 @@ Use the project’s `Assets/` folder for your original mesh, texture,
 material and script files. Keep any `.rotmeta` file alongside its asset
 when moving or backing up the project.
 
+On Linux and Windows, the editor picks up external changes under
+`Assets/`, including new subfolders. When moving an asset in your file
+manager, move its `.rotmeta` file to match so scene references keep
+working. If an edit fails to import, check the asset's error details.
+The last successful import stays available while you fix the source.
+
 ## Bring in a model or texture
 
 1. Copy a supported file into `Assets/`. Try a self-contained GLB for

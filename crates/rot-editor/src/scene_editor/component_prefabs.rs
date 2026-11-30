@@ -3,14 +3,14 @@ use super::{project_directory, ComponentWorkspace, Transform};
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::PrefabFile;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use rot_assets::{AssetStatus, ProjectFileIssue};
 use rot_scene::{
     component_scene::{PrefabFields, PrefabFileEdit, PrefabProperty, PrefabSource},
     SceneError,
 };
 use std::collections::BTreeMap;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -121,7 +121,7 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn adopt_prefabs(
         &mut self,
         files: &mut Vec<PrefabFile>,
@@ -148,7 +148,7 @@ impl ComponentWorkspace {
         self.prefab_refresh_pending = true;
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn reconcile_prefabs(&mut self) {
         if !self.prefab_refresh_pending
             || self.authored_edit_pending()

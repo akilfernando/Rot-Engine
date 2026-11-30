@@ -1,5 +1,4 @@
 //! OS-specific directory watching and worker wakeup primitives for `Assets/`.
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::collections::BTreeSet;
 use std::io;
@@ -60,7 +59,7 @@ mod imp {
     }
 
     impl AssetWatcher {
-        pub fn new(root: &Path) -> io::Result<Self> {
+        pub fn new(root: &Path, _wake: &WakeReceiver) -> io::Result<Self> {
             let fd = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
             let watch_root = inotify::add_watch(&fd, root, CHANGES)?;
             let mut watcher = Self {
@@ -126,7 +125,7 @@ mod imp {
                         if remaining.is_zero() {
                             break;
                         }
-                        remaining.as_millis().clamp(1, 35) as i32
+                        remaining.as_millis().max(1) as i32
                     }
                 };
                 let mut fds = [
@@ -154,7 +153,9 @@ mod imp {
                     return Err(io::Error::other("The asset watcher stopped."));
                 }
                 let mut reader = inotify::Reader::new(&self.fd, &mut buffers);
-                loop {
+                let mut first = true;
+                while first || !reader.is_buffer_empty() {
+                    first = false;
                     let event = match reader.next() {
                         Ok(event) => event,
                         Err(Errno::AGAIN) => break,
@@ -190,19 +191,7 @@ mod imp {
                             tree_changed = true;
                             changed.insert(directory.join(name));
                         } else {
-                            let source = name.strip_suffix(".rotmeta").unwrap_or(name);
-                            if source.ends_with(".obj")
-                                || source.ends_with(".glb")
-                                || source.ends_with(".gltf")
-                                || source.ends_with(".bin")
-                                || source.ends_with(".png")
-                                || source.ends_with(".jpg")
-                                || source.ends_with(".jpeg")
-                                || source.ends_with(".wav")
-                                || source.ends_with(".lua")
-                                || source.ends_with(".prefab")
-                                || source.ends_with(rot_assets::MATERIAL_EXTENSION)
-                            {
+                            if let Some(source) = rot_assets::watched_project_source(name) {
                                 changed.insert(directory.join(source));
                             }
                         }
@@ -220,46 +209,8 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-mod imp {
-    use super::*;
+#[cfg(windows)]
+#[path = "watcher_windows.rs"]
+mod imp;
 
-    pub struct WakeSender;
-    pub struct WakeReceiver;
-    pub struct AssetWatcher;
-
-    impl WakeSender {
-        pub fn signal(&self) -> io::Result<()> {
-            Err(unsupported())
-        }
-    }
-
-    pub fn wake_channel() -> io::Result<(WakeSender, WakeReceiver)> {
-        Err(unsupported())
-    }
-
-    impl AssetWatcher {
-        pub fn new(_root: &Path) -> io::Result<Self> {
-            Err(unsupported())
-        }
-        pub fn folders(&self) -> Vec<PathBuf> {
-            Vec::new()
-        }
-        pub fn rebuild(&mut self) -> io::Result<()> {
-            Err(unsupported())
-        }
-        pub fn wait(&mut self, _wake: &WakeReceiver) -> io::Result<Option<BTreeSet<PathBuf>>> {
-            Err(unsupported())
-        }
-    }
-
-    fn unsupported() -> io::Error {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Asset file watching is not yet implemented on this platform.",
-        )
-    }
-}
-
-#[cfg_attr(not(target_os = "linux"), allow(unused_imports))]
 pub use imp::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};

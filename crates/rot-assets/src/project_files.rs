@@ -110,6 +110,31 @@ impl Importer {
     }
 }
 
+/// The source whose reconciliation can be affected by a watched filename.
+pub fn watched_project_source(name: &str) -> Option<&str> {
+    if name.starts_with('.') {
+        return None;
+    }
+    let source = name.strip_suffix(METADATA_EXTENSION).unwrap_or(name);
+    (project_source_limit(source).is_some()
+        // glTF companions can change a model without being standalone assets.
+        || [".bin", ".jpg", ".jpeg"].iter().any(|extension| source.ends_with(extension)))
+    .then_some(source)
+}
+
+fn project_source_limit(source: &str) -> Option<usize> {
+    if source.ends_with(".prefab") {
+        return Some(prefabs::MAX_PREFAB_BYTES);
+    }
+    if source.ends_with(MATERIAL_EXTENSION) {
+        return Some(materials::MAX_MATERIAL_BYTES);
+    }
+    match Importer::from_path(source)? {
+        Importer::Asset(kind) => Some(kind.source_limit()),
+        Importer::Model => Some(super::MAX_GLB_SOURCE_BYTES),
+    }
+}
+
 impl AssetStore {
     /// Apply a guarded sidecar preference. The project worker adopts the new
     /// interpretation through its normal file reconciliation.
@@ -168,19 +193,11 @@ impl AssetStore {
     /// Size limit for a project source accepted by the automatic importer.
     pub fn project_source_limit(source: &str) -> Result<usize, AssetError> {
         validate_project_relative(source)?;
-        if source.ends_with(".prefab") {
-            return Ok(prefabs::MAX_PREFAB_BYTES);
-        }
-        if source.ends_with(materials::MATERIAL_EXTENSION) {
-            return Ok(materials::MAX_MATERIAL_BYTES);
-        }
-        match Importer::from_path(source) {
-            Some(Importer::Asset(kind)) => Ok(kind.source_limit()),
-            Some(Importer::Model) => Ok(super::MAX_GLB_SOURCE_BYTES),
-            None => Err(error(
+        project_source_limit(source).ok_or_else(|| {
+            error(
                 "Rot imports OBJ, PNG, WAV, OGG, MP3, FLAC, GLB, glTF, prefab, and material files.",
-            )),
-        }
+            )
+        })
     }
 
     /// Open a v23 project and reconcile supported sources from its Assets tree.
@@ -1034,7 +1051,9 @@ impl AssetStore {
         let mut dirs = vec![self.root.join("Assets")];
         while let Some(dir) = dirs.pop() {
             let children = match fs::symlink_metadata(&dir) {
-                Ok(metadata) if metadata.is_dir() => fs::read_dir(&dir)?,
+                Ok(metadata) if metadata.is_dir() && super::is_direct_entry(&metadata) => {
+                    fs::read_dir(&dir)?
+                }
                 Ok(_) => continue,
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.into()),

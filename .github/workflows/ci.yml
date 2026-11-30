@@ -129,3 +129,8 @@ jobs:
           cargo test -p rot-editor --locked canopy_project_switch_cancel_preserves_workspace_and_saved_transform
           cargo test -p rot-editor --locked save_as_keeps_current_edits_in_a_clean_independent_sibling
           cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
+
+      - name: Run external asset refresh on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
