@@ -50,6 +50,17 @@ Click an icon to select its owning object. Hover over it to see the object
 name and component type. **View Presets → Scene Icons** controls whether
 the icons appear. The setting applies to the Scene view across projects.
 
+## Compare Scene, Game and a camera
+
+Choose **Window → Scene and Game Side by Side** to edit the scene while
+watching the game camera. Drag either tab to rearrange the views. To reopen a
+closed tab, use **Window → Scene** or **Window → Game**.
+
+Select an object with a **Camera** component to see its view in the
+**Inspector**. The preview follows the selected camera. The **Game** view
+uses the active gameplay camera. **Stats** appears above the Game image so
+you can read it alongside the authored HUD.
+
 ## Reuse the assembly as a prefab
 
 1. Right-click the assembly's root in **Hierarchy** and choose **Save as
