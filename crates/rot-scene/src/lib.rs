@@ -20,6 +20,17 @@ pub const PLAYER_VIEW_FORMAT_VERSION: u32 = 21;
 pub const ANIMATION_FORMAT_VERSION: u32 = 22;
 pub const SOUND_FORMAT_VERSION: u32 = 21;
 pub const MAX_MATERIALS: usize = 64;
+pub const MAX_SCREEN_COLOR_BYTES: usize = 8 * 1024;
+
+/// Validate the storage bound. Shader compilation belongs to the renderer.
+pub fn validate_screen_color_size(source: &str) -> Result<(), SceneError> {
+    if source.len() > MAX_SCREEN_COLOR_BYTES {
+        return Err(SceneError::Invalid(
+            "screen color shader exceeds 8 KiB".into(),
+        ));
+    }
+    Ok(())
+}
 
 mod imported;
 pub use imported::ImportedPlacement;
@@ -598,6 +609,9 @@ impl Scene {
     /// Return the same poses used to admit the scene for downstream consumers.
     pub fn validate_with_poses(&self) -> Result<ResolvedPoses, SceneError> {
         validate_id(&self.id)?;
+        if let Some(source) = &self.screen_color {
+            validate_screen_color_size(source)?;
+        }
         if self.objects.len() > MAX_OBJECTS {
             return Err(SceneError::Invalid(format!(
                 "scene exceeds {MAX_OBJECTS} objects"
@@ -4335,6 +4349,59 @@ impl Preview {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn screen_color_storage_checks_utf8_bytes_and_allows_syntax_repair() {
+        use crate::component_scene::{ComponentScene, ComponentSession};
+        use std::sync::Arc;
+
+        // Deliberately not WGSL so the size check also proves invalid syntax stays editable.
+        let limit: Arc<str> = Arc::from("é".repeat(MAX_SCREEN_COLOR_BYTES / 2));
+        let too_long: Arc<str> = Arc::from(format!("{limit}x"));
+        let mut draw = Scene::empty("screen-color");
+        let mut component =
+            ComponentScene::from_legacy(&Session::new(draw.clone()).unwrap()).unwrap();
+        draw.screen_color = Some(limit.clone());
+        let bytes = serde_json::to_vec(&Document::new(draw.clone())).unwrap();
+        assert_eq!(
+            Document::decode(&bytes).unwrap().scene.screen_color,
+            Some(limit.clone())
+        );
+        component.screen_color = Some(limit);
+        let mut component_bytes = Vec::new();
+        component.write_json(&mut component_bytes).unwrap();
+        let reopened = ComponentScene::read_json(component_bytes.as_slice()).unwrap();
+        assert_eq!(reopened.screen_color, component.screen_color);
+
+        draw.screen_color = Some(too_long.clone());
+        assert!(draw.validate().is_err());
+        let bytes = serde_json::to_vec(&Document::new(draw)).unwrap();
+        assert!(Document::decode(&bytes).is_err());
+
+        let mut document: serde_json::Value = serde_json::from_slice(&component_bytes).unwrap();
+        document["scene"]["screen_color"] = serde_json::json!(&too_long);
+        let bytes = serde_json::to_vec(&document).unwrap();
+        assert!(ComponentScene::read_json(bytes.as_slice()).is_err());
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        std::fs::write(&path, component_bytes).unwrap();
+        let mut session = ComponentSession::open(&path).unwrap();
+        let result = session.set_display(
+            0,
+            DisplayProfile::surface_hdr(),
+            None,
+            None,
+            None,
+            None,
+            Some(too_long),
+        );
+        assert!(matches!(result, Err(SceneError::Invalid(reason)) if reason.contains("8 KiB")));
+        assert_eq!(session.revision(), 0);
+        assert_eq!(session.scene(), &component);
+        assert!(!session.is_dirty());
+        assert!(matches!(session.undo(0), Err(SceneError::NoUndo)));
+    }
 
     #[test]
     fn sound_refs_roundtrip_and_retain_delivery_requirements_in_history() {

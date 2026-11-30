@@ -114,7 +114,7 @@ fn shape(field: &str) -> Value {
         "fog" => fog_schema(),
         "post_process" => post_process_schema(),
         "screen_color" => {
-            json!({"type":["string","null"],"maxLength":8192,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear."})
+            json!({"type":["string","null"],"maxLength":rot_scene::MAX_SCREEN_COLOR_BYTES,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear."})
         }
         _ => unreachable!("fixed lighting tool field"),
     }
@@ -341,7 +341,10 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
         "fog" => valid_fog(value),
         "post_process" => valid_post_process(value),
         "screen_color" => {
-            value.is_null() || value.as_str().is_some_and(|source| source.len() <= 8192)
+            value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|source| rot_scene::validate_screen_color_size(source).is_ok())
         }
         _ => false,
     })

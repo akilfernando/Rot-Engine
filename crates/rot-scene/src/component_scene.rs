@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 use crate::{
     hud::Hud,
     input::{validate_action_map, ActionMap},
-    strict_json, validate_id, validate_name, Ambient, AnimationBinding, AnimatorStateMachine,
-    BackgroundColor, BehaviorBinding, BehaviorSource, BindingTarget, Collider, ColliderRole,
-    ColliderShape, DisplayProfile, Fog, Light, LightKind, Lighting, OpaqueMaterial, PlayerView,
-    PostProcess, Primitive, PropertyValue, SceneError, Session, Sky, SoundAssetReferences,
-    Transform, MAX_SOURCES, MAX_SOURCE_BYTES,
+    strict_json, validate_id, validate_name, validate_screen_color_size, Ambient, AnimationBinding,
+    AnimatorStateMachine, BackgroundColor, BehaviorBinding, BehaviorSource, BindingTarget,
+    Collider, ColliderRole, ColliderShape, DisplayProfile, Fog, Light, LightKind, Lighting,
+    OpaqueMaterial, PlayerView, PostProcess, Primitive, PropertyValue, SceneError, Session, Sky,
+    SoundAssetReferences, Transform, MAX_SOURCES, MAX_SOURCE_BYTES,
 };
 
 #[path = "component_session.rs"]
@@ -528,6 +528,9 @@ impl ComponentScene {
 
     pub fn validate(&self) -> Result<ObjectHierarchy, SceneError> {
         validate_id(&self.id)?;
+        if let Some(source) = &self.screen_color {
+            validate_screen_color_size(source)?;
+        }
         let hierarchy = ObjectHierarchy::build(&self.objects)?;
         let mut has_camera_outputs = false;
         for (id, material) in &self.materials {

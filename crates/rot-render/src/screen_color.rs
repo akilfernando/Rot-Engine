@@ -10,7 +10,10 @@ use wgpu::naga::{
 
 use crate::{camera_presentation::composite_pipeline, Resources, ShadingMode, COLOR};
 
-pub const MAX_SCREEN_COLOR_BYTES: usize = 8 * 1024;
+use rot_scene::validate_screen_color_size;
+
+#[cfg(test)]
+use crate::MAX_SCREEN_COLOR_BYTES;
 const MAX_EXPRESSIONS: usize = 1024;
 // Naga recursively lowers left-associative chains. Make room for the largest
 // chain that can fit in the source bound, including in debug builds.
@@ -195,9 +198,7 @@ fn with_shader_stack<T: Send>(
     source: &str,
     compile: impl FnOnce() -> Result<T, String> + Send,
 ) -> Result<T, String> {
-    if source.len() > MAX_SCREEN_COLOR_BYTES {
-        return Err("screen color shader exceeds 8 KiB".into());
-    }
+    validate_screen_color_size(source).map_err(|error| error.to_string())?;
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(COMPILER_STACK_BYTES)
@@ -539,11 +540,8 @@ impl ScreenColorCache {
             self.ready.push_front(entry);
             return self.ready.front_mut();
         }
-        if source.len() > MAX_SCREEN_COLOR_BYTES {
-            self.remember(
-                source.clone(),
-                Err("screen color shader exceeds 8 KiB".into()),
-            );
+        if let Err(error) = validate_screen_color_size(source) {
+            self.remember(source.clone(), Err(error.to_string()));
             return self.ready.front_mut();
         }
         if self.pending.is_none() {

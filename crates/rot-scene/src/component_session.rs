@@ -7,8 +7,9 @@ use super::{
 };
 use crate::input::{self, ActionDefinition};
 use crate::{
-    BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile, Fog, OpaqueMaterial,
-    PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky, Transform,
+    validate_screen_color_size, BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile,
+    Fog, OpaqueMaterial, PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky,
+    Transform,
 };
 use ai_activity::affected_objects;
 pub use ai_activity::CommittedAiEdit;
@@ -808,6 +809,9 @@ impl ComponentSession {
         screen_color: Option<Arc<str>>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
+        if let Some(source) = &screen_color {
+            validate_screen_color_size(source)?;
+        }
         display.validate()?;
         if let Some(sky) = &sky {
             sky.validate()?;
