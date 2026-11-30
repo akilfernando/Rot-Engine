@@ -26,7 +26,7 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Inbox
 
-- P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows proved folder publication, relocation and save replay.
+- P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified folder publication, relocation, save replay and continued gameplay with no audio output.
 One line each. Anyone may add. The user or a planning pass orders them.
 
 - Motion Lab source packaging still needs readable redistribution texts for gilrs-core 0.6.8, profiling-procmacros 1.0.18 and rapier3d-f64 0.36.1.

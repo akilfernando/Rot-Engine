@@ -251,6 +251,8 @@ The Windows CI replay checks the moved folder and its saves without a display.
 The hosted Windows window check uses software Vulkan. The runner has no
 physical controller or audio endpoint. Gamepad routing tests inject input
 events. Device input and stereo output require a separate Windows check.
+When audio output is unavailable, gameplay continues silently. The player
+reports the backend error on stderr.
 
 Next, [connect an AI app](ai.md) if you want to edit the same project
 alongside it.
