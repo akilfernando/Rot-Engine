@@ -127,11 +127,43 @@ unsafe fn scan_vector_ordered<const READ_VALUES: bool>(
     exhausted.then_some(values)
 }
 
+#[cfg(all(feature = "vm-canonical-pose-experiment", rot_vm_layout))]
+#[inline(always)]
+unsafe fn scan_vector_canonical<const READ_VALUES: bool>(
+    state: *mut ffi::lua_State,
+    vector: c_int,
+) -> Option<[f32; 3]> {
+    unsafe extern "C" {
+        fn rot_try_canonical_pose(table: *const std::ffi::c_void, output: *mut f64) -> c_int;
+    }
+    // read_vector/write_vector verified that this stack slot is a table.
+    // In the pinned VM sources lua_topointer returns its GC object address
+    // and the table is at offset zero in that union. The stack roots it, the
+    // VM remains owner-locked, and the shim never mutates or allocates.
+    let table = ffi::lua_topointer(state, vector);
+    let mut raw = [0.0; 3];
+    let output = if READ_VALUES {
+        raw.as_mut_ptr()
+    } else {
+        std::ptr::null_mut()
+    };
+    if table.is_null() || rot_try_canonical_pose(table, output) == 0 {
+        return None;
+    }
+    let values = raw.map(|value| value as f32);
+    values.iter().all(|value| value.is_finite()).then_some(values)
+}
+
 #[inline]
 unsafe fn scan_vector<const READ_VALUES: bool>(
     state: *mut ffi::lua_State,
     vector: c_int,
 ) -> std::result::Result<[f32; 3], &'static str> {
+    #[cfg(all(feature = "vm-canonical-pose-experiment", rot_vm_layout))]
+    if let Some(values) = scan_vector_canonical::<READ_VALUES>(state, vector) {
+        return Ok(values);
+    }
+
     #[cfg(feature = "ordered-pose-experiment")]
     {
         if let Some(values) = scan_vector_ordered::<READ_VALUES>(state, vector) {
@@ -184,6 +216,26 @@ unsafe fn write_vector(state: *mut ffi::lua_State, pose: c_int, key: c_int, valu
 }
 
 impl Table {
+    /// Reports directly whether this vector uses the pinned VM canonical path.
+    #[cfg(feature = "vm-canonical-pose-experiment")]
+    #[doc(hidden)]
+    pub fn pose_vm_canonical_probe(&self) -> Result<Option<[f32; 3]>> {
+        #[cfg(rot_vm_layout)]
+        {
+            let lua = self.0.lua.lock();
+            let state = lua.state();
+            unsafe {
+                let _stack = StackGuard::new(state);
+                check_stack(state, 1)?;
+                lua.push_ref(&self.0);
+                let vector = ffi::lua_gettop(state);
+                Ok(scan_vector_canonical::<true>(state, vector))
+            }
+        }
+        #[cfg(not(rot_vm_layout))]
+        Ok(None)
+    }
+
     fn checked_pose_count(&self, keys: [&LuaString; 3], count: usize) -> Result<ffi::lua_Integer> {
         if keys.into_iter().any(|k| self.0.lua != k.0.lua) {
             return Err(Error::MismatchedRegistryKey);

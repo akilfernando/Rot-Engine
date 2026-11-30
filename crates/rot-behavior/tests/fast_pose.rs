@@ -145,6 +145,54 @@ mod fast {
         assert_eq!(active.to_pointer(), vector.to_pointer());
     }
 
+    #[cfg(all(
+        feature = "vm-canonical-pose-experiment",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu",
+    ))]
+    #[test]
+    fn vm_canonical_pose_hits_ordinary_arrays_and_defers_unproven_shapes() {
+        let lua = Lua::new();
+        let keys = keys(&lua);
+        let vector = lua.create_sequence_from([-0.0, 20.5, 30.0]).unwrap();
+        let pose = row(&lua, &vector);
+        let rows = lua.create_sequence_from([pose.clone()]).unwrap();
+        let canonical = vector.pose_vm_canonical_probe().unwrap().unwrap();
+        assert_eq!(canonical[0].to_bits(), (-0.0f32).to_bits());
+        assert_eq!([canonical[1], canonical[2]], [20.5, 30.0]);
+
+        vector.raw_set(4, 40).unwrap();
+        assert!(vector.pose_vm_canonical_probe().unwrap().is_none());
+        vector.raw_set(4, Value::Nil).unwrap();
+        assert_eq!(read(&rows, &keys, 1).unwrap()[0][..3], canonical);
+
+        vector.raw_set("hash", 1).unwrap();
+        assert!(vector.pose_vm_canonical_probe().unwrap().is_none());
+        assert!(read(&rows, &keys, 1).is_err());
+        vector.raw_set("hash", Value::Nil).unwrap();
+        vector.raw_set(2, Value::Nil).unwrap();
+        assert!(vector.pose_vm_canonical_probe().unwrap().is_none());
+        assert!(read(&rows, &keys, 1).is_err());
+        vector.raw_set(2, f64::MAX).unwrap();
+        assert!(vector.pose_vm_canonical_probe().unwrap().is_none());
+        assert!(read(&rows, &keys, 1)
+            .unwrap_err()
+            .1
+            .to_string()
+            .contains("finite"));
+        vector.raw_set(2, canonical[1]).unwrap();
+
+        vector
+            .set_metatable(Some(lua.create_table().unwrap()))
+            .unwrap();
+        assert!(vector.pose_vm_canonical_probe().unwrap().is_none());
+        assert_eq!(read(&rows, &keys, 1).unwrap()[0][..3], canonical);
+        write(&rows, &keys, [NEXT].into_iter()).unwrap();
+        let active: Table = pose.raw_get("translation").unwrap();
+        assert_eq!(active.to_pointer(), vector.to_pointer());
+    }
+
     #[test]
     fn fast_pose_bypasses_metamethods_and_retains_clean_aliases_across_gc() {
         let lua = Lua::new();

@@ -22,6 +22,7 @@ luau-native-experiment = ["rot-behavior/luau-native-experiment"]
 generic-pose = ["rot-behavior/generic-pose"]
 fast-pose-experiment = ["rot-behavior/fast-pose-experiment"]
 ordered-pose-experiment = ["rot-behavior/ordered-pose-experiment"]
+vm-canonical-pose-experiment = ["rot-behavior/vm-canonical-pose-experiment"]
 watchdog-experiment = ["rot-behavior/watchdog-experiment"]
 inspection = ["rot-app/inspection"]
 

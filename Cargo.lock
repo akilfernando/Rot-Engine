@@ -2320,8 +2320,11 @@ name = "mlua"
 version = "0.12.3"
 dependencies = [
  "bstr",
+ "cc",
  "either",
  "libc",
+ "lua-src",
+ "luau0-src",
  "maybe-dangling",
  "mlua-sys",
  "num-traits",

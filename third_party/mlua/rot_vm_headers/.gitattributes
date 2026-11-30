@@ -1,0 +1,2 @@
+# Preserve upstream header bytes, including whitespace and line endings.
+*.h -text -whitespace
