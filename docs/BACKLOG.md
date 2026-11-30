@@ -104,7 +104,7 @@ the reviewer's proposed implementation sequence.
 | [P5A-14](briefs/P5A-14.md) | Cull fully occluded meshes conservatively | Scale | in progress — Sol, 2026-11-30 |
 | [P5A-15](briefs/P5A-15.md) | Draw Scene, Game and camera preview together | Scale | open |
 | [P5A-16](briefs/P5A-16.md) | Render split-screen cameras and render textures | Scale | open |
-| [P5A-20](briefs/P5A-20.md) | Browse Undo history | Tools | open |
+| [P5A-20](briefs/P5A-20.md) | Browse Undo history | Tools | in progress — Sol, 2026-11-30 |
 | [P5A-21](briefs/P5A-21.md) | Show recent AI activity | Tools | open |
 | [P5A-22](briefs/P5A-22.md) | Connect multiple approved AI apps to one editor | Ship | open |
 | [P5A-23](briefs/P5A-23.md) | Sustain 60 fps in a 50,000-object editor scene | Scale | open |
