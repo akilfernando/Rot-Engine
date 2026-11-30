@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-Phase 4 is complete. The user saved an edit, finished Canopy Level 1 with a controller in editor Play, ran the build, and confirmed the wind tick is gone.
+Phase 4 is complete. Phase 5A has begun with native Windows project authoring.
 
 ## What a creator can do today
 
@@ -46,8 +46,12 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 905 Rust tests, 28 Python tests and 11 Vulkan probes passed. Physics
-  keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
+- 910 Rust tests, 28 Python tests and 11 Vulkan probes passed. In hosted Windows,
+  the Vulkan editor opened Canopy from a Unicode path, canceled a project switch,
+  moved Fern Ledge, undid and redid the edit, then saved and reopened it.
+  Windows persistence tests covered Save As, recovery and a denied replacement.
+
+- Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
   collected 30/30 coins. Physics release timings stayed within 1% of baseline.
 
 ## Checked on 2026-11-29
