@@ -111,7 +111,7 @@ production tools can proceed.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5B-03](briefs/P5B-03.md) | Author and ship a scene screen color shader | Look | open |
+| [P5B-03](briefs/P5B-03.md) | Author and ship a scene screen color shader | Look | in progress — Sol, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
