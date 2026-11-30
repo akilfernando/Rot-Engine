@@ -101,7 +101,7 @@ the reviewer's proposed implementation sequence.
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
-| [P5A-15](briefs/P5A-15.md) | Draw Scene, Game and camera preview together | Scale | open |
+| [P5A-15](briefs/P5A-15.md) | Draw Scene, Game and camera preview together | Scale | in progress — Sol, 2026-11-30 |
 | [P5A-16](briefs/P5A-16.md) | Render split-screen cameras and render textures | Scale | open |
 | [P5A-21](briefs/P5A-21.md) | Show recent AI activity | Tools | in progress — Sol, 2026-11-30 |
 | [P5A-22](briefs/P5A-22.md) | Connect multiple approved AI apps to one editor | Ship | open |
