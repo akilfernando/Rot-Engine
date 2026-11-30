@@ -201,7 +201,12 @@ impl Geometry<'_> {
             .filter(|group| group.alpha_mode != rot_scene::AlphaMode::Blend)
     }
 
-    fn instance_world_bounds(&self, mesh: &GpuMesh, instance: &Instance) -> (Vec3, Vec3) {
+    fn instance_world_bounds(
+        &self,
+        group: &DrawGroup,
+        mesh: &GpuMesh,
+        instance: &Instance,
+    ) -> (Vec3, Vec3) {
         let skin_base = instance.normal[0][3].to_bits() as usize;
         let skin_count = instance.normal[1][3].to_bits() as usize;
         if skin_count > 0
@@ -217,7 +222,7 @@ impl Geometry<'_> {
                 return skinned;
             }
         }
-        let [lo, hi] = mesh.bounds;
+        let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
         let m = Mat4::from_cols_array_2d(&instance.model);
         world_aabb(m, (lo + hi) * 0.5, (hi - lo) * 0.5)
     }
@@ -229,11 +234,11 @@ impl Geometry<'_> {
             if mesh.count == 0 {
                 continue;
             }
-            let [lo, hi] = mesh.bounds;
+            let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
             for instance in &group.instances {
                 let skin_count = instance.normal[1][3].to_bits() as usize;
                 if skin_count > 0 && !mesh.joint_bounds.is_empty() {
-                    let (center, extents) = self.instance_world_bounds(mesh, instance);
+                    let (center, extents) = self.instance_world_bounds(group, mesh, instance);
                     let wlo = center - extents;
                     let whi = center + extents;
                     for x in [wlo.x, whi.x] {
@@ -262,11 +267,12 @@ impl Geometry<'_> {
         let mut smallest = f64::INFINITY;
         for group in self.shadow_groups() {
             let mesh = self.mesh(group);
-            let extent = mesh.bounds[1] - mesh.bounds[0];
+            let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
+            let extent = hi - lo;
             for instance in &group.instances {
                 let skin_count = instance.normal[1][3].to_bits() as usize;
                 if skin_count > 0 && !mesh.joint_bounds.is_empty() {
-                    let (_, extents) = self.instance_world_bounds(mesh, instance);
+                    let (_, extents) = self.instance_world_bounds(group, mesh, instance);
                     for size in (extents * 2.0).to_array() {
                         if size > 0. {
                             smallest = smallest.min(f64::from(size));
@@ -933,7 +939,7 @@ impl ShadowGpu {
                 let mut cursor = 0_usize;
                 let visible = &group.instances;
                 let mut hits = |inst: &Instance| {
-                    let (c, e) = geometry.instance_world_bounds(mesh, inst);
+                    let (c, e) = geometry.instance_world_bounds(group, mesh, inst);
                     frustum.intersects_aabb(c, e)
                 };
                 while cursor < visible.len() {
@@ -1605,6 +1611,7 @@ mod tests {
                 mesh: None,
                 range: 0..count,
                 visible_range: 0..count,
+                lod_bounds: None,
                 instances,
             }
         };
@@ -2018,6 +2025,7 @@ mod tests {
                     mesh: Some(Arc::clone(&quad_mesh)),
                     range: 1..2,
                     visible_range: 1..2,
+                    lod_bounds: None,
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
                 },
             ]
@@ -2249,6 +2257,7 @@ mod tests {
                 mesh: None,
                 range: 0..1,
                 visible_range: 0..1,
+                lod_bounds: None,
                 instances: vec![floor_inst],
             },
             DrawGroup {
@@ -2266,6 +2275,7 @@ mod tests {
                 mesh: Some(quad),
                 range: 1..2,
                 visible_range: 1..2,
+                lod_bounds: None,
                 instances: vec![skinned_inst],
             },
         ];

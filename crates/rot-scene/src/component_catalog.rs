@@ -85,6 +85,7 @@ pub fn catalog() -> Value {
         },
         "mesh_renderer": {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
+            "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material")
         },
@@ -342,6 +343,7 @@ mod tests {
                 },
                 tint: [0.5; 4],
                 material: Some("mat".into()),
+                lod_levels: Vec::new(),
             },
             Component::RigidBody {
                 body_type: RigidBodyType::Kinematic,

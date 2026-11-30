@@ -2008,6 +2008,20 @@ impl ComponentWorkspace {
         });
         for object in &changed {
             let before = originals[object.id.as_str()];
+            for asset in crate::scene_editor::component_lod::new_imported(before, object) {
+                self.require_component_asset_revision(asset_revision)?;
+                if !self.assets.as_ref().is_some_and(|store| {
+                    store.mesh(asset).is_some()
+                        && store
+                            .asset_info(asset)
+                            .is_none_or(|info| info.status == rot_assets::AssetStatus::Ready)
+                }) {
+                    return Err((
+                        "mesh_unavailable",
+                        format!("Select a ready LOD mesh. Mesh {asset} is unavailable."),
+                    ));
+                }
+            }
             for component in &object.components {
                 if let Component::Animator { start_playback, .. } = &component.kind {
                     let unchanged = before.components.iter().any(|prior| {
@@ -4019,6 +4033,7 @@ mod tests {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         });
@@ -4169,6 +4184,7 @@ mod tests {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         });

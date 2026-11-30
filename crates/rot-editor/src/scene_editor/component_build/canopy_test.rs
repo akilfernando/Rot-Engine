@@ -172,6 +172,10 @@ fn relocated_canopy_build_persists_unlock() {
             icon
         );
         assert_eq!(descriptor.save_game_name(), "Canopy Crossing");
+        assert_eq!(
+            descriptor.meshes.contains_key("canopy-grass-lod"),
+            entry.scene_id == "canopy-crossing",
+        );
     }
     let title = play(
         &package.join(APPLICATION),

@@ -280,9 +280,10 @@ impl BuildRequest {
             rot_behavior::validate_kinematic_component_scene(scene.scene())
                 .map_err(|error| BuildFailure::from(format!("Kinematic Sphere: {error}")))?;
         }
-        let dependencies = scene
+        let mut dependencies = scene
             .draw_dependencies()
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+        dependencies.include_available_lods(store);
         let animations = scene
             .active_animation_clip_ids()
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error.to_string()))?;
@@ -555,6 +556,7 @@ impl BuildRequest {
         let DrawDependencies {
             meshes: mesh_ids,
             texture_roles: roles,
+            ..
         } = self.dependencies;
         let animated = !self
             .scene
@@ -2520,6 +2522,7 @@ mod tests {
                     },
                     tint: [1.; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         });
@@ -2923,6 +2926,7 @@ f 1 2 3
                 },
                 tint: [1.0; 4],
                 material: Some("hidden-material".into()),
+                lod_levels: Vec::new(),
             },
         };
         let light = |id: &str| ComponentInstance {

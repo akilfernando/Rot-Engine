@@ -61,6 +61,9 @@ The display name and product version are in **Project Settings → Build**.
 
 ## How the sample is built
 
+In the first course, **Grass 01** switches to three simple blades below
+9% of the view height. Find the alternate in **Mesh Renderer → Level of Detail**.
+
 - **Menu Controls** runs `Assets/menus.lua` for the title, pause, Options,
   Game Over, and results canvases. Menu Click plays on the UI bus. The
   results camera finishes its blend before the results pause the simulation.

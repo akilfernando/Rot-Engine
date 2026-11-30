@@ -5705,6 +5705,7 @@ mod tests {
                 geometry: Geometry::Cube,
                 tint: [1.0; 4],
                 material: None,
+                lod_levels: Vec::new(),
             },
         };
         add_test_object(&mut scene, "visible-child", Some("template"), vec![mesh]);
@@ -5927,6 +5928,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.0; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
             ],
@@ -6159,6 +6161,7 @@ mod tests {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         );
@@ -6516,6 +6519,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {
@@ -6556,6 +6560,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [0.5, 0.5, 1., 1.],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {
@@ -6632,6 +6637,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {
@@ -6704,6 +6710,7 @@ mod tests {
                     geometry: Geometry::Cube,
                     tint: [1.; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         });
@@ -6743,6 +6750,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {
@@ -6752,6 +6760,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [0.5, 0.5, 0.5, 1.],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {
@@ -6908,6 +6917,7 @@ mod tests {
                     geometry: Geometry::Cube,
                     tint: [1.; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         });
@@ -6928,6 +6938,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {
@@ -6965,6 +6976,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 }],
             });
@@ -7032,6 +7044,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 }],
             })

@@ -374,6 +374,7 @@ impl SharedComponent {
                 geometry,
                 tint,
                 material,
+                ..
             } => Properties::Mesh(Box::new(MeshFields {
                 geometry: Field::new(geometry.clone()),
                 tint: Field::new(*tint),
@@ -449,6 +450,7 @@ impl SharedComponent {
                     geometry,
                     tint,
                     material,
+                    ..
                 },
             ) => {
                 fields.geometry.observe(geometry);
@@ -759,6 +761,7 @@ impl SharedComponent {
                     geometry,
                     tint,
                     material,
+                    ..
                 },
             ) => {
                 fields.geometry.write(geometry);

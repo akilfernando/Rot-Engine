@@ -101,7 +101,7 @@ impl StartupTransition {
         }
         let scene = manifest.runtime_scene(SceneSnapshot::Components(target))?;
         let dependencies = scene.draw_dependencies()?;
-        if !manifest.meshes.keys().eq(dependencies.meshes.iter())
+        if !dependencies.matches_meshes(&manifest.meshes)
             || manifest.texture_roles.as_ref() != Some(&dependencies.texture_roles)
         {
             return Err(
@@ -396,6 +396,8 @@ fn snapshot_error(error: SceneError) -> String {
 /// Mesh and texture dependencies, including objects that start disabled.
 pub struct DrawDependencies {
     pub meshes: BTreeSet<String>,
+    /// Alternates may be unavailable. Only accepted alternates are packaged.
+    pub lod_meshes: BTreeSet<String>,
     pub texture_roles: BTreeMap<String, TextureRole>,
 }
 
@@ -426,20 +428,35 @@ impl DrawDependencies {
                     .flat_map(|object| &object.components)
                     .filter_map(move |component| match &component.kind {
                         Component::MeshRenderer {
-                            geometry, material, ..
-                        } => Some((scene, geometry, material)),
+                            geometry,
+                            material,
+                            lod_levels,
+                            ..
+                        } => Some((scene, geometry, material, lod_levels)),
                         _ => None,
                     })
             })
         };
-        let meshes = renderers().filter_map(|(_, geometry, _)| match geometry {
+        let imported = |geometry: &Geometry| match geometry {
             Geometry::Imported { asset } => Some(asset.clone()),
             _ => None,
-        });
-        let materials = renderers().filter_map(|(scene, _, material)| {
+        };
+        let meshes = renderers().filter_map(|(_, geometry, _, _)| imported(geometry));
+        let materials = renderers().filter_map(|(scene, _, material, _)| {
             material.as_ref().and_then(|id| scene.materials.get(id))
         });
         let mut dependencies = Self::collect(meshes, materials)?;
+        dependencies.lod_meshes = renderers()
+            .flat_map(|(_, _, _, lods)| lods.iter().filter_map(|level| imported(&level.geometry)))
+            .filter(|id| !dependencies.meshes.contains(id))
+            .collect();
+        if dependencies
+            .texture_roles
+            .keys()
+            .any(|id| dependencies.lod_meshes.contains(id))
+        {
+            return Err("Mesh LOD and texture asset IDs must be distinct before export.".into());
+        }
         for (id, component_name) in documents()
             .flat_map(|scene| scene.objects.iter())
             .flat_map(|object| &object.components)
@@ -452,6 +469,7 @@ impl DrawDependencies {
             })
         {
             if dependencies.meshes.contains(id)
+                || dependencies.lod_meshes.contains(id)
                 || dependencies
                     .texture_roles
                     .insert(id.clone(), TextureRole::BaseColor)
@@ -465,6 +483,24 @@ impl DrawDependencies {
         Ok(dependencies)
     }
 
+    pub fn include_available_lods(&mut self, store: Option<&rot_assets::AssetStore>) {
+        if let Some(store) = store {
+            self.meshes.extend(
+                self.lod_meshes
+                    .iter()
+                    .filter(|id| store.mesh(id).is_some())
+                    .cloned(),
+            );
+        }
+    }
+
+    fn matches_meshes(&self, packaged: &BTreeMap<String, String>) -> bool {
+        self.meshes.iter().all(|id| packaged.contains_key(id))
+            && packaged
+                .keys()
+                .all(|id| self.meshes.contains(id) || self.lod_meshes.contains(id))
+    }
+
     fn collect<'a>(
         meshes: impl Iterator<Item = String>,
         materials: impl Iterator<Item = &'a OpaqueMaterial>,
@@ -476,6 +512,7 @@ impl DrawDependencies {
         }
         Ok(Self {
             meshes,
+            lod_meshes: BTreeSet::new(),
             texture_roles,
         })
     }
@@ -1409,6 +1446,54 @@ impl CreationManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mesh_lod_dependencies_allow_missing_alternates_and_reject_unrelated_manifest_meshes() {
+        use component_scene::MeshLodLevel;
+        let mut legacy = Scene::empty("lod-assets");
+        let mut object = rot_scene::Object::cube("prop", None);
+        object.mesh = Some("required".into());
+        legacy.objects.push(object);
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        let Component::MeshRenderer { lod_levels, .. } = &mut scene.objects[0].components[0].kind
+        else {
+            panic!("expected Mesh Renderer");
+        };
+        for (asset, screen_height) in [("available-alt", 0.5), ("missing-alt", 0.25)] {
+            lod_levels.push(MeshLodLevel {
+                screen_height,
+                geometry: Geometry::Imported {
+                    asset: asset.into(),
+                },
+            });
+        }
+        let mut dependencies = DrawDependencies::from_components(&scene).unwrap();
+        assert_eq!(dependencies.meshes, BTreeSet::from(["required".into()]));
+        let mut package = BTreeMap::from([
+            ("required".into(), "required.obj".into()),
+            ("available-alt".into(), "available.obj".into()),
+        ]);
+        assert!(dependencies.matches_meshes(&package));
+        package.insert("unrelated".into(), "unrelated.obj".into());
+        assert!(!dependencies.matches_meshes(&package));
+        package.remove("required");
+        package.remove("unrelated");
+        assert!(!dependencies.matches_meshes(&package));
+
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(
+            project.path().join("available.obj"),
+            b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
+        .unwrap();
+        let mut store = rot_assets::AssetStore::open(project.path()).unwrap();
+        store.import("available-alt", "available.obj").unwrap();
+        dependencies.include_available_lods(Some(&store));
+        assert_eq!(
+            dependencies.meshes,
+            BTreeSet::from(["required".into(), "available-alt".into()])
+        );
+    }
     use crate::Content;
 
     #[test]
@@ -1561,6 +1646,7 @@ mod tests {
                 geometry: Geometry::Cube,
                 tint: [1.0; 4],
                 material: Some("metal".into()),
+                lod_levels: Vec::new(),
             },
         });
         let Err(error) = DrawDependencies::from_components(&scene) else {
@@ -1678,6 +1764,7 @@ mod tests {
                             geometry: Geometry::Cube,
                             tint: [1.0; 4],
                             material: None,
+                            lod_levels: Vec::new(),
                         },
                     },
                     ComponentInstance {
@@ -1758,6 +1845,7 @@ mod tests {
                             geometry: Geometry::Cube,
                             tint: [1.0; 4],
                             material: None,
+                            lod_levels: Vec::new(),
                         },
                     }]
                 } else {

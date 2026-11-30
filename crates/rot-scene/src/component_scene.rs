@@ -617,6 +617,7 @@ impl ComponentScene {
                         geometry,
                         tint,
                         material,
+                        lod_levels,
                     } => {
                         if !tint.iter().all(|value| (0.0..=1.0).contains(value)) {
                             return Err(SceneError::Invalid(format!(
@@ -627,6 +628,7 @@ impl ComponentScene {
                         if let Geometry::Imported { asset } = geometry {
                             validate_id(asset)?;
                         }
+                        MeshLodLevel::validate_levels(lod_levels)?;
                         if let Some(id) = material {
                             if !self.materials.contains_key(id) {
                                 return Err(SceneError::Invalid(format!(
@@ -973,6 +975,7 @@ impl ComponentScene {
                     geometry,
                     tint: object.color,
                     material: object.material.clone(),
+                    lod_levels: Vec::new(),
                 },
             }];
             if let Some(collider) = object.collider {
@@ -1978,6 +1981,8 @@ pub enum Component {
         tint: [f32; 4],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         material: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lod_levels: Vec<MeshLodLevel>,
     },
     Light {
         color: [f32; 3],
@@ -2131,6 +2136,40 @@ pub enum Geometry {
     Cube,
     Primitive { shape: Primitive },
     Imported { asset: String },
+}
+
+/// Geometry used once the object occupies less than this fraction of view height.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeshLodLevel {
+    pub screen_height: f32,
+    pub geometry: Geometry,
+}
+
+pub const MAX_MESH_LOD_LEVELS: usize = 32;
+
+impl MeshLodLevel {
+    fn validate_levels(levels: &[Self]) -> Result<(), SceneError> {
+        let mut previous = f32::INFINITY;
+        if levels.len() > MAX_MESH_LOD_LEVELS {
+            return Err(SceneError::Invalid(format!(
+                "Mesh Renderer supports up to {MAX_MESH_LOD_LEVELS} additional LOD levels"
+            )));
+        }
+        for level in levels {
+            let height = level.screen_height;
+            if !(height > 0.0 && height <= 1.0 && height < previous) {
+                return Err(SceneError::Invalid(
+                    "Mesh LOD screen heights must be strictly descending and within (0, 1]".into(),
+                ));
+            }
+            if let Geometry::Imported { asset } = &level.geometry {
+                validate_id(asset)?;
+            }
+            previous = height;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2848,6 +2887,7 @@ mod tests {
                 geometry: Geometry::Cube,
                 tint: [0.25, 0.5, 1.0, 1.0],
                 material: None,
+                lod_levels: Vec::new(),
             },
         });
         cube.components.push(ComponentInstance {
@@ -3327,6 +3367,7 @@ mod tests {
                             geometry: Geometry::Cube,
                             tint: [1.0, 1.0, 1.0, 1.0],
                             material: None,
+                            lod_levels: Vec::new(),
                         },
                     },
                     ComponentInstance {

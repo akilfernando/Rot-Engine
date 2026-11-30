@@ -377,6 +377,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             normal: None,
             emissive: None,
             occlusion: None,
+            lod_bounds: None,
             mesh: Some(if index == 0 {
                 small.clone()
             } else {
@@ -889,6 +890,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
                 normal: None,
                 emissive: None,
                 occlusion: None,
+                lod_bounds: None,
                 mesh: Some(source.clone()),
                 instances: vec![Instance {
                     uv_transform: [1.0, 1.0, 0.0, 0.0],
@@ -1362,6 +1364,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                         normal: None,
                         emissive: None,
                         occlusion: None,
+                        lod_bounds: None,
                         mesh: Some(mesh.clone()),
                         range: index..index + 1,
                         visible_range: index..index + 1,
@@ -1762,7 +1765,8 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             mesh: Some("quad".into()),
             ..rot_scene::Object::cube("quad-obj", None)
         };
-        let binding = draw_material_binding(&obj, Some(&quad), Some(mat)).into_owned();
+        let binding =
+            draw_material_binding(obj.mesh.is_some(), Some(&quad), Some(mat)).into_owned();
         let group = DrawGroup {
             alpha_mode: rot_scene::AlphaMode::Opaque,
             double_sided: false,
@@ -1791,6 +1795,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
                 .and_then(|id| textures.get(id))
                 .cloned(),
             binding,
+            lod_bounds: None,
             mesh: Some(quad.clone()),
             range: 0..1,
             visible_range: 0..1,
@@ -2087,7 +2092,8 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                     mesh: Some("quad".into()),
                     ..rot_scene::Object::cube("quad-obj", None)
                 };
-                let binding = draw_material_binding(&obj, Some(&quad), Some(mat)).into_owned();
+                let binding =
+                    draw_material_binding(obj.mesh.is_some(), Some(&quad), Some(mat)).into_owned();
                 vec![DrawGroup {
                     alpha_mode: rot_scene::AlphaMode::Opaque,
                     double_sided: false,
@@ -2104,6 +2110,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                         .and_then(|id| textures.get(id))
                         .cloned(),
                     binding,
+                    lod_bounds: None,
                     mesh: Some(quad.clone()),
                     range: 0..1,
                     visible_range: 0..1,
@@ -2507,8 +2514,10 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
     fallback.mesh = Some("unavailable".into());
     let untextured =
         Arc::new(rot_assets::parse_obj(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap());
-    assert!(draw_material_binding(&fallback, None, Some(&surface)).missing);
-    assert!(draw_material_binding(&fallback, Some(&untextured), Some(&surface)).missing);
+    assert!(draw_material_binding(fallback.mesh.is_some(), None, Some(&surface)).missing);
+    assert!(
+        draw_material_binding(fallback.mesh.is_some(), Some(&untextured), Some(&surface)).missing
+    );
 
     let mut render = |preset, surface: &OpaqueMaterial, light: &Lighting, display| {
         context
@@ -2521,7 +2530,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
         };
         camera.set_preset(preset);
         let (view, projection, _) = camera.matrices(256. / 192.);
-        let binding = draw_material_binding(&cube, None, Some(surface)).into_owned();
+        let binding = draw_material_binding(cube.mesh.is_some(), None, Some(surface)).into_owned();
         assert!(!binding.missing && !binding.missing_roughness);
         let callback = SceneCallback {
             particles: None,
@@ -2545,6 +2554,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
                 emissive: None,
                 occlusion: None,
                 binding,
+                lod_bounds: None,
                 mesh: None,
                 range: 0..1,
                 visible_range: 0..1,
@@ -2779,8 +2789,10 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
         }
     };
 
-    let solid_binding = draw_material_binding(&cube, None, Some(&solid_mat)).into_owned();
-    let mask_binding = draw_material_binding(&cube, None, Some(&mask_mat)).into_owned();
+    let solid_binding =
+        draw_material_binding(cube.mesh.is_some(), None, Some(&solid_mat)).into_owned();
+    let mask_binding =
+        draw_material_binding(cube.mesh.is_some(), None, Some(&mask_mat)).into_owned();
 
     for display in [
         DisplayProfile::LegacySdr,
@@ -2801,6 +2813,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     normal: None,
                     emissive: None,
                     occlusion: None,
+                    lod_bounds: None,
                     mesh: None,
                     instances: vec![bg_instance([0., 0., 1.])],
                     range: 0..1,
@@ -2818,6 +2831,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     normal: None,
                     emissive: None,
                     occlusion: None,
+                    lod_bounds: None,
                     mesh: None,
                     instances: vec![front_instance(0., [1., 1., 1.], 1.0, 0.5)],
                     range: 1..2,
@@ -2852,6 +2866,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     normal: None,
                     emissive: None,
                     occlusion: None,
+                    lod_bounds: None,
                     mesh: None,
                     instances: vec![bg_instance([0., 0., 1.])],
                     range: 0..1,
@@ -2869,6 +2884,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     normal: None,
                     emissive: None,
                     occlusion: None,
+                    lod_bounds: None,
                     mesh: None,
                     instances: vec![front_instance(0., [1., 0., 0.], 0.5, -2.0)],
                     range: 1..2,
@@ -2898,6 +2914,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     normal: None,
                     emissive: None,
                     occlusion: None,
+                    lod_bounds: None,
                     mesh: None,
                     instances: vec![bg_instance([0., 0., 1.])],
                     range: 0..1,
@@ -2915,6 +2932,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     normal: None,
                     emissive: None,
                     occlusion: None,
+                    lod_bounds: None,
                     mesh: None,
                     instances: vec![
                         front_instance(-0.3, [0., 1., 0.], 0.5, -2.0),
@@ -3040,6 +3058,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         normal: None,
         emissive: None,
         occlusion: None,
+        lod_bounds: None,
         mesh: None,
         range: 0..instances.len() as u32,
         visible_range: 0..visible_len,

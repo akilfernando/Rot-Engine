@@ -1,8 +1,8 @@
 //! Immutable runtime scene data shared by simulation and viewport consumers.
 mod camera;
 use crate::component_scene::{
-    CameraView, Component, ComponentScene, Geometry, ObjectHierarchy, TransformCameraPose,
-    TransformLens, TransformProjection,
+    CameraView, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
+    TransformCameraPose, TransformLens, TransformProjection,
 };
 use crate::{
     Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
@@ -360,6 +360,33 @@ pub struct HierarchyDraw {
     has_attached_lights: bool,
     skin_matrices: Arc<Vec<Mat4>>,
     skin_ranges: Arc<Vec<(u32, u32)>>,
+    lod_rows: MeshLodRows,
+}
+
+/// Immutable LODs aligned with projected renderer rows. No vector is allocated
+/// for a projection without LOD data.
+#[derive(Clone, Debug, Default)]
+pub struct MeshLodRows(Option<Arc<Vec<Option<MeshLodRow>>>>);
+
+type MeshLodRow = Arc<[MeshLodLevel]>;
+
+impl MeshLodRows {
+    pub fn set_row(rows: &mut Vec<Option<MeshLodRow>>, index: usize, levels: MeshLodRow) {
+        rows.resize(index, None);
+        rows.push(Some(levels));
+    }
+
+    pub fn new(rows: Vec<Option<MeshLodRow>>) -> Self {
+        Self((!rows.is_empty()).then(|| Arc::new(rows)))
+    }
+
+    pub fn row(&self, index: usize) -> Option<&MeshLodRow> {
+        self.0.as_deref()?.get(index).and_then(Option::as_ref)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
 }
 
 impl HierarchyDraw {
@@ -387,6 +414,7 @@ impl HierarchyDraw {
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
+            lod_rows: MeshLodRows::default(),
         }
     }
 
@@ -418,6 +446,10 @@ impl HierarchyDraw {
         self.skin_ranges.get(draw_index).copied().unwrap_or((0, 0))
     }
 
+    pub fn lod_rows(&self) -> &MeshLodRows {
+        &self.lod_rows
+    }
+
     /// Construct prepared draw rows, lighting and resolved player view directly for a component frame.
     pub fn from_component_frame(
         matrices: Vec<Mat4>,
@@ -431,6 +463,7 @@ impl HierarchyDraw {
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
+            lod_rows: MeshLodRows::default(),
         }
     }
 
@@ -441,6 +474,7 @@ impl HierarchyDraw {
         skin_ranges: Vec<(u32, u32)>,
         lighting: Arc<Lighting>,
         player_view: Option<ResolvedPlayerView>,
+        lod_rows: MeshLodRows,
     ) -> Self {
         Self {
             matrices: Arc::new(matrices),
@@ -449,6 +483,7 @@ impl HierarchyDraw {
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
+            lod_rows,
         }
     }
 
@@ -533,6 +568,7 @@ pub struct ComponentDrawPlan {
     draw_owners: Vec<usize>,
     draw_component_ids: Vec<String>,
     draw_skins: Vec<Option<usize>>,
+    lod_rows: MeshLodRows,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     cameras: BTreeMap<String, RuntimeCamera>,
@@ -561,6 +597,7 @@ impl ComponentDrawPlan {
         let mut draw_owners = Vec::new();
         let mut draw_component_ids = Vec::new();
         let mut draw_skins = Vec::new();
+        let mut lod_rows = Vec::new();
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
         let mut lights = BTreeMap::new();
@@ -632,6 +669,7 @@ impl ComponentDrawPlan {
                         geometry,
                         tint,
                         material,
+                        lod_levels,
                     } => {
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                         draw.transform = object.transform.clone();
@@ -641,6 +679,13 @@ impl ComponentDrawPlan {
                             Geometry::Cube => {}
                             Geometry::Primitive { shape } => draw.primitive = Some(*shape),
                             Geometry::Imported { asset } => draw.mesh = Some(asset.clone()),
+                        }
+                        if !lod_levels.is_empty() {
+                            MeshLodRows::set_row(
+                                &mut lod_rows,
+                                base.objects.len(),
+                                Arc::from(lod_levels.as_slice()),
+                            );
                         }
                         base.objects.push(draw);
                         draw_owners.push(index);
@@ -723,6 +768,7 @@ impl ComponentDrawPlan {
             draw_owners,
             draw_component_ids,
             draw_skins,
+            lod_rows: MeshLodRows::new(lod_rows),
             skin_bindings,
             light_owners,
             cameras,
@@ -869,10 +915,11 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
-        let (draw_scene, matrices) = if needs_mesh_scene {
+        let (draw_scene, matrices, lod_rows) = if needs_mesh_scene {
             let mut custom_scene = (*self.base_scene).clone();
             let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
+            let mut lod_rows = Vec::new();
             for (slot, (&owner, comp_id)) in self
                 .draw_owners
                 .iter()
@@ -897,6 +944,9 @@ impl ComponentDrawPlan {
                     }
                     obj.color = tint;
                 }
+                if let Some(levels) = self.lod_rows.row(slot) {
+                    MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
+                }
                 kept_objects.push(obj);
                 matrices.push(component_draw_matrix(
                     world[owner],
@@ -914,7 +964,7 @@ impl ComponentDrawPlan {
                 }
             }
             custom_scene.objects = kept_objects;
-            (Arc::new(custom_scene), matrices)
+            (Arc::new(custom_scene), matrices, MeshLodRows::new(lod_rows))
         } else {
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
             for (slot, &owner) in self.draw_owners.iter().enumerate() {
@@ -933,7 +983,11 @@ impl ComponentDrawPlan {
                     )?;
                 }
             }
-            (Arc::clone(&self.base_scene), matrices)
+            (
+                Arc::clone(&self.base_scene),
+                matrices,
+                self.lod_rows.clone(),
+            )
         };
 
         let mut lighting = self.base_scene.lighting.clone();
@@ -996,6 +1050,7 @@ impl ComponentDrawPlan {
                 skin_ranges,
                 Arc::new(lighting),
                 player_view,
+                lod_rows,
             )),
             transform_camera,
         )
@@ -1073,6 +1128,7 @@ impl ComponentDrawPlan {
                 skin_ranges,
                 Arc::new(lighting),
                 player_view,
+                self.lod_rows.clone(),
             )),
             transform_camera,
         )
@@ -1170,6 +1226,77 @@ mod tests {
     use crate::Session;
 
     #[test]
+    fn mesh_lod_rows_follow_each_renderer_after_runtime_visibility_filtering() {
+        let mut legacy = Scene::empty("lod-rows");
+        legacy.objects.push(Object::cube("prop", None));
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        let first = scene.objects[0].components[0].id.clone();
+        let lod = MeshLodLevel {
+            screen_height: 0.4,
+            geometry: Geometry::Primitive {
+                shape: crate::Primitive::Plane,
+            },
+        };
+        scene.objects[0].components.push(ComponentInstance {
+            id: "other-renderer".into(),
+            enabled: true,
+            kind: Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                tint: [1.; 4],
+                material: None,
+                lod_levels: vec![lod.clone()],
+            },
+        });
+        let old_profile = serde_json::to_value(&scene.objects[0].components[0]).unwrap();
+        assert!(old_profile.get("lod_levels").is_none());
+        assert_eq!(
+            serde_json::from_value::<ComponentInstance>(old_profile).unwrap(),
+            scene.objects[0].components[0],
+        );
+        let hierarchy = scene.validate().unwrap();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+        let levels = frame.hierarchy().unwrap().lod_rows();
+        assert!(levels.row(0).is_none());
+        assert_eq!(levels.row(1).unwrap().as_ref(), std::slice::from_ref(&lod));
+        let plan =
+            ComponentDrawPlan::new(&scene, &hierarchy, &HashMap::from([("prop".into(), 0)]), 0)
+                .unwrap();
+        let mut overrides = RuntimeVisualOverrides::default();
+        overrides.meshes.insert(
+            first,
+            MeshRuntimeOverride {
+                enabled: Some(false),
+                tint: None,
+            },
+        );
+        let frame = plan
+            .build_frame_with_overrides(
+                &scene,
+                &hierarchy,
+                &[DMat4::IDENTITY],
+                &[DQuat::IDENTITY],
+                &overrides,
+            )
+            .unwrap();
+        assert_eq!(frame.scene().objects.len(), 1);
+        assert_eq!(
+            frame
+                .hierarchy()
+                .unwrap()
+                .lod_rows()
+                .row(0)
+                .unwrap()
+                .as_ref(),
+            std::slice::from_ref(&lod)
+        );
+        assert!(frame.hierarchy().unwrap().lod_rows().row(1).is_none());
+        assert!(matches!(
+            scene.objects[0].collider_geometry(),
+            Some(Geometry::Cube)
+        ));
+    }
+
+    #[test]
     fn component_draw_plan_evaluates_world_skin_matrices_and_respects_enabled_state() {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("skinned-frame")).unwrap())
@@ -1235,6 +1362,7 @@ mod tests {
                             geometry: Geometry::Cube,
                             tint: [1.0; 4],
                             material: None,
+                            lod_levels: Vec::new(),
                         },
                     },
                 ],

@@ -89,6 +89,13 @@ pub(super) fn list() -> [Value; 2] {
             "kind":{"type":["object","string"]}
         }
     });
+    component["properties"]["lod_levels"] = json!({
+        "type":"array", "maxItems":rot_scene::component_scene::MAX_MESH_LOD_LEVELS,
+        "items":object_schema(json!({
+            "screen_height":{"type":"number","exclusiveMinimum":0,"maximum":1},
+            "geometry":{"type":"object"}
+        }), vec!["screen_height","geometry"])
+    });
     let audio = json!({
     "clip":{"type":["string","null"]},"bus":id,"volume":{"type":"number"},"pitch":{"type":"number"},
             "looping":{"type":"boolean"},"play_on_start":{"type":"boolean"},
@@ -128,7 +135,7 @@ pub(super) fn list() -> [Value; 2] {
             "inputSchema":object_schema(json!({"expected_session_token":{"type":"string","minLength":1,"maxLength":256},
                 "expected_revision":offset,"expected_asset_revision":{
                     "type":"string","pattern":"^(0|[1-9][0-9]*)$",
-                    "description":"Pass the current asset revision from asset_inspect when changing clip references."
+                    "description":"Pass the current asset revision from asset_inspect when changing clip references or introducing imported LOD mesh references."
                 },"edits":{"type":"array","minItems":1,"maxItems":64,"items":edit}}),
                 vec!["expected_session_token","expected_revision","edits"]),
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),

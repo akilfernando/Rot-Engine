@@ -55,6 +55,7 @@ pub fn scene(objects: usize) -> Result<ComponentScene, String> {
                     },
                     tint: [0.24, 0.59, 0.85, 1.0],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         })

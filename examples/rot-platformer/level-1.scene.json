@@ -2400,7 +2400,16 @@
               1.0,
               1.0
             ],
-            "material": "grass"
+            "material": "grass",
+            "lod_levels": [
+              {
+                "screen_height": 0.09,
+                "geometry": {
+                  "type": "imported",
+                  "asset": "canopy-grass-lod"
+                }
+              }
+            ]
           }
         ]
       },

@@ -160,6 +160,9 @@ mod prefabs;
 #[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
+#[cfg(test)]
+#[path = "component_lod_tests.rs"]
+mod component_lod_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 
@@ -1827,6 +1830,7 @@ impl ComponentWorkspace {
                     geometry,
                     tint: [1.0; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             })
             .into_iter()
@@ -5008,6 +5012,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 }],
             ),
@@ -6939,6 +6944,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.0; 4],
                         material: Some("m1".into()),
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {

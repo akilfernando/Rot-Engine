@@ -692,6 +692,7 @@ fn measure_scripted_load_of_5000_renderers() {
                     geometry: Geometry::Cube,
                     tint: [1.; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             }],
         })

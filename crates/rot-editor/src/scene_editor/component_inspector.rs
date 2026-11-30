@@ -84,6 +84,7 @@ impl AddComponent {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
                 Self::Collider => Component::Collider {
                     role: ColliderRole::Blocker,
@@ -460,6 +461,10 @@ pub(super) fn components(
         .count()
         == 2;
     let has_mesh_renderer = draft.collider_geometry().is_some();
+    let has_active_skin = draft
+        .components
+        .iter()
+        .any(|component| component.enabled && matches!(component.kind, Component::Skin { .. }));
     let collider_body_type = attached_body_type(draft, scene_objects);
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
@@ -553,6 +558,7 @@ pub(super) fn components(
                 geometry,
                 tint,
                 material,
+                lod_levels,
             } => {
                 if let Some(id) = mesh_fields(
                     ui,
@@ -617,6 +623,15 @@ pub(super) fn components(
                         *tint = color;
                     }
                 });
+                super::component_lod::fields(
+                    ui,
+                    geometry,
+                    lod_levels,
+                    meshes,
+                    assets,
+                    asset_browser,
+                    has_active_skin,
+                );
             }
             Component::Collider {
                 role,

@@ -16,6 +16,7 @@ mod instancing;
 mod khronos_probe;
 mod lighting_gpu;
 mod material_gpu;
+mod mesh_lod;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
@@ -1239,6 +1240,7 @@ struct DrawScene<'a> {
     matrices: Option<&'a [Mat4]>,
     skin_matrices: &'a [Mat4],
     skin_ranges: &'a [(u32, u32)],
+    lod_rows: Option<&'a rot_scene::MeshLodRows>,
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
     unpickable: Option<&'a BTreeSet<String>>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
@@ -1252,6 +1254,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             matrices: None,
             skin_matrices: &[],
             skin_ranges: &[],
+            lod_rows: None,
             particles: None,
             unpickable: None,
             transform_camera: None,
@@ -1260,6 +1263,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
 }
 
 impl<'a> DrawScene<'a> {
+    #[cfg(test)]
     fn pickable_objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
         self.objects()
             .filter(move |(object, _)| self.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
@@ -1276,6 +1280,58 @@ impl<'a> DrawScene<'a> {
                     .map_or_else(|| model(object), |matrices| matrices[index]);
                 (object, matrix)
             })
+    }
+
+    fn geometry_at(
+        self,
+        index: usize,
+        object: &'a Object,
+        matrix: Mat4,
+        meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
+        view_projection: Mat4,
+        cache: &mut mesh_lod::MeshBoundsCache<'a>,
+    ) -> (mesh_lod::EffectiveGeometry<'a>, Option<[Vec3; 2]>) {
+        // Preserve the original skinned mesh and its validated joint palette.
+        // Authored alternates currently apply to static mesh rows.
+        if let Some(levels) = self
+            .lod_rows
+            .and_then(|rows| rows.row(index))
+            .filter(|_| self.skin_ranges.get(index).is_none_or(|range| range.1 == 0))
+        {
+            mesh_lod::select(object, levels, meshes, view_projection * matrix, cache)
+        } else {
+            (mesh_lod::EffectiveGeometry::base(object, meshes), None)
+        }
+    }
+
+    fn lod_fit_points<F: Fn(&Object) -> bool>(
+        self,
+        meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
+        include: F,
+    ) -> impl Iterator<Item = DVec3> + use<'a, F> {
+        let mut bounds = mesh_lod::MeshBoundsCache::new();
+        self.lod_rows
+            .into_iter()
+            .flat_map(move |rows| self.objects().enumerate().map(move |row| (rows, row)))
+            .filter_map(move |(rows, (index, (object, matrix)))| {
+                if !include(object) || self.skin_ranges.get(index).is_some_and(|range| range.1 > 0)
+                {
+                    return None;
+                }
+                let [lo, hi] = mesh_lod::level_bounds(rows.row(index)?, meshes, &mut bounds)?;
+                let matrix = matrix.as_dmat4();
+                Some(std::array::from_fn::<_, 8, _>(|index| {
+                    let coordinates = std::array::from_fn(|axis| {
+                        f64::from(if index & (1 << axis) == 0 {
+                            lo[axis]
+                        } else {
+                            hi[axis]
+                        })
+                    });
+                    matrix.transform_point3(DVec3::from_array(coordinates))
+                }))
+            })
+            .flatten()
     }
 }
 
@@ -2084,10 +2140,21 @@ fn objects_in_rect(
         Vec3::new(-0.5, 0.5, 0.5),
         Vec3::new(0.5, 0.5, 0.5),
     ];
-    draw.pickable_objects()
-        .filter(|(object, matrix)| {
+    let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
+    draw.objects()
+        .enumerate()
+        .filter(|(_, (object, _))| draw.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
+        .filter(|(index, (object, matrix))| {
             let matrix = *matrix;
-            match object_mesh(object, meshes) {
+            let (geometry, _) = draw.geometry_at(
+                *index,
+                object,
+                matrix,
+                meshes,
+                view_projection,
+                &mut mesh_bounds,
+            );
+            match geometry.mesh {
                 Some(mesh) => {
                     inside(matrix, Vec3::ZERO)
                         || mesh
@@ -2098,7 +2165,7 @@ fn objects_in_rect(
                 None => CUBE.iter().any(|point| inside(matrix, *point)),
             }
         })
-        .map(|(object, _)| object.id.clone())
+        .map(|(_, (object, _))| object.id.clone())
         .collect()
 }
 
@@ -2173,6 +2240,9 @@ pub fn render_viewport_draw_frame(
             matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
             skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
             skin_ranges: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_ranges),
+            lod_rows: prepared
+                .map(rot_scene::HierarchyDraw::lod_rows)
+                .filter(|rows| !rows.is_empty()),
             particles: frame.particles(),
             transform_camera: surface.transform_camera.or(frame.transform_camera()),
             ..frame.scene().into()
@@ -2337,9 +2407,10 @@ fn render_draw_scene(
         ..
     } = surface;
     if fitted {
-        let fit = Camera::fit_objects(
-            draw.objects()
-                .filter(|(object, _)| !selected_fit || selected.contains(&object.id.as_str())),
+        let include = |object: &Object| !selected_fit || selected.contains(&object.id.as_str());
+        let fit = Camera::fit_objects_with_points(
+            draw.objects().filter(|(object, _)| include(object)),
+            draw.lod_fit_points(meshes, include),
             meshes,
             rect.aspect_ratio(),
         );
@@ -2746,7 +2817,7 @@ fn build_draw_groups<const CAPTURE: bool>(
     shadow_enabled: bool,
 ) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
-    let mut mesh_bounds: BTreeMap<&str, Option<(Vec3, Vec3)>> = BTreeMap::new();
+    let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
@@ -2912,15 +2983,24 @@ fn build_draw_groups<const CAPTURE: bool>(
             .cloned(),
         binding: binding.into_owned(),
         mesh: mesh.cloned(),
+        lod_bounds: None,
         instances: Vec::new(),
         range: 0..0,
         visible_range: 0..0,
     };
     for (order_idx, (object, matrix)) in draw.objects().enumerate() {
-        let mesh = object_mesh(object, meshes);
-        let key = mesh.and(object.mesh.as_deref());
-        let primitive = object.mesh.is_none().then_some(object.primitive).flatten();
         let raw_skin = draw.skin_ranges.get(order_idx).copied().unwrap_or((0, 0));
+        let (geometry, lod_bounds) = draw.geometry_at(
+            order_idx,
+            object,
+            matrix,
+            meshes,
+            view_projection,
+            &mut mesh_bounds,
+        );
+        let mesh = geometry.mesh;
+        let key = mesh.and(geometry.asset);
+        let primitive = geometry.primitive;
         let skin_range = if raw_skin.1 > 0
             && mesh.is_some_and(|m| m.has_complete_skinning())
             && (raw_skin.0 as usize)
@@ -2956,14 +3036,10 @@ fn build_draw_groups<const CAPTURE: bool>(
             let (world_center, world_extents) = if let Some(skinned) = skinned_aabb {
                 skinned
             } else {
-                let local_bounds = match (key, mesh, primitive) {
-                    (Some(id), Some(mesh), _) => mesh_bounds
-                        .entry(id)
-                        .or_insert_with(|| frustum::mesh_local_bounds(mesh))
-                        .unwrap_or(primitives::CUBE_BOUNDS),
-                    (_, _, Some(primitive)) => primitives::builtin_bounds(primitive),
-                    _ => primitives::CUBE_BOUNDS,
-                };
+                let local_bounds = lod_bounds.map_or_else(
+                    || geometry.bounds(&mut mesh_bounds),
+                    |[lo, hi]| ((lo + hi) * 0.5, (hi - lo) * 0.5),
+                );
                 frustum::world_aabb(matrix, local_bounds.0, local_bounds.1)
             };
             frustum.intersects_aabb(world_center, world_extents)
@@ -2977,7 +3053,7 @@ fn build_draw_groups<const CAPTURE: bool>(
         if visible {
             triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
         }
-        let binding = draw_material_binding(object, mesh, material);
+        let binding = draw_material_binding(geometry.asset.is_some(), mesh, material);
         let double_sided = material.is_some_and(|material| material.double_sided);
         let mut base_color = object.color;
         if let Some(material) = material {
@@ -3030,6 +3106,12 @@ fn build_draw_groups<const CAPTURE: bool>(
                     Vec::new(),
                 )
             });
+            if let Some([lo, hi]) = lod_bounds {
+                entry.0.lod_bounds =
+                    Some(entry.0.lod_bounds.map_or([lo, hi], |[old_lo, old_hi]| {
+                        [old_lo.min(lo), old_hi.max(hi)]
+                    }));
+            }
             if visible {
                 entry.0.instances.push(instance);
             } else {
@@ -3179,16 +3261,16 @@ fn object_mesh<'a>(
 
 // The default Cube uses its own GPU mesh. A missing imported mesh uses that
 // same geometry as a fallback, but must keep its missing-UV diagnostics.
-fn draw_mesh_has_complete_uvs(object: &Object, mesh: Option<&Arc<rot_assets::Mesh>>) -> bool {
-    mesh.map_or(object.mesh.is_none(), |mesh| mesh.has_complete_uvs())
+fn draw_mesh_has_complete_uvs(imported: bool, mesh: Option<&Arc<rot_assets::Mesh>>) -> bool {
+    mesh.map_or(!imported, |mesh| mesh.has_complete_uvs())
 }
 
-fn draw_mesh_has_complete_tangents(object: &Object, mesh: Option<&Arc<rot_assets::Mesh>>) -> bool {
-    mesh.map_or(object.mesh.is_none(), |mesh| mesh.has_complete_tangents())
+fn draw_mesh_has_complete_tangents(imported: bool, mesh: Option<&Arc<rot_assets::Mesh>>) -> bool {
+    mesh.map_or(!imported, |mesh| mesh.has_complete_tangents())
 }
 
 fn draw_material_binding<'a>(
-    object: &Object,
+    imported: bool,
     mesh: Option<&Arc<rot_assets::Mesh>>,
     material: Option<&'a rot_scene::OpaqueMaterial>,
 ) -> BindingKey<&'a str> {
@@ -3198,9 +3280,9 @@ fn draw_material_binding<'a>(
             ..Default::default()
         };
     };
-    let has_uvs = material.has_any_texture() && draw_mesh_has_complete_uvs(object, mesh);
+    let has_uvs = material.has_any_texture() && draw_mesh_has_complete_uvs(imported, mesh);
     let has_tangents =
-        material.normal_texture.is_some() && draw_mesh_has_complete_tangents(object, mesh);
+        material.normal_texture.is_some() && draw_mesh_has_complete_tangents(imported, mesh);
     BindingKey {
         texture: material.base_color_texture.as_deref(),
         roughness: material.roughness_texture.as_deref(),
@@ -3224,7 +3306,7 @@ pub fn object_has_complete_uvs(
     object: &Object,
     meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
 ) -> bool {
-    draw_mesh_has_complete_uvs(object, object_mesh(object, meshes))
+    draw_mesh_has_complete_uvs(object.mesh.is_some(), object_mesh(object, meshes))
 }
 
 /// Restricted frontends reuse the renderer's exact projection, hierarchy and
@@ -3281,11 +3363,11 @@ fn pick<'a>(
 ) -> Option<String> {
     // Invert the actual matrices sent to rendering, with f64 arithmetic. Casting
     // an already inverted f32 matrix retains its source-unit-sensitive error.
-    let view_projection = view_projection.as_dmat4();
-    if !view_projection.is_finite() || view_projection.determinant() == 0.0 {
+    let precise_view_projection = view_projection.as_dmat4();
+    if !precise_view_projection.is_finite() || precise_view_projection.determinant() == 0.0 {
         return None;
     }
-    let inverse = view_projection.inverse();
+    let inverse = precise_view_projection.inverse();
     let near = inverse.project_point3(DVec3::new(f64::from(x), f64::from(y), 0.0));
     let far = inverse.project_point3(DVec3::new(f64::from(x), f64::from(y), 1.0));
     let length = (far - near).length();
@@ -3294,12 +3376,21 @@ fn pick<'a>(
     }
     let direction = (far - near) / length;
     let draw = draw.into();
+    let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
     draw.objects()
         .enumerate()
         .filter(move |(_, (object, _))| draw.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
         .filter_map(|(order_idx, (object, matrix))| {
             let raw_skin = draw.skin_ranges.get(order_idx).copied().unwrap_or((0, 0));
-            if let Some(mesh) = object_mesh(object, meshes) {
+            let (geometry, _) = draw.geometry_at(
+                order_idx,
+                object,
+                matrix,
+                meshes,
+                view_projection,
+                &mut mesh_bounds,
+            );
+            if let Some(mesh) = geometry.mesh {
                 let double_sided = object
                     .material
                     .as_ref()
@@ -4920,6 +5011,7 @@ struct DrawGroup {
     emissive: Option<Arc<rot_assets::Texture>>,
     occlusion: Option<Arc<rot_assets::Texture>>,
     mesh: Option<Arc<rot_assets::Mesh>>,
+    lod_bounds: Option<[Vec3; 2]>,
     instances: Vec<Instance>,
     range: Range<u32>,
     visible_range: Range<u32>,
@@ -7811,6 +7903,7 @@ mod tests {
         eprintln!("GPU probe adapter: {:?}", adapter.get_info());
         selection_probe::verify(&device, &queue);
         geometry_probe::verify(&device, &queue);
+        mesh_lod::verify_vulkan(&device, &queue);
         material_probe::verify_cube_material(&device, &queue);
         for samples in [1, 2, 4] {
             if supported_samples(&adapter, &device, samples) != samples {

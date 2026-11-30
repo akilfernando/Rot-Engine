@@ -132,6 +132,7 @@ fn verify_case(
                 normal: None,
                 emissive: None,
                 occlusion: None,
+                lod_bounds: None,
                 mesh: Some(mesh),
                 instances: vec![Instance {
                     uv_transform: [1.0, 1.0, 0.0, 0.0],

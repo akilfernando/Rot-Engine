@@ -140,6 +140,7 @@ fn build_component_scene(name: &str, model: &rot_assets::ModelInfo, sky: Sky) ->
                     },
                     tint: [1.0; 4],
                     material,
+                    lod_levels: Vec::new(),
                 },
             });
         }

@@ -671,6 +671,7 @@ mod tests {
                 },
                 material: None,
                 tint: [1.0; 4],
+                lod_levels: Vec::new(),
             },
         };
         let sensor = ComponentInstance {

@@ -479,6 +479,7 @@ mod tests {
             normal: None,
             emissive: None,
             occlusion: None,
+            lod_bounds: None,
             mesh: None,
             range: 0..1,
             visible_range: 0..1,

@@ -2130,6 +2130,7 @@ mod tests {
                         geometry: rot_scene::component_scene::Geometry::Cube,
                         tint: [1.0; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -2431,6 +2432,7 @@ mod tests {
                         geometry: rot_scene::component_scene::Geometry::Cube,
                         tint: [1.0; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

@@ -125,7 +125,8 @@ pub(super) fn component_check_assets(
     let prefabs = ScriptPrefabs::capture(scene, store)?;
     let scene = prefabs.authored(scene)?;
     let scene = &scene;
-    let dependencies = rot_app::creation::DrawDependencies::from_components(scene)?;
+    let mut dependencies = rot_app::creation::DrawDependencies::from_components(scene)?;
+    dependencies.include_available_lods(store);
     let mut ids = dependencies.meshes.clone();
     ids.extend(dependencies.texture_roles.keys().cloned());
     let mut scripts = scene.script_asset_ids();

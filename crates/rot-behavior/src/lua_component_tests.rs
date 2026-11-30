@@ -699,6 +699,7 @@ fn declared_defaults_references_tags_and_prefab_lifecycle_follow_committed_world
             geometry: Geometry::Cube,
             tint: [1.0; 4],
             material: None,
+            lod_levels: Vec::new(),
         },
     });
     attach_file_script(
@@ -1087,6 +1088,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             geometry: Geometry::Cube,
             tint: [1.0, 1.0, 1.0, 1.0],
             material: None,
+            lod_levels: Vec::new(),
         },
     });
     prop.components.push(ComponentInstance {
@@ -1124,6 +1126,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             geometry: Geometry::Cube,
             tint: [0.5, 0.5, 0.5, 1.0],
             material: None,
+            lod_levels: Vec::new(),
         },
     });
     scene.objects.push(hidden);
@@ -1559,6 +1562,7 @@ fn live_component_patch_updates_transforms_props_visuals_and_keeps_state() {
             geometry: Geometry::Cube,
             tint: [1.0, 1.0, 1.0, 1.0],
             material: None,
+            lod_levels: Vec::new(),
         },
     });
     let mut prop = simple_object("prop", None);

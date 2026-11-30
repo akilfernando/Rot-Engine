@@ -38,6 +38,12 @@ Enter on **Close** to dismiss the panel.
    requests.
 3. Use **File → Save** when you want to keep the current scene.
 
+For Mesh Renderer LODs, inspect the component and use
+`scene_components_edit` to replace its ordered `lod_levels` array. Each
+entry contains `geometry` and a descending `screen_height` fraction in
+`(0, 1]`. Include the inspected asset revision when adding a new
+imported mesh reference.
+
 To edit shipping settings, read `project_player` from the first
 `scene_inspect` page. Discover `project_player_edit` through `rot_tools`.
 Send the inspected session token, revision and Player fingerprint with

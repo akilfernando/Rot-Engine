@@ -824,6 +824,7 @@ fn build_sm_scene(
                 geometry: Geometry::Cube,
                 tint: [1.0; 4],
                 material: None,
+                lod_levels: Vec::new(),
             },
         });
         arm_components.push(ComponentInstance {

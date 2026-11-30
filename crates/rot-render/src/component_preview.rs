@@ -36,6 +36,7 @@ struct PreviewSkin {
 pub struct ComponentPreview {
     scene: Arc<Scene>,
     matrices: Vec<Mat4>,
+    lod_rows: rot_scene::MeshLodRows,
     skin: Option<Box<PreviewSkin>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
@@ -270,6 +271,7 @@ impl ComponentPreview {
             prepared: None,
             particles: None,
             matrices: Some(&self.matrices),
+            lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
             skin_ranges: self.skin.as_deref().map_or(&[][..], |s| &s.skin_ranges),
             unpickable: (!self.unpickable.is_empty()).then_some(&self.unpickable),
@@ -314,7 +316,11 @@ impl ComponentPreview {
         if objects.peek().is_none() && points.peek().is_none() {
             return None;
         }
-        let fit = Camera::fit_objects_with_points(objects, points, meshes, aspect)?;
+        let lod_points = self
+            .draw_scene()
+            .lod_fit_points(meshes, |object| mesh_owner_ids.contains(object.id.as_str()));
+        let fit =
+            Camera::fit_objects_with_points(objects, points.chain(lod_points), meshes, aspect)?;
         let mut camera = current.map_or(fit, Camera::from_state);
         camera.frame(fit);
         if let Some(direction) = direction {
@@ -500,6 +506,7 @@ pub fn project_editor_with_world(
     };
     let mut lights = BTreeMap::new();
     let mut matrices = Vec::new();
+    let mut lod_rows = Vec::new();
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
     let object_indices: BTreeMap<&str, usize> = component_scene
@@ -554,6 +561,7 @@ pub fn project_editor_with_world(
                     geometry,
                     tint,
                     material,
+                    lod_levels,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
@@ -565,6 +573,13 @@ pub fn project_editor_with_world(
                         Geometry::Cube => {}
                         Geometry::Primitive { shape } => draw.primitive = Some(*shape),
                         Geometry::Imported { asset } => draw.mesh = Some(asset.clone()),
+                    }
+                    if !lod_levels.is_empty() {
+                        rot_scene::MeshLodRows::set_row(
+                            &mut lod_rows,
+                            scene.objects.len(),
+                            Arc::from(lod_levels.as_slice()),
+                        );
                     }
                     scene.objects.push(draw);
                 }
@@ -662,6 +677,7 @@ pub fn project_editor_with_world(
             }),
             scene: Arc::new(scene),
             matrices,
+            lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             skin,
             unpickable,
             light_budget_exceeded,
@@ -1015,6 +1031,7 @@ mod tests {
             matrices: Some(&preview.matrices),
             skin_matrices: &[],
             skin_ranges: &[],
+            lod_rows: None,
             unpickable: None,
             transform_camera: None,
         };
@@ -1153,6 +1170,7 @@ mod tests {
                             },
                             tint: [1.0; 4],
                             material: None,
+                            lod_levels: Vec::new(),
                         },
                     },
                     ComponentInstance {

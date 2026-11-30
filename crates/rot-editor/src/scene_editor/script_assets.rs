@@ -416,6 +416,7 @@ mod tests {
                         geometry: Geometry::Cube,
                         tint: [1.; 4],
                         material: None,
+                        lod_levels: Vec::new(),
                     },
                 },
                 ComponentInstance {

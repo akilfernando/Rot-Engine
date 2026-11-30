@@ -110,6 +110,7 @@ f 1/1 2/2 3/3
                     },
                     tint: [1.0; 4],
                     material: None,
+                    lod_levels: Vec::new(),
                 },
             },
             ComponentInstance {

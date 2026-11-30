@@ -40,4 +40,16 @@ A sky or light change is easier to judge when the scene contains both a
 raised object and ground beneath it, so you can see the highlight and
 shadow together.
 
+## Choose distant meshes
+
+Open **Level of Detail** in a **Mesh Renderer** and choose **Add LOD**.
+Pick the alternate **Geometry** and set **Screen Height** as a percentage
+of the view. The renderer switches to the alternate below that height,
+so an object exactly at the threshold keeps the more detailed mesh.
+Give each additional level a lower percentage than the one before it.
+Scene, Game and builds choose a level for each view. The renderer uses a
+nearby available level if an alternate is missing. Colliders keep using
+the original geometry. Renderers with an enabled **Skin** also keep the
+base geometry at every distance.
+
 Next, [write a script](scripting.md).
