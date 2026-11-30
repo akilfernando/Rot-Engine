@@ -518,3 +518,336 @@ fn shading_debug_views_gpu_probe() {
         "GPU probe: shading_debug_views_gpu_probe passed (all 11 modes verified; Cascades c0={c0:?} c1={c1:?} c2={c2:?} c3={c3:?}; Clusters empty={cl_empty:?} dense={cl_dense:?}; AO corner={ao_corner:?} open={ao_open:?})"
     );
 }
+
+#[test]
+#[ignore = "requires GPU Vulkan adapter"]
+fn frame_debugger_gpu_probe() {
+    let (_, device, queue) = setup_vk_device();
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    for (output, samples, hdr) in [
+        (wgpu::TextureFormat::Rgba8Unorm, 1, false),
+        (wgpu::TextureFormat::Bgra8UnormSrgb, 4, true),
+    ] {
+        let mut renderer = Resources::new(&device, &queue, output, samples);
+        renderer.enable_hdr(&device, samples);
+        let mut resources = egui_wgpu::CallbackResources::default();
+        resources.insert(renderer);
+        let ctx = egui::Context::default();
+        let size = [192, 144];
+        let (rect, clip, dpi, origin, viewport_size) = if hdr {
+            let rect = egui::Rect::from_min_max(egui::pos2(3.2, 2.6), egui::pos2(127.3, 94.1));
+            let clip = rect.shrink(2.0);
+            (rect, clip, 1.5, [5, 4], [186, 137])
+        } else {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(192.0, 144.0));
+            (rect, rect, 1.0, [0, 0], size)
+        };
+        let eye = Vec3::new(0.0, 0.0, 4.0);
+        let view = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
+        let projection = Mat4::perspective_rh(0.65, 192.0 / 144.0, 0.1, 20.0);
+        let mut sun = Light::directional(None);
+        sun.transform.rotation = [-0.55, 0.35, 0.0];
+        sun.intensity = 1.0;
+        let lighting = PackedLighting::try_pack(&Lighting::Authored {
+            ambient: Ambient {
+                color: [1.0; 3],
+                intensity: 0.5,
+            },
+            lights: BTreeMap::from([("sun".into(), sun)]),
+        })
+        .unwrap();
+        let mut post = PostProcess::cinematic();
+        post.anti_aliasing = AntiAliasing::Msaa4x;
+        post.bloom.threshold = 0.05;
+        post.bloom.intensity = 0.5;
+        let render = |request: Option<frame_debugger::Request>,
+                      resources: &mut egui_wgpu::CallbackResources,
+                      empty: bool| {
+            ctx.run_pass(egui::RawInput::default(), |_| {})
+                .drop_without_applying_deltas();
+            let mut blue = cube_group(vec![instance(
+                Vec3::new(0.25, 0.0, 0.4),
+                Vec3::splat(1.35),
+                [0.03, 0.08, 0.9],
+                0.5,
+                0.0,
+            )]);
+            blue.primitive = Some(rot_scene::Primitive::Sphere);
+            blue.range = 2..3;
+            blue.visible_range = 2..3;
+            blue.instances[0].emission_color = [0.03, 0.08, 1.0, 0.0];
+            blue.instances[0].response[3] = 1.0;
+            let mut red = instance(
+                Vec3::new(-0.25, 0.0, 0.0),
+                Vec3::splat(1.35),
+                [0.9, 0.04, 0.03],
+                0.5,
+                0.0,
+            );
+            red.emission_color = [1.0, 0.02, 0.01, 0.0];
+            let emitter = Arc::new(rot_scene::particles::ParticleFrame {
+                particles: vec![rot_scene::particles::DrawParticle {
+                    position: [1.0, 0.2, 0.75],
+                    size: 0.46,
+                    color: [0.2, 0.9, 0.3, 0.7],
+                }],
+                systems: vec![rot_scene::particles::DrawParticleSystem {
+                    start: 0,
+                    count: 1,
+                    center: [1.0, 0.2, 0.75],
+                    texture: None,
+                    blend: rot_scene::particles::ParticleBlend::Alpha,
+                }],
+            });
+            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), |_| 0.0);
+            let callback = SceneCallback {
+                receipt: FrameReceipt::scene_callback(
+                    None,
+                    request.map(|request| frame_debugger::Invocation {
+                        request,
+                        frame: ctx.cumulative_frame_nr(),
+                        rect,
+                        clip,
+                        sources: Some(Arc::from([
+                            frame_debugger::InstanceSource {
+                                object: "red".into(),
+                                material: Some("red-matte".into()),
+                            },
+                            frame_debugger::InstanceSource {
+                                object: "red-two".into(),
+                                material: Some("warm-matte".into()),
+                            },
+                            frame_debugger::InstanceSource {
+                                object: "blue".into(),
+                                material: Some("blue-matte".into()),
+                            },
+                        ])),
+                    }),
+                ),
+                particles: (!empty).then_some(ParticleDraws {
+                    snapshot: emitter,
+                    draws,
+                    transparent: vec![particles::TransparentDraw::Particles(0)],
+                }),
+                background: Some(BackgroundColor::new([0.0; 3]).unwrap()),
+                skin_matrices: Vec::new(),
+                sky: None,
+                fog: None,
+                post_process: (hdr && !empty).then_some(post),
+                shading_mode: ShadingMode::Lit,
+                camera: (projection * view).to_cols_array(),
+                inv_camera: (projection * view).inverse().to_cols_array(),
+                cluster_camera: ClusterCamera::from_matrices(view, projection),
+                camera_view: view.to_cols_array(),
+                camera_projection: projection.to_cols_array(),
+                show_editor_grid: false,
+                camera_eye_mode: eye.extend(1.0).to_array(),
+                display: if hdr {
+                    DisplayProfile::SurfaceHdr { exposure_stops: 0. }
+                } else {
+                    DisplayProfile::LegacySdr
+                },
+                lighting: lighting.clone(),
+                groups: if empty {
+                    Vec::new()
+                } else {
+                    vec![cube_group(vec![red, red]), blue]
+                },
+                size: rect.size(),
+                cpu_us: 0.0,
+                culled_objects: 0,
+                shadow: (!empty).then_some(SunShadow {
+                    enabled: true,
+                    ..Default::default()
+                }),
+                context: ctx.clone(),
+                prepared: AtomicBool::new(false),
+            };
+            selection_probe::render_surface(
+                &device,
+                &queue,
+                resources,
+                &callback,
+                output,
+                egui::PaintCallbackInfo {
+                    viewport: rect,
+                    clip_rect: clip,
+                    pixels_per_point: dpi,
+                    screen_size_px: size,
+                },
+            )
+        };
+        let normal = render(None, &mut resources, false);
+        let request = frame_debugger::Request::default();
+        let source = render(Some(request.clone()), &mut resources, false);
+        let capture = request
+            .take()
+            .expect("paint and submission completed")
+            .expect("capture succeeded");
+        assert_eq!(capture.viewport_size, viewport_size);
+        assert_eq!(capture.samples, samples);
+        assert_eq!(normal, source, "armed source pass remains byte-identical");
+        let final_image = capture.events.last().unwrap().image.as_ref().unwrap();
+        let bgra = output == wgpu::TextureFormat::Bgra8UnormSrgb;
+        let cropped = (0..viewport_size[1]).flat_map(|y| {
+            let start = ((origin[1] + y) * size[0] + origin[0]) as usize * 4;
+            source[start..][..viewport_size[0] as usize * 4]
+                .as_chunks::<4>()
+                .0
+                .iter()
+        });
+        let max_error = cropped
+            .zip(final_image.rgba.as_chunks::<4>().0.iter())
+            .flat_map(|(raw, captured)| {
+                (0..3).map(move |channel| {
+                    raw[if bgra { 2 - channel } else { channel }].abs_diff(captured[channel])
+                })
+            })
+            .max()
+            .unwrap();
+        assert!(
+            max_error <= 1,
+            "final host composite differs by {max_error}"
+        );
+        let draws: Vec<_> = capture
+            .events
+            .iter()
+            .filter(|event| {
+                event.kind == frame_debugger::Kind::Mesh
+                    && event.pass == frame_debugger::Pass::Color
+            })
+            .collect();
+        assert_eq!(draws.len(), 2);
+        assert_eq!(draws[0].instances, 2);
+        assert_eq!(draws[0].indices, 36);
+        assert_eq!(draws[0].materials.len(), 2);
+        assert_eq!(draws[1].owner.as_deref(), Some("blue"));
+        let [red, blue] = [draws[0], draws[1]].map(|event| &event.image.as_ref().unwrap().rgba);
+        let changes = red
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(blue.as_chunks::<4>().0.iter())
+            .filter(|(before, after)| {
+                i16::from(before[0]) - i16::from(before[2]) > 30
+                    && i16::from(after[2]) - i16::from(after[0]) > 30
+            })
+            .count();
+        assert!(
+            changes > 200,
+            "adjacent meshes must overlap in the captured output, {changes}"
+        );
+        use frame_debugger::{Kind, Pass};
+        let shadow = capture
+            .events
+            .windows(2)
+            .find(|pair| {
+                matches!(pair[0].pass, Pass::Shadow | Pass::ShadowCascade(_))
+                    && pair[0].kind == Kind::Clear
+                    && pair[1].kind == Kind::Mesh
+                    && pair[1].image.as_ref().is_some_and(|image| {
+                        image
+                            .rgba
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|pixel| pixel[0] < 225)
+                    })
+            })
+            .expect("caster writes actual shadow depth after clear");
+        assert!(shadow[0]
+            .image
+            .as_ref()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[0] == 255));
+        let billboard = capture
+            .events
+            .iter()
+            .find(|event| event.kind == Kind::Particles)
+            .unwrap();
+        assert_eq!((billboard.vertices, billboard.instances), (6, 1));
+        assert!(billboard
+            .image
+            .as_ref()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(blue.as_chunks::<4>().0.iter())
+            .any(|(after, before)| after[1].saturating_sub(before[1]) >= 25));
+        let contour = capture
+            .events
+            .iter()
+            .find(|event| event.pass == Pass::Selection && event.kind == Kind::Mesh)
+            .unwrap();
+        assert_eq!(contour.instances, 1);
+        assert!(contour
+            .image
+            .as_ref()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[0] > 220));
+        let bloom = capture
+            .events
+            .iter()
+            .filter(|event| matches!(event.pass, Pass::BloomDown(_) | Pass::BloomUp(_)))
+            .count();
+        assert_eq!(bloom, if hdr { 9 } else { 0 });
+        if hdr {
+            let preview = |pass| {
+                capture
+                    .events
+                    .iter()
+                    .find(|event| event.pass == pass)
+                    .unwrap()
+                    .image
+                    .as_ref()
+                    .unwrap()
+            };
+            let down = preview(Pass::BloomDown(0));
+            let up = preview(Pass::BloomUp(0));
+            assert_eq!(down.size, up.size);
+            assert!(down
+                .rgba
+                .iter()
+                .zip(up.rgba.iter())
+                .any(|(&a, &b)| a.abs_diff(b) >= 9));
+            assert!(capture
+                .events
+                .iter()
+                .any(|event| event.pass == Pass::OcclusionBlur));
+        }
+        let frozen = final_image.rgba.to_vec();
+        let empty_request = frame_debugger::Request::default();
+        let empty = render(Some(empty_request.clone()), &mut resources, true);
+        assert_ne!(source, empty, "later submission changes the live viewport");
+        assert_eq!(
+            &*final_image.rgba, frozen,
+            "older capture remains immutable"
+        );
+        let empty_capture = empty_request.take().unwrap().unwrap();
+        let actual: Vec<_> = empty_capture
+            .events
+            .iter()
+            .map(|event| (event.pass, event.kind))
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                (Pass::Color, Kind::Clear),
+                (Pass::Color, Kind::Pass),
+                (Pass::Composite, Kind::Fullscreen),
+            ],
+            "empty viewport must not invent optional passes or geometry"
+        );
+    }
+    assert!(pollster::block_on(scope.pop()).is_none());
+}

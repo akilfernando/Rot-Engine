@@ -493,6 +493,7 @@ impl IblGpu {
     }
 
     /// Returns `true` if texture views switched from dummy to baked (caller must rebuild @group(2) bind group).
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -501,7 +502,9 @@ impl IblGpu {
         environment: (Option<rot_scene::Sky>, Option<rot_scene::Fog>),
         shading_mode: (f32, f32),
         lighting: &LightingPacket,
+        mut debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> bool {
+        use crate::frame_debugger::{Pass, Preview};
         let (sky, fog) = environment;
         let (fog_color_mode, fog_params, fog_extra) = pack_fog(fog, shading_mode);
         let Some(sky) = sky else {
@@ -552,6 +555,17 @@ impl IblGpu {
             pass.set_pipeline(&baked.bake_brdf_pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
+            drop(pass);
+            if let Some(debugger) = debugger.as_deref_mut() {
+                debugger.fullscreen(
+                    device,
+                    encoder,
+                    Pass::Brdf,
+                    [BRDF_SIZE; 2],
+                    &baked.brdf_view,
+                    Preview::Color,
+                );
+            }
             baked.brdf_baked = true;
         }
 
@@ -623,6 +637,18 @@ impl IblGpu {
                     pass.set_pipeline(&baked.bake_prefilter_pipeline);
                     pass.set_bind_group(0, &bind, &[]);
                     pass.draw(0..3, 0..1);
+                    drop(pass);
+                    if let Some(debugger) = debugger.as_deref_mut() {
+                        let edge = view.texture().width() >> mip;
+                        debugger.fullscreen(
+                            device,
+                            encoder,
+                            Pass::Environment { mip, face },
+                            [edge; 2],
+                            view,
+                            Preview::Color,
+                        );
+                    }
                 }
             }
             self.last_key = Some(key);

@@ -6,6 +6,7 @@ pub mod component_preview;
 #[cfg(test)]
 mod debug_views_probe;
 mod editor_grid;
+pub mod frame_debugger;
 mod frustum;
 #[cfg(test)]
 mod geometry_probe;
@@ -955,6 +956,7 @@ pub struct NavigationOptions {
     /// CPU time of the previous editor frame, for the Stats overlay.
     pub frame_cpu_seconds: Option<f32>,
     pub profiler: Option<profiler::Receipt>,
+    pub frame_debugger: Option<frame_debugger::Request>,
     /// The surface may hold keyboard focus (a running game owns the keys).
     /// Off by default so Tab skips the viewport like any other surface.
     pub focusable: bool,
@@ -986,6 +988,7 @@ impl Default for NavigationOptions {
             metrics: None,
             frame_cpu_seconds: None,
             profiler: None,
+            frame_debugger: None,
             focusable: false,
         }
     }
@@ -1313,6 +1316,7 @@ struct FrameEvidence {
     state: std::sync::atomic::AtomicU8,
     configuration: std::sync::atomic::AtomicU64,
     profiler: Option<profiler::Receipt>,
+    debugger: Option<Box<frame_debugger::Invocation>>,
 }
 /// Scalar-only evidence for one exact callback; no scene/asset/callback owner.
 /// Fresh means its newly encoded scene was composited in paint, not that GPU
@@ -1320,10 +1324,14 @@ struct FrameEvidence {
 #[derive(Clone, Debug, Default)]
 pub struct FrameReceipt(Arc<FrameEvidence>);
 impl FrameReceipt {
-    fn scene_callback(profiler: Option<profiler::Receipt>) -> Self {
+    fn scene_callback(
+        profiler: Option<profiler::Receipt>,
+        debugger: Option<frame_debugger::Invocation>,
+    ) -> Self {
         Self(Arc::new(FrameEvidence {
             scene_callback_queued: true,
             profiler,
+            debugger: debugger.map(Box::new),
             ..Default::default()
         }))
     }
@@ -2527,6 +2535,7 @@ fn render_draw_scene(
         particles,
         culled_objects,
         triangles,
+        debug_sources,
     } = build_draw_groups(
         &draw,
         scene,
@@ -2537,6 +2546,7 @@ fn render_draw_scene(
         view_projection,
         camera_eye_mode,
         shadow.is_some() || !lighting.local_shadow_casters.is_empty(),
+        navigation.frame_debugger.is_some(),
     );
     let draw_rect = player_content.unwrap_or(rect);
     if paint_bars {
@@ -2550,11 +2560,23 @@ fn render_draw_scene(
         && scene.sky.is_none()
         && !show_editor_grid
         && navigation.shading_mode == ShadingMode::Lit
+        && navigation.frame_debugger.is_none()
     {
         paint_solid_sdr(ui, draw_rect, scene.background);
         FrameReceipt::default()
     } else {
-        let receipt = FrameReceipt::scene_callback(navigation.profiler.clone());
+        let debugger =
+            navigation
+                .frame_debugger
+                .as_ref()
+                .map(|request| frame_debugger::Invocation {
+                    request: request.clone(),
+                    frame: ui.ctx().cumulative_frame_nr(),
+                    rect: draw_rect,
+                    clip: ui.painter().clip_rect(),
+                    sources: debug_sources,
+                });
+        let receipt = FrameReceipt::scene_callback(navigation.profiler.clone(), debugger);
         let inv_camera = if view_projection.determinant().abs() > 1e-12 {
             view_projection.inverse().to_cols_array()
         } else {
@@ -2656,6 +2678,7 @@ struct PreparedDraws {
     particles: Option<ParticleDraws>,
     culled_objects: usize,
     triangles: u64,
+    debug_sources: Option<Arc<[frame_debugger::InstanceSource]>>,
 }
 
 struct ParticleDraws {
@@ -2676,6 +2699,7 @@ fn build_draw_groups(
     view_projection: Mat4,
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
+    capture_sources: bool,
 ) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
     let mut mesh_bounds: BTreeMap<&str, Option<(Vec3, Vec3)>> = BTreeMap::new();
@@ -2683,6 +2707,10 @@ fn build_draw_groups(
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
     let mut grouped = BTreeMap::new();
+    let mut source_groups = capture_sources.then(BTreeMap::new);
+    let source_objects =
+        capture_sources.then(|| draw.objects().map(|(object, _)| object).collect::<Vec<_>>());
+    let mut source_order = capture_sources.then(Vec::new);
     let mut blended = Vec::new();
     let mut triangles = 0u64;
     let eye_vec = Vec3::from_slice(&camera_eye_mode[..3]);
@@ -2938,14 +2966,22 @@ fn build_draw_groups(
                 instance,
             ));
         } else {
-            let entry = grouped
-                .entry((key, primitive, binding, double_sided, alpha_mode))
-                .or_insert_with(|| {
-                    (
-                        make_group(key, primitive, binding, double_sided, alpha_mode, mesh),
-                        Vec::new(),
-                    )
-                });
+            let group_key = (key, primitive, binding, double_sided, alpha_mode);
+            if let Some(source_groups) = &mut source_groups {
+                let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
+                    source_groups.entry(group_key).or_default();
+                if visible {
+                    visible_sources.push(order_idx);
+                } else {
+                    hidden_sources.push(order_idx);
+                }
+            }
+            let entry = grouped.entry(group_key).or_insert_with(|| {
+                (
+                    make_group(key, primitive, binding, double_sided, alpha_mode, mesh),
+                    Vec::new(),
+                )
+            });
             if visible {
                 entry.0.instances.push(instance);
             } else {
@@ -2955,8 +2991,14 @@ fn build_draw_groups(
     }
     let mut offset = 0;
     let mut groups: Vec<DrawGroup> = grouped
-        .into_values()
-        .map(|(mut group, shadow_only)| {
+        .into_iter()
+        .map(|(key, (mut group, shadow_only))| {
+            if let (Some(sources), Some(order)) = (&mut source_groups, &mut source_order) {
+                if let Some((visible, shadow)) = sources.remove(&key) {
+                    order.extend(visible);
+                    order.extend(shadow);
+                }
+            }
             let visible_len = group.instances.len() as u32;
             group.instances.extend(shadow_only);
             group.visible_range = offset..offset + visible_len;
@@ -2972,7 +3014,10 @@ fn build_draw_groups(
     let mut particle_cursor = particle_draws.iter().enumerate().peekable();
     if !blended.is_empty() {
         blended.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        for (depth, _, key, primitive, binding, double_sided, mesh, instance) in blended {
+        for (depth, order_idx, key, primitive, binding, double_sided, mesh, instance) in blended {
+            if let Some(order) = &mut source_order {
+                order.push(order_idx);
+            }
             // Mesh Hierarchy order and particle snapshot order both remain stable at ties.
             while particle_cursor
                 .peek()
@@ -3025,11 +3070,36 @@ fn build_draw_groups(
         draws: particle_draws,
         transparent,
     });
+    let debug_sources = source_order.zip(source_objects).map(|(order, objects)| {
+        let mut intern = BTreeMap::<&str, Arc<str>>::new();
+        let mut used = 0usize;
+        let mut sources = Vec::new();
+        for index in order {
+            let object = objects[index];
+            used = used.saturating_add(
+                std::mem::size_of::<frame_debugger::InstanceSource>()
+                    + object.id.len()
+                    + object.material.as_ref().map_or(0, String::len),
+            );
+            if used > 4 * 1024 * 1024 {
+                break;
+            }
+            sources.push(frame_debugger::InstanceSource {
+                object: object.id.as_str().into(),
+                material: object
+                    .material
+                    .as_deref()
+                    .map(|id| intern.entry(id).or_insert_with(|| id.into()).clone()),
+            });
+        }
+        Arc::from(sources)
+    });
     PreparedDraws {
         groups,
         particles,
         culled_objects,
         triangles,
+        debug_sources,
     }
 }
 
@@ -3616,6 +3686,8 @@ struct Resources {
     pipeline: ScenePipelines,
     composite_layout: wgpu::BindGroupLayout,
     composite: wgpu::RenderPipeline,
+    output_format: wgpu::TextureFormat,
+    capture_in_flight: std::sync::Weak<()>,
     builtins: BuiltinMeshes,
     zero_uv: wgpu::Buffer,
     default_tangent: wgpu::Buffer,
@@ -3895,6 +3967,8 @@ impl Resources {
             pipeline,
             composite_layout,
             composite,
+            output_format: output,
+            capture_in_flight: std::sync::Weak::new(),
             builtins,
             zero_uv,
             default_tangent,
@@ -4966,6 +5040,19 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             );
             return Vec::new();
         }
+        let mut debugger = self.receipt.0.debugger.as_ref().and_then(|invocation| {
+            frame_debugger::Builder::begin(
+                invocation,
+                screen,
+                r.output_format,
+                size,
+                samples,
+                &self.context,
+                &mut r.capture_in_flight,
+            )
+        });
+        let mut color_ops = debugger.as_ref().map(|_| frame_debugger::Trace::default());
+        let mut selection_ops = debugger.as_ref().map(|_| frame_debugger::Trace::default());
         // Reuse the opaque target's alpha as a visible-selection mask only for
         // built-in editor draws. Runtime callers pass no selection; custom WGSL
         // retains its existing alpha/color ABI and is never interpreted as a mask.
@@ -5074,6 +5161,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 f32::from(u8::from(wireframe_fallback)),
             ),
             &self.lighting.uniform,
+            debugger.as_mut(),
         ) {
             r.lighting.rebuild_bind(device, &r.ibl, &r.cluster);
         }
@@ -5107,18 +5195,24 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                     (format, samples),
                 )
         });
-        let grid = self.show_editor_grid.then(|| {
-            let slot = if applied_hdr {
+        if self.show_editor_grid {
+            if applied_hdr {
                 r.editor_grid_hdr.entry(samples).or_insert_with(|| {
                     editor_grid::pipeline(device, &r.camera_layout, format, samples)
-                })
+                });
             } else {
                 r.editor_grid_sdr.get_or_insert_with(|| {
                     editor_grid::pipeline(device, &r.camera_layout, format, samples)
-                })
-            };
-            slot
-        });
+                });
+            }
+        }
+        let grid = if !self.show_editor_grid {
+            None
+        } else if applied_hdr {
+            r.editor_grid_hdr.get(&samples)
+        } else {
+            r.editor_grid_sdr.as_ref()
+        };
         let timing = r
             .timestamps
             .as_ref()
@@ -5154,6 +5248,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 timestamps: timing.map(|t| &t.queries),
             },
             &mut updated_local_lights,
+            debugger.as_mut(),
         );
         let local_lights_slice = if updated_local_lights.is_empty() {
             &self.lighting.local_lights
@@ -5161,13 +5256,37 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             &updated_local_lights
         };
         let target = r.target.as_ref().expect("target just resized");
-        r.cluster.prepare(
+        let dispatched = r.cluster.prepare(
             queue,
             encoder,
             self.cluster_camera,
             target.size,
             local_lights_slice,
         );
+        if dispatched {
+            if let Some(debugger) = &mut debugger {
+                let mut event = frame_debugger::Event::new(
+                    frame_debugger::Pass::Cluster,
+                    frame_debugger::Kind::Dispatch,
+                    target.size,
+                );
+                event.dispatch = Some(ClusterGpu::dispatch_size());
+                debugger.event(event);
+            }
+        }
+        let pipelines = if use_hw_wireframe {
+            if applied_hdr {
+                &r.wireframe_hdr[&samples]
+            } else {
+                r.wireframe_sdr.as_ref().expect("wireframe sdr pipeline")
+            }
+        } else if applied_hdr {
+            &r.hdr_pipelines[&samples]
+        } else if effective_mode != ShadingMode::Lit {
+            r.debug_sdr.as_ref().expect("debug sdr pipeline")
+        } else {
+            &r.pipeline
+        };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Rot Engine 3D scene"),
@@ -5194,62 +5313,44 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let pipelines = if use_hw_wireframe {
-                if applied_hdr {
-                    &r.wireframe_hdr[&samples]
-                } else {
-                    r.wireframe_sdr.as_ref().expect("wireframe sdr pipeline")
-                }
-            } else if applied_hdr {
-                &r.hdr_pipelines[&samples]
-            } else if effective_mode != ShadingMode::Lit {
-                r.debug_sdr.as_ref().expect("debug sdr pipeline")
-            } else {
-                &r.pipeline
-            };
-            let draw_group = |pass: &mut wgpu::RenderPass<'_>, group: &DrawGroup| {
-                if group.visible_range.is_empty() {
-                    return;
-                }
-                pass.set_bind_group(1, r.materials.bind(&group.binding), &[]);
-                let mesh = r.builtins.group_mesh(group, &r.meshes);
-                pass.set_pipeline(pipelines.for_mesh(mesh, group.double_sided, group.alpha_mode));
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_vertex_buffer(1, mesh.uvs.as_ref().unwrap_or(&r.zero_uv).slice(..));
-                pass.set_vertex_buffer(
-                    2,
-                    mesh.tangents
-                        .as_ref()
-                        .unwrap_or(&r.default_tangent)
-                        .slice(..),
-                );
-                pass.set_vertex_buffer(3, mesh.skin.as_ref().unwrap_or(&r.default_skin).slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.count, 0, group.visible_range.clone());
-            };
-            pass.set_bind_group(0, &r.camera_bind, &[]);
-            pass.set_bind_group(2, &r.lighting.bind, &[]);
-            pass.set_bind_group(3, r.shadows.bind(), &[]);
-            for group in self
+            use frame_debugger::replay::{bind_scene, draw_grid, draw_mesh, ColorOp};
+            let draw_group =
+                |pass: &mut wgpu::RenderPass<'_>,
+                 idx: usize,
+                 color_ops: &mut Option<frame_debugger::Trace<ColorOp>>| {
+                    let group = &self.groups[idx];
+                    if group.visible_range.is_empty() {
+                        return;
+                    }
+                    draw_mesh(pass, r, pipelines, group);
+                    if let Some(ops) = color_ops {
+                        ops.push(ColorOp::Mesh(idx));
+                    }
+                };
+            bind_scene(&mut pass, r);
+            for (index, _) in self
                 .groups
                 .iter()
-                .filter(|g| g.alpha_mode != rot_scene::AlphaMode::Blend)
+                .enumerate()
+                .filter(|(_, g)| g.alpha_mode != rot_scene::AlphaMode::Blend)
             {
-                draw_group(&mut pass, group);
+                draw_group(&mut pass, index, &mut color_ops);
             }
             if draw_sky {
                 r.ibl.render_sky(&mut pass, &r.lighting.bind, format);
             }
             if let Some(grid) = grid {
-                pass.set_pipeline(grid);
-                pass.set_bind_group(0, &r.camera_bind, &[]);
-                pass.draw(0..editor_grid::VERTICES, 0..1);
+                draw_grid(&mut pass, grid, &r.camera_bind);
             }
-            let bind_mesh = |pass: &mut wgpu::RenderPass<'_>| {
-                pass.set_bind_group(0, &r.camera_bind, &[]);
-                pass.set_bind_group(2, &r.lighting.bind, &[]);
-                pass.set_bind_group(3, r.shadows.bind(), &[]);
-            };
+            // Keep normal binding order and only append events when armed.
+            if let Some(ops) = &mut color_ops {
+                if draw_sky {
+                    ops.push(ColorOp::Sky);
+                }
+                if grid.is_some() {
+                    ops.push(ColorOp::Grid);
+                }
+            }
             if let Some(particles) = &self.particles {
                 use particles::TransparentDraw;
                 let mut mesh_bound = false;
@@ -5257,10 +5358,10 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                     match *draw {
                         TransparentDraw::Mesh(index) => {
                             if !mesh_bound {
-                                bind_mesh(&mut pass);
+                                bind_scene(&mut pass, r);
                                 mesh_bound = true;
                             }
-                            draw_group(&mut pass, &self.groups[index]);
+                            draw_group(&mut pass, index, &mut color_ops);
                         }
                         TransparentDraw::Particles(index) if particles_ready => {
                             r.particles
@@ -5273,6 +5374,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                                     &r.lighting.bind,
                                     (format, samples),
                                 );
+                            if let Some(ops) = &mut color_ops {
+                                ops.push(ColorOp::Particles(index));
+                            }
                             mesh_bound = false;
                         }
                         TransparentDraw::Particles(_) => {}
@@ -5283,16 +5387,22 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 .iter()
                 .any(|g| g.alpha_mode == rot_scene::AlphaMode::Blend)
             {
-                bind_mesh(&mut pass);
-                for group in self
+                bind_scene(&mut pass, r);
+                for (index, _) in self
                     .groups
                     .iter()
-                    .filter(|g| g.alpha_mode == rot_scene::AlphaMode::Blend)
+                    .enumerate()
+                    .filter(|(_, g)| g.alpha_mode == rot_scene::AlphaMode::Blend)
                 {
-                    draw_group(&mut pass, group);
+                    draw_group(&mut pass, index, &mut color_ops);
                 }
             }
         }
+        let selection_pipelines = if applied_hdr {
+            &r.selection_hdr[&samples]
+        } else {
+            &r.selection_sdr
+        };
         if selection {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Rot Engine selection mask"),
@@ -5313,24 +5423,18 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let selection_pipelines = if applied_hdr {
-                &r.selection_hdr[&samples]
-            } else {
-                &r.selection_sdr
-            };
             pass.set_bind_group(0, &r.camera_bind, &[]);
-            for group in &self.groups {
+            for (group_index, group) in self.groups.iter().enumerate() {
                 let visible = &group.instances[..group.visible_range.len()];
                 if !visible.iter().any(|instance| instance.response[3] > 0.5) {
                     continue;
                 }
-                let mesh = r.builtins.group_mesh(group, &r.meshes);
-                pass.set_pipeline(
-                    selection_pipelines.for_sided(group.double_sided, mesh.skin.is_some()),
+                let mesh = frame_debugger::replay::bind_selection(
+                    &mut pass,
+                    r,
+                    selection_pipelines,
+                    group,
                 );
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_vertex_buffer(1, mesh.skin.as_ref().unwrap_or(&r.default_skin).slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 let mut cursor = 0;
                 while let Some(rel_start) = visible[cursor..]
                     .iter()
@@ -5342,14 +5446,40 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                             .iter()
                             .position(|instance| instance.response[3] <= 0.5)
                             .unwrap_or(visible.len() - start);
-                    pass.draw_indexed(
-                        0..mesh.count,
-                        0,
-                        group.visible_range.start + start as u32
-                            ..group.visible_range.start + end as u32,
-                    );
+                    let range = group.visible_range.start + start as u32
+                        ..group.visible_range.start + end as u32;
+                    pass.draw_indexed(0..mesh.count, 0, range.clone());
+                    if let Some(draws) = &mut selection_ops {
+                        draws.push(frame_debugger::replay::SelectionOp {
+                            group: group_index,
+                            range,
+                        });
+                    }
                     cursor = end;
                 }
+            }
+        }
+        if let Some(builder) = &mut debugger {
+            let replay = frame_debugger::replay::ColorReplay {
+                device,
+                source: target,
+                renderer: r,
+                scene: self,
+                pipelines,
+                grid,
+            };
+            let color = color_ops.expect("armed color stream");
+            let selection_ops = selection_ops.expect("armed selection stream");
+            builder.omitted(color.omitted + selection_ops.omitted);
+            let scratch = replay.record(builder, encoder, &color.ops);
+            if selection {
+                replay.selection(
+                    builder,
+                    encoder,
+                    scratch.as_ref(),
+                    selection_pipelines,
+                    &selection_ops.ops,
+                );
             }
         }
         {
@@ -5373,6 +5503,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 &target.depth,
                 Mat4::from_cols_array(&self.camera_projection),
                 effective_post,
+                debugger.as_mut(),
             );
             if post_out.view_generation != target.post_generation {
                 target.rebuild_composite_bind(
@@ -5382,6 +5513,17 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                     &post_out,
                 );
             }
+        }
+        if let (Some(invocation), Some(builder)) = (&self.receipt.0.debugger, debugger) {
+            let target = r.target.as_ref().expect("target just resized");
+            builder.finish(
+                device,
+                encoder,
+                &r.composite,
+                &target.bind,
+                invocation,
+                &self.context,
+            );
         }
         if let Some(t) = timing {
             *t.pending.lock().expect("timestamp lock") = true;
@@ -5521,6 +5663,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 pass.set_bind_group(0, &target.bind, &[]);
                 pass.draw(0..3, 0..1);
                 if self.receipt.painted() {
+                    if let Some(capture) = &self.receipt.0.debugger {
+                        capture.submitted(pass, &self.context);
+                    }
                     r.retained_image_eligible
                         .store(true, std::sync::atomic::Ordering::Release);
                 }
@@ -5849,6 +5994,7 @@ mod tests {
             projection * view,
             camera.eye_mode(),
             false,
+            false,
         );
         assert_eq!(culled_no_shadow, 2);
         assert_eq!(triangles, 12);
@@ -5872,6 +6018,7 @@ mod tests {
             projection * view,
             camera.eye_mode(),
             true,
+            false,
         );
         assert_eq!(culled_shadow, 2);
         assert_eq!(triangles_shadow, 12);

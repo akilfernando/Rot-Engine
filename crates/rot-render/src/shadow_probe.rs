@@ -863,6 +863,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 timestamps: None,
             },
             &mut [],
+            None,
         );
         let image = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("alpha shadow probe image"),

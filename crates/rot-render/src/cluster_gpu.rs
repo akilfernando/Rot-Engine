@@ -256,6 +256,14 @@ impl ClusterGpu {
         }
     }
 
+    pub fn dispatch_size() -> [u32; 3] {
+        [
+            CLUSTER_X.div_ceil(4),
+            CLUSTER_Y.div_ceil(4),
+            CLUSTER_Z.div_ceil(4),
+        ]
+    }
+
     pub fn prepare(
         &mut self,
         queue: &wgpu::Queue,
@@ -298,11 +306,8 @@ impl ClusterGpu {
         });
         pass.set_pipeline(&self.compute_pipeline);
         pass.set_bind_group(0, &self.compute_bind, &[]);
-        pass.dispatch_workgroups(
-            CLUSTER_X.div_ceil(4),
-            CLUSTER_Y.div_ceil(4),
-            CLUSTER_Z.div_ceil(4),
-        );
+        let [x, y, z] = Self::dispatch_size();
+        pass.dispatch_workgroups(x, y, z);
         self.cull_dispatches += 1;
         self.last_dispatched_empty = count == 0;
         true

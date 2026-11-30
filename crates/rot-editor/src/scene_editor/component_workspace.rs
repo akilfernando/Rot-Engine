@@ -71,6 +71,9 @@ mod component_spot;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
 
+#[path = "component_frame_debugger.rs"]
+mod component_frame_debugger;
+
 #[path = "component_profiler.rs"]
 mod component_profiler;
 
@@ -482,6 +485,7 @@ pub(super) struct ComponentWorkspace {
     error: Option<String>,
     console: crate::console::Console,
     pub(super) profiler: super::profiler::Profiler,
+    frame_debugger: super::frame_debugger::FrameDebugger,
     dock: Option<egui_tiles::Tree<Pane>>,
     other_dock: Option<egui_tiles::Tree<Pane>>,
     active_layout: LayoutKind,
@@ -753,6 +757,7 @@ impl ComponentWorkspace {
             error: None,
             console: crate::console::Console::default(),
             profiler: Default::default(),
+            frame_debugger: Default::default(),
             dock: None,
             other_dock: None,
             active_layout: LayoutKind::Default,
@@ -2525,6 +2530,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Assets);
                 return Handled::Done;
             }
+            Action::ToggleFrameDebugger => {
+                self.toggle_pane(Pane::FrameDebugger);
+                return Handled::Done;
+            }
             Action::ToggleProfiler => {
                 self.toggle_pane(Pane::Profiler);
                 return Handled::Done;
@@ -2991,6 +3000,8 @@ impl ComponentWorkspace {
     fn viewport(&mut self, ui: &mut egui::Ui, blocked: bool) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
+        self.observe_frame_debugger(frame.as_ref());
+        self.navigation.frame_debugger = self.frame_debugger.request();
         if let Some(frame) = &frame {
             self.capture_play_profile(frame);
             self.runtime.present_audio(frame);
@@ -3828,6 +3839,9 @@ impl ComponentWorkspace {
         if !blocked && !asset_dialog && self.active_console() {
             self.console.search_shortcut(&ctx);
         }
+        if !blocked && !asset_dialog {
+            self.frame_debugger.handle_keys(&ctx);
+        }
         if let Some(action) = self.workspace.component_shortcuts(
             &ctx,
             blocked
@@ -3891,6 +3905,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAssets
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
+                            | Action::ToggleFrameDebugger
                             | Action::Preferences
                             | Action::KeyboardShortcuts
                             | Action::ProjectSettings

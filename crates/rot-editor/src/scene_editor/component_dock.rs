@@ -17,10 +17,11 @@ pub(super) enum Pane {
     Console,
     ScriptDebugger,
     Profiler,
+    FrameDebugger,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -29,6 +30,7 @@ impl Pane {
         Self::Console,
         Self::ScriptDebugger,
         Self::Profiler,
+        Self::FrameDebugger,
     ];
 
     /// Scene and Game never close: they are the one render surface.
@@ -46,6 +48,7 @@ impl Pane {
             Self::Console => "Console",
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::Profiler => Action::ToggleProfiler.label(),
+            Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
         }
     }
 }
@@ -95,6 +98,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     let mut tree = Tree::new(egui::Id::unique("rot_dock"), root, tiles);
     insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
     insert_hidden_pane(&mut tree, Pane::Profiler);
+    insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     tree
 }
 
@@ -150,6 +154,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     let mut tree = Tree::new(egui::Id::unique("rot_dock_side_by_side"), root, tiles);
     insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
     insert_hidden_pane(&mut tree, Pane::Profiler);
+    insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     tree
 }
 
@@ -210,7 +215,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             serde_json::from_value::<Tree<Pane>>(value["layouts"][kind.key()].clone())
                 .ok()
                 .map(|mut tree| {
-                    for pane in [Pane::ScriptDebugger, Pane::Profiler] {
+                    for pane in [Pane::ScriptDebugger, Pane::Profiler, Pane::FrameDebugger] {
                         if tile_of(&tree, pane).is_none() {
                             insert_hidden_pane(&mut tree, pane);
                         }
@@ -377,6 +382,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                     editor.debugger_ui(ui, env.blocked);
                 });
             }
+            Pane::FrameDebugger => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.add_enabled_ui(!env.blocked, |ui| editor.frame_debugger_ui(ui));
+                });
+            }
             Pane::Profiler => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     let action = ui
@@ -517,7 +527,15 @@ impl ComponentWorkspace {
         }
         let mut tree = self.dock.take().unwrap_or_else(default_tree);
         for tile in std::mem::take(&mut self.closing_tabs) {
+            if matches!(tree.tiles.get(tile), Some(Tile::Pane(Pane::FrameDebugger))) {
+                self.frame_debugger.release();
+            }
             tree.set_visible(tile, false);
+        }
+        if self.frame_debugger.active()
+            && tile_of(&tree, Pane::FrameDebugger).is_none_or(|tile| !tree.is_visible(tile))
+        {
+            self.frame_debugger.release();
         }
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewport = None;
@@ -703,6 +721,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn hide_pane(&mut self, pane: Pane) {
+        if pane == Pane::FrameDebugger {
+            self.frame_debugger.release();
+        }
         if !pane.closable() {
             return;
         }
@@ -825,18 +846,19 @@ impl ComponentWorkspace {
             (Action::ToggleConsole, Pane::Console),
             (Action::ScriptDebugger, Pane::ScriptDebugger),
             (Action::ToggleProfiler, Pane::Profiler),
+            (Action::ToggleFrameDebugger, Pane::FrameDebugger),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;
             let item = ui.checkbox(&mut shown, action.label());
-            if pane == Pane::Profiler {
+            if matches!(pane, Pane::Profiler | Pane::FrameDebugger) {
                 let shortcut = self.workspace.shortcut_hint(action);
                 if !shortcut.is_empty() {
                     item.on_hover_text(shortcut);
                 }
             }
             if shown != before {
-                if pane == Pane::Profiler {
+                if matches!(pane, Pane::Profiler | Pane::FrameDebugger) {
                     self.command_from_ui(ui.ctx(), action);
                 } else {
                     self.toggle_pane(pane);

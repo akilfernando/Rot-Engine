@@ -213,6 +213,31 @@ pub(super) fn render_sized(
     output: wgpu::TextureFormat,
     [width, height]: [u32; 2],
 ) -> Vec<u8> {
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32));
+    render_surface(
+        device,
+        queue,
+        resources,
+        callback,
+        output,
+        egui::PaintCallbackInfo {
+            viewport: rect,
+            clip_rect: rect,
+            pixels_per_point: 1.0,
+            screen_size_px: [width, height],
+        },
+    )
+}
+
+pub(super) fn render_surface(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    resources: &mut egui_wgpu::CallbackResources,
+    callback: &SceneCallback,
+    output: wgpu::TextureFormat,
+    info: egui::PaintCallbackInfo,
+) -> Vec<u8> {
+    let [width, height] = info.screen_size_px;
     let row_bytes = width * 4;
     let bpr = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let image = device.create_texture(&wgpu::TextureDescriptor {
@@ -242,7 +267,7 @@ pub(super) fn render_sized(
         queue,
         &egui_wgpu::ScreenDescriptor {
             size_in_pixels: [width, height],
-            pixels_per_point: 1.,
+            pixels_per_point: info.pixels_per_point,
         },
         &mut encoder,
         resources,
@@ -264,18 +289,23 @@ pub(super) fn render_sized(
                 ..Default::default()
             })
             .forget_lifetime();
-        let rect =
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32));
-        callback.paint(
-            egui::PaintCallbackInfo {
-                viewport: rect,
-                clip_rect: rect,
-                pixels_per_point: 1.,
-                screen_size_px: [width, height],
-            },
-            &mut pass,
-            resources,
+        let viewport = info.viewport_in_pixels();
+        let clip = info.clip_rect_in_pixels();
+        pass.set_viewport(
+            viewport.left_px as f32,
+            viewport.top_px as f32,
+            viewport.width_px as f32,
+            viewport.height_px as f32,
+            0.0,
+            1.0,
         );
+        pass.set_scissor_rect(
+            clip.left_px as u32,
+            clip.top_px as u32,
+            clip.width_px as u32,
+            clip.height_px as u32,
+        );
+        callback.paint(info, &mut pass, resources);
     }
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {

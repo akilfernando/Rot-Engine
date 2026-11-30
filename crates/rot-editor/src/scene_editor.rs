@@ -24,6 +24,7 @@ mod component_view;
 mod component_workspace;
 mod connection;
 mod display_ui;
+mod frame_debugger;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;

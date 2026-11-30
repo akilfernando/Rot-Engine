@@ -104,6 +104,8 @@ impl ComponentWorkspace {
         let pane = ui.available_rect_before_wrap();
         let playing = self.runtime.is_playing();
         let frame = self.runtime.displayed_frame().cloned();
+        self.observe_frame_debugger(frame.as_ref());
+        self.game_view.navigation.frame_debugger = self.frame_debugger.request();
         if let Some(frame) = &frame {
             self.capture_play_profile(frame);
             self.runtime.present_audio(frame);
@@ -160,6 +162,9 @@ impl ComponentWorkspace {
         });
         let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
         let valid = draw.is_some_and(has_game_camera) && content.is_positive();
+        if !valid {
+            self.frame_debugger.unavailable();
+        }
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
         let buttons = canvas
             .as_ref()

@@ -170,6 +170,7 @@ impl Probe {
                         timestamps: None,
                     },
                     &mut [],
+                    None,
                 ));
                 // This is the actual production binding choice, including the
                 // neutral fallback while an occupied slot retains a live map.

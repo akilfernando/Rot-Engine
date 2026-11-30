@@ -1,5 +1,7 @@
 //! Single-map Sun, 4-cascade CSM, and Spot/Point shadow atlas resources.
 use super::*;
+#[path = "shadow_gpu/frame_debugger.rs"]
+mod capture;
 use crate::frustum::{skinned_world_aabb, world_aabb, Frustum};
 use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster};
 use crate::shadow_math::{
@@ -846,50 +848,87 @@ impl ShadowGpu {
         }
     }
 
+    fn bind_shadow_slot(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        geometry: &Geometry<'_>,
+        slot: usize,
+    ) {
+        let offset = (slot as u64 * self.slot_stride) as u32;
+        pass.set_bind_group(0, &self.depth_bind, &[offset]);
+        pass.set_bind_group(1, geometry.instance_bind, &[]);
+    }
+
+    fn bind_shadow_mesh(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        geometry: &Geometry<'_>,
+        group: &DrawGroup,
+        mesh: &GpuMesh,
+    ) {
+        let has_skin = mesh.skin.is_some();
+        if group.alpha_mode == rot_scene::AlphaMode::Mask {
+            pass.set_pipeline(
+                &self.mask_pipelines[usize::from(mesh.uvs.is_some())][usize::from(has_skin)],
+            );
+            pass.set_bind_group(2, geometry.materials.bind(&group.binding), &[]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, mesh.uvs.as_ref().unwrap_or(geometry.zero_uv).slice(..));
+            pass.set_vertex_buffer(
+                2,
+                mesh.skin
+                    .as_ref()
+                    .unwrap_or(geometry.default_skin)
+                    .slice(..),
+            );
+        } else {
+            pass.set_pipeline(&self.pipelines[usize::from(has_skin)]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(
+                1,
+                mesh.skin
+                    .as_ref()
+                    .unwrap_or(geometry.default_skin)
+                    .slice(..),
+            );
+        }
+        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+    }
+
     fn draw_shadow_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         geometry: &Geometry<'_>,
         slot: usize,
         frustum: Option<&Frustum>,
+        mut trace: Option<&mut frame_debugger::Trace<capture::Draw>>,
+        tile: Option<[u32; 4]>,
     ) -> usize {
-        let offset = (slot as u64 * self.slot_stride) as u32;
-        pass.set_bind_group(0, &self.depth_bind, &[offset]);
-        pass.set_bind_group(1, geometry.instance_bind, &[]);
-        let mut draw_calls = 0_usize;
-        for group in geometry.shadow_groups() {
+        self.bind_shadow_slot(pass, geometry, slot);
+        let mut draw_calls = 0;
+        for (index, group) in geometry
+            .groups
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| group.alpha_mode != rot_scene::AlphaMode::Blend)
+        {
             let mesh = geometry.mesh(group);
             if mesh.count == 0 || group.instances.is_empty() {
                 continue;
             }
-            let has_skin = mesh.skin.is_some();
-            if group.alpha_mode == rot_scene::AlphaMode::Mask {
-                pass.set_pipeline(
-                    &self.mask_pipelines[usize::from(mesh.uvs.is_some())][usize::from(has_skin)],
-                );
-                pass.set_bind_group(2, geometry.materials.bind(&group.binding), &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_vertex_buffer(1, mesh.uvs.as_ref().unwrap_or(geometry.zero_uv).slice(..));
-                pass.set_vertex_buffer(
-                    2,
-                    mesh.skin
-                        .as_ref()
-                        .unwrap_or(geometry.default_skin)
-                        .slice(..),
-                );
-            } else {
-                pass.set_pipeline(&self.pipelines[usize::from(has_skin)]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_vertex_buffer(
-                    1,
-                    mesh.skin
-                        .as_ref()
-                        .unwrap_or(geometry.default_skin)
-                        .slice(..),
-                );
-            }
-            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-
+            self.bind_shadow_mesh(pass, geometry, group, mesh);
+            let mut draw = |pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| {
+                pass.draw_indexed(0..mesh.count, 0, range.clone());
+                draw_calls += 1;
+                if let Some(trace) = &mut trace {
+                    trace.push(capture::Draw {
+                        group: index,
+                        slot,
+                        tile,
+                        range,
+                    });
+                }
+            };
             if let Some(frustum) = frustum {
                 let mut cursor = 0_usize;
                 let visible = &group.instances;
@@ -907,17 +946,11 @@ impl ShadowGpu {
                         .position(|inst| !hits(inst))
                         .unwrap_or(visible.len() - start);
                     let base = group.range.start;
-                    pass.draw_indexed(
-                        0..mesh.count,
-                        0,
-                        base + start as u32..base + (start + len) as u32,
-                    );
-                    draw_calls += 1;
+                    draw(pass, base + start as u32..base + (start + len) as u32);
                     cursor = start + len;
                 }
             } else {
-                pass.draw_indexed(0..mesh.count, 0, group.range.clone());
-                draw_calls += 1;
+                draw(pass, group.range.clone());
             }
         }
         draw_calls
@@ -971,6 +1004,7 @@ impl ShadowGpu {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -979,6 +1013,7 @@ impl ShadowGpu {
         geometry: Geometry<'_>,
         request: Request<'_>,
         local_lights_out: &mut [LocalLightGpu],
+        mut debugger: Option<&mut frame_debugger::Builder>,
     ) -> Frame {
         reap_slot(&mut self.retiring);
         reap_slot(&mut self.csm_retiring);
@@ -1236,8 +1271,26 @@ impl ShadowGpu {
                         ..Default::default()
                     });
                     let frustum = Frustum::from_view_projection(cascade.view_projection);
-                    frame.draw_calls +=
-                        self.draw_shadow_groups(&mut pass, &geometry, c, frustum.as_ref());
+                    let mut trace = debugger.as_ref().map(|_| frame_debugger::Trace::default());
+                    frame.draw_calls += self.draw_shadow_groups(
+                        &mut pass,
+                        &geometry,
+                        c,
+                        frustum.as_ref(),
+                        trace.as_mut(),
+                        None,
+                    );
+                    drop(pass);
+                    if let (Some(builder), Some(trace)) = (debugger.as_deref_mut(), trace) {
+                        self.capture_shadow_pass(
+                            device,
+                            encoder,
+                            builder,
+                            &geometry,
+                            (frame_debugger::Pass::ShadowCascade(c), csm.size),
+                            trace,
+                        );
+                    }
                     pass_index += 1;
                 }
                 self.passes += 1;
@@ -1260,6 +1313,7 @@ impl ShadowGpu {
                     timestamp_writes: pass_timestamps(pass_index),
                     ..Default::default()
                 });
+                let mut trace = debugger.as_ref().map(|_| frame_debugger::Trace::default());
                 for (tile_idx, vp) in tile_vps {
                     let tx = (tile_idx as u32 % ATLAS_GRID) * ATLAS_TILE_SIZE;
                     let ty = (tile_idx as u32 / ATLAS_GRID) * ATLAS_TILE_SIZE;
@@ -1278,6 +1332,19 @@ impl ShadowGpu {
                         &geometry,
                         MAX_CSM_CASCADES + tile_idx,
                         frustum.as_ref(),
+                        trace.as_mut(),
+                        Some([tx, ty, ATLAS_TILE_SIZE, ATLAS_TILE_SIZE]),
+                    );
+                }
+                drop(pass);
+                if let (Some(builder), Some(trace)) = (debugger.as_deref_mut(), trace) {
+                    self.capture_shadow_pass(
+                        device,
+                        encoder,
+                        builder,
+                        &geometry,
+                        (frame_debugger::Pass::LocalShadows, atlas.size),
+                        trace,
                     );
                 }
                 self.passes += 1;
@@ -1387,9 +1454,30 @@ impl ShadowGpu {
                                 timestamp_writes: ts,
                                 ..Default::default()
                             });
-                            frame.draw_calls +=
-                                self.draw_shadow_groups(&mut pass, &geometry, 0, None);
+                            let mut trace =
+                                debugger.as_ref().map(|_| frame_debugger::Trace::default());
+                            frame.draw_calls += self.draw_shadow_groups(
+                                &mut pass,
+                                &geometry,
+                                0,
+                                None,
+                                trace.as_mut(),
+                                None,
+                            );
                             drop(pass);
+                            if let (Some(builder), Some(trace)) = (debugger, trace) {
+                                self.capture_shadow_pass(
+                                    device,
+                                    encoder,
+                                    builder,
+                                    &geometry,
+                                    (
+                                        frame_debugger::Pass::Shadow,
+                                        self.active.as_ref().unwrap().size,
+                                    ),
+                                    trace,
+                                );
+                            }
                             self.enabled = true;
                             self.passes += 1;
                             frame.rendered = true;

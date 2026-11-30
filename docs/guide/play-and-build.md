@@ -106,6 +106,38 @@ A raw Lua coroutine called inside a callback contributes to that callback.
 The Profiler caps detailed callback and owner rows, and accounts for their
 remaining time and calls in **Other Callbacks** and **Other Owners**.
 
+## Inspect render events
+
+Open **Window → Frame Debugger** and choose **Capture Frame** while the
+**Scene** or **Game** view is visible. The debugger starts at **Final
+Composite**. Click an event or use **Previous Event** and **Next Event**.
+With the event list focused, use the arrow keys to step and **Home** or
+**End** to jump to the first or last event. In Canopy Crossing, try
+capturing the Game view with a runner and particles visible.
+
+A draw shows its mesh or billboard, per-draw indices or vertices and
+instance count. Hover a group of materials to see the captured identities.
+Events show the attachment after work up to that point in the pass. Sun
+and local shadow events show grayscale depth. Raw scene color, selection
+mask and post-process images show their respective attachments. A compute
+dispatch can have workgroup counts and no image. The final composite shows
+the native-resolution engine viewport with its color conversion, post
+effects and selection outline. The editor controls and game UI are
+separate overlays.
+
+A capture keeps one immutable frame. Use **Recapture** after changing the
+view or **Release** when finished. Changing the authored scene or accepted
+assets, starting or leaving Play, changing the active Play scene, or
+closing the debugger releases the capture. Large frames can exceed the
+capture budget. Shrink the viewport to try again. The event list and
+attachment previews are bounded, and a row can have no preview when its
+pass reaches the image budget.
+
+The debugger's Vulkan regression compares the final RGB with an
+independently read viewport, with a tolerance of one 8-bit value per
+channel. Smaller attachment previews preserve the aspect ratio and sample
+the attachment without later passes applied.
+
 ## Add keyboard and mouse controls
 
 Open **Edit → Project Settings… → Input Actions**. Add a **Button** for

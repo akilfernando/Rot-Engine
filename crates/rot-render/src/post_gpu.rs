@@ -408,7 +408,9 @@ impl PostGpu {
         depth_view: &wgpu::TextureView,
         projection: Mat4,
         post: Option<rot_scene::PostProcess>,
+        mut debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> PostOutputs<'a> {
+        use crate::frame_debugger::{Pass, Preview};
         let ssao = post
             .filter(|_| applied_hdr)
             .map(|p| p.ssao)
@@ -538,6 +540,16 @@ impl PostGpu {
                 pass.set_bind_group(0, depth_bind, &[]);
                 pass.draw(0..3, 0..1);
             }
+            if let Some(debugger) = debugger.as_deref_mut() {
+                debugger.fullscreen(
+                    device,
+                    encoder,
+                    Pass::Occlusion,
+                    half_size,
+                    &targets.raw_view,
+                    Preview::Mask,
+                );
+            }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("post ssao blur pass"),
@@ -555,6 +567,16 @@ impl PostGpu {
                 pass.set_pipeline(&self.ssao_blur_pipeline);
                 pass.set_bind_group(0, &targets.blur_bind, &[]);
                 pass.draw(0..3, 0..1);
+            }
+            if let Some(debugger) = debugger.as_deref_mut() {
+                debugger.fullscreen(
+                    device,
+                    encoder,
+                    Pass::OcclusionBlur,
+                    half_size,
+                    &targets.blur_view,
+                    Preview::Mask,
+                );
             }
             ssao_live = true;
         } else if self.bound_ssao_live {
@@ -694,6 +716,17 @@ impl PostGpu {
                 });
                 pass.set_bind_group(0, &self.bloom_binds[mip], &[offset]);
                 pass.draw(0..3, 0..1);
+                drop(pass);
+                if let Some(debugger) = debugger.as_deref_mut() {
+                    debugger.fullscreen(
+                        device,
+                        encoder,
+                        Pass::BloomDown(mip),
+                        targets.mip_sizes[mip],
+                        &targets.mip_views[mip],
+                        Preview::Color,
+                    );
+                }
             }
 
             // Upsample chain: src_mip -> dst_mip = src_mip - 1
@@ -717,6 +750,17 @@ impl PostGpu {
                 pass.set_pipeline(&self.bloom_up_pipeline);
                 pass.set_bind_group(0, &self.bloom_binds[src_mip + 1], &[offset]);
                 pass.draw(0..3, 0..1);
+                drop(pass);
+                if let Some(debugger) = debugger.as_deref_mut() {
+                    debugger.fullscreen(
+                        device,
+                        encoder,
+                        Pass::BloomUp(dst_mip),
+                        targets.mip_sizes[dst_mip],
+                        &targets.mip_views[dst_mip],
+                        Preview::Color,
+                    );
+                }
             }
             bloom_live = true;
         } else if self.bound_bloom_live {
