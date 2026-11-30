@@ -183,3 +183,21 @@ jobs:
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
         run: cargo test -p rot-support --locked --features ipc windows_
+
+      - name: Exercise independent AI sessions on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $chrome = Join-Path $env:ProgramFiles 'Google\Chrome\Application'
+          $icd = Get-ChildItem $chrome -Filter 'vk_swiftshader_icd.json' -Recurse |
+            Select-Object -First 1
+          if (-not $icd) { throw "The runner Chrome installation has no SwiftShader Vulkan manifest" }
+          $loader = Join-Path $icd.DirectoryName 'vulkan-1.dll'
+          if (-not (Test-Path $loader)) { throw "The runner Chrome installation has no Vulkan loader" }
+          $env:VK_DRIVER_FILES = $icd.FullName
+          cargo build --locked -p rot-editor --features inspection -p rot-mcp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item $loader target/debug/vulkan-1.dll
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
+          exit $LASTEXITCODE
