@@ -15,6 +15,12 @@ Start with the **Basic 3D** project from [Getting started](getting-started.md).
    and choose a shape. Use the Hierarchy search field to find an object
    by name when the list grows.
 
+With a Hierarchy object row or the Scene view focused, use **Ctrl+C** to
+copy, **Ctrl+X** to cut, and **Ctrl+V** to paste in the same scene. Use
+**Command** in place of **Ctrl** on macOS. Copy and Cut include children
+and components. Undo reverses each Cut or Paste in one step. To change
+the bindings, open **Edit → Keyboard Shortcuts**.
+
 ## Position the assembly
 
 1. Select an object and choose **Move**, **Rotate**, or **Scale** on the

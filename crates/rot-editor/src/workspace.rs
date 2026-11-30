@@ -150,6 +150,10 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
+    pub fn is_object_clipboard(self) -> bool {
+        matches!(self, Self::Copy | Self::Cut | Self::Paste)
+    }
+
     pub const ALL: [Self; 102] = [
         Self::New,
         Self::Open,
@@ -495,12 +499,20 @@ impl Binding {
                         key: pressed_key,
                         pressed: true,
                         modifiers,
+                        repeat,
                         ..
                     } if *pressed_key == key
-                        && modifiers.ctrl == self.ctrl
+                        && (!self.action.is_object_clipboard() || !repeat)
+                        && (modifiers.ctrl
+                            || (self.action.is_object_clipboard() && modifiers.mac_cmd))
+                            == self.ctrl
                         && modifiers.shift == self.shift
                         && modifiers.alt == self.alt
-                        && modifiers.matches_logically(self.modifiers())
+                        && (modifiers.matches_logically(self.modifiers())
+                            || (self.action.is_object_clipboard()
+                                && self.ctrl
+                                && modifiers.mac_cmd
+                                && modifiers.command))
                 );
                 consumed |= matches;
                 !matches
@@ -1565,7 +1577,7 @@ impl Workspace {
     }
     #[cfg(test)]
     pub fn shortcuts(&mut self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
-        self.workspace_shortcuts(ctx, blocked, false)
+        self.workspace_shortcuts(ctx, blocked, false, false)
     }
 
     /// Project Settings can undo project edits while ordinary workspace actions stay blocked.
@@ -1585,8 +1597,17 @@ impl Workspace {
             .find_map(|binding| binding.consume_press(ctx).then_some(binding.action))
     }
 
-    pub fn component_shortcuts(&mut self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
-        self.workspace_shortcuts(ctx, blocked, true)
+    pub fn component_shortcuts(
+        &mut self,
+        ctx: &egui::Context,
+        blocked: bool,
+        object_clipboard: bool,
+    ) -> Option<Action> {
+        self.workspace_shortcuts(ctx, blocked, true, object_clipboard)
+    }
+
+    pub fn capturing_shortcut(&self) -> bool {
+        self.settings_open && self.capture.is_some()
     }
 
     pub fn consume_hierarchy_rename(&self, ctx: &egui::Context) -> bool {
@@ -1613,9 +1634,13 @@ impl Workspace {
         ctx: &egui::Context,
         blocked: bool,
         component_hierarchy: bool,
+        object_clipboard: bool,
     ) -> Option<Action> {
         if let Some(action) = self.capture {
-            if !ctx.input(|i| i.focused) {
+            if !ctx.input(|i| i.focused)
+                || (component_hierarchy
+                    && (blocked || egui::Popup::is_any_open(ctx) || ctx.text_edit_focused()))
+            {
                 return None;
             }
             let next = ctx.input(|i| {
@@ -1678,6 +1703,10 @@ impl Workspace {
         // Match each press exactly, even if its modifiers were released later
         // in this frame. Preserve Ctrl+Shift+S independently from Ctrl+S.
         self.prefs.bindings.iter().find_map(|binding| {
+            let clipboard_action = binding.action.is_object_clipboard();
+            if clipboard_action && component_hierarchy && !object_clipboard {
+                return None;
+            }
             let focus_search = component_hierarchy
                 && binding.action == Action::FindObjects
                 && (!text_focused || binding.ctrl || binding.alt);
@@ -1697,6 +1726,7 @@ impl Workspace {
                 && !focus_search
                 && !save_variant
                 && !palette_from_row
+                && !(clipboard_action && object_clipboard)
                 && !matches!(
                     binding.action,
                     Action::FocusRuntime

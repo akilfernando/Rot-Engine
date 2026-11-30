@@ -14,3 +14,8 @@ Also retain raw motion while a focused game owns an OS grab and true lock
 stops absolute cursor events, and let the host retain OS cursor visibility
 while a game hides it. The host applies grabs directly on the winit window
 and removes this policy when control returns to the editor or player UI.
+
+The editor can opt its viewport in to receiving platform C/X/V clipboard
+chords as ordinary key events before native clipboard handling. Focused
+text edits and dedicated clipboard keys retain the standard translation.
+The default policy stays enabled for native clipboard handling.

@@ -348,12 +348,21 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                     ui.scope_id().with("rot_pane_focus_anchor"),
                     egui::Sense::FOCUSABLE,
                 );
+                if *pane == Pane::Scene {
+                    editor.scene_clipboard_anchor = Some(anchor.id);
+                }
                 match armed {
                     None => {
                         match pane {
-                            Pane::Scene => editor.focused_view = rot_render::ViewKey::Scene,
-                            Pane::Game => editor.focused_view = rot_render::ViewKey::Game,
-                            _ => {}
+                            Pane::Scene => {
+                                editor.focused_view = rot_render::ViewKey::Scene;
+                                editor.scene_clipboard_focus = true;
+                            }
+                            Pane::Game => {
+                                editor.focused_view = rot_render::ViewKey::Game;
+                                editor.scene_clipboard_focus = false;
+                            }
+                            _ => editor.scene_clipboard_focus = false,
                         }
                         anchor.request_focus();
                         editor.pane_focus = Some((target, Some(frame)));
@@ -607,6 +616,8 @@ impl ComponentWorkspace {
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewports = Default::default();
         self.live_views.clear();
+        self.hierarchy_clipboard_focus = None;
+        self.scene_clipboard_anchor = None;
         self.draw_camera_preview = draw_viewport;
         let maximized = self.game_should_maximize(&tree);
         let scene_visible = !maximized && view_visible(&tree, Pane::Scene);
@@ -1136,6 +1147,7 @@ impl ComponentWorkspace {
         let mut view_change = None;
         let mut toggle = None;
         let mut selection_focus = None;
+        let mut clipboard_focus = None;
         let revision = self.session.revision();
         let mut moved = hierarchy_drop(ui, &root, None, revision, &self.selection);
         let mut scroll = egui::ScrollArea::vertical().id_salt("hierarchy_tree");
@@ -1303,6 +1315,9 @@ impl ComponentWorkspace {
                         } else {
                             disclosure_focused
                         };
+                        if let Some(id) = focused {
+                            clipboard_focus = Some(id);
+                        }
                         if focused.is_some()
                             && can_rename
                             && !egui::Popup::is_any_open(ui.ctx())
@@ -1362,6 +1377,7 @@ impl ComponentWorkspace {
                         }
                         if response.clicked() {
                             response.request_focus();
+                            clipboard_focus = Some(response.id);
                             selection_focus = Some((index, false));
                             let (pointer_modifiers, modifiers) = ui.input(|input| {
                                 let pointer_modifiers =
@@ -1492,6 +1508,7 @@ impl ComponentWorkspace {
                 });
             }
         });
+        self.hierarchy_clipboard_focus = clipboard_focus;
         ui.spacing_mut().item_spacing.y = item_spacing;
         if name_click.is_some() {
             self.hierarchy_name_click = name_click;
@@ -2099,6 +2116,107 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn object_clipboard_shortcuts_use_the_focused_row_and_scene() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        let mut scene = editor.session.scene().clone();
+        let root = scene.objects[0].id.clone();
+        scene.objects[1].parent = Some(root.clone());
+        editor = rig.editor_with(scene.clone());
+        editor.select(Some(root.clone()));
+        editor.hierarchy_focus = Some((0, false));
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.hierarchy_clipboard_focus.is_some());
+
+        let key = |key, modifiers, pressed| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let chord = |k, modifiers| vec![key(k, modifiers, true), key(k, modifiers, false)];
+        let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+        let initial_history = editor.session.history_position();
+        rig.frame(&mut editor, chord(egui::Key::C, ctrl));
+        assert!(editor.object_clip.is_some());
+        assert_eq!(editor.session.history_position(), initial_history);
+
+        editor.begin_hierarchy_rename(0, false);
+        rig.frame(&mut editor, vec![]);
+        assert!(rig.ctx.text_edit_focused());
+        rig.frame(
+            &mut editor,
+            [
+                chord(egui::Key::X, ctrl),
+                vec![egui::Event::Paste("New name".into())],
+            ]
+            .concat(),
+        );
+        assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(editor.session.history_position(), initial_history);
+        rig.frame(&mut editor, chord(egui::Key::Escape, egui::Modifiers::NONE));
+        rig.frame(&mut editor, vec![]);
+
+        rig.frame(&mut editor, chord(egui::Key::X, ctrl));
+        assert!(!editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .any(|object| object.id == root));
+        assert_eq!(editor.session.history_position().0, initial_history.0 + 1);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+
+        // Click the Scene independently of the Hierarchy's previous focus.
+        let scene_point = pane_rect(&editor, Pane::Scene).center();
+        rig.frame(&mut editor, vec![egui::Event::PointerMoved(scene_point)]);
+        rig.frame(&mut editor, vec![button(scene_point, true)]);
+        rig.frame(&mut editor, vec![button(scene_point, false)]);
+        rig.frame(&mut editor, vec![key(egui::Key::V, ctrl, true)]);
+        assert_eq!(
+            editor.session.scene().objects.len(),
+            scene.objects.len() + 2
+        );
+        assert_eq!(editor.session.history_position().0, initial_history.0 + 1);
+        rig.frame(&mut editor, vec![key(egui::Key::V, ctrl, true)]);
+        assert_eq!(editor.session.history_position().0, initial_history.0 + 1);
+        rig.frame(
+            &mut editor,
+            [
+                vec![key(egui::Key::V, ctrl, false)],
+                chord(egui::Key::Z, ctrl),
+            ]
+            .concat(),
+        );
+        assert_eq!(editor.session.scene(), &scene);
+
+        // Use a remapped binding on the Scene.
+        let paste = editor
+            .workspace
+            .prefs
+            .bindings
+            .iter_mut()
+            .find(|binding| binding.action == Action::Paste)
+            .unwrap();
+        paste.key = Some(egui::Key::J);
+        rig.frame(&mut editor, chord(egui::Key::V, ctrl));
+        assert_eq!(editor.session.scene(), &scene);
+        editor.show_pane(Pane::Scene, true);
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.scene_clipboard_anchor.is_some());
+        assert!(editor.object_clipboard_shortcuts(&rig.ctx, false));
+        let platform_command = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
+        rig.frame(&mut editor, chord(egui::Key::J, platform_command));
+        assert_eq!(
+            editor.session.scene().objects.len(),
+            scene.objects.len() + 2
+        );
+        assert_eq!(editor.session.history_position().0, initial_history.0 + 1);
     }
 
     #[test]

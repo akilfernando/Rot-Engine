@@ -723,6 +723,7 @@ impl eframe::App for Host {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        rot_app::rot_set_clipboard_key_routing(ui.ctx(), false);
         if self.component_replacement_pending() || self.editor.component_recovery_close.is_some() {
             self.editor.close_finalization_ui(ui.ctx());
             return;
@@ -792,6 +793,10 @@ impl eframe::App for Host {
                 if let Some(component) = &mut self.editor.component {
                     component.arm_profile_frame(frame_id);
                 }
+            }
+            if to_hub || close || self.editor.recovery.open || self.component_replacement_pending()
+            {
+                rot_app::rot_set_clipboard_key_routing(ui.ctx(), false);
             }
             return;
         }

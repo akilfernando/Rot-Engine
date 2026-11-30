@@ -458,6 +458,9 @@ pub(super) struct ComponentWorkspace {
     collapsed_objects: HashSet<String>,
     visible_rows: Option<Vec<usize>>,
     hierarchy_focus: Option<(usize, bool)>,
+    hierarchy_clipboard_focus: Option<egui::Id>,
+    scene_clipboard_focus: bool,
+    scene_clipboard_anchor: Option<egui::Id>,
     hierarchy_rename: Option<HierarchyRename>,
     hierarchy_name_click: Option<egui::Id>,
     hierarchy_search: component_hierarchy_search::Search,
@@ -665,6 +668,9 @@ impl ComponentWorkspace {
             collapsed_objects: HashSet::new(),
             visible_rows: None,
             hierarchy_focus: None,
+            hierarchy_clipboard_focus: None,
+            scene_clipboard_focus: false,
+            scene_clipboard_anchor: None,
             hierarchy_rename: None,
             hierarchy_name_click: None,
             hierarchy_search: Default::default(),
@@ -3175,6 +3181,12 @@ impl ComponentWorkspace {
         self.runtime
             .configure_physics_debug(self.physics_debug.epoch());
         let rect = surface.rect;
+        if !blocked
+            && surface.response.contains_pointer()
+            && ui.input(|input| input.pointer.any_pressed())
+        {
+            self.scene_clipboard_focus = true;
+        }
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
         surface.input_owned = self.viewport_edit_active()
             || self.transform_tool.surface_armed
@@ -3871,6 +3883,29 @@ impl ComponentWorkspace {
         }
     }
 
+    fn object_clipboard_shortcuts(&self, ctx: &egui::Context, blocked: bool) -> bool {
+        if blocked
+            || self.workspace.settings_open
+            || self.runtime.in_play_mode()
+            || self.authored_edit_pending()
+            || self.ai_transition_pending()
+            || self.hierarchy_rename.is_some()
+            || self.dock_dragging
+            || egui::Popup::is_any_open(ctx)
+            || ctx.memory(egui::Memory::top_modal_layer).is_some()
+            || ctx.text_edit_focused()
+        {
+            return false;
+        }
+        let focused = ctx.memory(egui::Memory::focused);
+        let hierarchy = focused.is_some() && focused == self.hierarchy_clipboard_focus;
+        let scene = (focused.is_none() || focused == self.scene_clipboard_anchor)
+            && self.scene_clipboard_focus
+            && self.scene_view_active()
+            && !self.game_view_active();
+        hierarchy || scene
+    }
+
     #[cfg(test)]
     fn show_workspace(&mut self, ui: &mut egui::Ui, draw_viewport: bool) -> Option<OpenedScene> {
         self.show_workspace_with_ai(ui, draw_viewport, None)
@@ -3883,6 +3918,10 @@ impl ComponentWorkspace {
         ai: Option<&super::ai_indicator::AiStatus>,
     ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
+        rot_app::rot_set_clipboard_key_routing(&ctx, false);
+        if ctx.input(|input| !input.focused || input.pointer.any_pressed()) {
+            self.scene_clipboard_focus = false;
+        }
         self.runtime.input_escape(&ctx);
         crate::focus::track_focus(&ctx);
         if self
@@ -4015,15 +4054,17 @@ impl ComponentWorkspace {
         if !blocked && !asset_dialog {
             self.frame_debugger.handle_keys(&ctx);
         }
-        if let Some(action) = self.workspace.component_shortcuts(
-            &ctx,
-            blocked
-                || asset_dialog
-                || self.project_settings.is_some()
-                || transform_active
-                || self.runtime.input_owned()
-                || self.palette.is_some(),
-        ) {
+        let shortcuts_blocked = blocked
+            || asset_dialog
+            || self.project_settings.is_some()
+            || transform_active
+            || self.runtime.input_owned()
+            || self.palette.is_some();
+        let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
+        if let Some(action) =
+            self.workspace
+                .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
+        {
             self.command_from_ui(&ctx, action);
         }
         self.menu_bar(ui, blocked, transform_active);
@@ -4349,6 +4390,21 @@ impl ComponentWorkspace {
                     }
                 });
         }
+        let route_clipboard_keys = ctx.input(|input| input.focused)
+            && !shortcuts_blocked
+            && !egui::Popup::is_any_open(&ctx)
+            && (self.workspace.capturing_shortcut()
+                || self.object_clipboard_shortcuts(
+                    &ctx,
+                    self.project_switch.is_some()
+                        || self.close_pending
+                        || self.scene_picker.is_some()
+                        || self.new_scene.is_some()
+                        || self.project_settings.is_some()
+                        || self.palette.is_some()
+                        || self.runtime.input_owned(),
+                ));
+        rot_app::rot_set_clipboard_key_routing(&ctx, route_clipboard_keys);
         #[cfg(any(unix, windows))]
         self.finish_capture_frame(&ctx, viewport);
         #[cfg(not(any(unix, windows)))]

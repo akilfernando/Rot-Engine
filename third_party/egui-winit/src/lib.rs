@@ -85,7 +85,8 @@ pub struct EventResponse {
 
 mod rot_input;
 pub use rot_input::{
-    rot_modifier_events, rot_set_game_cursor, RotModifierEvent, RotModifierKey,
+    RotModifierEvent, RotModifierKey, rot_modifier_events, rot_set_clipboard_key_routing,
+    rot_set_game_cursor,
 };
 
 /// Handles the integration between egui and a winit Window.
@@ -1151,7 +1152,16 @@ impl State {
         // are mapped to the physical keys that normally contain C, X, V, etc.
         // See also: https://github.com/emilk/egui/issues/3653
         if let Some(active_key) = logical_key.or(physical_key) {
-            if pressed && self.clipboard_shortcuts {
+            if pressed
+                && self.clipboard_shortcuts
+                && !(self.egui_input.focused
+                    && rot_input::hosts_clipboard_chord(
+                        &self.egui_ctx,
+                        self.viewport_id,
+                        self.modifiers,
+                        active_key,
+                    ))
+            {
                 if is_cut_command(self.modifiers, active_key) {
                     self.egui_input.events.push(egui::Event::Cut);
                     return;
