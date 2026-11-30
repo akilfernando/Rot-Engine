@@ -1,6 +1,7 @@
 //! File-backed Assets panel for the component workspace.
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
-use super::super::assets_browser::{asset_glyph, texture_thumbnail, TextureThumbnails};
+use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
+use super::super::assets_browser::asset_glyph;
 use super::{ComponentWorkspace, Geometry, Transform};
 use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
@@ -109,6 +110,7 @@ struct AssetRow {
     last_good_available: bool,
     warnings: Vec<String>,
     details: String,
+    thumbnail: Option<Recipe>,
 }
 
 impl AssetRow {
@@ -138,6 +140,7 @@ impl AssetRow {
             last_good_available: false,
             warnings: Vec::new(),
             details: String::new(),
+            thumbnail: None,
         }
     }
 
@@ -240,7 +243,7 @@ pub(in crate::scene_editor) struct Browser {
     by_id: HashMap<String, usize>,
     model_mesh_labels: HashMap<String, String>,
     visible: Vec<usize>,
-    thumbnails: TextureThumbnails,
+    thumbnails: Thumbnails,
     #[cfg(target_os = "linux")]
     context_action: Option<ContextAction>,
     #[cfg(target_os = "linux")]
@@ -270,7 +273,7 @@ impl Default for Browser {
             by_id: HashMap::new(),
             model_mesh_labels: HashMap::new(),
             visible: Vec::new(),
-            thumbnails: TextureThumbnails::new(),
+            thumbnails: Thumbnails::default(),
             #[cfg(target_os = "linux")]
             context_action: None,
             #[cfg(target_os = "linux")]
@@ -587,6 +590,7 @@ impl Browser {
         prefabs: &[PrefabFile],
         materials: &[MaterialFile],
     ) {
+        self.thumbnails.refresh(assets);
         let selected_index = self
             .selected
             .as_ref()
@@ -607,7 +611,13 @@ impl Browser {
             }
         };
         self.catalog = Some(assets.state_identity());
-        self.rows.clear();
+        let previous_rows = std::mem::take(&mut self.rows);
+        let previous_preview = |id: &str| {
+            previous_rows
+                .get(*self.by_id.get(id)?)
+                .and_then(|row| row.thumbnail.as_ref())
+        };
+        self.rows.reserve(previous_rows.len());
         for info in assets.infos() {
             let kind = match info.kind {
                 AssetKind::Mesh => "Mesh",
@@ -616,6 +626,7 @@ impl Browser {
                 AssetKind::Script => crate::strings::Text::ComponentScript.plain(),
             };
             let mut row = AssetRow::new(&info.id, &info.source, kind, info.status.clone());
+            row.thumbnail = Recipe::asset(assets, info);
             row.diagnostic = info.diagnostic.as_deref().map(diagnostic);
             row.settings = match (info.mesh_normal_policy, info.texture_role) {
                 (Some(MeshNormalPolicy::Flat), _) => Some(Text::AssetNormalsFlat.plain()),
@@ -628,8 +639,10 @@ impl Browser {
             self.rows.push(row);
         }
         self.model_mesh_labels.clear();
+        let revisions = TextureRevisions::new(assets);
         for model in assets.models() {
             let mut row = AssetRow::new(&model.id, &model.source, "Model", AssetStatus::Ready);
+            row.thumbnail = Recipe::model(&revisions, model, previous_preview(&model.id));
             row.model = true;
             row.warnings.clone_from(&model.warnings);
             for (path, node) in &model.nodes {
@@ -646,13 +659,16 @@ impl Browser {
             }),
         );
         self.rows.extend(materials.iter().map(|material| {
-            AssetRow::new(
+            let mut row = AssetRow::new(
                 &material.id,
                 &material.source,
                 "Material",
                 AssetStatus::Ready,
-            )
+            );
+            row.thumbnail = Recipe::material(&revisions, material, previous_preview(&material.id));
+            row
         }));
+        drop(previous_rows);
         self.issues.clear();
         for issue in issues {
             let entry = self
@@ -853,7 +869,6 @@ impl Browser {
         while !self.folders.contains(&self.folder) {
             self.folder.pop();
         }
-        self.thumbnails.retain(|id, _| self.by_id.contains_key(id));
         if self
             .selected
             .as_ref()
@@ -1138,6 +1153,7 @@ impl Browser {
             .take()
             .and_then(|id| self.by_id.get(&id).copied());
         if self.visible.is_empty() {
+            self.hide_thumbnails();
             let status = if loading {
                 Text::ImportingAssets
             } else if failed && self.catalog.is_none() {
@@ -1169,6 +1185,7 @@ impl Browser {
         } else if filter_changed {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
+        let mut thumbnails = self.thumbnails.begin(self.size, ui.ctx());
         scroll.show_rows(
             ui,
             tile_height,
@@ -1181,23 +1198,12 @@ impl Browser {
                         for &index in &self.visible[start..end] {
                             let row = &self.rows[index];
                             ui.push_id(&row.id, |ui| {
-                                let texture = textures.get(&row.id).map(|texture| {
-                                    let dimensions =
-                                        egui::vec2(texture.width as f32, texture.height as f32);
-                                    let thumbnail = texture_thumbnail(
-                                        &mut self.thumbnails,
-                                        ui.ctx(),
-                                        &row.id,
-                                        texture,
-                                    );
-                                    (thumbnail, dimensions / dimensions.max_elem())
-                                });
                                 let response = asset_tile(
                                     ui,
                                     row,
                                     egui::vec2(tile_width, tile_height),
                                     self.size,
-                                    texture,
+                                    |ctx| thumbnails.image(ctx, row.thumbnail.as_ref()?),
                                     self.selected.as_ref() == Some(&row.id),
                                 );
                                 if reveal_index == Some(index) {
@@ -1254,7 +1260,16 @@ impl Browser {
                 }
             },
         );
+        thumbnails.finish(ui.ctx(), meshes, textures);
         (selected, place)
+    }
+
+    pub(super) fn hide_thumbnails(&mut self) {
+        self.thumbnails.hide();
+    }
+
+    pub(super) fn has_thumbnail_demand(&self) -> bool {
+        self.thumbnails.has_demand
     }
 
     pub(super) fn selected_usage_asset(&self) -> Option<(&str, AssetKind)> {
@@ -1564,10 +1579,15 @@ fn asset_tile(
     row: &AssetRow,
     size: egui::Vec2,
     thumbnail_size: f32,
-    thumbnail: Option<(egui::TextureId, egui::Vec2)>,
+    thumbnail: impl FnOnce(&egui::Context) -> Option<(egui::TextureId, egui::Vec2)>,
     selected: bool,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let thumbnail = if ui.is_visible() && rect.intersect(ui.clip_rect()).is_positive() {
+        thumbnail(ui.ctx())
+    } else {
+        None
+    };
     let image = egui::Rect::from_center_size(
         egui::pos2(rect.center().x, rect.min.y + thumbnail_size / 2.0),
         egui::Vec2::splat(thumbnail_size),
@@ -1931,6 +1951,35 @@ mod tests {
     };
     use std::fs;
 
+    #[test]
+    fn thumbnail_demand_ignores_clipped_overscan_tiles() {
+        let ctx = egui::Context::default();
+        let row = AssetRow::new("model", "Assets/Mesh.glb", "Model", AssetStatus::Ready);
+        let mut requested = Vec::new();
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let size = egui::vec2(88.0, 64.0);
+            let clip = egui::Rect::from_min_size(ui.next_widget_position(), size);
+            ui.set_clip_rect(clip);
+            for index in 0..4 {
+                asset_tile(
+                    ui,
+                    &row,
+                    size,
+                    48.0,
+                    |_| {
+                        requested.push(index);
+                        None
+                    },
+                    false,
+                );
+            }
+        })
+        .textures_delta
+        .clear();
+        assert_eq!(requested, [0]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn asset_file_dialog_uses_enter_and_escape() {
@@ -2107,7 +2156,7 @@ mod tests {
                     ui.horizontal(|ui| {
                         for row in &rows {
                             let response =
-                                asset_tile(ui, row, egui::vec2(88.0, 88.0), 64.0, None, false);
+                                asset_tile(ui, row, egui::vec2(88.0, 88.0), 64.0, |_| None, false);
                             assert!(!response.hovered());
                             if response.clicked() {
                                 clicked = Some(row.id.as_str());

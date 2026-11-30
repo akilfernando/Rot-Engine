@@ -67,6 +67,10 @@ The editor's Play and the shipped player run the same runtime.
 
 ## 3. Files too big to read whole
 
+The **Assets** grid lives in `rot-editor/src/scene_editor/component_assets.rs`.
+Its `asset_thumbnails` module renders visible previews from accepted catalog
+data on a worker and owns the bounded editor texture cache.
+
 Search these with `grep -n`; read only the section you need.
 
 | File | Lines | Find things by |

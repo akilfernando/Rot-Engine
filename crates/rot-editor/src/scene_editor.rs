@@ -2,6 +2,7 @@
 mod ai_indicator;
 mod asset_commands;
 mod asset_inspection;
+mod asset_thumbnails;
 mod assets_browser;
 #[cfg(target_os = "linux")]
 mod build_archive;

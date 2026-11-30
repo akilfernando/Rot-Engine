@@ -34,6 +34,12 @@ an imported model mesh, **Mesh Renderer → Geometry** shows the model file
 and node name. Hover over a shortened name to read it in full. **Reveal in
 Assets** selects the model file.
 
+The Assets grid shows a preview of each visible mesh, model, texture and
+material. A material's swatch updates when Rot accepts a new version of a
+referenced texture. Adjust **Thumbnail Size** to make the previews larger
+or fit more assets in the panel. Each tile shows its asset icon while its
+preview is loading or when a preview is unavailable.
+
 ## Choose how sound is packaged
 
 Import a WAV, OGG, MP3 or FLAC and select it in **Assets**. Under **Import

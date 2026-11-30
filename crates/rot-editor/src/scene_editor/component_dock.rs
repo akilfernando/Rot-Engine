@@ -553,6 +553,11 @@ impl ComponentWorkspace {
             self.game_view.maximized = Some(game_tree);
         }
         self.dock = Some(tree);
+        if self.asset_browser.has_thumbnail_demand()
+            && (maximized || !self.pane_active(Pane::Assets))
+        {
+            self.asset_browser.hide_thumbnails();
+        }
         if !maximized && !self.pane_active(Pane::Game) {
             self.game_view.clear_ui_textures();
         }
