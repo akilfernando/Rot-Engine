@@ -21,6 +21,7 @@ const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const FILE_SHARE_READ: u32 = 1;
 const FILE_SHARE_WRITE: u32 = 2;
+const FILE_SHARE_DELETE: u32 = 4;
 const FILE_LIST_DIRECTORY: u32 = 0x01;
 const FILE_READ_ATTRIBUTES: u32 = 0x80;
 const READ_CONTROL: u32 = 0x0002_0000;
@@ -98,7 +99,10 @@ impl PrivateDir {
 
     pub fn file(&self, name: &str) -> io::Result<File> {
         check_name(name)?;
-        let file = no_delete_options().read(true).open(self.path.join(name))?;
+        let file = no_delete_options()
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .read(true)
+            .open(self.path.join(name))?;
         check_type(&file, false)?;
         check_acl(&file, &self.user_sid, true)?;
         Ok(file)
@@ -393,9 +397,14 @@ mod tests {
             directory.read_file("record.json", 20).unwrap(),
             (b"first".to_vec(), first)
         );
+        let mut old_reader = directory.file("record.json").unwrap();
         let second = directory
             .publish("record.json", b"second", Some(first))
             .unwrap();
+        let mut old_bytes = Vec::new();
+        old_reader.read_to_end(&mut old_bytes).unwrap();
+        assert_eq!(old_bytes, b"first");
+        drop(old_reader);
         assert_ne!(first, second);
         assert!(directory
             .publish("record.json", b"ignored", Some(first))

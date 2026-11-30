@@ -43,6 +43,31 @@ pub fn process_start(pid: u32) -> Option<String> {
     process_alive(&process).then(|| creation.to_string())
 }
 
+pub(crate) enum ProcessIdentity {
+    Current,
+    Stale,
+    Unknown,
+}
+
+pub(crate) fn process_identity(pid: u32, expected: &str) -> ProcessIdentity {
+    let process = match open_process(pid) {
+        Ok(process) => process,
+        Err(error) if error.raw_os_error() == Some(co::ERROR::INVALID_PARAMETER.raw() as i32) => {
+            return ProcessIdentity::Stale
+        }
+        Err(_) => return ProcessIdentity::Unknown,
+    };
+    match process.WaitForSingleObject(Some(0)) {
+        Ok(co::WAIT::OBJECT_0) => ProcessIdentity::Stale,
+        Ok(co::WAIT::TIMEOUT) => match process_creation(&process) {
+            Ok(time) if time.to_string() == expected => ProcessIdentity::Current,
+            Ok(_) => ProcessIdentity::Stale,
+            Err(_) => ProcessIdentity::Unknown,
+        },
+        _ => ProcessIdentity::Unknown,
+    }
+}
+
 pub struct Peer {
     pid: u32,
     user_sid: String,

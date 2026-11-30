@@ -208,10 +208,19 @@ pub fn list(directory: &Path) -> Vec<Running> {
         let Ok((locator, stamp)) = connection::read_windows_locator(&directory, name) else {
             continue;
         };
-        if process_start(locator.pid) != locator.started {
-            let _ = directory.remove_if_same(name, stamp);
-        } else {
-            running.push(Running::from_locator(entry.path(), locator, stamp));
+        use crate::platform::ipc::{process_identity, ProcessIdentity};
+        let Some(started) = locator.started.as_deref() else {
+            continue;
+        };
+        match process_identity(locator.pid, started) {
+            ProcessIdentity::Current => {
+                running.push(Running::from_locator(entry.path(), locator, stamp));
+            }
+            ProcessIdentity::Stale => {
+                let _ = directory.remove_if_same(name, stamp);
+            }
+            // A failed query may mean an editor is live at a different integrity level.
+            ProcessIdentity::Unknown => {}
         }
     }
     running.sort_by(|a, b| a.pid.cmp(&b.pid).then_with(|| a.record.cmp(&b.record)));
