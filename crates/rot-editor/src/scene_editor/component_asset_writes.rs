@@ -362,6 +362,132 @@ mod tests {
     };
 
     #[test]
+    fn retiring_the_host_cancels_preparation_and_finishes_authorized_publication() {
+        use crate::bridge::tests::{approved, frame};
+        use crate::scene_editor::{Host, OpenedScene, SceneEditor};
+
+        for (close, authorized) in [(false, false), (false, true), (true, false), (true, true)] {
+            let old = tempfile::tempdir().unwrap();
+            let next = tempfile::tempdir().unwrap();
+            let source = old.path().join("scene.json");
+            let destination = next.path().join("scene.json");
+            for (path, id) in [(&source, "source"), (&destination, "destination")] {
+                ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap())
+                    .unwrap()
+                    .save_new(path)
+                    .unwrap();
+            }
+            fs::write(
+                old.path().join("Triangle.obj"),
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+            )
+            .unwrap();
+            let ctx = egui::Context::default();
+            let mut host = Host {
+                editor: SceneEditor::with_component_for_test(
+                    source.clone(),
+                    ComponentSession::open(&source).unwrap(),
+                ),
+                input: Default::default(),
+                bridge: None,
+            };
+            host.connect_adapter(&ctx).unwrap();
+            let (mut client, binding) = approved(host.bridge.as_ref().unwrap());
+            let nonce = host.editor.connection_incarnation.clone();
+            let token = host.editor.scene_guard_token(&nonce);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let workspace = host.editor.component.as_mut().unwrap();
+            while workspace.assets_loading() {
+                assert!(Instant::now() < deadline);
+                workspace.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let request = frame(
+                &binding,
+                "asset_import",
+                json!({
+                    "expected_session_token": token,
+                    "expected_revision": workspace.session.revision().to_string(),
+                    "expected_asset_revision": workspace.assets.as_ref().unwrap().revision().to_string(),
+                    "asset_id": "triangle",
+                    "source": "Triangle.obj",
+                }),
+            );
+            crate::connection::send(&mut client, &request).unwrap();
+            assert_eq!(
+                host.bridge
+                    .as_mut()
+                    .unwrap()
+                    .wait_for_request(deadline)
+                    .as_deref(),
+                Some("asset_import")
+            );
+            host.service_bridge(&ctx);
+            let workspace = host.editor.component.as_mut().unwrap();
+            assert!(
+                workspace.ai_asset_write.is_some(),
+                "request never reached preparation"
+            );
+            if authorized {
+                while !workspace.asset_publish_pending() {
+                    assert!(Instant::now() < deadline);
+                    workspace.poll_asset_write(&ctx, false);
+                    assert!(
+                        workspace.ai_asset_write.is_some(),
+                        "request refused before publication"
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            if close {
+                host.disconnect_adapter();
+                host.editor.component_recovery_close = Some(host.editor.recovery.retire());
+                host.editor.component_close_maintenance(&ctx);
+                assert!(!host.editor.close_ready_to_exit);
+            } else {
+                host.editor
+                    .open_document(OpenedScene::open(&destination).unwrap());
+                assert!(host.component_replacement_pending());
+            }
+            assert!(host.editor.connection_draining());
+            while host.bridge.is_some()
+                || host.component_replacement_pending()
+                || (close && !host.editor.close_ready_to_exit)
+            {
+                assert!(
+                    Instant::now() < deadline,
+                    "old workspace failed to drain (close={close}, authorized={authorized})"
+                );
+                host.logic_tick(&ctx);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let receipts = host.terminal_connection_receipts();
+            assert_eq!(
+                receipts.len(),
+                usize::from(authorized),
+                "close={close}, authorized={authorized}, receipts={receipts:?}, published={}",
+                old.path().join("Triangle.obj.rotmeta").exists()
+            );
+            if authorized {
+                assert_eq!(
+                    receipts[0]["result"]["asset"]["id"], "triangle",
+                    "{receipts:?}"
+                );
+            }
+            assert_eq!(old.path().join("Triangle.obj.rotmeta").exists(), authorized);
+            assert!(!next.path().join("Triangle.obj.rotmeta").exists());
+            assert_eq!(
+                host.editor.component.as_ref().unwrap().ai_document().0,
+                if close {
+                    source.as_path()
+                } else {
+                    destination.as_path()
+                }
+            );
+        }
+    }
+
+    #[test]
     fn native_and_approved_sound_edits_share_chronological_undo() {
         use rot_assets::{SoundEncoding, SoundLoadType};
         let dir = tempfile::tempdir().unwrap();

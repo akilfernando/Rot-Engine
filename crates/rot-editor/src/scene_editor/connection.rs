@@ -28,19 +28,27 @@ mod worker;
 #[cfg(all(test, unix))]
 mod tests;
 
+#[cfg(any(unix, windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::scene_editor) enum Answer {
+    Always,
+    Once,
+    Deny,
+}
+
 impl SceneEditor {
     pub(super) fn revoke_connection(&mut self) {
-        #[cfg(any(unix, windows))]
-        if let Some(component) = &mut self.component {
-            component.clear_ai_capture();
-        }
         #[cfg(any(unix, windows))]
         if let Some(authority) = &self.connection_authority {
             authority.revoke();
         }
+        #[cfg(any(unix, windows))]
+        if let Some(component) = &mut self.component {
+            component.clear_ai_capture();
+        }
         #[cfg(unix)]
         {
-            self.save_grant = None;
+            self.ai_trust.clear_save_grants();
         }
     }
 
@@ -49,7 +57,7 @@ impl SceneEditor {
         {
             self.connection_authority
                 .as_ref()
-                .is_some_and(crate::bridge::Authority::draining)
+                .is_some_and(crate::bridge::EndpointAuthority::draining)
         }
         #[cfg(not(any(unix, windows)))]
         {
@@ -67,38 +75,24 @@ impl Host {
     pub(super) fn keep_listening(&mut self, ctx: &egui::Context) {
         use std::time::{Duration, Instant};
         let editor = &self.editor;
-        if !editor.ai_listen {
-            return;
-        }
-        if editor
-            .component
-            .as_ref()
-            .is_some_and(|component| component.ai_transition_pending())
-        {
-            return;
-        }
         let allowed = editor
             .component
             .as_ref()
             .is_some_and(|component| component.ai_listening_allowed());
+        let transition = editor
+            .component
+            .as_ref()
+            .is_some_and(|component| component.ai_transition_pending());
         if let Some(bridge) = &mut self.bridge {
-            // Refresh the record after Save As or when AI apps are turned off,
-            // but never while an adapter holds the connection.
             let stale = editor.ai_listen_scene.as_deref() != editor.ai_scene_path();
-            #[cfg(unix)]
-            let save_granted = editor.save_grant.is_some();
-            #[cfg(windows)]
-            let save_granted = false;
-            if (stale || !allowed)
-                && bridge.pending_owner().is_none()
-                && bridge.authority().live()
-                && !save_granted
-            {
+            if !allowed || (editor.ai_listen && !transition && stale && !bridge.has_peers()) {
                 bridge.disconnect();
             }
             return;
         }
-        if !allowed
+        if !editor.ai_listen
+            || !allowed
+            || transition
             || editor.ai_listen_retry.is_some_and(|at| Instant::now() < at)
             || editor.recovery_transition.is_some()
             || editor.close_in_progress()
@@ -129,24 +123,32 @@ impl Host {
         {
             return Err("Wait for the old connection to close.".into());
         }
-        let (incarnation, generation) = (
-            self.editor.connection_incarnation.clone(),
-            self.editor.connection_generation.clone(),
-        );
+        if self
+            .editor
+            .component
+            .as_ref()
+            .is_none_or(|component| !component.ai_listening_allowed())
+        {
+            return Err(Text::AiAccessDisabled.plain().into());
+        }
+        let incarnation = self.editor.connection_incarnation.clone();
+        let generation = crate::connection::unpredictable().map_err(|error| error.to_string())?;
         // Tests share one process ID, so they keep private endpoints.
         let bridge = if cfg!(test) {
-            crate::bridge::Bridge::start_for(ctx.clone(), incarnation, generation)
+            crate::bridge::Bridge::start_for(ctx.clone(), incarnation, generation.clone())
         } else {
-            crate::bridge::Bridge::start_discoverable(
+            crate::bridge::Bridge::start_discoverable_with_consent(
                 ctx.clone(),
                 incarnation,
-                generation,
+                generation.clone(),
                 &crate::discovery::directory(),
                 self.editor.ai_scene_path(),
-                Some(crate::trust::path()),
+                Some(self.editor.ai_trust.store.clone()),
+                self.editor.ai_trust.consent.clone(),
             )
         }
         .map_err(|e| e.to_string())?;
+        self.editor.connection_generation = generation;
         self.editor.ai_listen_retry = None;
         self.editor.ai_listen_scene = self.editor.ai_scene_path().map(Into::into);
         let path = bridge.locator_path();
@@ -169,6 +171,12 @@ impl Host {
         self.editor.revoke_connection();
         if let Some(bridge) = &mut self.bridge {
             bridge.disconnect();
+        }
+    }
+
+    pub(in crate::scene_editor) fn disconnect_ai_peer(&mut self, key: &(String, u32)) {
+        if let Some(bridge) = &self.bridge {
+            bridge.disconnect_peer(key, false);
         }
     }
 
@@ -203,6 +211,14 @@ impl Host {
                 "An AI app is asking to connect",
                 "Allow it to let it read and change this project.",
             ),
+            "bound"
+                if self
+                    .bridge
+                    .as_ref()
+                    .is_some_and(|bridge| bridge.approved_peers().len() > 1) =>
+            {
+                (Text::AiAppsConnected.plain(), "Scene edits share Undo.")
+            }
             "bound" => ("AI app connected", "Scene edits share Undo."),
             _ => ("Connection state unavailable", ""),
         };
@@ -239,9 +255,13 @@ impl Host {
         match &self.bridge {
             None => "retired",
             Some(bridge) if !bridge.authority().live() => "revoked_draining",
-            Some(bridge) if bridge.pending_owner().is_none() => "listening_unbound",
-            Some(bridge) if !bridge.approved() => "approval_required",
-            Some(_) => "bound",
+            Some(bridge) if bridge.approved() => "bound",
+            Some(bridge)
+                if bridge.pending_owner().is_some() || bridge.pending_peer(true).is_some() =>
+            {
+                "approval_required"
+            }
+            Some(_) => "listening_unbound",
         }
     }
 

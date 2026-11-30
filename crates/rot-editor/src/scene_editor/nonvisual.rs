@@ -32,7 +32,19 @@ impl Host {
             return;
         }
         #[cfg(any(unix, windows))]
-        self.poll_connection(ctx);
+        {
+            self.poll_connection(ctx);
+            if self
+                .bridge
+                .as_ref()
+                .is_some_and(|bridge| !bridge.authority().live())
+            {
+                self.poll_ai_publications(ctx);
+                // A publication can release the last obligation this tick.
+                // Transfer its receipt before recovery adopts or exits.
+                self.poll_connection(ctx);
+            }
+        }
         // The preceding eframe paint attempt has submitted its uploads, even
         // when surface acquisition failed. Hidden logic can retire GPU owners.
         if let Some(render) = &self.editor.render {
@@ -90,19 +102,31 @@ impl Host {
             return;
         }
         self.input.bridge_serviced = true;
-        #[cfg(any(target_os = "linux", windows))]
-        if let Some(component) = &mut self.editor.component {
-            component.poll_asset_write(ctx, self.editor.ai_status.paused);
-        }
-        #[cfg(unix)]
-        if let Some(component) = &mut self.editor.component {
-            component.poll_save(
-                self.editor.save_grant.as_ref(),
-                self.editor.ai_status.paused,
-            );
-        }
         #[cfg(any(unix, windows))]
-        self.dispatch_ai_requests(ctx);
+        {
+            self.poll_ai_publications(ctx);
+            self.dispatch_ai_requests(ctx);
+        }
+    }
+
+    /// The old workspace must finish previously authorized publication even
+    /// when a close or replacement has disabled request dispatch.
+    #[cfg(any(unix, windows))]
+    fn poll_ai_publications(&mut self, ctx: &egui::Context) {
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = ctx;
+        let Some(component) = &mut self.editor.component else {
+            return;
+        };
+        #[cfg(any(target_os = "linux", windows))]
+        component.poll_asset_write(ctx, self.editor.ai_status.paused);
+        #[cfg(unix)]
+        {
+            let grant = component
+                .pending_save_peer()
+                .and_then(|key| self.editor.ai_trust.save_grant(&key));
+            component.poll_save(grant, self.editor.ai_status.paused);
+        }
     }
 
     /// While the creator is mid-gesture or typing, an AI request waits up to a
@@ -157,10 +181,9 @@ impl Host {
         #[cfg_attr(windows, allow(unused_variables))] ctx: &egui::Context,
     ) {
         if let Some(bridge) = &mut self.bridge {
-            let authority = bridge.authority();
-            let bridge_approved = bridge.approved();
-            bridge.dispatch_request(|nonce, op, args, lease| {
-                if self.editor.ai_status.paused && !ai_indicator::read_only(op) {
+            bridge.dispatch_request(|nonce, op, args, mut lease| {
+                let editing = !ai_indicator::read_only(op);
+                if self.editor.ai_status.paused && editing {
                     // rot-mcp holds the call and asks again until resumed.
                     lease.respond(json!({"ok":false,"error":{"code":"ai_paused","message":"The creator paused AI edits."}}));
                     return;
@@ -170,20 +193,20 @@ impl Host {
                     lease.respond(json!({"ok":false,"error":{"code":"scene_unavailable","message":"Open a scene before sending scene commands."}}));
                     return;
                 };
-                if !ai_indicator::read_only(op) && bridge_approved {
-                    self.editor.ai_status.last_edit = Some(std::time::Instant::now());
+                if editing {
+                    lease.track_edit();
                 }
+                let authority = lease.authority();
                 #[cfg(unix)]
-                {
-                    let grant = self.editor.save_grant.as_ref();
+                if matches!(op, "scene_save" | "scene_persistence_inspect") {
+                    let grant = authority.as_ref().and_then(crate::bridge::Authority::key)
+                        .and_then(|key| self.editor.ai_trust.save_grant(&key));
                     if op == "scene_save" {
                         component.dispatch_save(ctx, &token, args, grant, lease);
-                        return;
-                    }
-                    if op == "scene_persistence_inspect" {
+                    } else {
                         lease.respond(component.inspect_persistence(&token, &args, grant));
-                        return;
                     }
+                    return;
                 }
                 #[cfg(target_os = "linux")]
                 if super::component_workspace::asset_writes::supported(op) {
@@ -200,7 +223,11 @@ impl Host {
                             | "viewport_capture_inspect"
                             | "viewport_capture_pick"
                     ) {
-                        component.ai_capture_command(&authority, &token, op, &args)
+                        if let Some(authority) = &authority {
+                            component.ai_capture_command(authority, &token, op, &args)
+                        } else {
+                            json!({"ok":false,"error":{"code":"unauthorized","message":"AI connection ended."}})
+                        }
                     } else {
                         component.ai_command_from_app(&token, op, &args, app)
                     }

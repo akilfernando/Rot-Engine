@@ -1418,6 +1418,11 @@ editor_text! {
 
     // Prompt
     AiPrompt => "ai_prompt",
+    AiAllowAlways => "Allow Always",
+    AiPromptAsk => "Allow {app} to edit this project?",
+    AiPromptNewKey => "{app} presents a new key",
+    AiPromptProject => "{app} can read and change {project}.",
+    AiReportedName => "Reported name: {name}",
     AllowOnce => "Allow Once",
     Deny => "Deny",
     PromptAskAgainTheNext => "Ask again the next time this app connects",
@@ -1427,6 +1432,16 @@ editor_text! {
     TrustedAiApps => "Trusted AI apps",
 
     // Connection
+    AiStartListening => "Start Listening",
+    AiAccessDisabled => "Allow AI apps to connect in Preferences first.",
+    AiAppsConnected => "AI apps connected",
+    AiStopListening => "Stop Listening",
+    AiReviewRequest => "Review Request…",
+    AiAppProcess => "{app} ({pid})",
+    AiEditing => "Editing",
+    AiConnectedToast => "{app} connected",
+    AiDisconnectedToast => "{app} disconnected",
+    AiDisconnectApp => "Disconnect this AI app",
     Project => "Project",
 
     // Display Ui

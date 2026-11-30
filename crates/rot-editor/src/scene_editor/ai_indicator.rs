@@ -7,15 +7,13 @@ const TOAST: Duration = Duration::from_secs(4);
 /// What the AI status indicator shows, refreshed by the host every frame.
 #[derive(Default)]
 pub(super) struct AiStatus {
-    /// The connected app's name, when an app is connected and allowed.
-    pub(super) connected: Option<String>,
+    /// Connected apps in display order, including separate streams of one app.
+    connected: Vec<((String, u32), String)>,
     /// An app is waiting for Allow or Deny.
     pub(super) asking: Option<String>,
     pub(super) last_edit: Option<Instant>,
     /// The creator paused AI edits; requests that change the scene wait.
     pub(super) paused: bool,
-    /// Asked from the popover; the host disconnects.
-    pub(super) disconnect: bool,
     toast: Option<(String, Instant)>,
 }
 
@@ -24,8 +22,11 @@ impl AiStatus {
     pub(super) fn indicator(&self, ui: &mut egui::Ui, shortcut: &str) -> egui::Response {
         use crate::strings::Text;
 
-        let status = if let Some(app) = &self.connected {
-            Text::AiIndicatorConnected.plain().replace("{app}", app)
+        let status = if !self.connected.is_empty() {
+            let names: Vec<_> = self.connected.iter().map(|(_, app)| app.as_str()).collect();
+            Text::AiIndicatorConnected
+                .plain()
+                .replace("{app}", &names.join(", "))
         } else if let Some(app) = &self.asking {
             Text::AiIndicatorAsking.plain().replace("{app}", app)
         } else {
@@ -37,7 +38,7 @@ impl AiStatus {
         } else {
             format!("{label} ({shortcut}) · {status}")
         };
-        let tint = if self.connected.is_some() {
+        let tint = if !self.connected.is_empty() {
             let elapsed = self.last_edit.map(|last| last.elapsed().as_secs_f32());
             let pulse_length = 1.2;
             let opacity = if let Some(t) = elapsed.filter(|&t| t < pulse_length) {
@@ -53,18 +54,32 @@ impl AiStatus {
         crate::branding::connection_indicator(ui, tint, label).on_hover_text(tooltip)
     }
 
-    /// Note a change of connection, for the toast.
-    pub(super) fn set_connected(&mut self, connected: Option<String>) {
+    /// Report the stream that changed while keeping the others visible.
+    pub(super) fn set_connected(&mut self, connected: Vec<((String, u32), String)>) {
+        let added = connected
+            .iter()
+            .find(|(key, _)| !self.connected.iter().any(|(old, _)| old == key));
+        let removed = self
+            .connected
+            .iter()
+            .find(|(key, _)| !connected.iter().any(|(new, _)| new == key));
+        let message = if let Some((_, app)) = added {
+            Some(
+                crate::strings::Text::AiConnectedToast
+                    .plain()
+                    .replace("{app}", app),
+            )
+        } else {
+            removed.map(|(_, app)| {
+                crate::strings::Text::AiDisconnectedToast
+                    .plain()
+                    .replace("{app}", app)
+            })
+        };
+        if let Some(message) = message {
+            self.toast = Some((message, Instant::now()));
+        }
         if connected != self.connected {
-            let text = match (&connected, &self.connected) {
-                (Some(app), _) => format!("{app} connected"),
-                (None, Some(app)) => format!("{app} disconnected"),
-                (None, None) => String::new(),
-            };
-            self.toast = Some((text, Instant::now()));
-            if connected.is_none() {
-                self.last_edit = None;
-            }
             self.connected = connected;
         }
     }
@@ -112,25 +127,34 @@ impl SceneEditor {
 
 #[cfg(any(unix, windows))]
 impl Host {
-    /// Copy the connection state into the indicator and act on Disconnect.
     pub(super) fn refresh_ai_status(&mut self) {
-        if std::mem::take(&mut self.editor.ai_status.disconnect) {
-            self.disconnect_adapter();
-        }
-        let name = |bridge: &crate::bridge::Bridge| {
-            bridge.client().map_or_else(
-                || "AI app".to_owned(),
-                |(name, _)| crate::trust::display_name(&name),
-            )
-        };
-        let live = self.bridge.as_ref().filter(|b| b.authority().live());
-        let connected = live.filter(|b| b.approved()).map(name);
-        let asking = live
-            .filter(|b| !b.approved() && b.pending_owner().is_some())
-            .map(name);
-        self.editor.ai_status.set_connected(connected);
-        self.editor.ai_status.asking = asking;
+        let peers = self
+            .bridge
+            .as_ref()
+            .map(crate::bridge::Bridge::approved_peers)
+            .unwrap_or_default();
+        self.editor.ai_status.set_connected(
+            peers
+                .iter()
+                .map(|peer| (peer.key.clone(), display_peer(peer)))
+                .collect(),
+        );
+        self.editor.ai_status.last_edit = peers.iter().filter_map(|peer| peer.activity).max();
+        self.editor.ai_status.asking = self.bridge.as_ref().and_then(|bridge| {
+            bridge
+                .pending_peer(true)
+                .or_else(|| bridge.pending_peer(false))
+                .map(|(peer, _)| display_peer(&peer))
+        });
     }
+}
+
+#[cfg(any(unix, windows))]
+pub(super) fn display_peer(peer: &crate::bridge::PeerInfo) -> String {
+    peer.app.as_deref().map_or_else(
+        || crate::strings::Text::AiActivityApp.plain().to_owned(),
+        crate::trust::display_name,
+    )
 }
 
 #[cfg(test)]
@@ -140,12 +164,16 @@ mod tests {
     #[test]
     fn connect_and_disconnect_each_show_a_toast() {
         let mut status = AiStatus::default();
-        status.set_connected(Some("Claude Code".into()));
+        let claude = (("one".into(), 1), "Claude Code".into());
+        let codex = (("two".into(), 2), "Codex".into());
+        status.set_connected(vec![claude.clone()]);
         assert_eq!(status.toast.as_ref().unwrap().0, "Claude Code connected");
         status.toast = None;
-        status.set_connected(Some("Claude Code".into()));
+        status.set_connected(vec![claude.clone()]);
         assert!(status.toast.is_none(), "no toast without a change");
-        status.set_connected(None);
+        status.set_connected(vec![claude.clone(), codex.clone()]);
+        assert_eq!(status.toast.as_ref().unwrap().0, "Codex connected");
+        status.set_connected(vec![codex]);
         assert_eq!(status.toast.as_ref().unwrap().0, "Claude Code disconnected");
         assert!(read_only("scene_inspect") && !read_only("scene_transform"));
     }

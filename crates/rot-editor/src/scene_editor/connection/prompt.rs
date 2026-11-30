@@ -2,9 +2,11 @@
 //! Allow Always, Allow Once or Deny. It floats over the editor and blocks
 //! nothing else.
 use super::*;
+use crate::bridge::PeerKey;
 use crate::strings::Text;
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Clicks on a new prompt are ignored this long, so a click meant for the
@@ -16,13 +18,12 @@ pub(in crate::scene_editor) struct TrustUi {
     /// The trusted-apps file; tests point it at a temporary folder.
     pub(in crate::scene_editor) store: PathBuf,
     cache: Option<(Option<SystemTime>, crate::trust::Store)>,
-    /// AI apps the creator denied in this session; they are not asked again.
-    denied: Vec<String>,
+    pub(in crate::scene_editor) consent: Arc<crate::bridge::ConsentRules>,
     /// The connection the prompt is showing for, and since when.
-    shown: Option<((String, u32), Instant)>,
-    /// The connection that already received its save grant.
+    shown: Option<(PeerKey, Instant)>,
+    /// Each approved named stream gets a grant pinned to the saved project.
     #[cfg(unix)]
-    granted: Option<(String, u32)>,
+    grants: std::collections::HashMap<PeerKey, Option<persistence_commands::SaveGrant>>,
     /// One line for the Rot connection panel, such as a failed write.
     pub(in crate::scene_editor) notice: String,
 }
@@ -35,10 +36,10 @@ impl Default for TrustUi {
                 crate::trust::path()
             },
             cache: None,
-            denied: Vec::new(),
+            consent: Arc::default(),
             shown: None,
             #[cfg(unix)]
-            granted: None,
+            grants: Default::default(),
             notice: String::new(),
         }
     }
@@ -58,22 +59,24 @@ impl TrustUi {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::scene_editor) enum Answer {
-    Always,
-    Once,
-    Deny,
+#[cfg(unix)]
+impl TrustUi {
+    pub(in crate::scene_editor) fn save_grant(
+        &self,
+        key: &PeerKey,
+    ) -> Option<&persistence_commands::SaveGrant> {
+        self.grants.get(key)?.as_ref()
+    }
+
+    pub(in crate::scene_editor) fn clear_save_grants(&mut self) {
+        self.grants.clear();
+    }
 }
 
 impl Host {
-    /// The AI app waiting for an answer, if any: (name, token, owner).
-    fn waiting_app(&self) -> Option<(String, String, (String, u32))> {
-        let bridge = self.bridge.as_ref()?;
-        if bridge.approved() || !bridge.authority().live() {
-            return None;
-        }
-        let (name, token) = bridge.client()?;
-        Some((name, token, bridge.pending_owner()?))
+    fn waiting_app(&self) -> Option<(String, String, PeerKey)> {
+        let (peer, token) = self.bridge.as_ref()?.pending_peer(true)?;
+        Some((peer.app?, token?, peer.key))
     }
 
     pub(in crate::scene_editor) fn ai_prompt_ui(&mut self, ctx: &egui::Context) {
@@ -81,11 +84,6 @@ impl Host {
             self.editor.ai_trust.shown = None;
             return;
         };
-        if self.editor.ai_trust.denied.contains(&name) {
-            // Denied earlier in this session: refuse without asking again.
-            self.disconnect_adapter();
-            return;
-        }
         let since = match &self.editor.ai_trust.shown {
             Some((shown, since)) if *shown == owner => *since,
             _ => {
@@ -110,22 +108,24 @@ impl Host {
             .fixed_size(egui::vec2(340.0, 0.0))
             .show(ctx, |ui| {
                 if new_key {
-                    ui.strong(format!("{app} presents a new key"));
+                    ui.strong(Text::AiPromptNewKey.plain().replace("{app}", &app));
                     ui.label(Text::AiConnectionKeyChanged.plain());
                 } else {
-                    ui.strong(format!("Allow {app} to edit this project?"));
-                    ui.label(format!(
-                        "{app} can read and change {}.",
-                        self.editor.document_label()
-                    ));
+                    ui.strong(Text::AiPromptAsk.plain().replace("{app}", &app));
+                    ui.label(
+                        Text::AiPromptProject
+                            .plain()
+                            .replace("{app}", &app)
+                            .replace("{project}", &self.editor.document_label()),
+                    );
                 }
                 if app != name {
-                    ui.weak(format!("Reported name: {name}"));
+                    ui.weak(Text::AiReportedName.plain().replace("{name}", &name));
                 }
                 ui.add_space(8.0);
                 ui.add_enabled_ui(settled, |ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::editor_theme::primary_button(ui, "Allow Always")
+                        if crate::editor_theme::primary_button(ui, Text::AiAllowAlways.plain())
                             .on_hover_text(Text::PromptTrustThisAppFrom.plain())
                             .clicked()
                         {
@@ -145,75 +145,63 @@ impl Host {
                 });
             });
         if let Some(answer) = answer {
-            self.answer_ai_prompt(answer);
+            self.answer_ai_prompt_for(&owner, answer);
         }
     }
 
-    /// Apply the creator's answer to the waiting AI app.
-    pub(in crate::scene_editor) fn answer_ai_prompt(&mut self, answer: Answer) {
-        let Some((name, token, owner)) = self.waiting_app() else {
-            return;
-        };
-        let app = crate::trust::display_name(&name);
+    #[cfg(all(test, unix))]
+    fn answer_ai_prompt(&mut self, answer: Answer) {
+        if let Some((_, _, key)) = self.waiting_app() {
+            self.answer_ai_prompt_for(&key, answer);
+        }
+    }
+
+    /// Apply an answer to the exact connection the window presented.
+    pub(in crate::scene_editor) fn answer_ai_prompt_for(&mut self, key: &PeerKey, answer: Answer) {
+        let Some(bridge) = &self.bridge else { return };
         match answer {
-            Answer::Always => {
-                match crate::trust::Store::allow(&self.editor.ai_trust.store, &name, &token) {
-                    Ok(()) => {
-                        if let Some(bridge) = &self.bridge {
-                            bridge.remember_client();
-                        }
-                    }
-                    Err(error) => {
-                        self.editor.ai_trust.notice =
-                            format!("{}\n{app}: {error}", Text::AiAllowOnceFallback.plain());
-                    }
+            Answer::Always | Answer::Once => {
+                if let Some(Err(error)) = bridge.approve_named(key, answer == Answer::Always) {
+                    self.editor.ai_trust.notice =
+                        format!("{}\n{error}", Text::AiAllowOnceFallback.plain());
                 }
-                self.approve_adapter(&owner);
-            }
-            Answer::Once => {
-                self.approve_adapter(&owner);
             }
             Answer::Deny => {
-                self.editor.ai_trust.denied.push(name);
-                self.disconnect_adapter();
+                bridge.disconnect_peer(key, true);
             }
         }
     }
 
-    /// An app the creator allowed may save the open scene inside its folder.
-    /// Done once per approved connection.
     #[cfg(unix)]
     pub(in crate::scene_editor) fn grant_trusted_app(&mut self) {
-        let Some(owner) = self
+        let active = self
             .bridge
             .as_ref()
-            .filter(|b| b.approved() && b.client().is_some())
-            .and_then(|b| b.pending_owner())
-        else {
-            return;
-        };
-        if self.editor.ai_trust.granted.as_ref() == Some(&owner) {
-            return;
-        }
-        self.editor.ai_trust.granted = Some(owner);
-        let Some(path) = self
+            .map(crate::bridge::Bridge::approved_peers)
+            .unwrap_or_default();
+        let grants = &mut self.editor.ai_trust.grants;
+        grants.retain(|key, _| active.iter().any(|peer| &peer.key == key));
+        let Some(project) = self
             .editor
             .component
             .as_ref()
             .and_then(|component| component.saved_association())
+            .and_then(std::path::Path::parent)
         else {
             return;
         };
-        let Some(project) = path.parent().map(Path::to_path_buf) else {
-            return;
-        };
-        if self.editor.save_grant.is_none() {
-            match persistence_commands::SaveGrant::new(&project) {
-                Ok(grant) => self.editor.save_grant = Some(grant),
-                Err(error) => {
-                    self.editor.ai_trust.notice = format!("AI saving is unavailable: {error}")
-                }
+        for peer in active.into_iter().filter(|peer| peer.app.is_some()) {
+            if grants.contains_key(&peer.key) {
+                continue;
             }
+            let grant = match persistence_commands::SaveGrant::new(project) {
+                Ok(grant) => Some(grant),
+                Err(error) => {
+                    self.editor.ai_trust.notice = format!("AI saving is unavailable: {error}");
+                    None
+                }
+            };
+            grants.insert(peer.key, grant);
         }
     }
 
@@ -245,7 +233,7 @@ impl Host {
         for name in trusted {
             ui.horizontal(|ui| {
                 ui.label(crate::trust::display_name(&name))
-                    .on_hover_text(format!("Reported name: {name}"));
+                    .on_hover_text(Text::AiReportedName.plain().replace("{name}", &name));
                 if ui
                     .button(Text::Revoke.plain())
                     .on_hover_text(Text::PromptAskAgainTheNext.plain())
@@ -259,19 +247,16 @@ impl Host {
 
     /// Forget an app and disconnect it if it is connected here.
     pub(in crate::scene_editor) fn revoke_app(&mut self, name: &str) {
-        if let Err(error) = crate::trust::Store::revoke(&self.editor.ai_trust.store, name) {
+        let store = &self.editor.ai_trust.store;
+        let removed = self.bridge.as_ref().map_or_else(
+            || crate::trust::Store::revoke(store, name),
+            |bridge| bridge.revoke_app(store, name),
+        );
+        if let Err(error) = removed {
             self.editor.ai_trust.notice = format!(
                 "Could not revoke {} ({error}). It may still connect without asking.",
                 crate::trust::display_name(name)
             );
-        }
-        if self
-            .bridge
-            .as_ref()
-            .and_then(|b| b.client())
-            .is_some_and(|(connected, _)| connected == name)
-        {
-            self.disconnect_adapter();
         }
     }
 }
@@ -286,13 +271,14 @@ mod tests {
         let mut host = super::super::tests::host_at(scene);
         host.editor.ai_trust.store = root.join("config/rot/ai-apps.json");
         host.bridge = Some(
-            crate::bridge::Bridge::start_discoverable(
+            crate::bridge::Bridge::start_discoverable_with_consent(
                 egui::Context::default(),
                 host.editor.connection_incarnation.clone(),
                 host.editor.connection_generation.clone(),
                 &root.join("run"),
                 Some(scene),
                 Some(host.editor.ai_trust.store.clone()),
+                host.editor.ai_trust.consent.clone(),
             )
             .unwrap(),
         );
@@ -347,13 +333,23 @@ mod tests {
 
         host.grant_trusted_app();
         assert!(
-            host.editor.save_grant.is_some(),
+            host.editor
+                .ai_trust
+                .grants
+                .iter()
+                .any(|(_, grant)| grant.is_some()),
             "save with no ROT_MCP_SAVE_DIR"
         );
         let guard = host
             .editor
             .scene_guard_token(&host.editor.connection_incarnation);
-        let grant = host.editor.save_grant.as_ref();
+        let grant = host
+            .editor
+            .ai_trust
+            .grants
+            .values()
+            .next()
+            .and_then(Option::as_ref);
         let state =
             host.editor
                 .component
@@ -378,7 +374,12 @@ mod tests {
             !crate::trust::Store::load(&host.editor.ai_trust.store).allowed("claude-code", &token)
         );
         host.grant_trusted_app();
-        assert!(host.editor.save_grant.is_some());
+        assert!(host
+            .editor
+            .ai_trust
+            .grants
+            .iter()
+            .any(|(_, grant)| grant.is_some()));
 
         host.disconnect_adapter();
         host.answer_ai_prompt(Answer::Deny); // nothing waiting: no effect
@@ -395,12 +396,10 @@ mod tests {
         let (_app, reply) = call(&mut host, &token, "scene_inspect", json!({}));
         assert_eq!(reply["error"]["code"], "approval_required");
         host.answer_ai_prompt(Answer::Deny);
-        assert!(!host.bridge.as_ref().unwrap().authority().live());
-        assert!(host
-            .editor
-            .ai_trust
-            .denied
-            .contains(&"claude-code".to_owned()));
+        assert!(host.bridge.as_ref().unwrap().authority().live());
+        let (_, denied) = call(&mut host, &token, "scene_inspect", json!({}));
+        assert_ne!(denied["ok"], true);
+        assert!(host.waiting_app().is_none());
     }
 
     #[test]
@@ -413,13 +412,91 @@ mod tests {
         let _app = call(&mut host, &token, "scene_inspect", json!({}));
         host.answer_ai_prompt(Answer::Always);
         host.revoke_app("claude-code");
-        assert!(!host.bridge.as_ref().unwrap().authority().live());
+        assert!(host.bridge.as_ref().unwrap().authority().live());
+        assert!(!host.bridge.as_ref().unwrap().approved());
         assert!(!crate::trust::Store::load(&host.editor.ai_trust.store).known("claude-code"));
         assert!(host.editor.ai_trust.notice.is_empty());
 
         let store = host.editor.ai_trust.store.clone();
         std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o644)).unwrap();
         host.revoke_app("claude-code");
+        assert!(host.editor.ai_trust.notice.starts_with("Could not revoke"));
+    }
+
+    #[test]
+    fn denying_a_reported_name_blocks_remembered_admission_without_evicting_an_active_peer() {
+        let root = tempfile::tempdir().unwrap();
+        let scene = root.path().join("scene.json");
+        let mut host = listening(root.path(), &scene);
+        let token = token(&host);
+        let store = host.editor.ai_trust.store.clone();
+        crate::trust::Store::allow(&store, "claude-code", &token).unwrap();
+        let (_first, first_reply) = call(&mut host, &token, "scene_inspect", json!({}));
+        assert_eq!(first_reply["ok"], true);
+        let first_key = host.bridge.as_ref().unwrap().approved_peers()[0]
+            .key
+            .clone();
+        let (_unproved, pending) = call(&mut host, &"0".repeat(64), "scene_inspect", json!({}));
+        assert_eq!(pending["error"]["code"], "approval_required");
+        host.answer_ai_prompt(Answer::Deny);
+        let (_blocked, reply) = call(&mut host, &token, "scene_inspect", json!({}));
+        assert_ne!(reply["ok"], true);
+        assert!(host.waiting_app().is_none());
+        let bridge = host.bridge.as_ref().unwrap();
+        assert!(bridge.peer_for(&first_key).unwrap().authorized());
+        assert!(crate::trust::Store::load(&store).allowed("claude-code", &token));
+    }
+
+    #[test]
+    fn stale_named_prompt_cannot_update_trust_for_the_next_peer() {
+        let root = tempfile::tempdir().unwrap();
+        let scene = root.path().join("scene.json");
+        let mut host = listening(root.path(), &scene);
+        let token = token(&host);
+        let (first, reply) = call(&mut host, &token, "scene_inspect", json!({}));
+        assert_eq!(reply["error"]["code"], "approval_required");
+        let (_, _, first_key) = host.waiting_app().unwrap();
+        drop(first);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while host.waiting_app().is_some() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (_second, reply) = call(&mut host, &token, "scene_inspect", json!({}));
+        assert_eq!(reply["error"]["code"], "approval_required");
+        let (_, _, second_key) = host.waiting_app().unwrap();
+        assert_ne!(first_key, second_key);
+        host.answer_ai_prompt_for(&first_key, Answer::Always);
+        assert!(
+            !crate::trust::Store::load(&host.editor.ai_trust.store).allowed("claude-code", &token)
+        );
+        assert!(!host.bridge.as_ref().unwrap().approved());
+        assert_eq!(host.waiting_app().unwrap().2, second_key);
+    }
+
+    #[test]
+    fn failed_persistence_only_changes_the_targeted_live_permissions() {
+        let root = tempfile::tempdir().unwrap();
+        let scene = root.path().join("scene.json");
+        let mut host = listening(root.path(), &scene);
+        let token = token(&host);
+        let (_first, _) = call(&mut host, &token, "scene_inspect", json!({}));
+        let (_, _, first_key) = host.waiting_app().unwrap();
+        let store = host.editor.ai_trust.store.clone();
+        std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o644)).unwrap();
+        host.answer_ai_prompt_for(&first_key, Answer::Always);
+        let bridge = host.bridge.as_ref().unwrap();
+        assert!(bridge.peer_for(&first_key).unwrap().authorized());
+        assert!(host
+            .editor
+            .ai_trust
+            .notice
+            .starts_with(Text::AiAllowOnceFallback.plain()));
+        let (_second, reply) = call(&mut host, &token, "scene_inspect", json!({}));
+        assert_eq!(reply["error"]["code"], "approval_required");
+        host.revoke_app("claude-code");
+        assert!(!host.bridge.as_ref().unwrap().approved());
+        assert!(host.bridge.as_ref().unwrap().authority().live());
         assert!(host.editor.ai_trust.notice.starts_with("Could not revoke"));
     }
 
@@ -456,7 +533,8 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         // Hold this connection's authority: once revoked it drains, and the
         // host may retire and drop the bridge in the same service loop.
-        let authority = host.bridge.as_ref().unwrap().authority();
+        let bridge = host.bridge.as_ref().unwrap();
+        let authority = bridge.peer_for(&bridge.approved_peers()[0].key).unwrap();
         crate::trust::Store::revoke(&host.editor.ai_trust.store, "claude-code").unwrap();
         let (_, reply) = serve(&mut host, client);
         assert_ne!(reply["ok"], true);

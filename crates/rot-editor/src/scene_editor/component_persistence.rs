@@ -234,6 +234,10 @@ impl ComponentWorkspace {
         }
     }
 
+    pub(in crate::scene_editor) fn pending_save_peer(&self) -> Option<(String, u32)> {
+        self.pending_save.as_ref()?.lease.authority()?.key()
+    }
+
     pub(in crate::scene_editor) fn poll_save(
         &mut self,
         current_grant: Option<&SaveGrant>,
