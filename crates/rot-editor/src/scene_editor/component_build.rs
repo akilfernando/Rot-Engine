@@ -550,6 +550,11 @@ impl BuildRequest {
         self.source
             .with_verified_saved(|| ())
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+        if let Some(source) = &self.scene.scene().screen_color {
+            rot_render::validate_screen_color(source).map_err(|error| {
+                BuildFailureKind::BuildFailed.detail(format!("{}: {error}", self.scene.scene().id))
+            })?;
+        }
         let cache = CookCache(&self.project_root);
         let mut cook_dependencies = SceneDependencies::default();
         let sound = self.scene.sound_asset_references();

@@ -36,6 +36,27 @@ edit shared properties on a selection of **Point Lights**.
    below the form. Select **Done**, then choose **File → Save** to keep the
    display settings.
 
+## Author a Screen Color Shader
+
+Open **Edit → Scene Display → Screen Color Shader**. The WGSL function
+receives the tonemapped RGB color and screen UV coordinates. It returns
+the RGB color for that pixel. The editor starts with an identity function
+you can edit. Source is limited to 8 KiB and one straight-line
+`screen_color` function with `let` statements and a `return`.
+
+Choose **Compile and Apply** or press Ctrl+Enter in the source field.
+Enter inserts a new line and Tab moves to the next control. A compiler
+error keeps the last applied look. Press Escape to discard a pending
+edit or choose **Clear** to remove the applied shader. Both applying and
+clearing share **Edit → Undo**. Save the scene to include its shader in a
+build.
+
+Open the [screen color sample](../../examples/content/screen-color/tinted.scene.json)
+as a project to see a cool and warm split across an empty backdrop. Use
+**Next View** in the sample game to switch to the scene with the default
+color. The gold HUD badge keeps its color in both. The WGSL
+source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
+
 ## Inspect the result
 
 1. In **Scene**, open the shading dropdown, which reads **Lit** by

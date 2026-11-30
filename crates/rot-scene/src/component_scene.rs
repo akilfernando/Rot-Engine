@@ -76,6 +76,9 @@ pub struct ComponentScene {
         deserialize_with = "present_lens_value"
     )]
     pub post_process: Option<PostProcess>,
+    /// Exact source for the optional post-tonemapping color function.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_color: Option<std::sync::Arc<str>>,
     /// None preserves the implicit lighting used by legacy scenes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambient: Option<Ambient>,
@@ -1155,6 +1158,7 @@ impl ComponentScene {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: scene.screen_color.clone(),
             ambient,
             sources: authoring.sources.clone(),
             script_files: BTreeMap::new(),
@@ -2935,6 +2939,7 @@ mod tests {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
@@ -3005,6 +3010,7 @@ mod tests {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             ambient: None,
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),

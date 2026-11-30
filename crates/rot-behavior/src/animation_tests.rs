@@ -880,6 +880,7 @@ fn build_sm_scene(
         sky: None,
         fog: None,
         post_process: None,
+        screen_color: None,
         ambient: None,
         actions: Default::default(),
         gameplay_camera: None,

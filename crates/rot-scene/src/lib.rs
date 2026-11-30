@@ -517,6 +517,8 @@ pub struct Scene {
     #[serde(skip)]
     pub post_process: Option<PostProcess>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_color: Option<std::sync::Arc<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_view: Option<PlayerView>,
     /// Imported clip bindings keyed by their placement root Group ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -537,6 +539,7 @@ impl Scene {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             player_view: None,
             animations: BTreeMap::new(),
         }
@@ -562,6 +565,7 @@ impl Scene {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             player_view: None,
             animations: BTreeMap::new(),
             objects: [
@@ -1485,6 +1489,7 @@ impl From<LegacyDocument> for Document {
                 sky: None,
                 fog: None,
                 post_process: None,
+                screen_color: None,
                 player_view: None,
                 animations: BTreeMap::new(),
                 objects: old
@@ -1581,6 +1586,7 @@ impl From<V2Document> for Document {
                 sky: None,
                 fog: None,
                 post_process: None,
+                screen_color: None,
                 player_view: None,
                 animations: BTreeMap::new(),
                 objects: old

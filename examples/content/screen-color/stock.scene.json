@@ -1,0 +1,190 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "stock-preview",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Display Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "overlay",
+        "name": "HUD Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "overlay-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "badge",
+        "name": "HUD Gold Badge",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "badge-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              26,
+              30
+            ],
+            "offset_max": [
+              118,
+              103
+            ]
+          },
+          {
+            "id": "badge-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.91,
+              0.62,
+              0.15,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "identity-label",
+        "name": "Identity View Label",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "identity-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -160,
+              -30
+            ],
+            "offset_max": [
+              160,
+              30
+            ]
+          },
+          {
+            "id": "identity-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Identity View",
+            "font_size": 30
+          }
+        ]
+      }
+    ],
+    "gameplay_camera": "camera-camera",
+    "background": [
+      0.17,
+      0.38,
+      0.2
+    ]
+  }
+}

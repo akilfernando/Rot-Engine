@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 
 const TOOLS: &[(&str, &str, &[&str])] = &[(
     "scene_display_set",
-    "Set Scene Display (display, background, sky, fog, post_process). Omitted fields stay unchanged; null resets. Shared Undo edit.",
+    "Edit Scene Display with shared Undo. Omit unchanged fields or use null to reset. Retry the identical request with its original guards only after shader_preparing. Inspect before acting on an unknown outcome.",
     &[],
 )];
 
@@ -113,6 +113,9 @@ fn shape(field: &str) -> Value {
         "sky" => sky_schema(),
         "fog" => fog_schema(),
         "post_process" => post_process_schema(),
+        "screen_color" => {
+            json!({"type":["string","null"],"maxLength":8192,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear."})
+        }
         _ => unreachable!("fixed lighting tool field"),
     }
 }
@@ -127,8 +130,15 @@ pub fn list() -> Vec<Value> {
                 .map(|field| ((*field).into(), shape(field)))
                 .collect();
             properties.extend(
-                ["display", "background", "sky", "fog", "post_process"]
-                    .map(|field| (field.into(), shape(field))),
+                [
+                    "display",
+                    "background",
+                    "sky",
+                    "fog",
+                    "post_process",
+                    "screen_color",
+                ]
+                .map(|field| (field.into(), shape(field))),
             );
             let mut schema = super::object_schema(Value::Object(properties), required);
             schema["anyOf"] = json!([
@@ -136,7 +146,8 @@ pub fn list() -> Vec<Value> {
                 {"required":["background"]},
                 {"required":["sky"]},
                 {"required":["fog"]},
-                {"required":["post_process"]}
+                {"required":["post_process"]},
+                {"required":["screen_color"]}
             ]);
             json!({"name":name,"description":description,
                 "inputSchema":schema,
@@ -304,13 +315,21 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
         && !args.contains_key("sky")
         && !args.contains_key("fog")
         && !args.contains_key("post_process")
+        && !args.contains_key("screen_color")
     {
         return false;
     }
     super::exact_keys(
         args,
         &required,
-        &["display", "background", "sky", "fog", "post_process"],
+        &[
+            "display",
+            "background",
+            "sky",
+            "fog",
+            "post_process",
+            "screen_color",
+        ],
     ) && args.iter().all(|(field, value)| match field.as_str() {
         "expected_revision" => super::canonical_u64(value),
         "expected_session_token" => value
@@ -321,6 +340,9 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
         "sky" => valid_sky(value),
         "fog" => valid_fog(value),
         "post_process" => valid_post_process(value),
+        "screen_color" => {
+            value.is_null() || value.as_str().is_some_and(|source| source.len() <= 8192)
+        }
         _ => false,
     })
 }
@@ -328,6 +350,30 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_color_wire_accepts_source_or_clear() {
+        for value in [json!("source"), Value::Null] {
+            assert!(valid(
+                "scene_display_set",
+                &json!({
+                    "expected_session_token":"scene", "expected_revision":"0", "screen_color":value
+                })
+            ));
+        }
+        for value in [json!(true), json!("é".repeat(4097))] {
+            assert!(!valid(
+                "scene_display_set",
+                &json!({
+                    "expected_session_token":"scene", "expected_revision":"0", "screen_color":value
+                })
+            ));
+        }
+        assert_eq!(
+            list()[0]["inputSchema"]["properties"]["screen_color"]["maxLength"],
+            8192
+        );
+    }
 
     #[test]
     fn display_wire_preserves_bounds_and_revision_precision() {

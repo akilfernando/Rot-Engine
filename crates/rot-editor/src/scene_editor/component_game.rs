@@ -273,6 +273,18 @@ impl ComponentWorkspace {
 
         let response = surface.response.clone();
         let interaction = draw.filter(|_| valid).map(|draw| {
+            self.game_view.navigation.screen_color = self.screen_color.for_view(
+                self.screen_color_renderer.as_ref(),
+                &ctx,
+                draw.scene().screen_color.as_ref(),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    )
+                },
+            );
             rot_render::render_game_draw_frame(
                 &mut viewport_ui,
                 draw,

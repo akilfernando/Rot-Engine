@@ -120,9 +120,24 @@ impl ComponentWorkspace {
                 payload["revision"] = json!(revision);
                 json!({"ok":true,"result":payload})
             }
-            Err((code, message)) => json!({"ok":false,"error":{
-                "code":code,"message":message,"session_token":token,"revision":revision
-            }}),
+            Err((code, message)) => {
+                let mut error = json!({"code":code,"message":message,"session_token":token,"revision":revision});
+                if matches!(
+                    code.as_str(),
+                    "shader_preparing" | "invalid_shader" | "shader_unavailable"
+                ) {
+                    error["changed"] = json!(false);
+                }
+                if code == "invalid_shader" {
+                    if let Some((line, column)) =
+                        super::component_display::shader_diagnostic_location(&message)
+                    {
+                        error["line"] = json!(line);
+                        error["column"] = json!(column);
+                    }
+                }
+                json!({"ok":false,"error":error})
+            }
         }
     }
 
@@ -263,6 +278,12 @@ impl ComponentWorkspace {
             return Ok(self.inspect_gameplay_camera());
         }
         if op == "scene_inspect" {
+            if let Some(shader) = map.get("screen_color") {
+                if map.len() != 1 || shader != true {
+                    return Err(invalid());
+                }
+                return Ok(json!({"screen_color":self.session.scene().screen_color}));
+            }
             if map.contains_key("search") {
                 return self.inspect_hierarchy_search(token, args);
             }

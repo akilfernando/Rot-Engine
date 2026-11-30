@@ -166,7 +166,7 @@ fn run_host<A: Application>(
                 show_controls: development,
                 ..Default::default()
             },
-            runtime, metrics, render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
+            runtime, metrics, defer_scene_renderer, screen_color: Default::default(), render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
             ui_frames: 0, exit_error: host_error,
         }))
     })).map_err(|e| format!("application desktop/Vulkan initialization failed: {e}; verify your desktop session and Vulkan driver"))?;
@@ -186,6 +186,8 @@ struct Host<A: Application> {
     window_mode: Option<WindowMode>,
     last_frame: Instant,
     metrics: Option<rot_render::MetricsHandle>,
+    defer_scene_renderer: bool,
+    screen_color: rot_render::ScreenColorCache,
     render: Option<eframe::egui_wgpu::RenderState>,
     error: Option<String>,
     ui_frames: u64,
@@ -758,7 +760,18 @@ impl<A: Application> Host<A> {
                         || self.options.player_window_controls && self.options.initial_camera.is_none();
                     surface.set_transform_camera(crate::blended_game_camera(content.draw_frame(), ctx)
                         .or_else(|| content.transform_camera()));
-                    if self.metrics.is_none() {
+                    let shader = content.scene().screen_color.as_ref();
+                    if shader.is_some() && self.metrics.is_none() {
+                        self.metrics = self.render.as_ref().map(|render| {
+                            rot_render::install_with_sample_limit(
+                                render, self.options.player_window.effective_quality().samples(),
+                            )
+                        });
+                    }
+                    self.navigation.screen_color = self.screen_color.for_view(
+                        self.render.as_ref(), ctx, shader, |error| log::warn!("{error}"),
+                    );
+                    if shader.is_none() && self.defer_scene_renderer {
                         surface.allow_solid_sdr();
                     }
                     let crate::ContentScene::Behavior(scene) = &content.scene;
@@ -1089,6 +1102,8 @@ mod tests {
                 options,
                 last_frame: Instant::now(),
                 metrics: Some(Arc::new(Mutex::new(rot_render::Metrics::default()))),
+                defer_scene_renderer: false,
+                screen_color: Default::default(),
                 render: None,
                 error: None,
                 ui_frames: 0,
@@ -1311,6 +1326,8 @@ mod tests {
             options,
             last_frame: Instant::now(),
             metrics: Some(Arc::new(Mutex::new(rot_render::Metrics::default()))),
+            defer_scene_renderer: false,
+            screen_color: Default::default(),
             render: None,
             error: None,
             ui_frames: 0,
@@ -1719,6 +1736,8 @@ mod tests {
             options,
             last_frame: Instant::now(),
             metrics: Some(Arc::new(Mutex::new(rot_render::Metrics::default()))),
+            defer_scene_renderer: false,
+            screen_color: Default::default(),
             render: None,
             error: None,
             ui_frames: 0,

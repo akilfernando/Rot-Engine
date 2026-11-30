@@ -959,6 +959,7 @@ impl PrefabSource {
             sky: None,
             fog: None,
             post_process: None,
+            screen_color: None,
             ambient: None,
             sources,
             script_files: BTreeMap::new(),

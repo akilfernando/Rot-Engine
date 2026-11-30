@@ -210,6 +210,18 @@ impl ComponentWorkspace {
         preview.navigation.enabled = false;
         preview.navigation.show_controls = false;
         preview.navigation.player_view = true;
+        preview.navigation.screen_color = self.screen_color.for_view(
+            self.screen_color_renderer.as_ref(),
+            ui.ctx(),
+            draw.scene().screen_color.as_ref(),
+            |error| {
+                self.console.push(
+                    crate::console::Level::Warning,
+                    Text::ScreenColorShader.plain(),
+                    error,
+                )
+            },
+        );
         let mut surface =
             rot_render::allocate_viewport(&mut child, draw.scene(), &[], &mut preview.navigation);
         surface.input_owned = true;

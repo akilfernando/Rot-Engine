@@ -107,6 +107,7 @@ impl ComponentPreview {
         sky: Option<rot_scene::Sky>,
         fog: Option<rot_scene::Fog>,
         post_process: Option<rot_scene::PostProcess>,
+        screen_color: Option<std::sync::Arc<str>>,
     ) {
         let scene = Arc::make_mut(&mut self.scene);
         scene.display = display;
@@ -114,6 +115,7 @@ impl ComponentPreview {
         scene.sky = sky;
         scene.fog = fog;
         scene.post_process = post_process;
+        scene.screen_color = screen_color;
     }
 
     pub fn draw_matrices(&self) -> &[Mat4] {
@@ -581,6 +583,7 @@ pub fn project_editor_with_world(
     scene.sky = component_scene.sky;
     scene.fog = component_scene.fog;
     scene.post_process = component_scene.post_process;
+    scene.screen_color = component_scene.screen_color.clone();
     let selection = component_scene.camera_selection(&hierarchy);
     let transform_camera = match selection.map(|camera| (camera.owner, camera.view)) {
         Some((index, CameraView::Transform(lens))) => {

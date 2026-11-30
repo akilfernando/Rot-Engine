@@ -16,6 +16,116 @@ use rot_scene::{
     FogMode, PostProcess, SceneError, Sky, SsaoSettings, Tonemapper,
 };
 
+use std::sync::Arc;
+
+const IDENTITY: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    return rgb;
+}
+";
+
+#[derive(Default)]
+enum ShaderAction {
+    #[default]
+    None,
+    Apply,
+    Clear,
+}
+
+struct ShaderDraft {
+    text: String,
+    original: Option<Arc<str>>,
+    pending: Option<(std::path::PathBuf, u64, Arc<str>)>,
+    error: Option<String>,
+}
+
+impl ShaderDraft {
+    fn new(original: Option<Arc<str>>) -> Self {
+        Self {
+            text: original.as_deref().unwrap_or(IDENTITY).to_owned(),
+            original,
+            pending: None,
+            error: None,
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.text != self.original.as_deref().unwrap_or(IDENTITY) || self.pending.is_some()
+    }
+
+    fn edit(&mut self, ui: &mut egui::Ui) -> ShaderAction {
+        let mut action = ShaderAction::None;
+        ui.collapsing(Text::ScreenColorShader.plain(), |ui| {
+            let id = ui.make_persistent_id("scene_screen_color_source");
+            let enter = ui.memory(|memory| memory.has_focus(id))
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
+            let label = ui.label(Text::ScreenColorSource.plain()).id;
+            let field = ui
+                .add(
+                    egui::TextEdit::multiline(&mut self.text)
+                        .id(id)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(6),
+                )
+                .labelled_by(label);
+            if field.changed() {
+                self.pending = None;
+                self.error = None;
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled_ui(self.pending.is_none(), |ui| {
+                        ui_kit::button(ui, Text::ScreenColorApply.plain())
+                            .on_hover_text(Text::ScreenColorApplyShortcut.plain())
+                            .clicked()
+                    })
+                    .inner
+                    || enter
+                {
+                    action = ShaderAction::Apply;
+                }
+                if ui
+                    .add_enabled_ui(self.original.is_some() || self.dirty(), |ui| {
+                        ui_kit::button(ui, Text::ScreenColorClear.plain()).clicked()
+                    })
+                    .inner
+                {
+                    action = ShaderAction::Clear;
+                }
+            });
+            if self.pending.is_some() {
+                ui.label(Text::ScreenColorPreparing.plain());
+            }
+            if let Some(error) = &self.error {
+                let first_line = error.lines().next().unwrap_or(error);
+                let summary = shader_diagnostic_location(error).map(|(line, column)| {
+                    let detail = first_line
+                        .split_once(": ")
+                        .map_or(first_line, |(_, detail)| detail);
+                    Text::ScreenColorDiagnostic
+                        .plain()
+                        .replace("{line}", &line.to_string())
+                        .replace("{column}", &column.to_string())
+                        .replace("{detail}", detail)
+                });
+                ui_kit::status_warning(ui, summary.as_deref().unwrap_or(first_line))
+                    .on_hover_text(error);
+            }
+        });
+        action
+    }
+}
+
+pub(super) fn shader_diagnostic_location(message: &str) -> Option<(u32, u32)> {
+    let location = message
+        .strip_prefix("screen color shader at ")
+        .or_else(|| message.split_once("wgsl:").map(|(_, location)| location))?;
+    let mut fields = location.splitn(3, ':');
+    let line = fields.next()?.parse().ok()?;
+    let column = fields.next()?.lines().next()?.trim().parse().ok()?;
+    Some((line, column))
+}
+
 fn exposure_id() -> egui::Id {
     egui::Id::unique("v23_scene_display_exposure")
 }
@@ -660,6 +770,7 @@ pub(super) struct Draft {
     sky: SkyDraft,
     fog: FogDraft,
     post_process: PostProcessDraft,
+    shader: ShaderDraft,
     opened_frame: Option<u64>,
     error: Option<String>,
 }
@@ -684,11 +795,13 @@ impl ComponentWorkspace {
             sky: SkyDraft::new(self.session.scene().sky),
             fog: FogDraft::new(self.session.scene().fog),
             post_process: PostProcessDraft::new(self.session.scene().post_process),
+            shader: ShaderDraft::new(self.session.scene().screen_color.clone()),
             opened_frame: None,
             error: None,
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn commit_display(
         &mut self,
         revision: u64,
@@ -697,19 +810,100 @@ impl ComponentWorkspace {
         sky: Option<Sky>,
         fog: Option<Fog>,
         post_process: Option<PostProcess>,
+        shader: Option<Arc<str>>,
     ) -> Result<u64, SceneError> {
-        let next =
-            self.session
-                .set_display(revision, display, background, sky, fog, post_process)?;
+        let next = self.session.set_display(
+            revision,
+            display,
+            background,
+            sky,
+            fog,
+            post_process,
+            shader.clone(),
+        )?;
         if revision != next {
             if let Ok(preview) = &mut self.preview {
-                preview.set_display(display, background, sky, fog, post_process);
+                preview.set_display(display, background, sky, fog, post_process, shader);
             }
             #[cfg(any(unix, windows))]
             self.invalidate_display_capture();
             self.observe_runtime();
         }
         Ok(next)
+    }
+
+    fn commit_shader(
+        &mut self,
+        revision: u64,
+        source: Option<Arc<str>>,
+    ) -> Result<u64, SceneError> {
+        let scene = self.session.scene();
+        let next = self.commit_display(
+            revision,
+            scene.display,
+            scene.background,
+            scene.sky,
+            scene.fog,
+            scene.post_process,
+            source,
+        )?;
+        self.session
+            .label_edit(revision, Text::ScreenColorShader.plain());
+        Ok(next)
+    }
+
+    fn apply_shader_draft(&mut self, draft: &mut Draft, action: ShaderAction, ctx: &egui::Context) {
+        match action {
+            ShaderAction::Apply => {
+                draft.shader.pending = Some((
+                    self.path.clone(),
+                    draft.value.revision,
+                    Arc::from(draft.shader.text.as_str()),
+                ));
+                draft.shader.error = None;
+            }
+            ShaderAction::Clear => {
+                draft.shader.pending = None;
+                match self.commit_shader(draft.value.revision, None) {
+                    Ok(revision) => {
+                        draft.value.revision = revision;
+                        draft.shader = ShaderDraft::new(None);
+                    }
+                    Err(error) => draft.shader.error = Some(error.to_string()),
+                }
+                return;
+            }
+            ShaderAction::None => {}
+        }
+        let Some((path, revision, source)) = &draft.shader.pending else {
+            return;
+        };
+        if path != &self.path
+            || *revision != self.session.revision()
+            || source.as_ref() != draft.shader.text
+        {
+            draft.shader.pending = None;
+            draft.shader.error = Some(Text::ComponentDisplayDraftChanged.plain().into());
+            return;
+        }
+        let result = match &self.screen_color_renderer {
+            Some(render) => self.screen_color.request(render, ctx, source),
+            None => Some(Err(Text::ScreenColorUnavailable.plain().into())),
+        };
+        if let Some(result) = result {
+            let (_, revision, source) = draft.shader.pending.take().expect("pending shader draft");
+            match result.and_then(|_| {
+                self.commit_shader(revision, Some(source.clone()))
+                    .map_err(|error| error.to_string())
+            }) {
+                Ok(revision) => {
+                    draft.value.revision = revision;
+                    draft.shader = ShaderDraft::new(Some(source));
+                }
+                Err(error) => draft.shader.error = Some(error),
+            }
+            ctx.request_repaint();
+        }
     }
 
     pub(super) fn defer_display_close(&mut self, ctx: &egui::Context) -> bool {
@@ -795,25 +989,33 @@ impl ComponentWorkspace {
                     .id_salt("scene_display_fields")
                     .max_height(body_height)
                     .auto_shrink([false, true]);
-                ui_kit::visible_scrollbar(ui, scroll, |ui| {
+                let shader_action = ui_kit::visible_scrollbar(ui, scroll, |ui| {
                     crate::focus::scroll_focus_into_view(ui);
                     edit_background(ui, &mut draft.background);
                     edit_sky(ui, &mut draft.sky);
                     edit_fog(ui, &mut draft.fog);
                     edit_post_process(ui, &mut draft.post_process);
-                });
+                    draft.shader.edit(ui)
+                })
+                .inner;
                 if let Some(error) = &draft.error {
                     ui_kit::status_warning(ui, error);
                 }
                 let done = ui_kit::button(ui, Text::ComponentCloseEditor.plain()).clicked();
-                (done, component_field::take_label(ui))
+                (done, component_field::take_label(ui), shader_action)
             });
-        let (done, label) = response.inner;
+        let (done, label, shader_action) = response.inner;
         let escape = response.is_top_modal
             && !response.any_popup_open
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if escape {
+            if draft.shader.dirty() || draft.shader.error.is_some() {
+                draft.shader = ShaderDraft::new(self.session.scene().screen_color.clone());
+                draft.error = None;
+                self.display_draft = Some(draft);
+                ctx.request_repaint();
+            }
             return;
         }
         let candidate = draft
@@ -862,6 +1064,7 @@ impl ComponentWorkspace {
                         sky,
                         fog,
                         post_process,
+                        prior.screen_color.clone(),
                     ) {
                         Ok(revision) => {
                             self.session.label_edit(draft.value.revision, label.plain());
@@ -875,11 +1078,21 @@ impl ComponentWorkspace {
             Err(invalid) => error = Some(invalid.plain().to_owned()),
         }
         if let Some(error) = error {
+            let shader = draft.shader;
             draft = self.display_values();
+            draft.shader = shader;
             draft.error = Some(error);
             ctx.request_repaint();
         }
-        if !done {
+        self.apply_shader_draft(&mut draft, shader_action, ctx);
+        if done && draft.shader.dirty() {
+            draft.error = Some(Text::ScreenColorClosePending.plain().into());
+        } else if !draft.shader.dirty()
+            && draft.error.as_deref() == Some(Text::ScreenColorClosePending.plain())
+        {
+            draft.error = None;
+        }
+        if !done || draft.shader.dirty() {
             draft.opened_frame = Some(frame);
             self.display_draft = Some(draft);
         }
@@ -899,12 +1112,20 @@ impl ComponentWorkspace {
             exact_keys(
                 map,
                 &["expected_session_token", "expected_revision"],
-                &["display", "background", "sky", "fog", "post_process"],
+                &[
+                    "display",
+                    "background",
+                    "sky",
+                    "fog",
+                    "post_process",
+                    "screen_color",
+                ],
             ) && (map.contains_key("display")
                 || map.contains_key("background")
                 || map.contains_key("sky")
                 || map.contains_key("fog")
-                || map.contains_key("post_process"))
+                || map.contains_key("post_process")
+                || map.contains_key("screen_color"))
         }) {
             return Err(fail("invalid_arguments", "Check the Scene Display fields."));
         }
@@ -963,8 +1184,45 @@ impl ComponentWorkspace {
                     .map_err(|error| ("invalid_arguments".into(), error.to_string()))?,
             ),
         };
+        let shader = match args.get("screen_color") {
+            None => scene.screen_color.clone(),
+            Some(value) if value.is_null() => None,
+            Some(value) => {
+                let source = value.as_str().ok_or_else(|| {
+                    fail(
+                        "invalid_arguments",
+                        "Screen Color Shader must be a string or null.",
+                    )
+                })?;
+                if source.len() > rot_render::MAX_SCREEN_COLOR_BYTES {
+                    return Err(fail("invalid_shader", "Screen Color Shader exceeds 8 KiB."));
+                }
+                let source: Arc<str> = Arc::from(source);
+                let renderer = self.screen_color_renderer.as_ref();
+                let ctx = self.screen_color_context.as_ref();
+                let (Some(renderer), Some(ctx)) = (renderer, ctx) else {
+                    return Err(fail(
+                        "shader_unavailable",
+                        Text::ScreenColorUnavailable.plain(),
+                    ));
+                };
+                match self.screen_color.request(renderer, ctx, &source) {
+                    None => return Err(fail("shader_preparing", "Shader compilation is pending. Retry the identical request with the original scene guards.")),
+                    Some(Err(error)) => return Err(("invalid_shader".into(), error)),
+                    Some(Ok(_)) => Some(source),
+                }
+            }
+        };
         let next = self
-            .commit_display(revision, candidate, background, sky, fog, post_process)
+            .commit_display(
+                revision,
+                candidate,
+                background,
+                sky,
+                fog,
+                post_process,
+                shader,
+            )
             .map_err(|error| {
                 let code = match error {
                     SceneError::RevisionOverflow => "revision_exhausted",
@@ -973,7 +1231,7 @@ impl ComponentWorkspace {
                 (code.into(), error.to_string())
             })?;
         Ok(json!({
-            "display":candidate, "background":background, "sky":sky, "fog":fog, "post_process":post_process, "changed":next != revision, "dirty":self.session.is_dirty(),
+            "screen_color":self.session.scene().screen_color, "display":candidate, "background":background, "sky":sky, "fog":fog, "post_process":post_process, "changed":next != revision, "dirty":self.session.is_dirty(),
         }))
     }
 }
@@ -983,6 +1241,91 @@ mod tests {
     use super::*;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use serde_json::json;
+
+    #[test]
+    fn screen_color_inspect_clear_and_undo_share_exact_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let mut scene = ComponentScene::from_legacy(&legacy).unwrap();
+        let source = include_str!("../../../../examples/content/screen-color.wgsl");
+        scene.screen_color = Some(Arc::from(source));
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let inspect = |editor: &mut ComponentWorkspace| {
+            editor.ai_command("scene", "scene_inspect", &json!({"screen_color":true}))
+        };
+        let before = inspect(&mut editor);
+        assert_eq!(
+            before["result"],
+            json!({
+                "screen_color":source, "session_token":"scene", "revision":"0"
+            })
+        );
+        let candidate = json!({
+            "screen_color":null, "expected_session_token":"scene", "expected_revision":"0"
+        });
+        editor.begin_display();
+        let blocked = editor.ai_command("scene", "scene_display_set", &candidate);
+        assert_eq!(blocked["error"]["code"], "drafts_pending");
+        assert_eq!(inspect(&mut editor), before);
+        editor.display_draft = None;
+        let cleared = editor.ai_command("scene", "scene_display_set", &candidate);
+        assert_eq!(cleared["result"]["changed"], true);
+        assert_eq!(
+            inspect(&mut editor)["result"]["screen_color"],
+            serde_json::Value::Null
+        );
+        assert!(editor
+            .preview
+            .as_ref()
+            .unwrap()
+            .scene()
+            .screen_color
+            .is_none());
+        let stale = editor.ai_command("scene", "scene_display_set", &candidate);
+        assert_eq!(stale["error"]["code"], "stale_revision");
+        let undo = editor.ai_command(
+            "scene",
+            "scene_undo",
+            &json!({
+                "expected_session_token":"scene", "expected_revision":"1"
+            }),
+        );
+        assert_eq!(undo["ok"], true, "{undo}");
+        assert_eq!(inspect(&mut editor)["result"]["screen_color"], source);
+        assert_eq!(
+            editor
+                .preview
+                .as_ref()
+                .unwrap()
+                .scene()
+                .screen_color
+                .as_deref(),
+            Some(source)
+        );
+    }
+
+    #[test]
+    fn screen_color_compiler_diagnostic_retains_location() {
+        assert_eq!(
+            shader_diagnostic_location("screen color shader at 2:18: invalid"),
+            Some((2, 18))
+        );
+        assert_eq!(
+            shader_diagnostic_location(
+                "error: expected ';'
+  ┌─ wgsl:3:1
+  │"
+            ),
+            Some((3, 1))
+        );
+        assert_eq!(
+            shader_diagnostic_location("screen color shader exceeds 8 KiB"),
+            None
+        );
+    }
 
     #[test]
     fn background_edits_preserve_omitted_fields_and_reset_with_shared_undo() {

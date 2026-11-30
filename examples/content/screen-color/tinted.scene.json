@@ -1,0 +1,265 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "tinted-preview",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Display Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 46.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "overlay",
+        "name": "HUD Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "overlay-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "badge",
+        "name": "HUD Gold Badge",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "badge-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              26,
+              30
+            ],
+            "offset_max": [
+              118,
+              103
+            ]
+          },
+          {
+            "id": "badge-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.91,
+              0.62,
+              0.15,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "switch",
+        "name": "Next View Button",
+        "parent": "overlay",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -120,
+              -34
+            ],
+            "offset_max": [
+              120,
+              34
+            ]
+          },
+          {
+            "id": "switch-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.32,
+              0.32,
+              0.38,
+              1.0
+            ]
+          },
+          {
+            "id": "switch-ui_button",
+            "type": "ui_button",
+            "enabled": true
+          },
+          {
+            "id": "switch-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "switch",
+              "source_id": "switch-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "switch-label",
+        "name": "Next View Label",
+        "parent": "switch",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "switch-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Next View",
+            "font_size": 25
+          }
+        ]
+      }
+    ],
+    "gameplay_camera": "camera-camera",
+    "background": [
+      0.13,
+      0.21,
+      0.32
+    ],
+    "screen_color": "// The left side uses cool tones and the right side uses warm tones.\nfn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {\n    let luminance = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));\n    let cool = mix(vec3<f32>(0.015, 0.035, 0.10), vec3<f32>(0.35, 0.82, 1.0), luminance);\n    let warm = mix(vec3<f32>(0.12, 0.025, 0.012), vec3<f32>(1.0, 0.73, 0.32), luminance);\n    return select(cool, warm, uv.x >= 0.5);\n}\n"
+  }
+}
