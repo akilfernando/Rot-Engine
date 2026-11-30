@@ -18,7 +18,6 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Needs the user
 
-- The end-of-phase sample playthrough comes at [P4-EXIT](briefs/P4-EXIT.md).
 - **Veto window.** The 2026-11-27 review reordered work inside Phase 4 and
   chose designs listed under "Agent choices" in the
   [plan](PARITY-PLAN.md#7-changing-this-plan). Say so if any is wrong.
@@ -29,10 +28,10 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 One line each. Anyone may add. The user or a planning pass orders them.
 
-- P4-EXIT walkthrough feedback: “I no longer hear the ticking.” “I clicked on build and nothing seemed to happen. There's no progress bar to show build status, it hasn't told me the build is complete or where it is stored or given me a button to go to it in file explorer.” The output folder was created. The user confirmed: “Ok the build runs as expected. App launches and I can play the game as usual and quitting closes the window.” Make build progress, completion, destination and Open Build Folder visible in the Build flow.
+- P4-EXIT walkthrough feedback: “I no longer hear the ticking.” “I clicked on build and nothing seemed to happen. There's no progress bar to show build status, it hasn't told me the build is complete or where it is stored or given me a button to go to it in file explorer.” The output folder was created. The user confirmed: “Ok the build runs as expected. App launches and I can play the game as usual and quitting closes the window.” Asked whether they had saved an edit and finished Level 1 with the controller in editor Play, the user replied “Yes to both”. Make build progress, completion, destination and Open Build Folder visible in the Build flow.
 - Future feature requested by the user: a built-in MIDI song composer inspired by Bosca Ceoil, with editable note patterns, song arrangement, instrument selection and playback, MIDI import and export, and full MCP operation. Let creators hum or play a melody into a microphone, review and correct the detected pitches and rhythms, then use the result as a MIDI track for the instrument they choose.
 - User on 2026-11-29 wrote “Looks all good to me. One thing I noticed was that the camera look axes were both inverted but that might be intended. It was the same for both mouse and controller”. Fixed Canopy horizontal look and upward range.
-- Canopy audio: the user heard a clean music loop and rapid ticking that stayed at the same level after lowering Music and stopped on game pause. They heard it before the new music. The Canopy Wind recording has audible-band bursts repeating at 11 Hz. The ambience was replaced for P4-EXIT; user listening on the revised build is pending.
+- Canopy audio: the user heard a clean music loop and rapid ticking that stayed at the same level after lowering Music and stopped on game pause. They heard it before the new music. The Canopy Wind recording has audible-band bursts repeating at 11 Hz. The ambience was replaced for P4-EXIT; the user confirmed the ticking was gone.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
@@ -89,15 +88,13 @@ All UX packages are complete. The user finished the six-task walkthrough on 2026
 The Phase 4 sample is in [examples/rot-platformer](../examples/rot-platformer/README.md).
 Its exit is waiting for the physical walkthrough.
 
-| Package | Outcome | Size | Status |
-| --- | --- | --- | --- |
-| [P4-EXIT](briefs/P4-EXIT.md) | Sample game complete, reviewed, played by the user | M | review — 570fa99d |
+Phase 4 is complete.
 
 ## Next
 
 ### Phase 5A — Ship and scale
 
-Every lane starts after P4-EXIT closes. Within a lane, use the first open
+P4-EXIT is complete. Within a lane, use the first open
 package whose dependencies are done. The package order and lane names are
 the reviewer's proposed implementation sequence.
 
@@ -144,6 +141,6 @@ Find a package's commits with `git log --grep '^<id>'`.
 - **Phase 3A and 3B — Look**, closed 2026-11-26 (`7283208`, `35ae05c`).
 - **Phase 4:** `P4-01` `df7d23b`, `P4-02` `d3d1316`, `P4-03` `1c02b15`,
   `P4-04` `2fa2bbb`, `P4-05` `0688733`, `P4-06` `c67b7d3`, `P4-S1` `2b0c7ca6`,
-  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`, `P4-07b`, `P4-10b`, `P4-10c`, `P4-13`, `P4-14`.
+  `P4-11`, `P4-12a`, `P4-12b`, `P4-08a`, `P4-08b`, `P4-09b`, `P4-09a`, `P4-09c`, `P4-10a`, `P4-07a`, `P4-07b`, `P4-10b`, `P4-10c`, `P4-13`, `P4-14`, `P4-EXIT`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06, U-EXIT.

@@ -46,7 +46,7 @@ Updated on 2026-11-30 from the Phase 4 candidate at `570fa99d`. The
 independent reviewer read the sample and phase changes, ran the full gate
 and Vulkan probes, measured a focused release build and exercised the
 editor, native MCP and a relocated Linux build. The levels are the
-reviewer's judgement. The Phase 4 physical walkthrough is still pending.
+reviewer's judgement. The user completed the Phase 4 physical walkthrough.
 
 Levels: **0** absent. **1** prototype: works on one narrow path. **2**
 usable: the common job can be done, with clear gaps. **3** solid: what most
@@ -115,11 +115,11 @@ image-based lighting, transparency, culling and instancing, clustered
 lights, shadows, fog, post-processing, debug views. `R-01` repaired its
 probes on 2026-11-27.
 
-**Phase 4 — Play: real games.** In exit review. The Linux export of
+**Phase 4 — Play: real games.** Complete. The Linux export of
 [Canopy Crossing](../examples/rot-platformer/README.md) contains a title
 and three courses with animated locomotion, two enemy types, checkpoints,
 menus, audio, particles, camera blending and persistent settings/progress.
-The user's physical controller and Build and Run walkthrough remains open.
+The user saved an editor edit, finished Level 1 with a controller, and confirmed Build and Run.
 *Exit:* a third-person platformer (animated character, enemies, pickups,
 menus, sound, gamepad) built in the editor and shipped, reviewed by the
 strongest available model and played by the user.
