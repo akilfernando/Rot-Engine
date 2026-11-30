@@ -9,7 +9,15 @@ repository.workspace = true
 
 [features]
 default = []
-ipc = []
+ipc = [
+    "dep:fs-id",
+    "dep:getrandom",
+    "dep:interprocess",
+    "dep:sysinfo",
+    "dep:widestring",
+    "dep:windows-permissions",
+    "dep:winsafe",
+]
 audio-device = ["dep:cpal"]
 
 [dependencies]
@@ -25,7 +33,14 @@ cpal = { version = "=0.18.2", features = ["pulseaudio"], optional = true }
 rustix = { version = "0.38.44", features = ["fs", "net", "process"] }
 
 [target.'cfg(windows)'.dependencies]
+fs-id = { version = "1", optional = true }
+getrandom = { version = "0.4", optional = true }
+interprocess = { version = "=2.4.10", optional = true }
+sysinfo = { version = "=0.38.4", default-features = false, features = ["system"], optional = true }
 tempfile = "3"
+widestring = { version = "1", optional = true }
+windows-permissions = { version = "=0.2.4", optional = true }
+winsafe = { version = "=0.0.29", features = ["kernel", "raw-dylib"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"

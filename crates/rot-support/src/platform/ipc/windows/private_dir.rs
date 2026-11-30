@@ -1,0 +1,354 @@
+use super::{current_user_sid, permission_denied};
+use std::{
+    ffi::OsStr,
+    fs::{self, File, OpenOptions},
+    io::{self, Read},
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
+    path::{Component, Path, PathBuf, Prefix},
+};
+use windows_permissions::{
+    constants::{AceFlags, AceType, SeObjectType::SE_FILE_OBJECT, SecurityInformation},
+    wrappers::{
+        ConvertSecurityDescriptorToStringSecurityDescriptor, ConvertSidToStringSid,
+        GetSecurityInfo, SetSecurityInfo,
+    },
+    LocalBox, SecurityDescriptor,
+};
+use winsafe::{co, GetDriveType};
+
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+const FILE_SHARE_READ: u32 = 1;
+const FILE_SHARE_WRITE: u32 = 2;
+const FILE_LIST_DIRECTORY: u32 = 0x01;
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+const READ_CONTROL: u32 = 0x0002_0000;
+const WRITE_DAC: u32 = 0x0004_0000;
+const WRITE_OWNER: u32 = 0x0008_0000;
+const FILE_ALL_ACCESS: u32 = 0x001f_01ff;
+
+const SYSTEM: &str = "S-1-5-18";
+const ADMINISTRATORS: &str = "S-1-5-32-544";
+const CREATOR_OWNER: &str = "S-1-3-0";
+
+pub struct PrivateDir {
+    path: PathBuf,
+    user_sid: String,
+    // Keep ancestry and the managed directory open without FILE_SHARE_DELETE.
+    _pins: Vec<File>,
+}
+
+impl PrivateDir {
+    pub fn open_or_create(name: &str) -> io::Result<Self> {
+        Self::open_local(name, true)
+    }
+
+    pub fn open(name: &str) -> io::Result<Self> {
+        Self::open_local(name, false)
+    }
+
+    fn open_local(name: &str, create: bool) -> io::Result<Self> {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .ok_or_else(|| permission_denied("LOCALAPPDATA is unavailable"))?;
+        Self::open_under(&base, name, create)
+    }
+
+    fn open_under(base: &Path, name: &str, create: bool) -> io::Result<Self> {
+        check_name(name)?;
+        let user_sid = current_user_sid()?;
+        let (mut path, mut pins) = pin_local_path(base)?;
+        check_acl(
+            pins.last().expect("at least the root is pinned"),
+            &user_sid,
+            false,
+        )?;
+        path.push(name);
+
+        let created = if create {
+            match fs::create_dir(&path) {
+                Ok(()) => true,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+                Err(error) => return Err(error),
+            }
+        } else {
+            false
+        };
+
+        let mut dir = directory_handle(
+            &path,
+            READ_CONTROL | if created { WRITE_DAC | WRITE_OWNER } else { 0 },
+        )?;
+        if created {
+            protect(&mut dir, &user_sid, true)?;
+        }
+        check_acl(&dir, &user_sid, true)?;
+        pins.push(dir);
+        Ok(Self {
+            path,
+            user_sid,
+            _pins: pins,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn file(&self, name: &str) -> io::Result<File> {
+        check_name(name)?;
+        let file = no_delete_options().read(true).open(self.path.join(name))?;
+        check_type(&file, false)?;
+        check_acl(&file, &self.user_sid, true)?;
+        Ok(file)
+    }
+
+    pub fn create_file(&self, name: &str) -> io::Result<File> {
+        check_name(name)?;
+        let mut file = no_delete_options()
+            .read(true)
+            .write(true)
+            .access_mode(FILE_ALL_ACCESS)
+            .create_new(true)
+            .open(self.path.join(name))?;
+        check_type(&file, false)?;
+        protect(&mut file, &self.user_sid, false)?;
+        check_acl(&file, &self.user_sid, true)?;
+        Ok(file)
+    }
+
+    /// Removes a uniquely named record in the held directory.
+    pub fn remove_file(&self, name: &str) -> io::Result<()> {
+        check_name(name)?;
+        fs::remove_file(self.path.join(name))
+    }
+
+    /// Reads at most `limit` bytes after opening and validating the same handle.
+    pub fn read_file(&self, name: &str, limit: usize) -> io::Result<(Vec<u8>, FileStamp)> {
+        let file = self.file(name)?;
+        let mut bytes = Vec::new();
+        (&file)
+            .take((limit as u64).saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Windows IPC file exceeds its size limit",
+            ));
+        }
+        Ok((bytes, FileStamp::from_handle(&file)?))
+    }
+}
+
+/// File identity captured from a validated handle while the file is pinned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp(fs_id::FileID);
+
+impl FileStamp {
+    pub fn from_handle(file: &File) -> io::Result<Self> {
+        fs_id::FileID::new(file).map(Self)
+    }
+
+    pub fn matches(&self, file: &File) -> io::Result<bool> {
+        Ok(self.0 == fs_id::FileID::new(file)?)
+    }
+}
+
+fn pin_local_path(path: &Path) -> io::Result<(PathBuf, Vec<File>)> {
+    let mut components = path.components();
+    let disk = match (components.next(), components.next()) {
+        (Some(Component::Prefix(prefix)), Some(Component::RootDir)) => match prefix.kind() {
+            Prefix::Disk(disk) | Prefix::VerbatimDisk(disk) => disk,
+            _ => return Err(permission_denied("Windows IPC requires a local drive")),
+        },
+        _ => return Err(permission_denied("Windows IPC requires an absolute path")),
+    };
+    let drive = format!("{}:\\", char::from(disk));
+    if GetDriveType(Some(&drive)) != co::DRIVE::FIXED {
+        return Err(permission_denied(
+            "Windows IPC requires a fixed local drive",
+        ));
+    }
+    let mut path = PathBuf::from(format!(r"\\?\{drive}"));
+    let mut pins = vec![directory_handle(&path, 0)?];
+    let mut components = components.peekable();
+    while let Some(component) = components.next() {
+        let Component::Normal(part) = component else {
+            return Err(permission_denied("Invalid component in Windows IPC path"));
+        };
+        let display = part.to_string_lossy();
+        if display.ends_with(['.', ' ']) || display.contains(':') {
+            return Err(permission_denied("Invalid component in Windows IPC path"));
+        }
+        path.push(part);
+        let access = if components.peek().is_none() {
+            READ_CONTROL
+        } else {
+            0
+        };
+        pins.push(directory_handle(&path, access)?);
+    }
+    // The drive root is never a private per-user base.
+    if pins.len() == 1 {
+        return Err(permission_denied(
+            "Windows IPC requires a per-user base directory",
+        ));
+    }
+    Ok((path, pins))
+}
+
+fn directory_handle(path: &Path, access: u32) -> io::Result<File> {
+    let file = no_delete_options()
+        .access_mode(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | access)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    check_type(&file, true)?;
+    Ok(file)
+}
+
+fn no_delete_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    options
+}
+
+fn check_type(file: &File, directory: bool) -> io::Result<()> {
+    let metadata = file.metadata()?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || if directory {
+            !metadata.is_dir()
+        } else {
+            !metadata.is_file()
+        }
+    {
+        return Err(permission_denied(
+            "Unexpected Windows IPC file type or reparse point",
+        ));
+    }
+    Ok(())
+}
+
+fn check_name(name: &str) -> io::Result<()> {
+    if name.is_empty()
+        || name.len() > 128
+        || !name.as_bytes()[0].is_ascii_alphanumeric()
+        || name.ends_with('.')
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid Windows IPC file name",
+        ));
+    }
+    Ok(())
+}
+
+fn protect(file: &mut File, user: &str, directory: bool) -> io::Result<()> {
+    let flags = if directory { "OICI" } else { "" };
+    let descriptor: LocalBox<SecurityDescriptor> =
+        format!("O:{user}D:P(A;{flags};FA;;;{user})").parse()?;
+    let dacl = descriptor
+        .dacl()
+        .ok_or_else(|| permission_denied("Missing private Windows DACL"))?;
+    let owner = descriptor
+        .owner()
+        .ok_or_else(|| permission_denied("Missing Windows IPC owner"))?;
+    SetSecurityInfo(
+        file,
+        SE_FILE_OBJECT,
+        SecurityInformation::Owner | SecurityInformation::Dacl | SecurityInformation::ProtectedDacl,
+        Some(owner),
+        None,
+        Some(dacl),
+        None,
+    )
+}
+
+fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
+    let invalid = || permission_denied("Windows IPC path is not private to the current user");
+    let descriptor = GetSecurityInfo(
+        file,
+        SE_FILE_OBJECT,
+        SecurityInformation::Owner | SecurityInformation::Dacl,
+    )?;
+    let owner = ConvertSidToStringSid(descriptor.owner().ok_or_else(invalid)?)?;
+    let trusted =
+        |sid: &OsStr| sid == user || (!private && (sid == SYSTEM || sid == ADMINISTRATORS));
+    if !trusted(&owner) {
+        return Err(invalid());
+    }
+    let acl = descriptor.dacl().ok_or_else(invalid)?;
+    if private {
+        let sddl = ConvertSecurityDescriptorToStringSecurityDescriptor(
+            &descriptor,
+            SecurityInformation::Dacl,
+        )?;
+        if !sddl.to_string_lossy().starts_with("D:P") {
+            return Err(invalid());
+        }
+    }
+    for index in 0..acl.len() {
+        let ace = acl.get_ace(index).ok_or_else(invalid)?;
+        match ace.ace_type() {
+            AceType::ACCESS_DENIED_ACE_TYPE => (),
+            AceType::ACCESS_ALLOWED_ACE_TYPE => {
+                let sid = ConvertSidToStringSid(ace.sid().ok_or_else(invalid)?)?;
+                let creator_only =
+                    !private && sid == CREATOR_OWNER && ace.flags().contains(AceFlags::InheritOnly);
+                if !trusted(&sid) && !creator_only {
+                    return Err(invalid());
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn windows_private_directory_checks_records_by_handle() {
+        let base = std::env::var_os("LOCALAPPDATA").unwrap();
+        let location = tempfile::Builder::new()
+            .prefix("rot-ipc-test-")
+            .tempdir_in(base)
+            .unwrap();
+        let root = location.path();
+        let private = PrivateDir::open_under(root, "managed", true).unwrap();
+        let mut record = private.create_file("record.json").unwrap();
+        let stamp = FileStamp::from_handle(&record).unwrap();
+        record.write_all(b"valid").unwrap();
+        drop(record);
+
+        let reopened = PrivateDir::open_under(root, "managed", false).unwrap();
+        let (bytes, read_stamp) = reopened.read_file("record.json", 5).unwrap();
+        assert_eq!(bytes, b"valid");
+        assert!(stamp
+            .matches(&reopened.file("record.json").unwrap())
+            .unwrap());
+        let other = reopened.create_file("other.json").unwrap();
+        assert!(!read_stamp.matches(&other).unwrap());
+        drop(other);
+        reopened.remove_file("other.json").unwrap();
+        assert!(reopened.read_file("record.json", 4).is_err());
+        assert!(reopened.create_file("record.json").is_err());
+        assert!(reopened.file(r"..\other.json").is_err());
+
+        let loose = reopened.path().join("loose.json");
+        // A normally inherited DACL is not explicitly protected.
+        File::create(loose).unwrap();
+        assert_eq!(
+            reopened.file("loose.json").unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
+}

@@ -111,16 +111,22 @@ mod imp {
     }
 }
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+
 #[cfg(not(unix))]
+pub fn unsupported() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Local editor IPC is not yet implemented on this platform.",
+    )
+}
+
+#[cfg(not(any(unix, windows)))]
 mod imp {
     use super::*;
-
-    pub fn unsupported() -> io::Error {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Local editor IPC is not yet implemented on this platform.",
-        )
-    }
 
     pub fn unpredictable_bytes(_bytes: &mut [u8]) -> io::Result<()> {
         Err(unsupported())
@@ -131,4 +137,5 @@ mod imp {
     }
 }
 
+#[cfg(not(windows))]
 pub use imp::*;
