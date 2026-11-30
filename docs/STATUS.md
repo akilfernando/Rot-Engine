@@ -1,7 +1,7 @@
 # Status
 
 Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
-Earlier: [2026-11-27](archive/STATUS-2026-11-27.md),
+[2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
 
@@ -27,7 +27,7 @@ fog and post-processing. Attach Lua scripts with shared modules, coroutines,
 events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation, test live in Play and export a Windows or Linux game.
-Approved AI apps edit through MCP and share Undo. Use `rot_tools` to discover
+Approved AI apps share Undo through MCP. Use `rot_tools` to discover
 the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
 [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
@@ -37,7 +37,8 @@ and order. Lua can load scenes, set time scale and carry session globals.
 Audio supports streaming, mixer buses and FLAC cooking. Preview and script
 particle effects. Assets previews models and materials, and Profiler records
 frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
-Play contacts and joints. Mesh Renderers support screen-relative LOD levels.
+contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
+Mesh Renderers support screen-relative LODs.
 Build Settings set the export name, version, icon, window and anti-aliasing. Games open directly into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit with
 a controller or keyboard and mouse. Jump with South or Space and rebind with
@@ -52,8 +53,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 13 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
   Game view and a relocated Linux player.
-- Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy
-  collected 30/30 coins. Physics release timings stayed within 1% of baseline.
+- Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
+  Physics timings stayed within 1% of baseline.
 
 ## Checked on 2026-11-29
 
