@@ -45,6 +45,23 @@ pub struct ComponentPreview {
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
 
+fn view_projection((view, projection): CameraMatrices) -> Mat4 {
+    Mat4::from_cols_array_2d(&projection) * Mat4::from_cols_array_2d(&view)
+}
+
+fn sample(
+    matrices: CameraMatrices,
+    rect: egui::Rect,
+    position: egui::Pos2,
+) -> Option<(Mat4, [f32; 2])> {
+    if !rect.is_finite() || !rect.is_positive() || !rect.contains(position) {
+        return None;
+    }
+    let x = (position.x - rect.left()) / rect.width() * 2.0 - 1.0;
+    let y = 1.0 - (position.y - rect.top()) / rect.height() * 2.0;
+    Some((view_projection(matrices), [x, y]))
+}
+
 impl ComponentPreview {
     pub fn scene(&self) -> &Scene {
         &self.scene
@@ -338,16 +355,71 @@ impl ComponentPreview {
         rect: egui::Rect,
         position: egui::Pos2,
     ) -> Option<String> {
-        if !rect.is_finite() || !rect.is_positive() || !rect.contains(position) {
-            return None;
-        }
-        let (view, projection) = matrices;
-        super::pick(
+        let (view_projection, [x, y]) = sample(matrices, rect, position)?;
+        super::pick(self.draw_scene(), meshes, view_projection, x, y)
+    }
+
+    /// Object pick with optional world-space surface detail on the winning row.
+    pub fn capture_pick_at(
+        &self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        matrices: CameraMatrices,
+        rect: egui::Rect,
+        position: egui::Pos2,
+    ) -> Option<(String, Option<super::SurfacePoint>)> {
+        let (view_projection, coordinates) = sample(matrices, rect, position)?;
+        super::surface_pick::capture_pick(self.draw_scene(), meshes, view_projection, coordinates)
+    }
+
+    /// Nearest visible geometric surface, ignoring disabled/hidden/locked
+    /// draw rows and the caller's moved subtree.
+    pub fn surface_at(
+        &self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        matrices: CameraMatrices,
+        rect: egui::Rect,
+        position: egui::Pos2,
+        exclude: impl Fn(usize) -> bool,
+    ) -> Option<super::SurfaceHit> {
+        let (view_projection, coordinates) = sample(matrices, rect, position)?;
+        super::surface_pick::surface_pick(
             self.draw_scene(),
             meshes,
-            Mat4::from_cols_array_2d(&projection) * Mat4::from_cols_array_2d(&view),
-            (position.x - rect.left()) / rect.width() * 2. - 1.,
-            1. - (position.y - rect.top()) / rect.height() * 2.,
+            view_projection,
+            coordinates,
+            exclude,
+        )
+    }
+
+    /// Moving these draw rows can change their displayed LOD or skin pose,
+    /// so a placement needs to check the staged geometry at its destination.
+    pub fn has_variable_surface_support(&self, rows: &[usize]) -> bool {
+        rows.iter().any(|&row| {
+            self.lod_rows.row(row).is_some()
+                || self
+                    .skin
+                    .as_ref()
+                    .is_some_and(|skin| skin.skin_ranges.get(row).is_some_and(|range| range.1 > 0))
+        })
+    }
+
+    /// Exact geometric support of the supplied drawn rows in the camera's
+    /// current LOD, expressed as a signed offset from the group pivot.
+    pub fn surface_support(
+        &self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        matrices: CameraMatrices,
+        rows: impl Iterator<Item = usize>,
+        pivot: DVec3,
+        normal: DVec3,
+    ) -> f64 {
+        super::surface_pick::support(
+            self.draw_scene(),
+            meshes,
+            view_projection(matrices),
+            rows,
+            pivot,
+            normal,
         )
     }
 
