@@ -130,6 +130,11 @@ jobs:
           cargo test -p rot-editor --locked save_as_keeps_current_edits_in_a_clean_independent_sibling
           cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
 
+      - name: Check profiler process memory on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-editor --locked profile_reads_current_process_resident_bytes
+
       - name: Run external asset refresh on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
