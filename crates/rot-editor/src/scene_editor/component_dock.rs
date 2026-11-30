@@ -2086,6 +2086,25 @@ mod tests {
     }
 
     #[test]
+    fn split_without_game_camera_only_cancels_game_debug_capture() {
+        let mut rig = Rig::new();
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("split")).unwrap()).unwrap();
+        let mut editor = rig.editor_with(scene);
+        editor.command(Action::SplitSceneAndGame);
+        editor.show_pane(Pane::FrameDebugger, false);
+        rig.frame(&mut editor, vec![]);
+
+        editor.frame_debugger.arm_for_test();
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.frame_debugger.request().is_some());
+
+        editor.focused_view = rot_render::ViewKey::Game;
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.frame_debugger.request().is_none());
+    }
+
+    #[test]
     fn split_view_keeps_game_focus_after_dock_reorder_and_resize() {
         let mut rig = Rig::new();
         let mut editor = rig.editor();

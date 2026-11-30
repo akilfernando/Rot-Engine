@@ -155,7 +155,7 @@ impl ComponentWorkspace {
         });
         let content = aspect_rect(output, dpi, camera.and_then(|camera| camera.aspect_ratio));
         let valid = draw.is_some_and(has_game_camera) && content.is_positive();
-        if !valid {
+        if !valid && self.game_view.navigation.frame_debugger.is_some() {
             self.frame_debugger.unavailable();
         }
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();

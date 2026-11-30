@@ -56,6 +56,12 @@ impl FrameDebugger {
             .map(|(request, _)| request.clone())
     }
 
+    #[cfg(test)]
+    pub(super) fn arm_for_test(&mut self) {
+        self.release();
+        self.request = Some((Request::default(), Instant::now()));
+    }
+
     pub fn unavailable(&mut self) {
         if let Some((request, _)) = self.request.take() {
             request.cancel();
