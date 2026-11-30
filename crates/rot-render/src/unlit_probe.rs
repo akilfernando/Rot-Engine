@@ -1,6 +1,6 @@
 //! Shared draw packing and opt-in Vulkan readback for per-material Unlit.
 use super::*;
-use rot_assets::{TextureFormat, TextureMip, TextureRole};
+use rot_assets::{TextureRole, TextureSourceFormat};
 use rot_scene::{
     AlphaMode, Ambient, AntiAliasing, BackgroundColor, ColorGradingSettings, DisplayProfile, Light,
     Lighting, MaterialResponse, OpaqueMaterial, PostProcess, TextureAddress, TextureFilter,
@@ -23,17 +23,16 @@ fn draws() -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
     let mesh = Arc::new(rot_assets::parse_obj(
         b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n",
     ).unwrap());
-    let texture = Arc::new(rot_assets::Texture {
-        role: TextureRole::BaseColor,
-        format: TextureFormat::Rgba8Srgb,
-        width: 4,
-        height: 1,
-        mips: vec![TextureMip {
-            width: 4,
-            height: 1,
-            bytes: TEXELS.into_iter().flatten().collect(),
-        }],
-    });
+    // Uncompressed 4 × 1, 32-bit TGA with straight alpha and a top-left origin.
+    let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0, 32, 0x28];
+    for [r, g, b, a] in TEXELS {
+        tga.extend([b, g, r, a]);
+    }
+    let texture = Arc::new(
+        rot_assets::decode_texture_source(TextureSourceFormat::Tga, &tga, TextureRole::BaseColor)
+            .expect("decode the probe texture with its full mip chain"),
+    );
+    rot_assets::validate_texture(&texture).expect("probe texture is valid for the renderer");
     let mut scene = Scene::empty("unlit-comparison");
     for (id, x, response) in [
         ("lit", -RIGHT_CENTER, MaterialResponse::LegacyDiffuse),
