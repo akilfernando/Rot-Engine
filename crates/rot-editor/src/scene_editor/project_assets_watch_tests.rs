@@ -21,6 +21,8 @@ fn portable_canopy_external_asset_refresh() {
         "menus.lua.rotmeta",
         "Trail Music.flac",
         "Trail Music.flac.rotmeta",
+        "Coin.prefab",
+        "Coin.prefab.rotmeta",
     ] {
         fs::copy(sample.join(name), assets.join(name)).unwrap();
     }
@@ -29,6 +31,10 @@ fn portable_canopy_external_asset_refresh() {
         true
     });
     assert!(first.issues.is_empty(), "{:?}", first.issues);
+    assert!(first
+        .prefabs
+        .iter()
+        .any(|prefab| { prefab.source == "Assets/Coin.prefab" && prefab.id == "coin-prefab" }));
     assert!(matches!(
         first.store.sound(TRAIL_ID),
         Some(ResolvedSound::Streaming(_))
@@ -94,6 +100,20 @@ fn portable_canopy_external_asset_refresh() {
                 })
             })
     });
+    let material_path = "Assets/New/Deeper/Steel.material.json";
+    fs::write(
+        root.join(material_path),
+        br#"{"format":"rot-material","format_version":1,"material":{"name":"Steel"}}"#,
+    )
+    .unwrap();
+    let material = wait_for(&worker, "nested material discovery", |snapshot| {
+        snapshot
+            .materials
+            .iter()
+            .any(|material| material.source == material_path)
+    });
+    assert!(material.issues.is_empty(), "{:?}", material.issues);
+
     let tone = nested_snapshot
         .store
         .infos()

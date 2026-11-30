@@ -135,6 +135,38 @@ fn project_source_limit(source: &str) -> Option<usize> {
     }
 }
 
+fn project_paths(root: &Path, suffix: &str) -> Result<Vec<String>, AssetError> {
+    let mut directories = vec![String::from("Assets")];
+    let mut sources = Vec::new();
+    while let Some(directory) = directories.pop() {
+        let path = root.join(&directory);
+        let entries = match path.symlink_metadata() {
+            Ok(metadata) if metadata.is_dir() && super::is_direct_entry(&metadata) => {
+                fs::read_dir(path)?
+            }
+            Ok(_) => continue,
+            Err(failure) if failure.kind() == ErrorKind::NotFound => continue,
+            Err(failure) => return Err(failure.into()),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str().filter(|name| !name.starts_with('.')) else {
+                continue;
+            };
+            let kind = entry.file_type()?;
+            // Catalog source names always use slashes, including on Windows.
+            if kind.is_dir() {
+                directories.push(format!("{directory}/{name}"));
+            } else if kind.is_file() && name.ends_with(suffix) {
+                sources.push(format!("{directory}/{name}"));
+            }
+        }
+    }
+    sources.sort_unstable();
+    Ok(sources)
+}
+
 impl AssetStore {
     /// Apply a guarded sidecar preference. The project worker adopts the new
     /// interpretation through its normal file reconciliation.

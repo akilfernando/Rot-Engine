@@ -33,7 +33,7 @@ impl Eq for MaterialFile {}
 
 impl AssetStore {
     pub fn read_project_materials(&self) -> (Vec<MaterialFile>, Vec<ProjectFileIssue>) {
-        let paths = match material_paths(&self.root) {
+        let paths = match project_paths(&self.root, MATERIAL_EXTENSION) {
             Ok(paths) => paths,
             Err(failure) => {
                 return (
@@ -91,37 +91,6 @@ impl AssetStore {
         });
         (files, issues)
     }
-}
-
-fn material_paths(root: &Path) -> Result<Vec<String>, AssetError> {
-    let mut dirs = vec![PathBuf::from("Assets")];
-    let mut paths = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        let entries = match fs::symlink_metadata(root.join(&dir)) {
-            Ok(entry) if entry.is_dir() => fs::read_dir(root.join(&dir))?,
-            Ok(_) => continue,
-            Err(failure) if failure.kind() == ErrorKind::NotFound => continue,
-            Err(failure) => return Err(failure.into()),
-        };
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str().filter(|name| !name.starts_with('.')) else {
-                continue;
-            };
-            let kind = entry.file_type()?;
-            let path = dir.join(name);
-            if kind.is_dir() {
-                dirs.push(path);
-            } else if kind.is_file() && name.ends_with(MATERIAL_EXTENSION) {
-                if let Some(path) = path.to_str() {
-                    paths.push(path.to_owned());
-                }
-            }
-        }
-    }
-    paths.sort_unstable();
-    Ok(paths)
 }
 
 fn metadata(id: String) -> Metadata {
