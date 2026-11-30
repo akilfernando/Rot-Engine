@@ -40,7 +40,7 @@ particle effects. Assets previews models and materials, and Profiler records
 frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
 contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
 Mesh Renderers support LODs and occlusion by opaque cube walls.
-Scene and Game can dock beside the selected Camera preview.
+Dock Scene, Game and Camera Preview. Split Game or show live camera textures on materials.
 Build Settings set the export name, version, icon, window and anti-aliasing. Games open directly into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), jump with South
 or Space, rebind with F4 and collect 30 coins across three courses.
@@ -49,11 +49,11 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- Linux and hosted Windows passed two-adapter approval, shared Undo and
-  revocation. Linux edits measured 14.3 ms p95. The gate passed 988 Rust and
-  28 Python tests. Relocated Canopy retained its unlock on Linux and Windows.
-- All 15 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
-  Game view and a relocated Linux player.
+- Split cameras passed in the editor and relocated Linux builds. 996 Rust,
+  28 Python and 17 Vulkan checks. Hosted Windows passed both camera probes.
+- Linux and hosted Windows passed two-adapter approval, Undo and revocation.
+  Linux edits: 14.3 ms p95. Relocated Canopy retained unlocks on both.
+- Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
   Physics timings stayed within 1% of baseline.
 
