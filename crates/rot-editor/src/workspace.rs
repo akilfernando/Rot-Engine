@@ -103,6 +103,9 @@ pub(super) enum Action {
     GameCamera,
     SetGameCameraFromView,
     GameUi,
+    ToggleScene,
+    ToggleGame,
+    SplitSceneAndGame,
     ToggleHierarchy,
     ToggleInspector,
     ToggleAssets,
@@ -147,7 +150,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 99] = [
+    pub const ALL: [Self; 102] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -214,6 +217,9 @@ impl Action {
         Self::GameCamera,
         Self::SetGameCameraFromView,
         Self::GameUi,
+        Self::ToggleScene,
+        Self::ToggleGame,
+        Self::SplitSceneAndGame,
         Self::ToggleHierarchy,
         Self::ToggleInspector,
         Self::ToggleAssets,
@@ -317,6 +323,9 @@ impl Action {
             Self::GameCamera => Text::LabelGameCamera.plain(),
             Self::SetGameCameraFromView => Text::SetGameCameraFromView.plain(),
             Self::GameUi => Text::LabelGameUi.plain(),
+            Self::ToggleScene => Text::ScenePane.plain(),
+            Self::ToggleGame => Text::GamePane.plain(),
+            Self::SplitSceneAndGame => Text::SceneAndGameSideBySide.plain(),
             Self::ToggleHierarchy => Text::ComponentHierarchy.plain(),
             Self::ToggleInspector => Text::ComponentInspector.plain(),
             Self::ToggleAssets => Text::ComponentAssets.plain(),
@@ -420,6 +429,9 @@ impl Action {
             Self::GameCamera => "Game camera",
             Self::SetGameCameraFromView => "Set Game Camera from View",
             Self::GameUi => "Game UI",
+            Self::ToggleScene => "Toggle Scene",
+            Self::ToggleGame => "Toggle Game",
+            Self::SplitSceneAndGame => "Scene and Game Side by Side",
             Self::ToggleHierarchy => "Toggle Hierarchy",
             Self::ToggleInspector => "Toggle Inspector",
             Self::ToggleAssets => "Toggle Assets",
@@ -694,6 +706,9 @@ impl Default for Preferences {
                         Action::GameCamera,
                         Action::SetGameCameraFromView,
                         Action::GameUi,
+                        Action::ToggleScene,
+                        Action::ToggleGame,
+                        Action::SplitSceneAndGame,
                         Action::ToggleHierarchy,
                         Action::ToggleInspector,
                         Action::ToggleAssets,

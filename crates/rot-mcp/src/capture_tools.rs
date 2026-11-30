@@ -7,10 +7,11 @@ pub fn supported(name: &str) -> bool {
     )
 }
 pub fn list() -> Vec<Value> {
+    let view = super::view_tools::view_schema();
     let decimal = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20});
     vec![
         json!({"name":"viewport_capture_pick","description":"Read-only authored geometry at normalized top-left u/v in [0,1) of an unchanged capture. A hit can include world_point and unit world_normal. Excludes overlays. Selection and antialiasing or transparency pixel provenance are outside the query.","inputSchema":{"type":"object","properties":{"capture_id":decimal,"u":{"type":"number","minimum":0,"exclusiveMaximum":1},"v":{"type":"number","minimum":0,"exclusiveMaximum":1}},"required":["capture_id","u","v"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
-        json!({"name":"viewport_capture_start","description":"Request one fresh rendered viewport-only PNG thumbnail (maximum512 pixels and40000 encoded bytes). Pause playback and finish navigation/drafts first. Returns capture_id; poll viewport_capture_inspect. Never captures other windows, inspector text or the clipboard. Hidden rendering may remain pending/expire.","inputSchema":{"type":"object","properties":{"expected_session_token":{"type":"string","minLength":1,"maxLength":256},"expected_revision":decimal,"expected_view_revision":decimal},"required":["expected_session_token","expected_revision","expected_view_revision"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
+        json!({"name":"viewport_capture_start","description":"Request one fresh rendered viewport-only PNG thumbnail (maximum512 pixels and40000 encoded bytes). Pause playback and finish navigation/drafts first. Returns capture_id; poll viewport_capture_inspect. Never captures other windows, inspector text or the clipboard. Hidden rendering may remain pending/expire.","inputSchema":{"type":"object","properties":{"expected_session_token":{"type":"string","minLength":1,"maxLength":256},"expected_revision":decimal,"expected_view_revision":decimal,"view":view},"required":["expected_session_token","expected_revision","expected_view_revision"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":"viewport_capture_inspect","description":"Fetch the exact requested viewport observation. Ready results include an MCP image and revision/view/runtime pins. Changed scene, camera, selection or tick rejects stale images; pending/failed never implies a fresh image.","inputSchema":{"type":"object","properties":{"capture_id":decimal},"required":["capture_id"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
     ]
 }
@@ -39,8 +40,9 @@ pub fn valid(name: &str, args: &Value) -> bool {
                 "expected_revision",
                 "expected_view_revision",
             ],
-            &[],
+            &["view"],
         )
+        && super::view_tools::valid_view(args)
         && args["expected_session_token"]
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.len() <= 256)

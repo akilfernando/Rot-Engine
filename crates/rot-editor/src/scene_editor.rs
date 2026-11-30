@@ -666,6 +666,11 @@ impl SceneEditor {
                 Workspace::detached(),
             ));
             component.set_metrics(self.metrics.clone());
+            component.set_game_metrics(
+                self.render
+                    .as_ref()
+                    .and_then(|render| rot_render::view_metrics(render, rot_render::ViewKey::Game)),
+            );
         }
         *self = *next;
         self.recovery.reset_document();
@@ -882,6 +887,9 @@ fn run_host(component: Option<(PathBuf, Box<ComponentSession>)>) -> Result<(), S
                 let mut component =
                     Box::new(component_workspace::ComponentWorkspace::new(path, *session));
                 component.set_metrics(metrics);
+                component.set_game_metrics(editor.render.as_ref().and_then(|render| {
+                    rot_render::view_metrics(render, rot_render::ViewKey::Game)
+                }));
                 component.adopt_workspace(std::mem::replace(
                     &mut editor.workspace,
                     Workspace::detached(),

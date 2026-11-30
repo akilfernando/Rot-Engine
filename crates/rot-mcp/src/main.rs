@@ -960,7 +960,7 @@ fn tools() -> Value {
     tools.extend(hud_tools::list());
     tools.extend(player_view_tools::list());
     tools.extend(animation_tools::list());
-    tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({}),vec![]),"annotations":{"readOnlyHint":true}}));
+    tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
     tools.push(tool_catalog::definition());
     json!({"tools":tools})
@@ -1271,27 +1271,33 @@ impl Server {
 
 /// viewport_capture_start, then viewport_capture_inspect until the image is
 /// ready, in one call.
-fn screenshot(bridge: &mut impl FnMut(&str, &Value) -> Value) -> Value {
+fn screenshot(args: &Value, bridge: &mut impl FnMut(&str, &Value) -> Value) -> Value {
     // Framing updates the shared viewport on its next redraw. Never capture
     // the old camera if a client immediately asks for the framed image.
     let redraw_deadline = std::time::Instant::now() + std::time::Duration::from_millis(750);
     let mut pinned_scene = None;
+    let mut inspect = args.clone();
     let started = loop {
-        let view = bridge("viewport_inspect", &json!({}));
+        let view = bridge("viewport_inspect", &inspect);
         let result = if view["ok"] == true {
             let view = &view["result"];
-            // A redraw may advance the view while the authored scene stays at the
-            // same revision. Keep the original scene guards on every start attempt.
+            if inspect.get("view").is_none() {
+                if let Some(key) = view.get("view").filter(|value| value.is_string()) {
+                    inspect["view"] = key.clone();
+                }
+            }
+            // Keep the original scene guards even when a redraw moves the viewport.
             let (token, revision) = pinned_scene
                 .get_or_insert_with(|| (view["session_token"].clone(), view["revision"].clone()));
-            bridge(
-                "viewport_capture_start",
-                &json!({
-                    "expected_session_token": token,
-                    "expected_revision": revision,
-                    "expected_view_revision": view["view_revision"],
-                }),
-            )
+            let mut start = json!({
+                "expected_session_token": token,
+                "expected_revision": revision,
+                "expected_view_revision": view["view_revision"],
+            });
+            if let Some(key) = inspect.get("view") {
+                start["view"] = key.clone();
+            }
+            bridge("viewport_capture_start", &start)
         } else {
             view
         };
@@ -1428,12 +1434,12 @@ impl Server {
                         &mut bridge,
                     )))
                 } else if name == "viewport_screenshot" {
-                    if arguments.as_object().is_some_and(|m| m.is_empty()) {
-                        Ok(tool_result(screenshot(&mut bridge)))
+                    if view_tools::valid("viewport_inspect", &arguments) {
+                        Ok(tool_result(screenshot(&arguments, &mut bridge)))
                     } else {
                         Ok(tool_result(domain_error(
                             "invalid_arguments",
-                            "viewport_screenshot takes no arguments",
+                            "view must be scene or game",
                         )))
                     }
                 } else {
@@ -1546,15 +1552,23 @@ mod tests {
     fn screenshot_waits_for_new_pixels_and_preserves_scene_guards() {
         for replaced in [false, true] {
             let mut starts = 0;
-            let result = screenshot(&mut |op, args| match op {
-                "viewport_inspect" => json!({"ok":true,"result":{
-                    "session_token": if replaced && starts != 0 { "new" } else { "doc" },
-                    "revision": if replaced && starts != 0 { "0" } else { "5" },
-                    "view_revision": starts.to_string()
-                }}),
+            let result = screenshot(&json!({}), &mut |op, args| match op {
+                "viewport_inspect" => {
+                    if starts == 0 {
+                        assert_eq!(args, &json!({}));
+                    } else {
+                        assert_eq!(args, &json!({"view":"game"}));
+                    }
+                    json!({"ok":true,"result":{
+                        "session_token": if replaced && starts != 0 { "new" } else { "doc" },
+                        "revision": if replaced && starts != 0 { "0" } else { "5" },
+                        "view_revision": starts.to_string(), "view":"game"
+                    }})
+                }
                 "viewport_capture_start" => {
                     assert_eq!(args["expected_session_token"], "doc");
                     assert_eq!(args["expected_revision"], "5");
+                    assert_eq!(args["view"], "game");
                     assert_eq!(args["expected_view_revision"], starts.to_string());
                     starts += 1;
                     match (starts, replaced) {

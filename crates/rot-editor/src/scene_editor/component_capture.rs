@@ -7,6 +7,7 @@ use super::ComponentWorkspace;
 use crate::behavior_worker::{Frame, RunKey};
 use crate::bridge::Authority;
 use eframe::egui;
+use rot_render::ViewKey;
 use serde_json::{json, Value};
 use std::sync::{atomic::AtomicBool, mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -60,11 +61,49 @@ pub(super) struct PaintedViewport {
 #[derive(Default)]
 pub(super) struct ComponentCapture {
     pub(super) epoch: u64,
-    view_revision: u64,
-    view: Option<View>,
+    scene: ViewSlot,
+    game: ViewSlot,
+    next_view_revision: u64,
     input_active: bool,
     camera_pending: bool,
     request: Option<Request>,
+}
+
+#[derive(Default)]
+struct ViewSlot {
+    view_revision: u64,
+    view: Option<View>,
+}
+
+impl ComponentCapture {
+    fn slot(&self, key: ViewKey) -> &ViewSlot {
+        match key {
+            ViewKey::Scene => &self.scene,
+            ViewKey::Game => &self.game,
+            ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+        }
+    }
+
+    fn update(&mut self, key: ViewKey, view: Option<View>) {
+        let slot = match key {
+            ViewKey::Scene => &mut self.scene,
+            ViewKey::Game => &mut self.game,
+            ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+        };
+        if view != slot.view {
+            self.next_view_revision += 1;
+            slot.view_revision = self.next_view_revision;
+            slot.view = view;
+        }
+    }
+}
+
+fn view_name(key: ViewKey) -> &'static str {
+    match key {
+        ViewKey::Scene => "scene",
+        ViewKey::Game => "game",
+        ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+    }
 }
 
 struct Request {
@@ -73,6 +112,7 @@ struct Request {
     authority: Authority,
     revision: u64,
     view_revision: u64,
+    view_key: ViewKey,
     started: Instant,
     state: State,
 }
@@ -115,7 +155,8 @@ impl ComponentWorkspace {
 
     pub(super) fn invalidate_display_capture(&mut self) {
         self.capture.epoch += 1;
-        self.capture.view = None;
+        self.capture.update(ViewKey::Scene, None);
+        self.capture.update(ViewKey::Game, None);
     }
 
     pub(super) fn capture_viewport(
@@ -161,18 +202,19 @@ impl ComponentWorkspace {
     pub(super) fn finish_capture_frame(
         &mut self,
         ctx: &egui::Context,
-        painted: Option<PaintedViewport>,
+        [mut scene, mut game]: [Option<PaintedViewport>; 2],
     ) {
         if ctx.will_discard() {
             return;
         }
         self.capture.input_active = ctx.input(|input| input.pointer.any_down());
-        let view = painted.as_ref().map(|painted| painted.view);
-        if self.capture.view != view {
-            self.capture.view_revision += 1;
-            self.capture.view = view;
-        }
-        if view.is_some() {
+        scene = scene.filter(|painted| painted.receipt.view_key() == ViewKey::Scene);
+        game = game.filter(|painted| painted.receipt.view_key() == ViewKey::Game);
+        self.capture
+            .update(ViewKey::Scene, scene.as_ref().map(|painted| painted.view));
+        self.capture
+            .update(ViewKey::Game, game.as_ref().map(|painted| painted.view));
+        if scene.is_some() || !self.live_views.contains(&ViewKey::Scene) {
             self.capture.camera_pending = false;
         }
         let Some(mut request) = self.capture.request.take() else {
@@ -187,6 +229,11 @@ impl ComponentWorkspace {
             Some("capture_size_limit")
         } else {
             self.check_capture(&request).err()
+        };
+        let painted = match request.view_key {
+            ViewKey::Scene => scene,
+            ViewKey::Game => game,
+            ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
         };
         request.state = if let Some(code) = rejection {
             State::Finished(Err(code.into()))
@@ -233,11 +280,39 @@ impl ComponentWorkspace {
         self.capture.request = Some(request);
     }
 
-    fn capture_view(&self) -> Result<View, &'static str> {
-        if self.capture.camera_pending {
+    fn requested_view(
+        &self,
+        args: &serde_json::Map<String, Value>,
+    ) -> Result<ViewKey, &'static str> {
+        match args.get("view") {
+            None => {
+                let focused = self.focused_view;
+                if self.capture.slot(focused).view.is_some()
+                    || focused == ViewKey::Scene && self.capture.camera_pending
+                {
+                    Ok(focused)
+                } else if self.capture.scene.view.is_some() || self.capture.camera_pending {
+                    Ok(ViewKey::Scene)
+                } else if self.capture.game.view.is_some() {
+                    Ok(ViewKey::Game)
+                } else {
+                    Ok(ViewKey::Scene)
+                }
+            }
+            Some(value) => match value.as_str() {
+                Some("scene") => Ok(ViewKey::Scene),
+                Some("game") => Ok(ViewKey::Game),
+                _ => Err("invalid_arguments"),
+            },
+        }
+    }
+
+    fn capture_view(&self, key: ViewKey) -> Result<View, &'static str> {
+        if key == ViewKey::Scene && self.capture.camera_pending {
             return Err("viewport_pending");
         }
         self.capture
+            .slot(key)
             .view
             .filter(|view| view.rect.is_positive() && view.rect.is_finite())
             .ok_or("viewport_unavailable")
@@ -255,9 +330,9 @@ impl ComponentWorkspace {
         Ok(())
     }
 
-    fn capture_status(&self) -> Result<View, &'static str> {
+    fn capture_status(&self, key: ViewKey) -> Result<View, &'static str> {
         self.check_view_idle()?;
-        let view = self.capture_view()?;
+        let view = self.capture_view(key)?;
         if view.scene_revision != self.session.revision()
             || view.asset_revision != self.assets.as_ref().map(rot_assets::AssetStore::revision)
             || view.epoch != self.capture.epoch
@@ -274,10 +349,12 @@ impl ComponentWorkspace {
         revision: u64,
         expected_view_revision: u64,
     ) -> Result<u64, (&'static str, String)> {
-        if expected_view_revision != self.capture.view_revision {
+        if expected_view_revision != self.capture.scene.view_revision {
             return Err(("stale_view", "Inspect the current viewport again.".into()));
         }
-        let view = self.capture_status().map_err(|code| (code, code.into()))?;
+        let view = self
+            .capture_status(ViewKey::Scene)
+            .map_err(|code| (code, code.into()))?;
         if view.runtime_frame.is_some() || view.player_view {
             return Err((
                 "play_active",
@@ -306,11 +383,11 @@ impl ComponentWorkspace {
             return Err("capture_expired");
         }
         if request.revision != self.session.revision()
-            || request.view_revision != self.capture.view_revision
+            || request.view_revision != self.capture.slot(request.view_key).view_revision
         {
             return Err("stale_capture");
         }
-        match self.capture_status() {
+        match self.capture_status(request.view_key) {
             Err("stale_view") => Err("stale_capture"),
             result => result.map(|_| ()),
         }
@@ -342,16 +419,22 @@ impl ComponentWorkspace {
         }
         match op {
             "viewport_inspect" => {
-                if !map.is_empty() {
+                if map.len() > usize::from(map.contains_key("view")) {
                     return Err(fail("invalid_arguments"));
                 }
-                let view = self.capture_view().map_err(fail)?;
-                if view.animation_preview != self.current_animation_preview().is_some()
-                    || (view.animation_preview && view.epoch != self.capture.epoch)
+                let key = self.requested_view(map).map_err(fail)?;
+                let view = self.capture_view(key).map_err(fail)?;
+                if key == ViewKey::Scene
+                    && (view.animation_preview != self.current_animation_preview().is_some()
+                        || view.animation_preview && view.epoch != self.capture.epoch)
                 {
                     return Err(fail("stale_view"));
                 }
-                Ok(Value::Object(self.capture_metadata(view, &Value::Null)))
+                Ok(Value::Object(self.capture_metadata(
+                    key,
+                    view,
+                    &Value::Null,
+                )))
             }
             "viewport_frame" => {
                 if map.len() != 4
@@ -380,8 +463,8 @@ impl ComponentWorkspace {
                     .frame_objects(Some(id), Some(direction))
                     .map_err(|message| ("cannot_frame".into(), message.into()))?;
                 // The previous framebuffer cannot describe the new camera.
-                self.capture.view = None;
-                self.capture.view_revision += 1;
+                self.capture.update(ViewKey::Scene, None);
+                self.focused_view = ViewKey::Scene;
                 self.capture.camera_pending = true;
                 Ok(
                     json!({"object_id":id,"direction":args["direction"],"target":camera.target,
@@ -389,7 +472,7 @@ impl ComponentWorkspace {
                 )
             }
             "viewport_capture_start" => {
-                if map.len() != 3
+                if map.len() != 3 + usize::from(map.contains_key("view"))
                     || !map.contains_key("expected_session_token")
                     || !map.contains_key("expected_revision")
                     || !map.contains_key("expected_view_revision")
@@ -403,10 +486,12 @@ impl ComponentWorkspace {
                 if number(&args["expected_revision"]) != Some(revision) {
                     return Err(fail("stale_revision"));
                 }
-                if number(&args["expected_view_revision"]) != Some(self.capture.view_revision) {
+                let key = self.requested_view(map).map_err(fail)?;
+                let view_revision = self.capture.slot(key).view_revision;
+                if number(&args["expected_view_revision"]) != Some(view_revision) {
                     return Err(fail("stale_view"));
                 }
-                self.capture_status().map_err(fail)?;
+                self.capture_status(key).map_err(fail)?;
                 if self.capture.request.as_ref().is_some_and(|request| {
                     !request.authority.same_authorized(authority)
                         || request.started.elapsed() > Duration::from_secs(5)
@@ -428,11 +513,12 @@ impl ComponentWorkspace {
                     token: token.into(),
                     authority: authority.clone(),
                     revision,
-                    view_revision: self.capture.view_revision,
+                    view_revision,
+                    view_key: key,
                     started: Instant::now(),
                     state: State::Queued(permit),
                 });
-                Ok(json!({"capture_id":id.to_string(),"status":"pending"}))
+                Ok(json!({"capture_id":id.to_string(),"status":"pending","view":view_name(key)}))
             }
             "viewport_capture_inspect" | "viewport_capture_pick" => {
                 let picking = op == "viewport_capture_pick";
@@ -471,8 +557,10 @@ impl ComponentWorkspace {
                 }
                 match &request.state {
                     State::Finished(Ok(image)) => {
-                        let view = self.capture.view.expect("checked capture view");
-                        let metadata = self.capture_metadata(view, &image["source_pixel_rect"]);
+                        let key = request.view_key;
+                        let view = self.capture.slot(key).view.expect("checked capture view");
+                        let metadata =
+                            self.capture_metadata(key, view, &image["source_pixel_rect"]);
                         let mut image = image.clone();
                         image
                             .as_object_mut()
@@ -513,17 +601,25 @@ impl ComponentWorkspace {
                         Ok(image)
                     }
                     _ if picking => Err(fail("capture_unavailable")),
-                    State::Finished(Err(reason)) => {
-                        Ok(json!({"capture_id":id.to_string(),"status":"failed","reason":reason}))
-                    }
-                    _ => Ok(json!({"capture_id":id.to_string(),"status":"pending"})),
+                    State::Finished(Err(reason)) => Ok(json!({
+                        "capture_id":id.to_string(),"status":"failed","reason":reason,
+                        "view":view_name(request.view_key),
+                    })),
+                    _ => Ok(json!({
+                        "capture_id":id.to_string(),"status":"pending","view":view_name(request.view_key),
+                    })),
                 }
             }
             _ => Err(fail("unsupported_operation")),
         }
     }
 
-    fn capture_metadata(&self, view: View, source: &Value) -> serde_json::Map<String, Value> {
+    fn capture_metadata(
+        &self,
+        key: ViewKey,
+        view: View,
+        source: &Value,
+    ) -> serde_json::Map<String, Value> {
         let camera = view.camera.map(|state| {
             json!({
                 "target":state.target,"yaw":state.yaw,"pitch":state.pitch,
@@ -532,7 +628,8 @@ impl ComponentWorkspace {
         });
         let reason = view.grounding_refusal();
         let Value::Object(mut fields) = json!({
-            "view_revision":self.capture.view_revision.to_string(),
+            "view":view_name(key),
+            "view_revision":self.capture.slot(key).view_revision.to_string(),
             "camera":camera,
             "view_matrix":view.matrices.0,
             "projection_matrix":view.matrices.1,
@@ -697,7 +794,7 @@ mod tests {
             runtime_stale: false,
             player_view: false,
         };
-        editor.capture.view = Some(painted);
+        editor.capture.scene.view = Some(painted);
         let authority = Authority::test_approved();
         let viewport = |editor: &mut ComponentWorkspace| {
             editor.ai_capture_command(&authority, "scene", "viewport_inspect", &json!({}))
@@ -745,7 +842,7 @@ mod tests {
         );
         assert_eq!(editor.session.scene(), &original);
 
-        editor.capture.view = Some(View {
+        editor.capture.scene.view = Some(View {
             epoch: editor.capture.epoch,
             ..painted
         });
@@ -898,7 +995,7 @@ mod tests {
                 .clear();
             };
             draw(&mut editor, vec![]);
-            let view = editor.capture.view.unwrap();
+            let view = editor.capture.scene.view.unwrap();
             let matrix = view.matrices.0;
             let right = DVec3::new(
                 matrix[0][0].into(),
@@ -1036,7 +1133,7 @@ mod tests {
             output.textures_delta.clear();
         };
         draw(&mut editor, vec![]);
-        let view = editor.capture.view.unwrap();
+        let view = editor.capture.scene.view.unwrap();
         let camera = DMat4::from_cols_array_2d(&view.matrices.0.map(|col| col.map(f64::from)));
         let projection = DMat4::from_cols_array_2d(&view.matrices.1.map(|col| col.map(f64::from)));
         let direction = world.rotation * DVec3::X;
@@ -1227,7 +1324,7 @@ mod tests {
         frame(&mut editor, true, vec![]);
         frame(&mut editor, true, vec![key(egui::Key::W)]);
         assert!(editor.transform_tool.enabled);
-        let view = editor.capture.view.unwrap();
+        let view = editor.capture.scene.view.unwrap();
         let rect = view.viewport_rect;
         let projection = DMat4::from_cols_array_2d(&view.matrices.1.map(|c| c.map(f64::from)));
         let camera = DMat4::from_cols_array_2d(&view.matrices.0.map(|c| c.map(f64::from)));
@@ -1292,7 +1389,7 @@ mod tests {
             editor.reconcile_prefabs();
             assert!(editor.prefab_refresh_pending);
         }
-        assert!(editor.capture.view.is_none());
+        assert!(editor.capture.scene.view.is_none());
         let report = editor.ai_command("scene", "scene_inspect", &json!({}));
         assert_eq!(report["result"]["drafts_pending"], true);
         assert_eq!(
@@ -1318,7 +1415,7 @@ mod tests {
         let release = coord(DVec3::X, 110.);
         frame(&mut editor, true, vec![button(release, false)]);
         assert!(!editor.transform_tool.active());
-        assert!(editor.capture.view.is_none());
+        assert!(editor.capture.scene.view.is_none());
         assert_eq!(editor.session.revision(), 1);
         let committed = editor.session.scene().world_matrices().unwrap();
         let final_delta = committed[0].w_axis.truncate() - world[0].w_axis.truncate();
@@ -1475,7 +1572,7 @@ mod tests {
         frame(&mut editor, vec![]);
         frame(&mut editor, vec![key(egui::Key::E)]);
         assert!(editor.transform_tool.enabled && editor.transform_tool.tool == Tool::Rotate);
-        let rect = editor.capture.view.unwrap().viewport_rect;
+        let rect = editor.capture.scene.view.unwrap().viewport_rect;
         let press = |editor: &mut ComponentWorkspace, start| {
             frame(editor, vec![egui::Event::PointerMoved(start)]);
             frame(editor, vec![button(start, true)]);
@@ -1506,7 +1603,7 @@ mod tests {
 
         frame(&mut editor, vec![key(egui::Key::R)]);
         assert_eq!(editor.transform_tool.tool, Tool::Scale);
-        let view = editor.capture.view.unwrap();
+        let view = editor.capture.scene.view.unwrap();
         let camera = DMat4::from_cols_array_2d(&view.matrices.0.map(|c| c.map(f64::from)));
         let projection = DMat4::from_cols_array_2d(&view.matrices.1.map(|c| c.map(f64::from)));
         let px = 2. / (projection.x_axis.x * f64::from(rect.width()));
@@ -1568,7 +1665,7 @@ mod tests {
             rot_scene::component_scene::ComponentSession::open(&path).unwrap(),
         );
         let rect = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(320., 200.));
-        workspace.capture.view = Some(View {
+        workspace.capture.scene.view = Some(View {
             rect,
             viewport_rect: rect,
             screen: rect,
@@ -1588,6 +1685,64 @@ mod tests {
             runtime_stale: false,
             player_view: false,
         });
+        // A request remains pinned to Game when focus moves or Scene changes.
+        let mut game = workspace.capture.scene.view.unwrap();
+        game.player_view = true;
+        game.player_content = Some(game.rect);
+        workspace.capture.update(ViewKey::Game, Some(game));
+        let game_args = json!({
+            "view":"game",
+            "expected_session_token":"one-incarnation",
+            "expected_revision":workspace.session.revision().to_string(),
+            "expected_view_revision":workspace.capture.game.view_revision.to_string(),
+        });
+        let game_owner = Authority::test_approved();
+        let started = workspace
+            .capture_command(
+                &game_owner,
+                "one-incarnation",
+                "viewport_capture_start",
+                &game_args,
+            )
+            .unwrap();
+        assert_eq!(started["view"], "game");
+        assert_eq!(
+            workspace.capture.request.as_ref().unwrap().view_key,
+            ViewKey::Game
+        );
+        assert_eq!(
+            workspace
+                .capture_command(
+                    &game_owner,
+                    "one-incarnation",
+                    "viewport_inspect",
+                    &json!({})
+                )
+                .unwrap()["view"],
+            "scene"
+        );
+        let inspect_game = workspace
+            .capture_command(
+                &game_owner,
+                "one-incarnation",
+                "viewport_inspect",
+                &json!({"view":"game"}),
+            )
+            .unwrap();
+        assert_eq!(
+            inspect_game["grounding"]["reason"],
+            "player_view_grounding_unsupported"
+        );
+        assert!(workspace
+            .check_capture(workspace.capture.request.as_ref().unwrap())
+            .is_ok());
+        workspace.capture.update(ViewKey::Game, None);
+        assert_eq!(
+            workspace.check_capture(workspace.capture.request.as_ref().unwrap()),
+            Err("stale_capture")
+        );
+        workspace.clear_ai_capture();
+
         // An editor incarnation can reuse its guard token for a new peer.
         let token = "one-incarnation";
         let previous = Authority::test_approved();

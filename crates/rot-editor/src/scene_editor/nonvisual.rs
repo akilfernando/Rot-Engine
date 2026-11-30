@@ -36,7 +36,12 @@ impl Host {
         // The preceding eframe paint attempt has submitted its uploads, even
         // when surface acquisition failed. Hidden logic can retire GPU owners.
         if let Some(render) = &self.editor.render {
-            if let Err(error) = rot_render::maintain_assets(render, ctx) {
+            let live_views = self
+                .editor
+                .component
+                .as_deref()
+                .map_or(&[][..], |workspace| workspace.live_views());
+            if let Err(error) = rot_render::maintain_views(render, ctx, live_views) {
                 self.editor.error = format!("GPU asset maintenance failed: {error}");
             }
         }

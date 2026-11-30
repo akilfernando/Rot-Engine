@@ -35,16 +35,11 @@ impl Pane {
         Self::UndoHistory,
     ];
 
-    /// Scene and Game never close: they are the one render surface.
-    pub(super) fn closable(self) -> bool {
-        !matches!(self, Self::Scene | Self::Game)
-    }
-
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::Hierarchy => Text::ComponentHierarchy.plain(),
-            Self::Scene => "Scene",
-            Self::Game => "Game",
+            Self::Scene => Text::ScenePane.plain(),
+            Self::Game => Text::GamePane.plain(),
             Self::Inspector => Text::ComponentInspector.plain(),
             Self::Assets => Text::ComponentAssets.plain(),
             Self::Console => "Console",
@@ -282,8 +277,14 @@ fn tile_of(tree: &Tree<Pane>, pane: Pane) -> Option<TileId> {
     tree.tiles.find_pane(&pane)
 }
 
-fn active_view(tree: &Tree<Pane>) -> Pane {
-    if tile_of(tree, Pane::Game).is_some_and(|id| tree.active_tiles().contains(&id)) {
+fn view_visible(tree: &Tree<Pane>, pane: Pane) -> bool {
+    tile_of(tree, pane).is_some_and(|id| tree.is_visible(id) && tree.active_tiles().contains(&id))
+}
+
+fn focused_view(tree: &Tree<Pane>, preferred: rot_render::ViewKey) -> Pane {
+    if view_visible(tree, Pane::Game)
+        && (preferred == rot_render::ViewKey::Game || !view_visible(tree, Pane::Scene))
+    {
         Pane::Game
     } else {
         Pane::Scene
@@ -349,6 +350,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                 );
                 match armed {
                     None => {
+                        match pane {
+                            Pane::Scene => editor.focused_view = rot_render::ViewKey::Scene,
+                            Pane::Game => editor.focused_view = rot_render::ViewKey::Game,
+                            _ => {}
+                        }
                         anchor.request_focus();
                         editor.pane_focus = Some((target, Some(frame)));
                         crate::focus::move_on_next_frame(ui.ctx());
@@ -365,7 +371,25 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                         || env.asset_dialog
                         || editor.project_settings.is_some()
                         || editor.dock_dragging;
-                    editor.painted_viewport = match pane {
+                    let (index, key) = if *pane == Pane::Game {
+                        (1, rot_render::ViewKey::Game)
+                    } else {
+                        (0, rot_render::ViewKey::Scene)
+                    };
+                    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                    if !blocked
+                        && ui.input(|input| {
+                            input.pointer.any_pressed()
+                                && input
+                                    .pointer
+                                    .interact_pos()
+                                    .is_some_and(|pos| rect.contains(pos))
+                        })
+                    {
+                        editor.focused_view = key;
+                    }
+                    editor.live_views.push(key);
+                    editor.painted_viewports[index] = match pane {
                         Pane::Game => editor.game_viewport(ui, blocked),
                         _ => editor.viewport(ui, blocked),
                     };
@@ -454,8 +478,28 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         }
     }
 
+    fn on_tab_button(
+        &mut self,
+        tiles: &mut Tiles<Pane>,
+        tile_id: TileId,
+        response: egui::Response,
+    ) -> egui::Response {
+        if response.clicked() {
+            match tiles.get(tile_id) {
+                Some(Tile::Pane(Pane::Scene)) => {
+                    self.editor.focused_view = rot_render::ViewKey::Scene
+                }
+                Some(Tile::Pane(Pane::Game)) => {
+                    self.editor.focused_view = rot_render::ViewKey::Game
+                }
+                _ => {}
+            }
+        }
+        response
+    }
+
     fn is_tab_closable(&self, tiles: &Tiles<Pane>, tile_id: TileId) -> bool {
-        matches!(tiles.get(tile_id), Some(Tile::Pane(pane)) if pane.closable())
+        !self.maximized && matches!(tiles.get(tile_id), Some(Tile::Pane(_)))
     }
 
     /// Closing hides the tab in place, so Window brings it back there. The
@@ -492,12 +536,8 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         }
     }
 
-    /// Scene and Game share the one render surface, so they stay together.
-    fn is_tile_draggable(&self, tiles: &Tiles<Pane>, tile_id: TileId) -> bool {
-        !matches!(
-            tiles.get(tile_id),
-            Some(Tile::Pane(Pane::Scene | Pane::Game))
-        )
+    fn is_tile_draggable(&self, _tiles: &Tiles<Pane>, _tile_id: TileId) -> bool {
+        !self.maximized
     }
 
     fn tab_outline_stroke(
@@ -541,7 +581,7 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         env: PaneEnv,
         draw_viewport: bool,
-    ) -> Option<PaintedViewport> {
+    ) -> [Option<PaintedViewport>; 2] {
         self.ensure_dock();
         self.follow_window_width(ui.ctx().content_rect().width());
         self.update_play_view();
@@ -565,8 +605,29 @@ impl ComponentWorkspace {
             self.frame_debugger.release();
         }
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
-        self.painted_viewport = None;
+        self.painted_viewports = Default::default();
+        self.live_views.clear();
+        self.draw_camera_preview = draw_viewport;
         let maximized = self.game_should_maximize(&tree);
+        let scene_visible = !maximized && view_visible(&tree, Pane::Scene);
+        let game_visible = maximized || view_visible(&tree, Pane::Game);
+        let frame_id = ui.ctx().cumulative_frame_nr();
+        if draw_viewport && self.viewport_presentation_frame != Some(frame_id) {
+            self.viewport_presentation_frame = Some(frame_id);
+            self.camera_authoring
+                .begin_frame(scene_visible && !self.runtime.in_play_mode());
+            let frame = self.runtime.displayed_frame().cloned();
+            self.observe_frame_debugger(frame.as_ref());
+            if let Some(frame) = &frame {
+                self.capture_play_profile(frame);
+                self.runtime.present_audio(frame);
+            }
+        }
+        let debug_game =
+            game_visible && (!scene_visible || self.focused_view == rot_render::ViewKey::Game);
+        let request = self.frame_debugger.request();
+        self.game_view.navigation.frame_debugger = request.clone().filter(|_| debug_game);
+        self.navigation.frame_debugger = request.filter(|_| !debug_game);
         let mut game_tree = maximized.then(|| {
             self.game_view
                 .maximized
@@ -590,7 +651,7 @@ impl ComponentWorkspace {
                 );
             });
         if let Some(mut game_tree) = game_tree {
-            if active_view(&game_tree) == Pane::Scene {
+            if focused_view(&game_tree, self.focused_view) == Pane::Scene {
                 activate_view(&mut tree, Pane::Scene);
                 activate_view(&mut game_tree, Pane::Game);
                 ui.ctx().request_repaint();
@@ -598,6 +659,19 @@ impl ComponentWorkspace {
             self.game_view.maximized = Some(game_tree);
         }
         self.dock = Some(tree);
+        if !ui.ctx().will_discard() {
+            self.live_views.retain(|key| match key {
+                rot_render::ViewKey::Scene => {
+                    !maximized && view_visible(self.dock.as_ref().unwrap(), Pane::Scene)
+                }
+                rot_render::ViewKey::Game => {
+                    maximized || view_visible(self.dock.as_ref().unwrap(), Pane::Game)
+                }
+                rot_render::ViewKey::CameraPreview => {
+                    !maximized && view_visible(self.dock.as_ref().unwrap(), Pane::Inspector)
+                }
+            });
+        }
         if self.transform_tool.surface_armed && !self.pane_active(Pane::Scene) {
             self.transform_tool.cancel_surface();
             ui.ctx().request_repaint();
@@ -609,6 +683,26 @@ impl ComponentWorkspace {
         }
         if !maximized && !self.pane_active(Pane::Game) {
             self.game_view.clear_ui_textures();
+            self.focus_game_requested = false;
+            self.runtime.release_input(ui.ctx());
+        }
+        if maximized || !self.pane_active(Pane::Scene) {
+            self.camera_authoring.clear_scene_view();
+            self.viewport_aspect = None;
+        }
+        if !ui.ctx().will_discard() && draw_viewport {
+            if !self.live_views.contains(&rot_render::ViewKey::Scene) {
+                self.painted_viewports[0] = None;
+            }
+            if !self.live_views.contains(&rot_render::ViewKey::Game) {
+                self.painted_viewports[1] = None;
+            }
+            if !self
+                .live_views
+                .contains(&rot_render::ViewKey::CameraPreview)
+            {
+                self.camera_preview.clear();
+            }
         }
         if !self.closing_tabs.is_empty() {
             ui.ctx().request_repaint();
@@ -616,7 +710,7 @@ impl ComponentWorkspace {
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
-        self.painted_viewport.take()
+        std::mem::take(&mut self.painted_viewports)
     }
 
     fn update_play_view(&mut self) {
@@ -624,12 +718,18 @@ impl ComponentWorkspace {
         let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
         let tree = self.dock.as_mut().unwrap();
         if in_play && !was_in_play && self.workspace.prefs.switch_to_game_on_play {
-            self.game_view.before_play = Some(active_view(tree));
+            self.game_view.before_play = Some(focused_view(tree, self.focused_view));
             activate_view(tree, Pane::Game);
-            self.focus_game_requested = true;
+            self.focused_view = rot_render::ViewKey::Game;
+            self.focus_game_requested = view_visible(tree, Pane::Game);
         } else if !in_play && was_in_play {
             if let Some(pane) = self.game_view.before_play.take() {
                 activate_view(tree, pane);
+                self.focused_view = if pane == Pane::Game {
+                    rot_render::ViewKey::Game
+                } else {
+                    rot_render::ViewKey::Scene
+                };
                 self.dock_dirty = true;
             }
             self.focus_game_requested = false;
@@ -666,7 +766,7 @@ impl ComponentWorkspace {
         let play_view = self
             .runtime
             .in_play_mode()
-            .then(|| active_view(self.dock.as_ref().unwrap()));
+            .then(|| focused_view(self.dock.as_ref().unwrap(), self.focused_view));
         let keep_debugger =
             self.runtime.debug_snapshot().is_some() && self.pane_active(Pane::ScriptDebugger);
         std::mem::swap(&mut self.dock, &mut self.other_dock);
@@ -705,7 +805,7 @@ impl ComponentWorkspace {
         self.runtime.in_play_mode()
             && self.runtime.debug_snapshot().is_none()
             && self.workspace.prefs.maximize_on_play
-            && active_view(tree) == Pane::Game
+            && focused_view(tree, self.focused_view) == Pane::Game
     }
 
     pub(super) fn active_console(&self) -> bool {
@@ -727,9 +827,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn game_view_active(&self) -> bool {
-        self.dock
-            .as_ref()
-            .is_some_and(|tree| active_view(tree) == Pane::Game)
+        self.dock.as_ref().is_some_and(|tree| {
+            self.game_should_maximize(tree) || focused_view(tree, self.focused_view) == Pane::Game
+        })
     }
 
     pub(super) fn pane_visible(&mut self, pane: Pane) -> bool {
@@ -759,9 +859,6 @@ impl ComponentWorkspace {
     pub(super) fn hide_pane(&mut self, pane: Pane) {
         if pane == Pane::FrameDebugger {
             self.frame_debugger.release();
-        }
-        if !pane.closable() {
-            return;
         }
         self.ensure_dock();
         let tree = self.dock.as_mut().unwrap();
@@ -873,9 +970,40 @@ impl ComponentWorkspace {
         self.pane_focus = Some((docks[next].1, None));
     }
 
+    pub(super) fn split_scene_and_game(&mut self) {
+        self.show_pane(Pane::Scene, false);
+        self.show_pane(Pane::Game, false);
+        let tree = self.dock.as_mut().unwrap();
+        let (Some(scene), Some(game)) = (tile_of(tree, Pane::Scene), tile_of(tree, Pane::Game))
+        else {
+            return;
+        };
+        if let Some(tabs) = tree.tiles.parent_of(scene) {
+            if tree.tiles.parent_of(game) == Some(tabs) {
+                let parent = tree.tiles.parent_of(tabs);
+                let game_tabs = tree.tiles.insert_tab_tile(Vec::new());
+                tree.move_tile_to_container(game, game_tabs, 0, true);
+                let split = tree.tiles.insert_horizontal_tile(vec![tabs, game_tabs]);
+                if let Some(Tile::Container(container)) =
+                    parent.and_then(|id| tree.tiles.get_mut(id))
+                {
+                    let _ = container.replace_child(tabs, split);
+                } else {
+                    tree.root = Some(split);
+                }
+            }
+        }
+        activate_view(tree, Pane::Scene);
+        activate_view(tree, Pane::Game);
+        self.dock_dirty = true;
+    }
+
     /// Window menu: one check item per panel, then Layouts.
     pub(super) fn window_panel_items(&mut self, ui: &mut egui::Ui) {
+        self.menu_action(ui, Action::SplitSceneAndGame);
         for (action, pane) in [
+            (Action::ToggleScene, Pane::Scene),
+            (Action::ToggleGame, Pane::Game),
             (Action::ToggleHierarchy, Pane::Hierarchy),
             (Action::ToggleInspector, Pane::Inspector),
             (Action::ToggleAssets, Pane::Assets),
@@ -890,7 +1018,7 @@ impl ComponentWorkspace {
             let item = ui.checkbox(&mut shown, action.label());
             if matches!(
                 pane,
-                Pane::Profiler | Pane::FrameDebugger | Pane::UndoHistory
+                Pane::Scene | Pane::Game | Pane::Profiler | Pane::FrameDebugger | Pane::UndoHistory
             ) {
                 let shortcut = self.workspace.shortcut_hint(action);
                 if !shortcut.is_empty() {
@@ -900,7 +1028,11 @@ impl ComponentWorkspace {
             if shown != before {
                 if matches!(
                     pane,
-                    Pane::Profiler | Pane::FrameDebugger | Pane::UndoHistory
+                    Pane::Scene
+                        | Pane::Game
+                        | Pane::Profiler
+                        | Pane::FrameDebugger
+                        | Pane::UndoHistory
                 ) {
                     self.command_from_ui(ui.ctx(), action);
                 } else {
@@ -1482,12 +1614,13 @@ impl ComponentWorkspace {
             if !self.edit_scene_during_play {
                 let frame = self.live_inspector_frame().cloned();
                 let selected_index = self.selected_index;
-                let authored =
-                    selected_index.and_then(|index| self.session.scene().objects.get(index));
                 let outcome = egui::ScrollArea::both()
                     .id_salt("play_values")
                     .show(ui, |ui| {
                         crate::focus::scroll_focus_into_view(ui);
+                        self.selected_camera_preview(ui);
+                        let authored = selected_index
+                            .and_then(|index| self.session.scene().objects.get(index));
                         component_live::show(
                             ui,
                             frame.as_ref(),
@@ -1569,6 +1702,7 @@ impl ComponentWorkspace {
                     let mut submit = false;
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
+                    self.selected_camera_preview(ui);
                     if let Some(draft) = &mut self.draft {
                         ui.horizontal(|ui| {
                             use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON};
@@ -1952,6 +2086,100 @@ mod tests {
     }
 
     #[test]
+    fn split_view_keeps_game_focus_after_dock_reorder_and_resize() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        rig.frame(&mut editor, vec![]);
+        editor.command(Action::SplitSceneAndGame);
+        rig.frame(&mut editor, vec![]);
+        let scene = pane_rect(&editor, Pane::Scene);
+        let game = pane_rect(&editor, Pane::Game);
+        assert!(scene.right() <= game.left());
+        assert!(editor.live_views().contains(&rot_render::ViewKey::Scene));
+        assert!(editor.live_views().contains(&rot_render::ViewKey::Game));
+
+        rig.frame(
+            &mut editor,
+            vec![
+                egui::Event::PointerMoved(game.center()),
+                button(game.center(), true),
+            ],
+        );
+        rig.frame(&mut editor, vec![button(game.center(), false)]);
+        assert!(editor.game_view_active());
+
+        let tree = editor.dock.as_mut().unwrap();
+        let game_tabs = tree
+            .tiles
+            .parent_of(tile_of(tree, Pane::Game).unwrap())
+            .unwrap();
+        let split = tree.tiles.parent_of(game_tabs).unwrap();
+        tree.move_tile_to_container(game_tabs, split, 0, true);
+        rig.frame_at(&mut editor, egui::vec2(1380.0, 820.0), true, vec![]);
+        assert!(pane_rect(&editor, Pane::Game).right() <= pane_rect(&editor, Pane::Scene).left());
+        assert!(editor.game_view_active());
+
+        editor.hide_pane(Pane::Game);
+        rig.frame(&mut editor, vec![]);
+        assert!(!editor.live_views().contains(&rot_render::ViewKey::Game));
+        assert!(editor.live_views().contains(&rot_render::ViewKey::Scene));
+        editor.show_pane(Pane::Game, false);
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.live_views().contains(&rot_render::ViewKey::Game));
+    }
+
+    #[test]
+    fn split_views_and_camera_preview_present_one_paused_step() {
+        let mut rig = Rig::new();
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let object = &mut scene.objects[0];
+        let owner = object.id.clone();
+        object.components.push(ComponentInstance {
+            id: "preview-camera".into(),
+            enabled: true,
+            kind: Component::Camera {
+                view: rot_scene::component_scene::CameraView::transform_perspective(40.0),
+                priority: 0,
+            },
+        });
+        let mut editor = rig.editor_with(scene);
+        editor.select(Some(owner));
+        editor.command(Action::SplitSceneAndGame);
+        rig.frame(&mut editor, vec![]);
+        assert!(editor
+            .live_views()
+            .contains(&rot_render::ViewKey::CameraPreview));
+
+        editor.command(Action::Step);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            rig.frame(&mut editor, vec![]);
+            if editor
+                .runtime
+                .displayed_frame()
+                .is_some_and(|frame| frame.tick >= 1)
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{}",
+                editor.runtime.status
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        for _ in 0..3 {
+            rig.frame(&mut editor, vec![]);
+            assert_eq!(editor.runtime.displayed_frame().unwrap().tick, 1);
+            assert!(editor.live_views().contains(&rot_render::ViewKey::Scene));
+            assert!(editor.live_views().contains(&rot_render::ViewKey::Game));
+            assert!(editor
+                .live_views()
+                .contains(&rot_render::ViewKey::CameraPreview));
+        }
+    }
+
+    #[test]
     fn play_switches_to_game_and_restores_the_previous_view_on_stop() {
         use rot_scene::input::{ActionDefinition, ActionKind, InputKey};
 
@@ -1994,7 +2222,10 @@ mod tests {
         wait(&mut rig, &mut editor, |editor| {
             editor.runtime.is_playing() && editor.runtime.game_keyboard_focus().is_some()
         });
-        assert_eq!(active_view(editor.dock.as_ref().unwrap()), Pane::Game);
+        assert_eq!(
+            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
+            Pane::Game
+        );
         let tree = editor.game_view.maximized.as_ref().unwrap();
         let game_rect = tree.tiles.rect(tile_of(tree, Pane::Game).unwrap()).unwrap();
         assert!(game_rect.width() > full_layout_scene.width());
@@ -2004,14 +2235,20 @@ mod tests {
         wait(&mut rig, &mut editor, |editor| {
             !editor.runtime.in_play_mode()
         });
-        assert_eq!(active_view(editor.dock.as_ref().unwrap()), Pane::Scene);
+        assert_eq!(
+            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
+            Pane::Scene
+        );
         assert_eq!(pane_rect(&editor, Pane::Scene), full_layout_scene);
         assert!(editor.runtime.game_keyboard_focus().is_none());
 
         editor.workspace.prefs.switch_to_game_on_play = false;
         editor.command(Action::Play);
         wait(&mut rig, &mut editor, |editor| editor.runtime.is_playing());
-        assert_eq!(active_view(editor.dock.as_ref().unwrap()), Pane::Scene);
+        assert_eq!(
+            focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
+            Pane::Scene
+        );
         assert!(editor.runtime.game_keyboard_focus().is_none());
     }
 
@@ -2081,8 +2318,9 @@ mod tests {
         rig.frame(&mut editor, vec![]);
         assert!(editor.pane_visible(Pane::Hierarchy), "checked again");
         assert_eq!(parent_of(&editor, Pane::Hierarchy), dock, "same dock");
-        // Scene and Game cannot be closed.
         editor.hide_pane(Pane::Scene);
+        assert!(!editor.pane_visible(Pane::Scene));
+        editor.show_pane(Pane::Scene, false);
         assert!(editor.pane_visible(Pane::Scene));
     }
 

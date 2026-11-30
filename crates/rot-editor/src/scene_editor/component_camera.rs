@@ -1,14 +1,224 @@
 use super::ComponentWorkspace;
-use crate::{editor_theme, strings::Text, ui_kit};
+use crate::{
+    behavior_worker::{Frame, RunKey},
+    editor_theme,
+    strings::Text,
+    ui_kit,
+};
 use eframe::egui;
 use rot_scene::{
     component_scene::{
-        CameraSelectionReason, CameraView, Component, ComponentInstance, ObjectNode,
-        OrthographicClip, TransformLens, TransformOrthographic,
+        CameraSelectionReason, CameraView, Component, ComponentInstance, ComponentScene,
+        ObjectHierarchy, ObjectNode, OrthographicClip, TransformCameraPose, TransformLens,
+        TransformOrthographic,
     },
-    PlayerAnchor, PlayerView, SceneError, Transform,
+    ComponentDrawPlan, PlayerAnchor, PlayerView, RuntimeVisualOverrides, SceneDrawFrame,
+    SceneError, Transform,
 };
 use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct CameraPreview {
+    navigation: rot_render::NavigationOptions,
+    component: Option<String>,
+    plan: Option<PreviewPlan>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PreviewSource {
+    revision: u64,
+    play: Option<(RunKey, Option<u64>)>,
+}
+
+struct PreviewPlan {
+    source: PreviewSource,
+    hierarchy: ObjectHierarchy,
+    plan: ComponentDrawPlan,
+    authored: Option<AuthoredPreview>,
+    rotations: Vec<glam::DQuat>,
+    sample: Option<((u64, u64), Option<TransformCameraPose>)>,
+}
+
+struct AuthoredPreview {
+    draw: SceneDrawFrame,
+    world: Vec<glam::DMat4>,
+}
+
+impl PreviewPlan {
+    fn build(source: PreviewSource, scene: &ComponentScene) -> Result<Self, SceneError> {
+        let hierarchy = ObjectHierarchy::build(&scene.objects)?;
+        let indices = scene
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(index, object)| (object.id.clone(), index))
+            .collect();
+        let plan = ComponentDrawPlan::new(scene, &hierarchy, &indices, source.revision)?;
+        let mut rotations = Vec::new();
+        let authored = if source.play.is_none() {
+            let local: Vec<_> = scene
+                .objects
+                .iter()
+                .map(|object| object.transform.clone())
+                .collect();
+            let mut world = Vec::new();
+            scene.resolve_world_matrices_and_rotations_into(
+                &hierarchy,
+                &local,
+                &mut world,
+                &mut rotations,
+            )?;
+            let draw = plan.build_frame(scene, &world, &rotations)?;
+            Some(AuthoredPreview { draw, world })
+        } else {
+            None
+        };
+        Ok(Self {
+            source,
+            hierarchy,
+            plan,
+            authored,
+            rotations,
+            sample: None,
+        })
+    }
+
+    fn view<'a>(
+        &'a mut self,
+        camera: &str,
+        scene: &ComponentScene,
+        frame: Option<&'a Frame>,
+    ) -> Option<(TransformCameraPose, &'a SceneDrawFrame)> {
+        let sample = frame.map_or((0, 0), |frame| (frame.tick, frame.commit_revision));
+        if self
+            .sample
+            .as_ref()
+            .is_none_or(|(previous, _)| *previous != sample)
+        {
+            let world = if let Some(frame) = frame {
+                let local = frame.component_transforms.as_deref()?;
+                scene.resolve_world_rotations_into(&self.hierarchy, local, &mut self.rotations);
+                frame.component_world_matrices.as_deref()?
+            } else {
+                &self.authored.as_ref()?.world
+            };
+            let default_overrides = RuntimeVisualOverrides::default();
+            let overrides = frame
+                .and_then(|frame| frame.component_visual_overrides.as_deref())
+                .unwrap_or(&default_overrides);
+            let pose = self
+                .plan
+                .camera_pose(camera, world, &self.rotations, overrides)
+                .ok()?;
+            self.sample = Some((sample, pose));
+        }
+        let (_, pose) = self.sample?;
+        let draw = frame
+            .and_then(|frame| frame.draw_frame.as_ref())
+            .or_else(|| self.authored.as_ref().map(|authored| &authored.draw))?;
+        Some((pose?, draw))
+    }
+}
+
+impl CameraPreview {
+    pub(super) fn clear(&mut self) {
+        self.plan = None;
+    }
+}
+
+impl ComponentWorkspace {
+    pub(super) fn selected_camera_preview(&mut self, ui: &mut egui::Ui) {
+        if !self.draw_camera_preview || self.selection.len() != 1 {
+            return;
+        }
+        let width = ui.available_width();
+        let height = (width * 9.0 / 16.0).clamp(64.0, 160.0);
+        if !width.is_finite() || width <= 0.0 {
+            return;
+        }
+        let frame = self.runtime.displayed_frame().filter(|frame| {
+            !self.edit_scene_during_play
+                && frame.component_scene.is_some()
+                && self
+                    .runtime
+                    .frame_is_current(frame, self.session.revision())
+        });
+        let scene = frame
+            .and_then(|frame| frame.component_scene.as_deref())
+            .unwrap_or_else(|| self.session.scene());
+        let Some(camera) = self
+            .selection
+            .iter()
+            .next()
+            .and_then(|id| scene.objects.iter().find(|object| object.id == *id))
+            .and_then(|object| {
+                object.components.iter().find(|component| {
+                    component.enabled && matches!(component.kind, Component::Camera { .. })
+                })
+            })
+        else {
+            return;
+        };
+        // A scrolled-out preview keeps its inspector space but needs no targets.
+        ui.weak(Text::CameraPreview.plain());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::empty());
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
+        let source = PreviewSource {
+            revision: self.session.revision(),
+            play: frame.map(|frame| (frame.key, frame.visit_number())),
+        };
+        let preview = &mut self.camera_preview;
+        if preview.component.as_deref() != Some(camera.id.as_str()) {
+            preview.component = Some(camera.id.clone());
+            preview.navigation.view_content_epoch += 1;
+            if let Some(plan) = &mut preview.plan {
+                plan.sample = None;
+            }
+        }
+        if preview
+            .plan
+            .as_ref()
+            .is_none_or(|plan| plan.source != source)
+        {
+            preview.plan = PreviewPlan::build(source, scene).ok();
+        }
+        let Some((pose, draw)) = preview
+            .plan
+            .as_mut()
+            .and_then(|plan| plan.view(&camera.id, scene, frame))
+        else {
+            return;
+        };
+        ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("camera_preview")
+                .max_rect(rect),
+        );
+        child.set_clip_rect(ui.clip_rect().intersect(rect));
+        child.disable();
+        preview.navigation.view_key = rot_render::ViewKey::CameraPreview;
+        preview.navigation.enabled = false;
+        preview.navigation.show_controls = false;
+        preview.navigation.player_view = true;
+        let mut surface =
+            rot_render::allocate_viewport(&mut child, draw.scene(), &[], &mut preview.navigation);
+        surface.input_owned = true;
+        surface.set_transform_camera(Some(pose));
+        rot_render::render_viewport_draw_frame(
+            &mut child,
+            draw,
+            &[],
+            &self.meshes,
+            &self.textures,
+            &mut preview.navigation,
+            surface,
+        );
+        self.live_views.push(rot_render::ViewKey::CameraPreview);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Authoring {
@@ -193,9 +403,13 @@ impl Authoring {
         if editing_scene {
             self.observe_paint();
         } else {
-            self.submitted = None;
-            self.rendered = None;
+            self.clear_scene_view();
         }
+    }
+
+    pub(super) fn clear_scene_view(&mut self) {
+        self.submitted = None;
+        self.rendered = None;
     }
 
     pub(super) fn submit_scene_view(

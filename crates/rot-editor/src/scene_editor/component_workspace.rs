@@ -508,7 +508,12 @@ pub(super) struct ComponentWorkspace {
     dock_dragging: bool,
     closing_tabs: Vec<egui_tiles::TileId>,
     pane_focus: Option<(Pane, Option<u64>)>,
-    painted_viewport: Option<PaintedViewport>,
+    painted_viewports: [Option<PaintedViewport>; 2],
+    live_views: Vec<rot_render::ViewKey>,
+    viewport_presentation_frame: Option<u64>,
+    focused_view: rot_render::ViewKey,
+    draw_camera_preview: bool,
+    camera_preview: component_camera::CameraPreview,
     open_path: Option<String>,
     project_switch: Option<ProjectSwitch>,
     new_scene: Option<component_new_scene::NewScene>,
@@ -783,7 +788,12 @@ impl ComponentWorkspace {
             dock_dragging: false,
             closing_tabs: Vec::new(),
             pane_focus: None,
-            painted_viewport: None,
+            painted_viewports: Default::default(),
+            live_views: Vec::with_capacity(3),
+            viewport_presentation_frame: None,
+            focused_view: Default::default(),
+            draw_camera_preview: false,
+            camera_preview: Default::default(),
             open_path: None,
             project_switch: None,
             new_scene: None,
@@ -839,15 +849,27 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn set_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
-        self.game_view.navigation.metrics = metrics.clone();
         self.navigation.metrics = metrics;
+    }
+
+    pub(super) fn live_views(&self) -> &[rot_render::ViewKey] {
+        &self.live_views
+    }
+
+    pub(super) fn set_game_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
+        self.game_view.navigation.metrics = metrics;
     }
 
     pub(super) fn begin_profile_frame(&mut self, id: u64, seconds: Option<f32>) {
         let receipt = self.profiler.begin_frame(id, seconds);
         self.capture_profile_exception();
-        self.navigation.profiler = receipt.clone();
-        self.game_view.navigation.profiler = receipt;
+        if self.game_view_active() {
+            self.navigation.profiler = None;
+            self.game_view.navigation.profiler = receipt;
+        } else {
+            self.navigation.profiler = receipt;
+            self.game_view.navigation.profiler = None;
+        }
     }
 
     pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
@@ -2570,6 +2592,18 @@ impl ComponentWorkspace {
                 }
                 return Handled::Done;
             }
+            Action::ToggleScene => {
+                self.toggle_pane(Pane::Scene);
+                return Handled::Done;
+            }
+            Action::ToggleGame => {
+                self.toggle_pane(Pane::Game);
+                return Handled::Done;
+            }
+            Action::SplitSceneAndGame => {
+                self.split_scene_and_game();
+                return Handled::Done;
+            }
             Action::ToggleHierarchy => {
                 self.toggle_pane(Pane::Hierarchy);
                 return Handled::Done;
@@ -3047,12 +3081,6 @@ impl ComponentWorkspace {
     fn viewport(&mut self, ui: &mut egui::Ui, blocked: bool) -> Option<PaintedViewport> {
         let ctx = ui.ctx().clone();
         let frame = self.runtime.displayed_frame().cloned();
-        self.observe_frame_debugger(frame.as_ref());
-        self.navigation.frame_debugger = self.frame_debugger.request();
-        if let Some(frame) = &frame {
-            self.capture_play_profile(frame);
-            self.runtime.present_audio(frame);
-        }
         let scene = if let Some(frame) = &frame {
             frame.scene.as_ref()
         } else {
@@ -3073,12 +3101,7 @@ impl ComponentWorkspace {
                     .runtime
                     .frame_is_current(frame, self.session.revision())
         });
-        self.camera_authoring.begin_frame(editing);
         self.navigation.collider_overlay_available = true;
-        self.focus_game_requested = false;
-        if self.runtime.input_owned() {
-            self.runtime.release_input(&ctx);
-        }
         self.navigation.capture_camera_label =
             (!self.runtime.in_play_mode()).then_some(Text::SetGameCameraFromView.plain());
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
@@ -4022,6 +4045,9 @@ impl ComponentWorkspace {
                             | Action::SetGameCameraFromView
                             | Action::FindObjects
                             | Action::FindContent
+                            | Action::ToggleScene
+                            | Action::ToggleGame
+                            | Action::SplitSceneAndGame
                             | Action::ToggleAssets
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
@@ -4175,7 +4201,7 @@ impl ComponentWorkspace {
                             if !save || path != self.path {
                                 #[cfg(any(unix, windows))]
                                 {
-                                    self.finish_capture_frame(&ctx, None);
+                                    self.finish_capture_frame(&ctx, [None, None]);
                                     self.revoke_ai_connection = true;
                                 }
                                 return Some(OpenedScene::Picked(pin, document));
@@ -4264,7 +4290,7 @@ impl ComponentWorkspace {
                 self.error = None;
             }
             #[cfg(any(unix, windows))]
-            self.finish_capture_frame(&ctx, None);
+            self.finish_capture_frame(&ctx, [None, None]);
             return opened;
         }
         if self.clear_play_save_data_pending {

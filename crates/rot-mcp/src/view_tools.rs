@@ -20,7 +20,7 @@ fn fields(name: &str) -> Option<&'static [&'static str]> {
 
 pub fn list() -> Vec<Value> {
     [
-        ("viewport_inspect", "Inspect the viewport mode, Scene View camera, bounded selection, human input guard and scene/view identities. Camera is null before the first rendered Scene View and in Player View. Use player_view_inspect for player framing."),
+        ("viewport_inspect", "Inspect Scene or Game. Defaults to the last focused visible view."),
         ("viewport_frame", "Frame a visible v23 object and its descendants in the editor."),
     ].into_iter().map(|(name, description)| {
         let mut properties = Map::new();
@@ -34,6 +34,9 @@ pub fn list() -> Vec<Value> {
             };
             properties.insert((*field).into(), schema);
         }
+        if name == "viewport_inspect" {
+            properties.insert("view".into(), view_schema());
+        }
         json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":fields(name).unwrap(),"additionalProperties":false},"annotations":{"readOnlyHint":name=="viewport_inspect","openWorldHint":false}})
     }).collect()
 }
@@ -45,11 +48,11 @@ pub fn valid(name: &str, args: &Value) -> bool {
     let Some(map) = args.as_object() else {
         return false;
     };
+    if name == "viewport_inspect" {
+        return super::exact_keys(map, fields, &["view"]) && valid_view(args);
+    }
     if !super::exact_keys(map, fields, &[]) {
         return false;
-    }
-    if name == "viewport_inspect" {
-        return true;
     }
     args["expected_session_token"]
         .as_str()
@@ -61,6 +64,15 @@ pub fn valid(name: &str, args: &Value) -> bool {
         && matches!(args["direction"].as_str(), Some("front" | "side" | "top"))
 }
 
+pub(super) fn view_schema() -> Value {
+    json!({"enum":["scene","game"]})
+}
+
+pub(super) fn valid_view(args: &Value) -> bool {
+    args.get("view")
+        .is_none_or(|view| matches!(view.as_str(), Some("scene" | "game")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +80,12 @@ mod tests {
     #[test]
     fn bounded_view_schema_validates_inspect_and_frame() {
         assert!(valid("viewport_inspect", &json!({})));
+        assert!(valid("viewport_inspect", &json!({"view":"game"})));
+        assert!(!valid(
+            "viewport_inspect",
+            &json!({"view":"camera_preview"})
+        ));
+        assert!(!valid("viewport_inspect", &json!({"view":null})));
         assert!(!valid("viewport_inspect", &json!({"path":"anything"})));
         let args = json!({
             "expected_session_token":"s",

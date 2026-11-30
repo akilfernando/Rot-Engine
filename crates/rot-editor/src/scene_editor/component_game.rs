@@ -7,6 +7,7 @@ use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
 
 pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
+    show_stats: bool,
     ui_painter: rot_app::hud::GameUiPainter,
     ui_navigation: rot_app::GameUiNavigation,
     ui_source: Option<(u64, Option<u64>, String)>,
@@ -27,11 +28,13 @@ impl Default for GameView {
     fn default() -> Self {
         Self {
             navigation: rot_render::NavigationOptions {
+                view_key: rot_render::ViewKey::Game,
                 wording: &crate::strings::VIEWPORT,
                 player_view: true,
                 show_controls: false,
                 ..Default::default()
             },
+            show_stats: false,
             ui_painter: Default::default(),
             ui_navigation: Default::default(),
             ui_source: None,
@@ -104,16 +107,6 @@ impl ComponentWorkspace {
         let pane = ui.available_rect_before_wrap();
         let playing = self.runtime.is_playing();
         let frame = self.runtime.displayed_frame().cloned();
-        self.observe_frame_debugger(frame.as_ref());
-        self.game_view.navigation.frame_debugger = self.frame_debugger.request();
-        if let Some(frame) = &frame {
-            self.capture_play_profile(frame);
-            self.runtime.present_audio(frame);
-        }
-        // A tab change cannot publish a Scene camera capture. Returning to
-        // Scene publishes the editor camera again after its next draw.
-        self.camera_authoring.begin_frame(false);
-
         let size = *self.game_view.project_size.get_or_insert_with(|| {
             self.startup_project
                 .as_ref()
@@ -264,10 +257,6 @@ impl ComponentWorkspace {
         }
         surface.input_owned =
             hud_owns || game_input.pointer || game_input.keyboard || self.runtime.input_owned();
-        surface.set_stats_anchor(egui::pos2(
-            content.left() + SPACE_S,
-            (controls.bottom() + SPACE_XS).max(content.top() + SPACE_S),
-        ));
 
         let response = surface.response.clone();
         let interaction = draw.filter(|_| valid).map(|draw| {
@@ -424,7 +413,7 @@ impl ComponentWorkspace {
                     editor_theme::paint_focus_ring(ui, &response);
                     for (value, label, hint) in [
                         (
-                            &mut self.game_view.navigation.show_stats,
+                            &mut self.game_view.show_stats,
                             Text::GameStats,
                             Text::GameStatsHint,
                         ),
@@ -446,6 +435,13 @@ impl ComponentWorkspace {
                         }
                     }
                 });
+                if self.game_view.show_stats {
+                    let (stats, _) = ui
+                        .allocate_exact_size(rot_render::STATS_OVERLAY_SIZE, egui::Sense::empty());
+                    rot_render::paint_viewport_stats(ui, stats.min, &self.game_view.navigation);
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(250));
+                }
             })
             .response;
         if before != (prefs.game_aspect, prefs.maximize_on_play) {

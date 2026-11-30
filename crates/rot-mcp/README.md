@@ -441,9 +441,14 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   entry. Leave out `member_ids` to create an empty group as before.
 - `viewport_screenshot` returns a PNG of the viewport, at most 512 pixels, in
   one call. `viewport_capture_start` and `viewport_capture_inspect` do the
-  same in two steps. Use `viewport_capture_pick` with the capture ID and
-  normalized coordinates to find the nearest pickable geometry in the
-  authored scene. The query uses the captured viewport and its picking locks.
+  same in two steps. Pass `{"view":"scene"}` or `{"view":"game"}` to
+  `viewport_inspect`, `viewport_screenshot`, or `viewport_capture_start`
+  when both views are open. By default these calls use the last focused
+  visible view. Use the same view for inspection and capture when supplying
+  a view revision. Polling uses the view pinned when the capture started.
+  Use `viewport_capture_pick` with the Scene capture ID and normalized
+  coordinates to find the nearest pickable geometry in the authored scene.
+  The query uses the captured viewport and its picking locks.
   Surface hits may include `world_point` and a unit `world_normal` facing
   the sample ray origin, each as a three-number world-space array. Use
   `scene_transform_many` with parent-relative transforms, the inspected
