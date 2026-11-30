@@ -105,7 +105,7 @@ the reviewer's proposed implementation sequence.
 | [P5A-14](briefs/P5A-14.md) | Cull fully occluded meshes conservatively | Scale | open |
 | [P5A-15](briefs/P5A-15.md) | Draw Scene, Game and camera preview together | Scale | open |
 | [P5A-16](briefs/P5A-16.md) | Render split-screen cameras and render textures | Scale | open |
-| [P5A-17](briefs/P5A-17.md) | Inspect physics contacts and joints in Play | Tools | open |
+| [P5A-17](briefs/P5A-17.md) | Inspect physics contacts and joints in Play | Tools | in progress — Sol, 2026-11-30 |
 | [P5A-18](briefs/P5A-18.md) | Pick Scene icons and snap objects to surfaces | Tools | open |
 | [P5A-20](briefs/P5A-20.md) | Browse Undo history | Tools | open |
 | [P5A-21](briefs/P5A-21.md) | Show recent AI activity | Tools | open |
