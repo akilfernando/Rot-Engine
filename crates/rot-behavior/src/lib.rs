@@ -1,6 +1,11 @@
 //! Provisional Lua5.4 execution over immutable authored data and copied runtime state.
 #![forbid(unsafe_code)]
 
+#[cfg(all(feature = "lua54", feature = "luau-experiment"))]
+compile_error!("build rot-behavior with exactly one Lua backend");
+#[cfg(not(any(feature = "lua54", feature = "luau-experiment")))]
+compile_error!("select the lua54 or luau-experiment feature");
+
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -10,8 +15,9 @@ use std::sync::{
 };
 
 use mlua::chunk::ChunkMode;
-use mlua::debug::DebugEvent;
-use mlua::{Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
+#[cfg(feature = "lua54")]
+use mlua::{debug::DebugEvent, HookTriggers};
+use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use rot_scene::component_scene::TransformCameraPose;
 use rot_scene::input::{
     ActionFrame, ActionValue, BindingCommand, CursorSettings, InputDevices, MousePosition,
@@ -802,6 +808,14 @@ impl Engine {
     /// Owner-thread idle boundary only; attaching arms line/call/return hooks.
     /// Reset validation still executes with stops suppressed.
     pub fn set_debugger(&mut self, session: Option<debug::DebugSession>) -> Result<(), Diagnostic> {
+        #[cfg(feature = "luau-experiment")]
+        if session.is_some() {
+            return Err(Diagnostic::plain(
+                DiagnosticCode::UnsupportedBackend,
+                Phase::Setup,
+                "the Lua line debugger is unavailable in the Luau experiment",
+            ));
+        }
         if session
             .as_ref()
             .is_some_and(|session| !session.uses_cancellation(&self.cancel))
@@ -826,6 +840,24 @@ impl Engine {
                 .as_mut()
                 .is_some_and(debug::DebugSession::take_pause_requested)
     }
+    #[cfg(feature = "luau-experiment")]
+    fn install_hook(&self, _armed: bool) -> Result<(), Diagnostic> {
+        let cancel = self.cancel.clone();
+        let failure = self.failure.clone();
+        let closing_play = self.closing_play.clone();
+        // Luau interrupts are safe-point polls; they do not count instructions.
+        self.lua.set_interrupt(move |_| {
+            if cancel.load(Ordering::Relaxed) && !closing_play.get() {
+                failure.set(Some(DiagnosticCode::Cancelled));
+                return Err(mlua::Error::runtime("behavior cancelled"));
+            }
+            Ok(VmState::Continue)
+        });
+        self.hook_ready.set(true);
+        Ok(())
+    }
+
+    #[cfg(feature = "lua54")]
     fn install_hook(&self, armed: bool) -> Result<(), Diagnostic> {
         // mlua builds the hook wrapper through protected Lua calls. Retire an old
         // cancelled hook before those calls, or its callback can reject the switch.
@@ -849,7 +881,12 @@ impl Engine {
             self.limits.binding_instructions,
             self.limits.tick_instructions,
         );
-        let mut triggers = HookTriggers::new().every_nth_instruction(interval);
+        let mut triggers =
+            HookTriggers::new().every_nth_instruction(if cfg!(feature = "watchdog-experiment") {
+                Limits::default().hook_interval
+            } else {
+                interval
+            });
         if armed {
             triggers = triggers.every_line().on_calls().on_returns();
         }
@@ -868,7 +905,7 @@ impl Engine {
                     return Err(mlua::Error::runtime("behavior cancelled"));
                 }
                 // Line/call/return events must not consume instruction budget.
-                if event.event() == DebugEvent::Count {
+                if !cfg!(feature = "watchdog-experiment") && event.event() == DebugEvent::Count {
                     if batch_active.get() {
                         if let Some(tbl) = batch_state.borrow().as_ref() {
                             if let Ok(cur) = tbl.raw_get::<usize>(1i64) {

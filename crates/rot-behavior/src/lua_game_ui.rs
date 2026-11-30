@@ -213,7 +213,7 @@ impl UserData for UiImageHandle {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "lua54"))]
 pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUserData> {
     let handle = UiHandle {
         session: Weak::new(),

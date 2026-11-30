@@ -175,6 +175,7 @@ fn budgets_cancellation_memory_recovery_and_cache_are_bounded() {
         DiagnosticCode::Cancelled
     );
     before_setup.store(false, Ordering::Relaxed);
+    #[cfg(not(feature = "watchdog-experiment"))]
     for text in [
         "while true do end",
         "return {update=function(o) while true do end end}",
@@ -265,19 +266,22 @@ fn budgets_cancellation_memory_recovery_and_cache_are_bounded() {
         ..Limits::default()
     };
     assert!(Engine::new(limits).is_err());
-    let (scene, authoring) = fixture(
-        "local sum=0; for i=1,1000 do sum=sum+i end; return {update=function(o) return o end}",
-    );
-    let mut aggregate = Engine::new(Limits {
-        binding_instructions: 20_000,
-        tick_instructions: 3_000,
-        ..Limits::default()
-    })
-    .unwrap();
-    assert_eq!(
-        aggregate.reset(&scene, &authoring).unwrap_err().code,
-        DiagnosticCode::InstructionLimit
-    );
+    #[cfg(not(feature = "watchdog-experiment"))]
+    {
+        let (scene, authoring) = fixture(
+            "local sum=0; for i=1,1000 do sum=sum+i end; return {update=function(o) return o end}",
+        );
+        let mut aggregate = Engine::new(Limits {
+            binding_instructions: 20_000,
+            tick_instructions: 3_000,
+            ..Limits::default()
+        })
+        .unwrap();
+        assert_eq!(
+            aggregate.reset(&scene, &authoring).unwrap_err().code,
+            DiagnosticCode::InstructionLimit
+        );
+    }
 }
 
 // Unique risk: exposing a standard library/global fallback silently adds filesystem,
@@ -314,6 +318,7 @@ fn allowlist_and_typed_properties_do_not_expose_extra_capabilities() {
 // Unique risk: the adopted dependency extension must reject a borrowed outer frame
 // while a nested coroutine changes the active state, before stack access, then root
 // nil/table locals correctly under the actual bundled Lua build.
+#[cfg(feature = "lua54")]
 #[test]
 fn vendored_local_accessor_guards_active_coroutine_and_roots_values() -> mlua::Result<()> {
     use std::cell::RefCell;
@@ -387,7 +392,7 @@ fn vendored_local_accessor_guards_active_coroutine_and_roots_values() -> mlua::R
 // Rust scene heaps. Scoped callbacks must release snapshots on success/error now,
 // even without the ordinary wrapper's environment cleanup or explicit GC.
 #[test]
-fn scoped_resolve_releases_snapshots_without_gc_and_commit_checks_cancellation() {
+fn scoped_resolve_releases_snapshots_without_gc() {
     let (scene, _) = fixture(FOLLOWER_TEMPLATE);
     let snapshot = Arc::new(scene.clone());
     let mut engine = engine();
@@ -414,6 +419,12 @@ fn scoped_resolve_releases_snapshots_without_gc_and_commit_checks_cancellation()
             "no GC or environment clearing was performed before checking Rust snapshot release"
         );
     }
+}
+
+#[cfg(feature = "lua54")]
+#[test]
+fn commit_checks_cancellation_after_the_last_short_callback() {
+    let mut engine = engine();
     let (scene, mut authoring) = fixture("return {update=function(o,p,dt,host)\n o.translation[1]=o.translation[1]+1\n return o\nend}");
     authoring.bindings.get_mut("binding-b").unwrap().enabled = false;
     let mut runtime = engine.reset(&scene, &authoring).unwrap();

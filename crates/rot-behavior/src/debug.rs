@@ -1,19 +1,30 @@
 //! Bounded owned inspection of an executing Lua call. No interpreter values leave the owner.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(feature = "lua54")]
+use std::collections::HashSet;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc, Condvar, Mutex, MutexGuard,
 };
 
 use crate::Phase;
+#[cfg(feature = "lua54")]
 use mlua::debug::{Debug, DebugEvent};
+#[cfg(feature = "lua54")]
 use mlua::{Lua, Value};
+#[cfg(feature = "lua54")]
+use std::sync::atomic::AtomicU64;
 
 const MAX_BREAKPOINTS: usize = 256;
+#[cfg(feature = "lua54")]
 const MAX_FRAMES: usize = 8;
+#[cfg(feature = "lua54")]
 const MAX_LOCALS: usize = 64;
+#[cfg(feature = "lua54")]
 const MAX_NODES: usize = 2048;
+#[cfg(feature = "lua54")]
 const MAX_STRINGS: usize = 64 * 1024;
+#[cfg(feature = "lua54")]
 static NEXT_STOP: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -125,6 +136,7 @@ struct Shared {
     wake: Condvar,
     cancel: Arc<AtomicBool>,
     local_cancel: AtomicBool,
+    #[cfg_attr(feature = "luau-experiment", allow(dead_code))]
     notify: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl Shared {
@@ -218,6 +230,7 @@ pub fn validate_breakpoints(points: &[Breakpoint]) -> Result<(), DebugError> {
     Ok(())
 }
 #[derive(Clone)]
+#[cfg_attr(feature = "luau-experiment", allow(dead_code))]
 pub(crate) struct Context {
     pub source_id: String,
     pub source_hash: String,
@@ -225,12 +238,14 @@ pub(crate) struct Context {
     pub object_id: Option<String>,
     pub phase: Phase,
 }
+#[cfg(feature = "lua54")]
 struct StepTarget {
     depth: usize,
     replaced: bool,
 }
 /// Move into Engine on its owning thread. The paired handle contains only owned DTOs.
 pub struct DebugSession {
+    #[cfg_attr(feature = "luau-experiment", allow(dead_code))]
     run: DebugRunId,
     shared: Arc<Shared>,
     context: Option<Context>,
@@ -242,6 +257,7 @@ pub struct DebugSession {
     commit_revision: u64,
     attempted_commit_revision: u64,
     depth: usize,
+    #[cfg(feature = "lua54")]
     next: Option<StepTarget>,
     pause_requested: bool,
 }
@@ -289,6 +305,7 @@ impl DebugSession {
                 commit_revision: 0,
                 attempted_commit_revision: 0,
                 depth: 0,
+                #[cfg(feature = "lua54")]
                 next: None,
                 pause_requested: false,
             },
@@ -334,7 +351,10 @@ impl DebugSession {
     pub(crate) fn context(&mut self, context: Context) {
         self.context = Some(context);
         self.depth = 0;
-        self.next = None;
+        #[cfg(feature = "lua54")]
+        {
+            self.next = None;
+        }
     }
     pub(crate) fn phase(&mut self, phase: Phase) {
         if let Some(context) = &mut self.context {
@@ -344,7 +364,10 @@ impl DebugSession {
     }
     pub(crate) fn clear(&mut self) {
         self.context = None;
-        self.next = None;
+        #[cfg(feature = "lua54")]
+        {
+            self.next = None;
+        }
         self.depth = 0;
         let mut state = self.shared.lock();
         state.stop = None;
@@ -356,6 +379,7 @@ impl DebugSession {
     pub(crate) fn take_pause_requested(&mut self) -> bool {
         std::mem::take(&mut self.pause_requested)
     }
+    #[cfg(feature = "lua54")]
     pub(crate) fn hook(&mut self, lua: &Lua, debug: &Debug) -> mlua::Result<()> {
         if self.context.is_none() {
             return Ok(());
@@ -427,6 +451,7 @@ impl DebugSession {
         }
         Ok(())
     }
+    #[cfg(feature = "lua54")]
     fn pause(
         &mut self,
         lua: &Lua,
@@ -495,6 +520,7 @@ impl DebugSession {
     }
 }
 
+#[cfg(feature = "lua54")]
 struct Inspector {
     nodes: Vec<ValueNode>,
     bytes: usize,
@@ -502,6 +528,7 @@ struct Inspector {
     seen: HashSet<usize>,
     truncated: bool,
 }
+#[cfg(feature = "lua54")]
 impl Inspector {
     fn text(&mut self, bytes: &[u8]) -> String {
         // Slice borrowed Lua bytes before allocating; lossy UTF8 may expand up to 3x.
@@ -573,6 +600,7 @@ impl Inspector {
         Ok(index)
     }
 }
+#[cfg(feature = "lua54")]
 fn inspect(lua: &Lua, metadata_bytes: usize) -> mlua::Result<(Vec<Frame>, Vec<ValueNode>, bool)> {
     let mut i = Inspector {
         nodes: vec![ValueNode::Truncated],

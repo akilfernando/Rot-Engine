@@ -1011,6 +1011,7 @@ fn coroutines_schedule_waits_frames_seconds_stop_reload_and_enforce_budgets() {
     engine.step(&mut runtime).unwrap(); // tick 5: 0.3s >= 0.25s -> resumes & sets 3!
     assert_eq!(runtime.object_translation("actor"), Some([3.0, 0.0, 0.0]));
 
+    #[cfg(not(feature = "watchdog-experiment"))]
     // Test infinite-loop instruction limit inside BOTH host.start_coroutine and coroutine.create!
     for bad_code in [
         "return { on_start = function(t, p, host) host.start_coroutine(function() while true do end end) end }",
@@ -1785,6 +1786,7 @@ fn a_200_kib_lua_file_loads_and_runs_and_oversize_names_its_limit() {
     assert!(error.contains("MAX_SOURCE_BYTES"), "{error}");
 }
 
+#[cfg(not(feature = "watchdog-experiment"))]
 #[test]
 fn an_infinite_loop_still_stops_with_a_readable_error_and_reports_its_time() {
     let mut scene = empty_component_scene("spin");
@@ -3178,4 +3180,166 @@ fn script_profile_tracks_packed_nested_and_resumed_callbacks_across_aborted_tick
     assert_eq!(runtime.tick(), 2);
     assert_eq!(runtime.commit_revision(), revision);
     assert_eq!(runtime.object_translation("mover"), Some([2.0, 0.0, 0.0]));
+}
+
+#[test]
+fn experiment_step_preserves_nested_pose_identity_during_live_resync() {
+    let mut scene = empty_component_scene("step-alias");
+    scene.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "script",
+        "alias",
+        "Assets/Alias.lua",
+        r#"local alias
+           return { on_update = function(t)
+               if alias == nil then
+                   alias = t.translation
+               else
+                   assert(alias == t.translation and alias[1] == 7)
+               end
+               alias[1] = alias[1] + 1
+           end }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("actor"), Some([1.0, 0.0, 0.0]));
+    let mut changed = scene.clone();
+    changed.objects[0].transform.translation[0] = 7.0;
+    let patch = LiveComponentPatch::from_scene_diff(&scene, &changed).unwrap();
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    assert_eq!(runtime.object_translation("actor"), Some([7.0, 0.0, 0.0]));
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("actor"), Some([8.0, 0.0, 0.0]));
+}
+
+#[test]
+fn experiment_step_rolls_back_late_callback_error_and_invalid_pose() {
+    use crate::SceneSession;
+    use rot_support::save_data::SaveStore;
+    use serde_json::json;
+
+    for (failure, code) in [
+        ("error('late failure')", DiagnosticCode::Runtime),
+        ("t.translation.extra = 1", DiagnosticCode::InvalidOutput),
+        ("t.translation[1] = '3'", DiagnosticCode::InvalidOutput),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Step").unwrap();
+        let mut scene = empty_component_scene("step-rollback");
+        for (owner, binding, body) in [("first", "a-first", ""), ("last", "z-last", failure)] {
+            scene.objects.push(simple_object(owner, None));
+            attach_file_script(
+                &mut scene,
+                owner,
+                binding,
+                owner,
+                &format!("Assets/{owner}.lua"),
+                &format!(
+                    r#"return {{ on_update = function(t, _, _, h)
+                        t.translation[1] = t.translation[1] + 1
+                        local frame = h.frame()
+                        h.globals.progress = frame
+                        h.save.set("progress", frame)
+                        if frame == 2 then {body} end
+                    end }}"#
+                ),
+                BTreeMap::new(),
+            );
+        }
+        let session =
+            SceneSession::new(Vec::new(), scene.id.clone()).with_save_store(store.clone());
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .unwrap();
+        engine.step(&mut runtime).unwrap();
+        let revision = runtime.commit_revision();
+        assert!(runtime.flush_saves().is_empty());
+        assert_eq!(store.load("default").unwrap().data["progress"], json!(1));
+        let expected = runtime.component_transforms().unwrap().to_vec();
+        assert!(expected.iter().all(|pose| pose.translation[0] == 1.0));
+
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert_eq!(error.code, code, "{failure}: {error}");
+        assert_eq!(error.binding_id.as_deref(), Some("z-last"));
+        assert_eq!(runtime.component_transforms().unwrap(), expected);
+        assert_eq!(runtime.tick(), 1);
+        assert_eq!(runtime.commit_revision(), revision);
+        assert_eq!(runtime.last_step_commit_revision(), Some(revision));
+        let lua = &engine.lua;
+        let globals = runtime.scene_flow.snapshot(0.0, 0.0).globals(lua).unwrap();
+        assert_eq!(globals.get::<u32>("progress").unwrap(), 1);
+        assert!(runtime.flush_saves().is_empty());
+        assert_eq!(store.load("default").unwrap().data["progress"], json!(1));
+    }
+}
+
+#[cfg(feature = "watchdog-experiment")]
+#[test]
+fn experiment_step_watchdog_aborts_in_flight_and_live_reload_recovers() {
+    use crate::Phase;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let mut scene = empty_component_scene("step-watchdog");
+    scene.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "script",
+        "watch",
+        "Assets/Watch.lua",
+        r#"return { on_update = function(t, _, _, h)
+            t.translation[1] = t.translation[1] + 1
+            if h.frame() == 2 then while true do end end
+        end }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let revision = runtime.commit_revision();
+    let cancel = engine.cancellation();
+    let signal = cancel.clone();
+    let watchdog = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        signal.store(true, Ordering::Release);
+    });
+    let error = engine.step(&mut runtime).unwrap_err();
+    watchdog.join().unwrap();
+    assert_eq!(error.code, DiagnosticCode::Cancelled, "{error}");
+    assert_eq!(error.phase, Phase::Update);
+    assert_eq!(runtime.tick(), 1);
+    assert_eq!(runtime.commit_revision(), revision);
+    assert_eq!(runtime.object_translation("actor"), Some([1.0, 0.0, 0.0]));
+    cancel.store(false, Ordering::Release);
+    let mut repaired = scene.script_files["watch"].clone();
+    repaired.text =
+        "return { on_update = function(t) t.translation[1] = t.translation[1] + 1 end }".into();
+    assert!(engine
+        .reload_component_file(&mut runtime, "watch", repaired)
+        .unwrap());
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.tick(), 2);
+    assert_eq!(runtime.object_translation("actor"), Some([2.0, 0.0, 0.0]));
+}
+
+#[cfg(feature = "luau-experiment")]
+#[test]
+fn experiment_step_luau_rejects_the_unavailable_line_debugger() {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let (debugger, _) = crate::debug::DebugSession::new(
+        crate::debug::DebugRunId::new(1),
+        engine.cancellation(),
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    let error = engine.set_debugger(Some(debugger)).unwrap_err();
+    assert_eq!(error.code, DiagnosticCode::UnsupportedBackend);
+    engine.set_debugger(None).unwrap();
 }

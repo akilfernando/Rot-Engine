@@ -7,13 +7,20 @@ publish.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["lua54"]
+lua54 = ["mlua/lua54", "mlua/vendored"]
+luau-experiment = ["mlua/luau", "generic-pose", "watchdog-experiment"]
+generic-pose = []
+watchdog-experiment = []
+
 [dependencies]
 getrandom = "0.4"
 glam = "0.30"
 rot-assets = { path = "../rot-assets" }
 rot-scene = { path = "../rot-scene" }
 rot-support = { path = "../rot-support" }
-mlua = { version = "=0.12.2", path = "../../third_party/mlua", features = ["lua54", "vendored"] }
+mlua = { version = "=0.12.2", path = "../../third_party/mlua" }
 rapier3d-f64 = "0.36.1"
 sha2 = "0.10.9"
 serde = { version = "1", features = ["derive"] }

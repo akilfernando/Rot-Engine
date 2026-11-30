@@ -126,6 +126,7 @@ fn initialization_is_snapshot_ordered_and_reset_atomic() {
         "return {initialize=function(p,h) return {state={count=0/0}} end, update=function(o,p,dt,h) return {transform=o} end}",
         "return {initialize=function(p,h) return {} end, update=function(o,p,dt,h) return nil end}",
         "return {initialize=function(p,h) return {transform={}} end, update=function(o,p,dt,h) return {transform=o} end}",
+        #[cfg(not(feature = "watchdog-experiment"))]
         "return {initialize=function(p,h) while true do end end, update=function(o,p,dt,h) return {transform=o} end}",
     ] {
         authoring.sources.get_mut("reader").unwrap().text=text.into();

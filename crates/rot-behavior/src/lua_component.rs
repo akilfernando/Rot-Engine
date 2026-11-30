@@ -218,6 +218,75 @@ fn read_fast_num(value: Value) -> mlua::Result<f64> {
     Ok(n)
 }
 
+#[cfg(feature = "generic-pose")]
+fn read_pose_batch_generic(
+    poses: &Table,
+    keys: &TransformScratch,
+    count: usize,
+    mut visit: impl FnMut(usize, [f32; 9]),
+) -> Result<(), (usize, mlua::Error)> {
+    for cursor in 1..=count {
+        let read = || -> mlua::Result<[f32; 9]> {
+            let pose: Table = poses.raw_get(cursor)?;
+            let mut raw = [0.0; 9];
+            for (offset, key) in [&keys.k_tr, &keys.k_rot, &keys.k_sc]
+                .into_iter()
+                .enumerate()
+            {
+                let vector: Table = pose.raw_get(key)?;
+                let values = super::read_transform_vector(&vector)?;
+                raw[offset * 3..][..3].copy_from_slice(&values.map(|v| v as f32));
+            }
+            Ok(raw)
+        };
+        visit(cursor, read().map_err(|e| (cursor, e))?);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "generic-pose")]
+fn write_pose_batch_generic(
+    lua: &Lua,
+    table: &Table,
+    keys: &TransformScratch,
+    poses: impl Iterator<Item = [f32; 9]>,
+) -> mlua::Result<()> {
+    for (slot, values) in poses.enumerate() {
+        let pose = match table.raw_get::<Value>(slot + 1)? {
+            Value::Table(existing) => existing,
+            _ => {
+                let new: Table = lua.create_table_with_capacity(0, 3)?;
+                table.raw_set(slot + 1, &new)?;
+                new
+            }
+        };
+        for (key, values) in [&keys.k_tr, &keys.k_rot, &keys.k_sc]
+            .into_iter()
+            .zip(values.as_chunks::<3>().0)
+        {
+            if let Value::Table(existing) = pose.raw_get::<Value>(key)? {
+                let mut clean = existing.raw_len() == 3;
+                if clean {
+                    for entry in existing.pairs::<Value, Value>() {
+                        if !matches!(entry?.0, Value::Integer(1..=3)) {
+                            clean = false;
+                            break;
+                        }
+                    }
+                }
+                if clean {
+                    write_vec3(&existing, *values)?;
+                    continue;
+                }
+            }
+            let replacement = lua.create_table_with_capacity(3, 0)?;
+            write_vec3(&replacement, *values)?;
+            pose.raw_set(key, replacement)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn read_only_table(lua: &Lua, template: &Table) -> mlua::Result<Table> {
     let proxy = lua.create_table()?;
     let meta = lua.create_table_with_capacity(0, 2)?;
@@ -1132,7 +1201,7 @@ impl Module {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "lua54"))]
 #[path = "lua_api_docs_tests.rs"]
 mod docs_tests;
 
@@ -1264,9 +1333,13 @@ impl BatchState {
                 t.scale[2],
             ]
         });
-        self.trs
-            .write_pose_batch(&scratch.k_tr, &scratch.k_rot, &scratch.k_sc, poses)
-            .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))
+        #[cfg(not(feature = "generic-pose"))]
+        let result = self
+            .trs
+            .write_pose_batch(&scratch.k_tr, &scratch.k_rot, &scratch.k_sc, poses);
+        #[cfg(feature = "generic-pose")]
+        let result = write_pose_batch_generic(&engine.lua, &self.trs, scratch, poses);
+        result.map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))
     }
 
     pub(super) fn run(&self, engine: &Engine, dt: f64) -> mlua::Result<()> {
@@ -1367,27 +1440,31 @@ impl BatchState {
     ) -> Result<(), (usize, Diagnostic)> {
         let scratch = &engine.component_cache.transform_scratch;
         let mut invalid: Option<(usize, Diagnostic)> = None;
+        let mut visit = |cursor: usize, raw: [f32; 9]| {
+            if invalid.is_some() {
+                return;
+            }
+            let owner_idx = self.owner_index_vec[cursor - 1];
+            let pose = Transform {
+                translation: [raw[0], raw[1], raw[2]],
+                rotation: [raw[3], raw[4], raw[5]],
+                scale: [raw[6], raw[7], raw[8]],
+            };
+            if let Some(err) = on_pose(cursor, owner_idx, pose) {
+                let failing_slot = self.slot_index_vec.get(cursor - 1).copied().unwrap_or(0);
+                invalid = Some((failing_slot, err));
+            }
+        };
+        #[cfg(not(feature = "generic-pose"))]
         let read_res = self.trs.read_pose_batch(
             &scratch.k_tr,
             &scratch.k_rot,
             &scratch.k_sc,
             self.count,
-            |cursor, raw| {
-                if invalid.is_some() {
-                    return;
-                }
-                let owner_idx = self.owner_index_vec[cursor - 1];
-                let pose = Transform {
-                    translation: [raw[0], raw[1], raw[2]],
-                    rotation: [raw[3], raw[4], raw[5]],
-                    scale: [raw[6], raw[7], raw[8]],
-                };
-                if let Some(err) = on_pose(cursor, owner_idx, pose) {
-                    let failing_slot = self.slot_index_vec.get(cursor - 1).copied().unwrap_or(0);
-                    invalid = Some((failing_slot, err));
-                }
-            },
+            &mut visit,
         );
+        #[cfg(feature = "generic-pose")]
+        let read_res = read_pose_batch_generic(&self.trs, scratch, self.count, &mut visit);
         if let Err((cursor, err)) = read_res {
             let failing_slot = cursor
                 .checked_sub(1)

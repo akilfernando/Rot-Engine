@@ -72,3 +72,75 @@ Time arrays are empty in verification-only mode.
 A migration assessment requires separate evidence from Rot's actual scene
 tick, persistence, capability checks, deadlines, editor/player integration,
 module reload and the Canopy regression fixture.
+
+## Rot Engine Step comparison
+
+The experiment branch also builds the same trusted component scene fixtures
+through the actual `rot_behavior::Engine::step` path. Compare the same row
+and owner count between these four binaries.
+
+| Build | Features | Pose transfer | Execution guard |
+| --- | --- | --- | --- |
+| A | `lua54` | Lua 5.4 specialized | Shipping Lua instruction budgets |
+| B | `lua54,generic-pose` | Safe mlua table API | Shipping Lua instruction budgets |
+| C | `lua54,generic-pose,watchdog-experiment` | Safe mlua table API | Cancellation polled by the 1,000-instruction Lua hook |
+| D | `luau-experiment,watchdog-experiment` | Safe mlua table API | Cancellation polled by Luau's VM interrupt |
+
+These builds isolate rot-behavior because the editor and player dependencies
+still select the default Lua 5.4 backend. Keep the separate target directories
+and run the already-built executables during quiet measurement.
+
+```sh
+build_step() {
+    cargo +1.99.1 build --locked --release -p rot-behavior --example compare_step \
+        --no-default-features --features "$2" --target-dir "target/lua-vs-luau/$1"
+}
+build_step step-lua54 lua54
+build_step step-lua54-generic lua54,generic-pose
+build_step step-lua54-watchdog lua54,generic-pose,watchdog-experiment
+build_step step-luau luau-experiment,watchdog-experiment
+
+timeout 120s target/lua-vs-luau/step-luau/release/examples/compare_step --verify-only
+timeout 120s target/lua-vs-luau/step-lua54-watchdog/release/examples/compare_step \
+    --objects 1000 --case host_calls --warmup 30 --frames 300
+```
+
+The examples default to 100, 1,000 and 10,000 owners, using 30 warmup frames
+and 300 sampled frames. `math` runs 16 stateful integer updates per callback
+and publishes a pose checksum every 16th frame. `packed_pose` applies one
+transform update per owner, and `per_object_pose` attaches two real updating
+scripts to each owner so the batch dispatcher declines the scene. Each script
+sees the same tick-start pose in that fixture. `host_calls` reads frame, dt
+and time scale across the Rust boundary and writes the frame to its transform.
+`allocations` constructs two tables per owner per frame with one retained
+state chain link. All cases use the same sources and shipping memory limit on
+every build. Tests cover module loading, events and coroutines separately.
+
+The JSON includes `setup_ns` and `reset_ns` in addition to both frame sample
+arrays. Independently computed expected poses and one successful tick and
+commit revision per step are required before output. A separate profiled frame
+after the measured interval verifies the actual update counts. The per-case
+SHA-256 digest covers the ordered final position, rotation, and scale bytes
+at the end of measurement. VM bytes are recorded at Reset, after warmup,
+after the samples, and every 32 frames. Linux process RSS includes all cases
+and host allocations. Use a fresh process per case for per-case RSS.
+
+The timing fixtures use finite code and leave the wall watchdog unarmed.
+Use an external timeout on all runs. The separate
+`experiment_step_watchdog_aborts_in_flight_and_live_reload_recovers` regression
+arms a wall watchdog against an updating script and checks that cancellation
+keeps the last committed tick and transform through live reload. Run
+`timeout 120s cargo test --locked -p rot-behavior --lib --no-default-features
+--features luau-experiment,watchdog-experiment experiment_step` (on one line),
+or substitute the Lua watchdog features. Additional targeted tests check pose
+validation and aliasing. The Luau experiment uses VM safe-point cancellation
+and reports the Lua line debugger as unsupported. Production-equivalent fuel,
+debugger support, editor/player parity and untrusted code admission require
+a separate validation stage.
+
+A broad Luau `--lib` smoke run on the experiment found five compatibility
+failures in the existing suite. Re-run that suite with an external timeout.
+The failures cover Lua's number-to-string formatting, `math.random(0)`,
+rounding an integer literal above 2⁵³ before host state admission,
+the raw `_VERSION` check, and Luau VM setup at the test's 512 KiB limit.
+The default engine budget used by all five fixtures is 256 MiB.
