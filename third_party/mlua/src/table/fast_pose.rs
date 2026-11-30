@@ -22,7 +22,7 @@ unsafe fn numeric_value(state: *mut ffi::lua_State, index: c_int, kind: c_int) -
 // On entry and success, the vector is at the top of the stack. On error, the
 // caller must restore the top before making another access.
 #[inline]
-unsafe fn scan_vector<const READ_VALUES: bool>(
+unsafe fn scan_vector_unordered<const READ_VALUES: bool>(
     state: *mut ffi::lua_State,
     vector: c_int,
 ) -> std::result::Result<[f32; 3], &'static str> {
@@ -75,6 +75,73 @@ unsafe fn scan_vector<const READ_VALUES: bool>(
         return Err("transform vector requires exactly3 components");
     }
     Ok(values)
+}
+
+#[cfg(feature = "ordered-pose-experiment")]
+#[inline(always)]
+unsafe fn scan_vector_ordered<const READ_VALUES: bool>(
+    state: *mut ffi::lua_State,
+    vector: c_int,
+) -> Option<[f32; 3]> {
+    #[cfg(any(feature = "lua54", feature = "lua55"))]
+    ffi::lua_pushnil(state);
+    #[cfg(feature = "luau")]
+    let mut cursor = 0;
+
+    let mut values = [0.0; 3];
+    for (index, expected) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+        #[cfg(any(feature = "lua54", feature = "lua55"))]
+        if ffi::lua_next(state, vector) == 0 {
+            return None;
+        }
+        #[cfg(feature = "luau")]
+        {
+            cursor = ffi::lua_rawiter(state, vector, cursor);
+            if cursor < 0 {
+                return None;
+            }
+        }
+
+        if numeric_value(state, -2, ffi::lua_type(state, -2))? != expected {
+            return None;
+        }
+        if READ_VALUES {
+            let value = numeric_value(state, -1, ffi::lua_type(state, -1))? as f32;
+            if !value.is_finite() {
+                return None;
+            }
+            values[index] = value;
+        }
+
+        #[cfg(any(feature = "lua54", feature = "lua55"))]
+        ffi::lua_pop(state, 1);
+        #[cfg(feature = "luau")]
+        ffi::lua_pop(state, 2);
+    }
+
+    // Three ordered keys do not exclude a fourth entry in the hash part.
+    #[cfg(any(feature = "lua54", feature = "lua55"))]
+    let exhausted = ffi::lua_next(state, vector) == 0;
+    #[cfg(feature = "luau")]
+    let exhausted = ffi::lua_rawiter(state, vector, cursor) < 0;
+    exhausted.then_some(values)
+}
+
+#[inline]
+unsafe fn scan_vector<const READ_VALUES: bool>(
+    state: *mut ffi::lua_State,
+    vector: c_int,
+) -> std::result::Result<[f32; 3], &'static str> {
+    #[cfg(feature = "ordered-pose-experiment")]
+    {
+        if let Some(values) = scan_vector_ordered::<READ_VALUES>(state, vector) {
+            return Ok(values);
+        }
+        // No VM mutation occurred. Drop any iteration key/value and restart
+        // strict validation for reordered tables and original error precedence.
+        ffi::lua_settop(state, vector);
+    }
+    scan_vector_unordered::<READ_VALUES>(state, vector)
 }
 
 #[inline]

@@ -117,6 +117,35 @@ mod fast {
     }
 
     #[test]
+    fn fast_pose_checks_the_end_of_an_ordered_vector_and_revalidates_refilled_slots() {
+        let lua = Lua::new();
+        let keys = keys(&lua);
+        let vector = lua.create_sequence_from([10, 20, 30]).unwrap();
+        let pose = row(&lua, &vector);
+        let rows = lua.create_sequence_from([pose.clone()]).unwrap();
+        assert_eq!(read(&rows, &keys, 1).unwrap(), [INITIAL]);
+
+        vector.raw_set("fourth", 40).unwrap();
+        assert_eq!(vector.raw_len(), 3);
+        let (cursor, error) = read(&rows, &keys, 1).unwrap_err();
+        assert_eq!(cursor, 1);
+        assert!(error.to_string().contains("only indices"), "{error}");
+
+        vector.raw_set("fourth", Value::Nil).unwrap();
+        vector.raw_set(2, Value::Nil).unwrap();
+        let (cursor, error) = read(&rows, &keys, 1).unwrap_err();
+        assert_eq!(cursor, 1);
+        assert!(error.to_string().contains("exactly3"), "{error}");
+
+        vector.raw_set(2, 20).unwrap();
+        assert_eq!(read(&rows, &keys, 1).unwrap(), [INITIAL]);
+        write(&rows, &keys, [NEXT].into_iter()).unwrap();
+        assert_eq!(read(&rows, &keys, 1).unwrap(), [NEXT]);
+        let active: Table = pose.raw_get("translation").unwrap();
+        assert_eq!(active.to_pointer(), vector.to_pointer());
+    }
+
+    #[test]
     fn fast_pose_bypasses_metamethods_and_retains_clean_aliases_across_gc() {
         let lua = Lua::new();
         let keys = keys(&lua);

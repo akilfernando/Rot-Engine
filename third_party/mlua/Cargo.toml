@@ -60,6 +60,7 @@ rustdoc-args = [
 
 [features]
 fast-pose-experiment = []
+ordered-pose-experiment = ["fast-pose-experiment"]
 anyhow = [
     "dep:anyhow",
     "error-send",
