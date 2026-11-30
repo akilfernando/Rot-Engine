@@ -2875,8 +2875,28 @@ f 1 2 3
         let meshes = manifest.load_meshes(&resources).unwrap();
         let textures = manifest.load_textures(&resources).unwrap();
         assert!(meshes.contains_key("hidden-model"));
-        assert_eq!(textures["hidden-color"].role, TextureRole::BaseColor);
-        assert_eq!(textures["hidden-roughness"].role, TextureRole::Roughness);
+        let original = fs::read(folder.path().join("offline-source/hidden.png")).unwrap();
+        for (id, role, format) in [
+            (
+                "hidden-color",
+                TextureRole::BaseColor,
+                rot_assets::TextureFormat::Bc1Srgb,
+            ),
+            (
+                "hidden-roughness",
+                TextureRole::Roughness,
+                rot_assets::TextureFormat::Bc4Unorm,
+            ),
+        ] {
+            let path = &manifest.textures[id];
+            assert!(path.ends_with(".rottex"));
+            assert_eq!(textures[id].role, role);
+            assert_eq!(textures[id].format, format);
+            assert_eq!(
+                resources.texture_pin(path, role).unwrap().source_sha256(),
+                rot_assets::ResourcePin::texture(&original, role).source_sha256()
+            );
+        }
         let mut engine = rot_behavior::Engine::new(Default::default()).unwrap();
         let runtime = engine.reset_component(packaged.scene(), 0).unwrap();
         assert_eq!(runtime.scene().objects.len(), 1);

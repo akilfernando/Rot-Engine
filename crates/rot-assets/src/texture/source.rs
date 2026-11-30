@@ -472,6 +472,26 @@ mod tests {
             .unwrap();
         assert_eq!(export.texture_package_extension(&id), Some("hdr"));
         assert_eq!(export.read_sources().unwrap()[&id], next);
+        export
+            .read_verified_build_payloads(
+                &crate::cook_cache::CookCache(root.path()),
+                |id, payload| {
+                    let crate::ExportPayload::Bytes(bytes) = payload else {
+                        unreachable!()
+                    };
+                    assert_eq!(bytes, next, "{id} must retain its encoded HDR");
+                    assert_eq!(
+                        decode_texture_source(
+                            TextureSourceFormat::Hdr,
+                            &bytes,
+                            TextureRole::BaseColor
+                        )?,
+                        *good
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
         assert!(
             decode_texture_source(TextureSourceFormat::Hdr, &next, TextureRole::Normal).is_err()
         );

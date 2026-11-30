@@ -6,11 +6,14 @@ use crate::{
     cook_cache::{self, Artifact, CookCache},
     error, AssetError, ResourcePin,
 };
+use flate2::{bufread::ZlibDecoder, write::ZlibEncoder, Compression};
 use sha2::{Digest, Sha256};
+use std::io::{self, Read, Write};
 use texpresso::{Format, Params};
 
 pub const EXTENSION: &str = "rottex";
-const MAGIC: &[u8; 8] = b"ROTTEX\0\x01";
+const MAGIC: &[u8; 8] = b"ROTTEX\0\x02";
+const WRAPPED: u8 = 0x80;
 const SEMANTIC: usize = 52;
 const HEADER: usize = SEMANTIC + 32;
 pub const MAX_BYTES: usize = super::MAX_TEXTURE_BYTES + HEADER;
@@ -105,10 +108,10 @@ fn header(source: &Texture, format: TextureFormat, pin: [u8; 32]) -> [u8; SEMANT
     header
 }
 
-fn checksum(semantic: &[u8], blocks: &[u8]) -> [u8; 32] {
+fn checksum(semantic: &[u8], stored: &[u8]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(semantic);
-    hash.update(blocks);
+    hash.update(stored);
     hash.finalize().into()
 }
 
@@ -119,7 +122,7 @@ fn cache_key(
     id: Option<&str>,
 ) -> [u8; 32] {
     let mut key = Sha256::new();
-    key.update(b"rot-texture-bc-texpresso-2.0.2-cluster-fit-v1");
+    key.update(b"rot-texture-bc-texpresso-2.0.2-cluster-fit-v2");
     cook_cache::field(&mut key, generation);
     cook_cache::field(&mut key, id.unwrap_or_default().as_bytes());
     key.update(header(source, format, [0; 32]));
@@ -141,11 +144,15 @@ pub(crate) fn cached(
     let key = cache_key(source, format, generation, id);
     let bytes = cache.read(Artifact::Texture, key, MAX_BYTES)?;
     let layout = inspect(&bytes, source.role).ok()?;
-    (layout.format == format
-        && layout.width == source.width
-        && layout.height == source.height
-        && expected_pin.is_none_or(|pin| layout.pin == pin))
-    .then_some(bytes)
+    if layout.format != format
+        || layout.width != source.width
+        || layout.height != source.height
+        || expected_pin.is_some_and(|pin| layout.pin != pin)
+    {
+        return None;
+    }
+    verify_wrapper(&bytes[HEADER..], &layout).ok()?;
+    Some(bytes)
 }
 
 pub(crate) fn cook(
@@ -167,7 +174,7 @@ pub(crate) fn cook(
 }
 
 fn encode(source: &Texture, format: TextureFormat, pin: [u8; 32]) -> Result<Vec<u8>, AssetError> {
-    let layout = header(source, format, pin);
+    let mut layout = header(source, format, pin);
     let mut bytes = Vec::with_capacity(HEADER + chain_bytes(source.width, source.height, format)?);
     bytes.extend(layout);
     bytes.extend([0; 32]);
@@ -207,6 +214,17 @@ fn encode(source: &Texture, format: TextureFormat, pin: [u8; 32]) -> Result<Vec<
             codec.compress_block_masked(rgba, mask, params, output);
         }
     }
+    // Use a storage wrapper only when it shrinks the complete block chain.
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(&bytes[HEADER..])?;
+    let compressed = encoder.finish()?;
+    if compressed.len() < bytes.len() - HEADER {
+        layout[9] |= WRAPPED;
+        bytes = Vec::with_capacity(HEADER + compressed.len());
+        bytes.extend(layout);
+        bytes.extend([0; 32]);
+        bytes.extend(compressed);
+    }
     let hash = checksum(&layout, &bytes[HEADER..]);
     bytes[SEMANTIC..HEADER].copy_from_slice(&hash);
     Ok(bytes)
@@ -218,6 +236,8 @@ struct Layout {
     height: u32,
     count: u16,
     pin: [u8; 32],
+    chain_bytes: usize,
+    wrapped: bool,
 }
 
 fn inspect(bytes: &[u8], role: TextureRole) -> Result<Layout, AssetError> {
@@ -229,7 +249,8 @@ fn inspect(bytes: &[u8], role: TextureRole) -> Result<Layout, AssetError> {
     {
         return Err(invalid());
     }
-    let format = match bytes[9] {
+    let wrapped = bytes[9] & WRAPPED != 0;
+    let format = match bytes[9] & !WRAPPED {
         1 => TextureFormat::Bc1Srgb,
         3 => TextureFormat::Bc3Srgb,
         4 => TextureFormat::Bc4Unorm,
@@ -239,9 +260,12 @@ fn inspect(bytes: &[u8], role: TextureRole) -> Result<Layout, AssetError> {
     let count = u16::from_le_bytes(bytes[10..12].try_into().unwrap());
     let width = u32::from_le_bytes(bytes[12..16].try_into().unwrap());
     let height = u32::from_le_bytes(bytes[16..20].try_into().unwrap());
+    let chain_bytes = chain_bytes(width, height, format)?;
+    let stored_len = bytes.len() - HEADER;
     if !supports_role(format, role)
         || u32::from(count) != width.max(height).checked_ilog2().map_or(0, |n| n + 1)
-        || bytes.len() - HEADER != chain_bytes(width, height, format)?
+        || (wrapped && stored_len >= chain_bytes)
+        || (!wrapped && stored_len != chain_bytes)
     {
         return Err(invalid());
     }
@@ -254,29 +278,68 @@ fn inspect(bytes: &[u8], role: TextureRole) -> Result<Layout, AssetError> {
         height,
         count,
         pin: bytes[20..SEMANTIC].try_into().unwrap(),
+        chain_bytes,
+        wrapped,
     })
 }
 
+fn check_wrapper_end(
+    decoder: &mut ZlibDecoder<&[u8]>,
+    chain_bytes: usize,
+) -> Result<(), AssetError> {
+    if decoder.total_out() != chain_bytes as u64
+        || decoder.read(&mut [0])? != 0
+        || !decoder.get_ref().is_empty()
+    {
+        return Err(error(
+            "cooked texture wrapper has the wrong length or trailing data",
+        ));
+    }
+    Ok(())
+}
+
+fn verify_wrapper(stored: &[u8], layout: &Layout) -> Result<(), AssetError> {
+    if layout.wrapped {
+        let mut decoder = ZlibDecoder::new(stored);
+        // Recover the pin and validate cached artifacts without allocating a mip.
+        io::copy(
+            &mut decoder.by_ref().take(layout.chain_bytes as u64),
+            &mut io::sink(),
+        )?;
+        check_wrapper_end(&mut decoder, layout.chain_bytes)?;
+    }
+    Ok(())
+}
+
 pub fn decode(bytes: &[u8], role: TextureRole) -> Result<Texture, AssetError> {
+    let layout = inspect(bytes, role)?;
     let Layout {
         format,
         width,
         height,
         count,
         ..
-    } = inspect(bytes, role)?;
+    } = layout;
     let (mut w, mut h) = (width, height);
-    let mut blocks = &bytes[HEADER..];
+    let mut stored = &bytes[HEADER..];
+    let mut decoder = layout.wrapped.then(|| ZlibDecoder::new(stored));
+    let blocks: &mut dyn Read = match decoder.as_mut() {
+        Some(decoder) => decoder,
+        None => &mut stored,
+    };
     let mut mips = Vec::with_capacity(count.into());
     for _ in 0..count {
-        let (level, remaining) = blocks.split_at(image_bytes(w, h, format)?);
+        let mut bytes = vec![0; image_bytes(w, h, format)?];
+        blocks.read_exact(&mut bytes)?;
         mips.push(TextureMip {
             width: w,
             height: h,
-            bytes: level.to_vec(),
+            bytes,
         });
-        blocks = remaining;
         (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    if let Some(mut decoder) = decoder {
+        check_wrapper_end(&mut decoder, layout.chain_bytes)?;
     }
     Ok(Texture {
         role,
@@ -289,6 +352,7 @@ pub fn decode(bytes: &[u8], role: TextureRole) -> Result<Texture, AssetError> {
 
 pub fn pin(bytes: &[u8], role: TextureRole) -> Result<ResourcePin, AssetError> {
     let layout = inspect(bytes, role)?;
+    verify_wrapper(&bytes[HEADER..], &layout)?;
     Ok(ResourcePin::texture_from_hash(layout.pin, role))
 }
 
@@ -324,5 +388,150 @@ pub const fn expanded_channels(format: TextureFormat) -> Option<usize> {
         TextureFormat::Bc4Unorm => Some(1),
         TextureFormat::Bc5Unorm => Some(2),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AssetStore, ExportPayload};
+    use std::{collections::BTreeSet, fs};
+
+    #[test]
+    fn wrapper_preserves_blocks_and_rejects_wrong_stream_lengths() {
+        let role = TextureRole::BaseColor;
+        let auth =
+            super::super::build_texture(role, 64, 64, [40, 60, 80, 255].repeat(4096)).unwrap();
+        let source_pin = [25; 32];
+        let valid = encode(&auth, TextureFormat::Bc1Srgb, source_pin).unwrap();
+        assert_ne!(valid[9] & WRAPPED, 0);
+        let texture = decode(&valid, role).unwrap();
+        assert_eq!(texture.payload_bytes(), 2744);
+        assert!(valid.len() < HEADER + texture.payload_bytes());
+        assert_eq!(pin(&valid, role).unwrap().source_sha256(), source_pin);
+
+        let checksum_body = |bytes: &mut [u8]| {
+            let sum = checksum(&bytes[..SEMANTIC], &bytes[HEADER..]);
+            bytes[SEMANTIC..HEADER].copy_from_slice(&sum);
+        };
+        let mut raw = valid[..HEADER].to_vec();
+        raw[9] &= !WRAPPED;
+        raw.extend(
+            texture
+                .mips
+                .iter()
+                .flat_map(|mip| mip.bytes.iter().copied()),
+        );
+        checksum_body(&mut raw);
+        assert_eq!(decode(&raw, role).unwrap(), texture);
+        assert_eq!(pin(&raw, role).unwrap().source_sha256(), source_pin);
+
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        let mut truncated = valid.clone();
+        truncated.pop();
+        let mut inflated_short = valid.clone();
+        inflated_short[12..16].copy_from_slice(&65u32.to_le_bytes());
+        let mut inflated_long = valid;
+        inflated_long[16..20].copy_from_slice(&60u32.to_le_bytes());
+        for mut invalid in [trailing, truncated, inflated_short, inflated_long] {
+            // Check the wrapper independently from the outer digest.
+            checksum_body(&mut invalid);
+            assert!(inspect(&invalid, role).is_ok());
+            assert!(decode(&invalid, role).is_err());
+            assert!(pin(&invalid, role).is_err());
+        }
+    }
+
+    #[test]
+    fn texture_build_checks_pinned_source_before_cache_and_keeps_incompatible_normals() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = AssetStore::open(root.path()).unwrap();
+        let make = |pixel: [u8; 4]| {
+            super::super::tests::png(
+                4,
+                4,
+                png::ColorType::Rgba,
+                png::BitDepth::Eight,
+                &pixel.repeat(16),
+            )
+        };
+        let normals = make([174, 89, 240, 255]); // unit +Z; XY tilt on both axes
+        let incompatible = make([174, 89, 15, 255]); // same XY but negative Z
+        fs::write(root.path().join("normal.png"), &normals).unwrap();
+        fs::write(root.path().join("reverse.png"), &incompatible).unwrap();
+        for id in ["normal", "reverse"] {
+            store
+                .import_texture(id, &format!("{id}.png"), TextureRole::Normal)
+                .unwrap();
+        }
+        let snapshot = store
+            .export_snapshot(&BTreeSet::from(["normal".into(), "reverse".into()]))
+            .unwrap();
+        let cache = CookCache(root.path());
+        let mut packaged = Vec::new();
+        let mut visit = |id: &str, payload| {
+            let ExportPayload::Bytes(bytes) = payload else {
+                unreachable!()
+            };
+            if id == "normal" {
+                let cooked = decode(&bytes, TextureRole::Normal)?;
+                assert_eq!(cooked.format, TextureFormat::Bc5Unorm);
+                assert_eq!(cooked.payload_bytes(), 48);
+                assert_eq!(cooked.fallback_upload_bytes(), 42);
+                assert_eq!(
+                    pin(&bytes, TextureRole::Normal)?.source_sha256(),
+                    Sha256::digest(&normals).as_slice()
+                );
+                packaged.push(bytes);
+            } else {
+                assert_eq!(bytes, incompatible);
+            }
+            Ok(())
+        };
+        snapshot
+            .read_verified_build_payloads(&cache, &mut visit)
+            .unwrap();
+        let cook_dir = root.path().join(".rot-cache/cook");
+        let cooked = fs::read_dir(&cook_dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        fs::write(cooked, b"corrupt cache").unwrap();
+        snapshot
+            .read_verified_build_payloads(&cache, &mut visit)
+            .unwrap();
+        snapshot
+            .read_verified_build_payloads(&cache, &mut visit)
+            .unwrap();
+        let mut replaced = normals.clone();
+        let last = replaced.len() - 1;
+        replaced[last] ^= 1;
+        fs::write(root.path().join("normal.png"), replaced).unwrap();
+        assert!(snapshot
+            .read_verified_build_payloads(&cache, &mut visit)
+            .unwrap_err()
+            .0
+            .contains("source changed"));
+        assert!(packaged.windows(2).all(|pair| pair[0] == pair[1]));
+
+        let valid = &packaged[0];
+        assert!(decode(valid, TextureRole::BaseColor).is_err());
+        assert!(decode(&valid[..valid.len() - 1], TextureRole::Normal).is_err());
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        assert!(decode(&trailing, TextureRole::Normal).is_err());
+        for offset in [0, 9, 10, 12, 20, HEADER, valid.len() - 1] {
+            let mut bad = valid.clone();
+            bad[offset] ^= 1;
+            assert!(pin(&bad, TextureRole::Normal).is_err());
+        }
+        let mut invalid_shape = valid.clone();
+        invalid_shape[12..20].fill(0);
+        let hash = checksum(&invalid_shape[..SEMANTIC], &invalid_shape[HEADER..]);
+        invalid_shape[SEMANTIC..HEADER].copy_from_slice(&hash);
+        assert!(decode(&invalid_shape, TextureRole::Normal).is_err());
     }
 }

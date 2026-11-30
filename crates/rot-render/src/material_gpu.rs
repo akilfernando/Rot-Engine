@@ -708,3 +708,7 @@ impl MaterialGpu {
         self.fallback_bytes() + self.textures.values().map(|gpu| gpu.bytes).sum::<u64>()
     }
 }
+
+#[cfg(test)]
+#[path = "texture_bc_probe.rs"]
+mod texture_bc_probe;

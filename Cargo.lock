@@ -3512,6 +3512,7 @@ dependencies = [
 name = "rot-assets"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "fs2",
  "glam 0.30.10",
  "half",

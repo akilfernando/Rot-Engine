@@ -323,6 +323,14 @@ struct Output {
 fn safe_unit(value: vec3<f32>) -> vec3<f32> {
     return value * inverseSqrt(max(dot(value, value), 1e-20));
 }
+fn tangent_normal(sampled: vec3<f32>, reconstruct_z: bool) -> vec3<f32> {
+    var n = sampled * 2.0 - vec3<f32>(1.0);
+    if reconstruct_z {
+        n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+    }
+    return n;
+}
+
 fn direct_response(albedo: vec3<f32>, n: vec3<f32>, view: vec3<f32>, light: vec3<f32>, response: vec4<f32>, metallic: f32) -> vec3<f32> {
     let nl = max(dot(n, light), 0.0);
     if response.x < 0.5 { return albedo * nl; }
@@ -428,10 +436,10 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
         if dot(ortho_t, ortho_t) > 1e-12 {
             let t = safe_unit(ortho_t);
             let b = cross(n, t) * v.tangent.w;
-            var raw_n = textureSampleGrad(normal_texture, base_color_sampler, v.uv, uv_dx, uv_dy).xyz * 2.0 - vec3<f32>(1.0);
-            if v.pbr_maps.y > 1.5 {
-                raw_n.z = sqrt(max(1.0 - dot(raw_n.xy, raw_n.xy), 0.0));
-            }
+            let raw_n = tangent_normal(
+                textureSampleGrad(normal_texture, base_color_sampler, v.uv, uv_dx, uv_dy).xyz,
+                v.pbr_maps.y > 1.5,
+            );
             let scaled_n = safe_unit(vec3<f32>(raw_n.xy * v.pbr_params.y, raw_n.z));
             n = safe_unit(t * scaled_n.x + b * scaled_n.y + n * scaled_n.z);
         }

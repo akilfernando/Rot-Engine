@@ -922,6 +922,43 @@ mod tests {
             roughness
         );
         assert_eq!(export.read_sources().unwrap(), sources);
+        let cache = crate::cook_cache::CookCache(root.path());
+        let build = || {
+            let mut built = BTreeMap::new();
+            export
+                .read_verified_build_payloads(&cache, |id, payload| {
+                    let crate::ExportPayload::Bytes(bytes) = payload else {
+                        unreachable!()
+                    };
+                    built.insert(id.to_owned(), bytes);
+                    Ok(())
+                })
+                .unwrap();
+            built
+        };
+        let built = build();
+        for (id, role, format) in [
+            (
+                &base_id,
+                TextureRole::BaseColor,
+                crate::TextureFormat::Bc1Srgb,
+            ),
+            (
+                &roughness_id,
+                TextureRole::Roughness,
+                crate::TextureFormat::Bc4Unorm,
+            ),
+        ] {
+            let texture = crate::cooked_texture::decode(&built[id], role).unwrap();
+            assert_eq!(texture.format, format);
+            assert_eq!(
+                crate::cooked_texture::pin(&built[id], role)
+                    .unwrap()
+                    .source_sha256(),
+                crate::ResourcePin::texture(&sources[id], role).source_sha256()
+            );
+        }
+        assert_eq!(build(), built);
         assert_eq!(
             AssetStore::open(root.path()).unwrap().model("paint"),
             Some(&accepted)
