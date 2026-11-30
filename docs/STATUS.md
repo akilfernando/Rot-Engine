@@ -20,10 +20,10 @@ Phase 5B production tools proceed. Windows hardware checks are deferred.
 
 ## What a creator can do today
 
-Create scenes and prefabs. Use object clipboard shortcuts. Paste self-contained
-hierarchies between scenes. Import OBJ, glTF, PNG, JPEG, TGA,
-Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR materials, lights, shadows, sky,
-fog and post-processing. Attach Lua 5.5.1 scripts with shared modules,
+Create scenes and prefabs. Copy, cut and paste objects, including self-contained
+hierarchies across scenes. Import OBJ, glTF, PNG, JPEG, TGA,
+Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR materials, lighting, sky, fog and post-processing.
+Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation and export Windows or Linux builds.
@@ -41,7 +41,7 @@ frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
 contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
 Mesh Renderers support LODs and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview. Split Game or show live camera textures on materials.
-Build Settings set the export name, version, icon, window and anti-aliasing. Games open directly into the authored canvas.
+Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), jump with South
 or Space, rebind with F4 and collect 30 coins across three courses.
 
@@ -50,8 +50,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Checked on 2026-11-30
 
 - The stock 50,000-object editor scene ran at 90–99 fps with 15.1 ms work p95.
-- Split cameras passed in the editor and relocated Linux builds. 1,002 Rust,
-  28 Python and 17 Vulkan checks. Hosted Windows passed both camera probes.
+- 1,004 Rust and 28 Python checks. Split cameras passed in the Linux editor,
+  relocated builds and hosted Windows. The Vulkan gate passed 17 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
 - Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
