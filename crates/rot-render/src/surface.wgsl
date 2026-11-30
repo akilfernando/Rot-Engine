@@ -422,6 +422,14 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
         discard;
     }
     let out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
+    let albedo = sampled * v.base_color.rgb;
+    let highlighted = mix(albedo, vec3<f32>(1.0), select(v.base_color.a, 0.0, v.response.w > 0.5));
+    let view_pos_all = (cluster_params.view * vec4<f32>(v.world_position, 1.0)).xyz;
+    let sun_view_depth = max(-view_pos_all.z, 0.0);
+    let shading_mode = u32(round(ibl.fog_extra.z));
+    if v.response.x == 2.0 && shading_mode == 0u {
+        return vec4<f32>(hdr_storage(apply_fog(highlighted, v.world_position, sun_view_depth)).rgb, out_alpha);
+    }
     var response = v.response;
     if response.z > 0.5 {
         response.y = clamp(response.y * textureSampleGrad(roughness_texture, base_color_sampler, v.uv, uv_dx, uv_dy).r, 0.08, 1.0);
@@ -452,8 +460,6 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     if v.pbr_maps.z > 0.5 {
         ao = mix(1.0, textureSampleGrad(occlusion_texture, base_color_sampler, v.uv, uv_dx, uv_dy).r, clamp(v.pbr_params.z, 0.0, 1.0));
     }
-    let albedo = sampled * v.base_color.rgb;
-    let highlighted = mix(albedo, vec3<f32>(1.0), select(v.base_color.a, 0.0, v.response.w > 0.5));
     // w=1: eye position, w=0: parallel orthographic direction to camera.
     let view = safe_unit(camera.eye_mode.xyz - v.world_position * camera.eye_mode.w);
     let ambient_scale = select(1.0, 0.96, response.x > 0.5);
@@ -487,9 +493,6 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
         let prefiltered = textureSampleLevel(ibl_specular, ibl_sampler, reflect_dir, roughness * 4.0).rgb;
         ibl_total = k_d * irr * ao + prefiltered * k_s * spec_occ;
     }
-    let view_pos_all = (cluster_params.view * vec4<f32>(v.world_position, 1.0)).xyz;
-    let sun_view_depth = max(-view_pos_all.z, 0.0);
-    let shading_mode = u32(round(ibl.fog_extra.z));
     if shading_mode == 1u {
         return vec4<f32>(clamp(highlighted + emission, vec3<f32>(0.0), vec3<f32>(1.0)), out_alpha);
     }

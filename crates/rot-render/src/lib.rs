@@ -47,6 +47,8 @@ pub use shadow_gpu::ShadowStatus;
 mod shadow_lifecycle_probe;
 #[cfg(test)]
 mod shadow_probe;
+#[cfg(test)]
+mod unlit_probe;
 use cluster_gpu::{ClusterCamera, ClusterGpu};
 #[cfg(test)]
 use lighting_gpu::LightingPacket;
@@ -3152,8 +3154,12 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
                     )),
                     f32::from(u8::from(selection_feedback && is_selected)),
                 ],
-                _ => [
-                    0.,
+                response => [
+                    if response == Some(rot_scene::MaterialResponse::Unlit) {
+                        2.
+                    } else {
+                        0.
+                    },
                     0.,
                     0.,
                     f32::from(u8::from(selection_feedback && is_selected)),
@@ -7926,6 +7932,7 @@ mod tests {
                 material_probe::verify(&device, &queue, &mut r);
                 material_probe::verify_lighting(&device, &queue, r);
                 if let Some(hdr_samples) = supported_hdr_samples(&adapter, &device, 1) {
+                    unlit_probe::verify(&device, &queue, hdr_samples);
                     material_probe::verify_surface(&device, &queue, hdr_samples);
                 } else {
                     eprintln!("GPU probe: HDR format unavailable; surface cases skipped");

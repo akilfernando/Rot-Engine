@@ -69,12 +69,13 @@ fn name_schema() -> Value {
 }
 
 fn response_schema() -> Value {
-    json!({"description":"Optional whole response value. Omission selects legacy diffuse; explicit dielectric uses perceptual roughness0.08..1, with0.5 as the opt-in starting point. No metallic/environment-reflection contract.",
+    json!({"description":"Optional whole response value. Omission selects Legacy Diffuse. Dielectric uses perceptual roughness from 0.08 to 1, with 0.5 as a starting point. Unlit uses base color without material lighting.",
     "oneOf":[
         super::object_schema(json!({"type":{"const":"legacy_diffuse"}}), vec!["type"]),
+        super::object_schema(json!({"type":{"const":"unlit"}}), vec!["type"]),
         super::object_schema(json!({"type":{"const":"dielectric"},
             "roughness":{"type":"number","minimum":0.08,"maximum":1,
-                "description":"Finite perceptual roughness;0.08 is polished and1 is matte. Required for a present dielectric value."}}), vec!["type","roughness"])
+                "description":"Finite perceptual roughness from 0.08 (polished) to 1 (matte). Required for dielectric."}}), vec!["type","roughness"])
     ]})
 }
 
@@ -283,7 +284,7 @@ fn valid_rgb(value: &Value) -> bool {
 fn valid_response(value: &Value) -> bool {
     value.as_object().is_some_and(
         |response| match response.get("type").and_then(Value::as_str) {
-            Some("legacy_diffuse") => super::exact_keys(response, &["type"], &[]),
+            Some("legacy_diffuse" | "unlit") => super::exact_keys(response, &["type"], &[]),
             Some("dielectric") => {
                 super::exact_keys(response, &["type", "roughness"], &[])
                     && response["roughness"].as_f64().is_some_and(|roughness| {
@@ -482,6 +483,7 @@ mod tests {
         }
         for response in [
             json!({"type":"legacy_diffuse"}),
+            json!({"type":"unlit"}),
             json!({"type":"dielectric","roughness":0.08}),
             json!({"type":"dielectric","roughness":1}),
         ] {
@@ -492,6 +494,7 @@ mod tests {
         for response in [
             Value::Null,
             json!({"type":"legacy_diffuse","roughness":0.5}),
+            json!({"type":"unlit","roughness":0.5}),
             json!({"type":"dielectric"}),
             json!({"type":"dielectric","roughness":0.07999999821186066}),
             json!({"type":"dielectric","roughness":1.00000001}),

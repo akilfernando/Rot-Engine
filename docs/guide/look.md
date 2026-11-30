@@ -57,6 +57,21 @@ as a project to see a cool and warm split across an empty backdrop. Use
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
 
+## Keep a material independent of lighting
+
+Open **Edit Material…** for a material on a **Mesh Renderer** and set
+**Shading** to **Unlit**. The surface uses its base color map and tints
+without lighting, received shadows or emission. Alpha still controls
+masking or blending. With Surface HDR, the scene's fog and post-processing
+still affect the result. This material setting carries into Game and builds.
+The **Unlit** option in the Scene viewport is a separate diagnostic for
+inspecting the whole view.
+
+Open the [Unlit comparison sample](../../examples/content/unlit-materials/compare.scene.json)
+as a project. In **Game**, compare the two cubes. Select **Sun** in the
+Hierarchy and set its **Intensity** to zero. The left cube darkens and the
+right cube keeps its color.
+
 ## Inspect the result
 
 1. In **Scene**, open the shading dropdown, which reads **Lit** by

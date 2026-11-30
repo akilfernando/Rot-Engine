@@ -2,7 +2,7 @@
 use eframe::egui;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use rot_assets::{Mesh, ModelNode, Texture, TextureFormat, TextureRole};
-use rot_scene::{AlphaMode, OpaqueMaterial, TextureAddress, TextureFilter};
+use rot_scene::{AlphaMode, MaterialResponse, OpaqueMaterial, TextureAddress, TextureFilter};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -27,6 +27,7 @@ const TEXTURE_ROLES: [TextureRole; 6] = [
 pub(super) fn material_textures(
     material: &OpaqueMaterial,
 ) -> impl Iterator<Item = (TextureRole, &str)> {
+    let unlit = material.response == MaterialResponse::Unlit;
     TEXTURE_ROLES
         .into_iter()
         .zip([
@@ -38,6 +39,7 @@ pub(super) fn material_textures(
             material.normal_texture.as_deref(),
         ])
         .filter_map(|(role, id)| Some((role, id?)))
+        .filter(move |(role, _)| !unlit || *role == TextureRole::BaseColor)
         .filter(|(role, _)| *role != TextureRole::Roughness || !material.response.is_legacy())
 }
 
@@ -405,6 +407,10 @@ fn shade(
     if alpha <= 0.0 {
         return None;
     }
+    let color = Vec3::from(material.tint) * base.truncate();
+    if material.response == MaterialResponse::Unlit {
+        return Some(preview_color(color, alpha));
+    }
     if let Some(map) = maps[5].as_ref() {
         let t = tangent.truncate();
         if let Some(t) = (t - normal * t.dot(normal)).try_normalize() {
@@ -417,7 +423,6 @@ fn shade(
     }
     // Flip the back-facing normal for a clean double-sided studio view.
     let normal = if normal.z < 0.0 { -normal } else { normal };
-    let color = Vec3::from(material.tint) * base.truncate();
     let metallic = (material.metallic * sample(2, Vec4::ONE).x).clamp(0.0, 1.0);
     let roughness =
         (material.response.roughness().unwrap_or(0.78) * sample(1, Vec4::ONE).x).clamp(0.08, 1.0);
@@ -433,12 +438,16 @@ fn shade(
     let rgb = color * diffuse * (1.0 - 0.5 * metallic)
         + Vec3::splat(0.14).lerp(color * 0.68, metallic) * specular
         + emission;
-    Some(egui::Color32::from_rgba_unmultiplied(
+    Some(preview_color(rgb, alpha))
+}
+
+fn preview_color(rgb: Vec3, alpha: f32) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(
         egui::ecolor::gamma_u8_from_linear_f32(rgb.x.clamp(0.0, 1.0)),
         egui::ecolor::gamma_u8_from_linear_f32(rgb.y.clamp(0.0, 1.0)),
         egui::ecolor::gamma_u8_from_linear_f32(rgb.z.clamp(0.0, 1.0)),
         (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
-    ))
+    )
 }
 
 struct Pixels<'a> {
@@ -538,4 +547,41 @@ fn texture_image(texture: &Texture, edge: usize) -> Option<egui::ColorImage> {
         .flat_map(|index| pixels.rgba(index))
         .collect();
     Some(egui::ColorImage::from_rgba_unmultiplied(pixels.size, &rgba))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unlit_preview_matches_base_color_at_two_sphere_normals() {
+        let material = OpaqueMaterial {
+            response: MaterialResponse::Unlit,
+            tint: [1.0, 0.5, 0.25],
+            emission_color: [0.5, 0.25, 1.0],
+            base_color_texture: Some("base".into()),
+            emissive_texture: Some("emission".into()),
+            roughness_texture: Some("roughness".into()),
+            alpha_mode: AlphaMode::Blend,
+            ..Default::default()
+        };
+        let base = Pixels {
+            size: [1, 1],
+            bytes: Cow::Borrowed(&[128, 128, 128, 160]),
+            channels: 4,
+            linear: None,
+        };
+        let maps = [Some(base), None, None, None, None, None];
+        let expected = egui::Color32::from_rgba_unmultiplied(188, 137, 99, 160);
+        for normal in [Vec3::Z, Vec3::new(-0.8, 0.0, 0.6)] {
+            assert_eq!(
+                shade(&material, &maps, Vec2::splat(0.5), normal, Vec4::X),
+                Some(expected)
+            );
+        }
+        assert_eq!(
+            material_textures(&material).collect::<Vec<_>>(),
+            [(TextureRole::BaseColor, "base")]
+        );
+    }
 }

@@ -1,0 +1,16 @@
+{
+  "startup_scene": {
+    "file": "compare.scene.json",
+    "scene_id": "unlit-comparison"
+  },
+  "scenes_in_build": [
+    {
+      "file": "compare.scene.json",
+      "scene_id": "unlit-comparison"
+    }
+  ],
+  "player": {
+    "title": "Unlit Materials",
+    "product_version": "1.0.0"
+  }
+}
