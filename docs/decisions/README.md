@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Windows local AI transport](2026-11-30-windows-local-ai-transport.md) extends the local approval flow to Windows.
 - [Trust AI apps once](2026-11-17-trust-ai-apps-once.md) (2026-11-17) replaces 0050's per-adapter approval for named AI apps.
 - [0050 Session-bound MCP authority and owned retirement](0050-session-bound-mcp-authority.md) records the three approved E2a product bundles and CP1-only scope; implementation/security proof remains gated.
 

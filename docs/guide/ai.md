@@ -8,7 +8,10 @@ edits can be used together in the same scene.
 1. Click the **AI Connection** indicator or choose **Window → AI
    Connection…**. Check **Allow AI Apps to Connect**.
 2. In an MCP-capable AI app, register the `rot-mcp` executable as a
-   stdio MCP server. A local install puts it in `~/.local/bin`. See
+   stdio MCP server. A Linux install puts it in `~/.local/bin`. On
+   Windows, build both executables with
+   `cargo build --release --locked -p rot-editor -p rot-mcp` and register
+   the absolute path to `target/release/rot-mcp.exe`. See
    [Connecting](../../crates/rot-mcp/README.md#connecting) for app setup
    details. The editor also offers **Connect an AI App…**.
 3. Open your AI app in the project folder and ask it to inspect the open
@@ -16,7 +19,9 @@ edits can be used together in the same scene.
    **Allow Once** to approve the connection for now. **Allow Always**
    remembers the app, and **Deny** refuses access.
 4. Check the app's name in **AI Connection**. When working with multiple
-   open projects, ask the app to confirm which one it is editing.
+   open projects, ask the app to confirm which one it is editing. After
+   changing the active scene or restarting the editor, ask the existing
+   app session to select the project again.
 
 **AI Connection** opens above the workspace in narrow editor windows and
 along the right edge in wider windows. Press Tab to reach its controls and

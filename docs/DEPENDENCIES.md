@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **503**. Packages with no discovered readable license text: **72**.
+External locked package versions: **511**. Packages with no discovered readable license text: **73**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -95,6 +95,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | dispatch | 0.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [http://github.com/SSheldon/rust-dispatch](http://github.com/SSheldon/rust-dispatch) |
 | dispatch2 | 0.3.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR Apache-2.0 OR MIT` | [https://github.com/madsmtm/objc2](https://github.com/madsmtm/objc2) |
 | dlib | 0.5.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/elinorbgr/dlib](https://github.com/elinorbgr/dlib) |
+| doctest-file | 1.1.1 | `registry+https://github.com/rust-lang/crates.io-index` | `0BSD` | [https://codeberg.org/Goat7658/doctest-file](https://codeberg.org/Goat7658/doctest-file) |
 | document-features | 0.2.12 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/slint-ui/document-features](https://github.com/slint-ui/document-features) |
 | downcast-rs | 1.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/marcianx/downcast-rs](https://github.com/marcianx/downcast-rs) |
 | downcast-rs | 2.0.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/marcianx/downcast-rs](https://github.com/marcianx/downcast-rs) |
@@ -189,6 +190,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | indexmap | 2.14.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/indexmap-rs/indexmap](https://github.com/indexmap-rs/indexmap) |
 | inotify | 0.11.5 | `registry+https://github.com/rust-lang/crates.io-index` | `ISC` | [https://github.com/hannobraun/inotify-rs](https://github.com/hannobraun/inotify-rs) |
 | inotify-sys | 0.1.8 | `registry+https://github.com/rust-lang/crates.io-index` | `ISC` | [https://github.com/hannobraun/inotify-sys](https://github.com/hannobraun/inotify-sys) |
+| interprocess | 2.4.10 | `registry+https://github.com/rust-lang/crates.io-index` | `0BSD OR Apache-2.0` | [https://github.com/kotauskas/interprocess](https://github.com/kotauskas/interprocess) |
 | itertools | 0.15.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-itertools/itertools](https://github.com/rust-itertools/itertools) |
 | itoa | 1.0.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/itoa](https://github.com/dtolnay/itoa) |
 | jni | 0.22.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/jni-rs/jni-rs](https://github.com/jni-rs/jni-rs) |
@@ -241,6 +243,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | nom | 8.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-bakery/nom](https://github.com/rust-bakery/nom) |
 | notify | 9.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `CC0-1.0` | [https://github.com/notify-rs/notify.git](https://github.com/notify-rs/notify.git) |
 | notify-types | 2.3.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/notify-rs/notify.git](https://github.com/notify-rs/notify.git) |
+| ntapi | 0.4.3 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/MSxDOS/ntapi](https://github.com/MSxDOS/ntapi) |
 | num-bigint | 0.4.8 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-bigint](https://github.com/rust-num/num-bigint) |
 | num-complex | 0.4.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-complex](https://github.com/rust-num/num-complex) |
 | num-derive | 0.4.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-num/num-derive](https://github.com/rust-num/num-derive) |
@@ -329,6 +332,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | raw-window-metal | 1.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-windowing/raw-window-metal](https://github.com/rust-windowing/raw-window-metal) |
 | rawpointer | 0.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/bluss/rawpointer/](https://github.com/bluss/rawpointer/) |
 | read-fonts | 0.41.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/googlefonts/fontations](https://github.com/googlefonts/fontations) |
+| recvmsg | 1.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `0BSD` | (not declared) |
 | redox_syscall | 0.4.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/syscall](https://gitlab.redox-os.org/redox-os/syscall) |
 | redox_syscall | 0.5.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/syscall](https://gitlab.redox-os.org/redox-os/syscall) |
 | redox_syscall | 0.9.5 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://gitlab.redox-os.org/redox-os/kernel](https://gitlab.redox-os.org/redox-os/kernel) |
@@ -386,6 +390,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | symphonia-metadata | 0.6.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MPL-2.0` | [https://github.com/pdeljanov/Symphonia](https://github.com/pdeljanov/Symphonia) |
 | syn | 2.0.119 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/syn](https://github.com/dtolnay/syn) |
 | syn | 3.0.9 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/syn](https://github.com/dtolnay/syn) |
+| sysinfo | 0.38.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/GuillaumeGomez/sysinfo](https://github.com/GuillaumeGomez/sysinfo) |
 | tar | 0.4.46 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/composefs/tar-rs](https://github.com/composefs/tar-rs) |
 | tempfile | 3.27.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/Stebalien/tempfile](https://github.com/Stebalien/tempfile) |
 | thiserror | 1.0.69 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/thiserror](https://github.com/dtolnay/thiserror) |
@@ -447,6 +452,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | wgpu-types | 30.0.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
 | which | 8.0.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/harryfei/which-rs.git](https://github.com/harryfei/which-rs.git) |
 | wide | 1.7.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR Apache-2.0 OR MIT` | [https://github.com/Lokathor/wide](https://github.com/Lokathor/wide) |
+| widestring | 1.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/VoidStarKat/widestring-rs](https://github.com/VoidStarKat/widestring-rs) |
 | winapi | 0.3.9 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/retep998/winapi-rs](https://github.com/retep998/winapi-rs) |
 | winapi-i686-pc-windows-gnu | 0.4.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/retep998/winapi-rs](https://github.com/retep998/winapi-rs) |
 | winapi-util | 0.1.11 | `registry+https://github.com/rust-lang/crates.io-index` | `Unlicense OR MIT` | [https://github.com/BurntSushi/winapi-util](https://github.com/BurntSushi/winapi-util) |
@@ -459,6 +465,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | windows-interface | 0.59.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | windows-link | 0.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | windows-numerics | 0.3.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
+| windows-permissions | 0.2.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/danieldulaney/windows-permissions-rs](https://github.com/danieldulaney/windows-permissions-rs) |
 | windows-result | 0.4.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | windows-strings | 0.5.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | windows-sys | 0.52.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
@@ -486,6 +493,7 @@ External locked package versions: **503**. Packages with no discovered readable 
 | windows_x86_64_msvc | 0.53.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | winit | 0.30.13 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/rust-windowing/winit](https://github.com/rust-windowing/winit) |
 | winnow | 1.0.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/winnow-rs/winnow](https://github.com/winnow-rs/winnow) |
+| winsafe | 0.0.29 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rodrigocfd/winsafe](https://github.com/rodrigocfd/winsafe) |
 | wit-bindgen | 0.57.1 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | [https://github.com/bytecodealliance/wit-bindgen](https://github.com/bytecodealliance/wit-bindgen) |
 | wl-clipboard-rs | 0.9.5 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/YaLTeR/wl-clipboard-rs](https://github.com/YaLTeR/wl-clipboard-rs) |
 | x11-dl | 2.21.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/AltF02/x11-rs.git](https://github.com/AltF02/x11-rs.git) |
@@ -602,5 +610,6 @@ No readable matching source text was found for the following packages; metadata 
 - `spirv 0.4.0+sdk-1.4.341.0`
 - `winapi-i686-pc-windows-gnu 0.4.0`
 - `winapi-x86_64-pc-windows-gnu 0.4.0`
+- `windows-permissions 0.2.4`
 
 Regenerate after dependency or lockfile changes with `python3 scripts/dependency_notices.py`. Use `--check` to verify committed output without changing files. The generator runs locked Cargo metadata by default; `--metadata PATH` accepts a saved Cargo metadata JSON document for offline/reproducible regeneration.
