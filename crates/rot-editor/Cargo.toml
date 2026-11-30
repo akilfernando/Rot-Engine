@@ -7,6 +7,14 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+default = ["lua54"]
+lua54 = ["rot-behavior/lua54"]
+lua55-experiment = ["rot-behavior/lua55-experiment"]
+luau-experiment = ["rot-behavior/luau-experiment"]
+luau-native-experiment = ["rot-behavior/luau-native-experiment"]
+generic-pose = ["rot-behavior/generic-pose"]
+fast-pose-experiment = ["rot-behavior/fast-pose-experiment"]
+watchdog-experiment = ["rot-behavior/watchdog-experiment"]
 # Developer-controlled native UI inspection; no listener unless explicitly enabled.
 inspection = ["eframe/inspection"]
 
@@ -16,7 +24,7 @@ rot-support = { path = "../rot-support", features = ["ipc"] }
 rot-scene = { path = "../rot-scene" }
 rot-render = { path = "../rot-render" }
 rot-assets = { path = "../rot-assets" }
-rot-behavior = { path = "../rot-behavior" }
+rot-behavior = { path = "../rot-behavior", default-features = false }
 rot-app = { path = "../rot-app" }
 transform-gizmo-egui = { path = "../../third_party/transform-gizmo-egui" }
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "wgpu_no_default_features", "wayland", "x11", "accesskit", "clipboard", "experimental"] }

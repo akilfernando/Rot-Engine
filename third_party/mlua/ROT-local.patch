@@ -1,16 +1,17 @@
-diff --git a/src/debug.rs b/src/debug.rs
-index b80be4b..2a38b6a 100644
 --- a/src/debug.rs
 +++ b/src/debug.rs
-@@ -17 +17 @@ use crate::state::RawLua;
--use crate::util::{StackGuard, assert_stack, linenumber_to_usize, ptr_to_lossy_str, ptr_to_str};
-+use crate::util::{StackGuard, assert_stack, check_stack, linenumber_to_usize, ptr_to_lossy_str, ptr_to_str};
-@@ -63,0 +64,34 @@ impl<'a> Debug<'a> {
+@@ -16,0 +17,2 @@
++#[cfg(any(feature = "lua54", feature = "lua55"))]
++use crate::util::check_stack;
+@@ -60,0 +63,34 @@
++        }
++    }
++
 +    /// Returns the positive-indexed local at this active stack frame.
 +    ///
-+    /// Trial extension for Lua 5.4 only. Names are copied; returned values use
++    /// Rot extension for Lua 5.4 and 5.5. Names are copied; returned values use
 +    /// mlua's existing GC-rooted representation. Varargs are intentionally excluded.
-+    #[cfg(feature = "lua54")]
++    #[cfg(any(feature = "lua54", feature = "lua55"))]
 +    pub fn local(&self, index: u32) -> crate::Result<Option<(String, crate::Value)>> {
 +        let index = c_int::try_from(index)
 +            .ok()
@@ -37,14 +38,15 @@ index b80be4b..2a38b6a 100644
 +            let name = std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
 +            let value = self.lua.try_pop_value()?;
 +            Ok(Some((name, value)))
-+        }
-+    }
-+
-diff --git a/src/table.rs b/src/table.rs
-index 2200e1d..0cc27dd 100644
 --- a/src/table.rs
 +++ b/src/table.rs
-@@ -1150,0 +1151,213 @@ impl Table {
+@@ -166,0 +167,3 @@
++#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "lua55", feature = "luau")))]
++mod fast_pose;
++
+@@ -1148,0 +1152,213 @@
++    }
++
 +    #[cfg(feature = "lua54")]
 +    #[inline(always)]
 +    unsafe fn read_raw_vec3(
@@ -256,5 +258,3 @@ index 2200e1d..0cc27dd 100644
 +                }
 +            })
 +        }
-+    }
-+

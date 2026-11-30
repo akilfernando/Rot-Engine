@@ -1,10 +1,18 @@
 //! Provisional Lua5.4 execution over immutable authored data and copied runtime state.
 #![forbid(unsafe_code)]
 
-#[cfg(all(feature = "lua54", feature = "luau-experiment"))]
+#[cfg(any(
+    all(feature = "lua54", feature = "lua55-experiment"),
+    all(feature = "lua54", feature = "luau-experiment"),
+    all(feature = "lua55-experiment", feature = "luau-experiment"),
+))]
 compile_error!("build rot-behavior with exactly one Lua backend");
-#[cfg(not(any(feature = "lua54", feature = "luau-experiment")))]
-compile_error!("select the lua54 or luau-experiment feature");
+#[cfg(not(any(
+    feature = "lua54",
+    feature = "lua55-experiment",
+    feature = "luau-experiment"
+)))]
+compile_error!("select lua54, lua55-experiment, or luau-experiment");
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -15,7 +23,7 @@ use std::sync::{
 };
 
 use mlua::chunk::ChunkMode;
-#[cfg(feature = "lua54")]
+#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 use mlua::{debug::DebugEvent, HookTriggers};
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use rot_scene::component_scene::TransformCameraPose;
@@ -857,7 +865,7 @@ impl Engine {
         Ok(())
     }
 
-    #[cfg(feature = "lua54")]
+    #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
     fn install_hook(&self, armed: bool) -> Result<(), Diagnostic> {
         // mlua builds the hook wrapper through protected Lua calls. Retire an old
         // cancelled hook before those calls, or its callback can reject the switch.

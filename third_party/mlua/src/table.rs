@@ -164,7 +164,7 @@ use crate::types::{Integer, ValueRef};
 use crate::util::{StackGuard, assert_stack, check_stack, get_metatable_ptr};
 use crate::value::{Nil, Value};
 
-#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "luau")))]
+#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "lua55", feature = "luau")))]
 mod fast_pose;
 
 #[cfg(feature = "async")]
@@ -1523,6 +1523,8 @@ impl ObjectLike for Table {
     fn call_function<R: FromLuaMulti>(&self, name: &str, args: impl IntoLuaMulti) -> Result<R> {
         match self.get(name)? {
             Value::Function(func) => func.call(args),
+            Value::Table(table) => table.call(args),
+            Value::UserData(ud) => ud.call(args),
             val => {
                 let msg = format!("attempt to call a {} value (function '{name}')", val.type_name());
                 Err(Error::runtime(msg))
@@ -1538,6 +1540,8 @@ impl ObjectLike for Table {
     {
         match self.get(name) {
             Ok(Value::Function(func)) => func.call_async(args),
+            Ok(Value::Table(table)) => table.call_async(args),
+            Ok(Value::UserData(ud)) => ud.call_async(args),
             Ok(val) => {
                 let msg = format!("attempt to call a {} value (function '{name}')", val.type_name());
                 AsyncCallFuture::error(Error::RuntimeError(msg))

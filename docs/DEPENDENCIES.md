@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **519**. Packages with no discovered readable license text: **74**.
+External locked package versions: **520**. Packages with no discovered readable license text: **74**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -221,10 +221,11 @@ External locked package versions: **519**. Packages with no discovered readable 
 | litrs | 1.0.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/LukasKalbertodt/litrs](https://github.com/LukasKalbertodt/litrs) |
 | lock_api | 0.4.14 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/Amanieu/parking_lot](https://github.com/Amanieu/parking_lot) |
 | log | 0.4.35 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/log](https://github.com/rust-lang/log) |
-| lua-src | 551.0.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/mlua-rs/lua-src-rs](https://github.com/mlua-rs/lua-src-rs) |
+| lua-src | 551.1.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/mlua-rs/lua-src-rs](https://github.com/mlua-rs/lua-src-rs) |
 | luajit-src | 210.7.4+c6ffc14 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/mlua-rs/luajit-src-rs](https://github.com/mlua-rs/luajit-src-rs) |
 | mach2 | 0.6.0 | `registry+https://github.com/rust-lang/crates.io-index` | `BSD-2-Clause OR MIT OR Apache-2.0` | [https://github.com/JohnTitor/mach2](https://github.com/JohnTitor/mach2) |
 | matrixmultiply | 0.3.11 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/bluss/matrixmultiply/](https://github.com/bluss/matrixmultiply/) |
+| maybe-dangling | 0.1.2 | `registry+https://github.com/rust-lang/crates.io-index` | `Zlib OR MIT OR Apache-2.0` | [https://github.com/danielhenrymantilla/maybe-dangling.rs](https://github.com/danielhenrymantilla/maybe-dangling.rs) |
 | md-5 | 0.10.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/RustCrypto/hashes](https://github.com/RustCrypto/hashes) |
 | memchr | 2.8.3 | `registry+https://github.com/rust-lang/crates.io-index` | `Unlicense OR MIT` | [https://github.com/BurntSushi/memchr](https://github.com/BurntSushi/memchr) |
 | memmap2 | 0.9.12 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/RazrFalcon/memmap2-rs](https://github.com/RazrFalcon/memmap2-rs) |
@@ -233,8 +234,8 @@ External locked package versions: **519**. Packages with no discovered readable 
 | miniz_oxide | 0.9.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Zlib OR Apache-2.0` | [https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | mint | 0.5.9 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/kvark/mint](https://github.com/kvark/mint) |
 | mio | 1.2.5 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/tokio-rs/mio](https://github.com/tokio-rs/mio) |
-| mlua | 0.12.2 | `vendored:third_party/mlua` | `MIT` | [https://github.com/mlua-rs/mlua](https://github.com/mlua-rs/mlua) |
-| mlua-sys | 0.13.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/mlua-rs/mlua](https://github.com/mlua-rs/mlua) |
+| mlua | 0.12.3 | `vendored:third_party/mlua` | `MIT` | [https://github.com/mlua-rs/mlua](https://github.com/mlua-rs/mlua) |
+| mlua-sys | 0.14.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/mlua-rs/mlua](https://github.com/mlua-rs/mlua) |
 | moxcms | 0.8.1 | `registry+https://github.com/rust-lang/crates.io-index` | `BSD-3-Clause OR Apache-2.0` | [https://github.com/awxkee/moxcms.git](https://github.com/awxkee/moxcms.git) |
 | naga | 30.0.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
 | naga-types | 30.0.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
@@ -575,7 +576,7 @@ No readable matching source text was found for the following packages; metadata 
 - `jni-sys-macros 0.4.1`
 - `khronos_api 3.1.0`
 - `kira 0.12.6`
-- `mlua-sys 0.13.0`
+- `mlua-sys 0.14.0`
 - `ndk 0.9.0`
 - `ndk-context 0.1.1`
 - `ndk-sys 0.6.0+11769913`

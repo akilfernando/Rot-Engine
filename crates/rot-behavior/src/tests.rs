@@ -288,13 +288,19 @@ fn budgets_cancellation_memory_recovery_and_cache_are_bounded() {
 // loaders, random state or coroutine/debug authority despite copied inputs.
 #[test]
 fn allowlist_and_typed_properties_do_not_expose_extra_capabilities() {
+    #[cfg(feature = "lua54")]
+    const EXPECTED_VERSION: &str = "Lua 5.4";
+    #[cfg(feature = "lua55-experiment")]
+    const EXPECTED_VERSION: &str = "Lua 5.5";
+    #[cfg(feature = "luau-experiment")]
+    const EXPECTED_VERSION: &str = "Luau";
     assert_eq!(
         engine()
             .lua
             .globals()
             .raw_get::<String>("_VERSION")
             .unwrap(),
-        "Lua 5.4"
+        EXPECTED_VERSION
     );
     let (scene, mut authoring) = fixture("return {update=function(o,p,dt,host) if io or os or debug or package or load or loadfile or dofile or coroutine or pcall or setmetatable or getmetatable or _G or math.random or math.randomseed then return nil end; if p.flag~=true or p.text~='hello' or p.vector[2]~=2 or p.asset~='asset-id' or p.empty~=nil then return nil end; return o end}");
     for binding in authoring.bindings.values_mut() {
@@ -318,7 +324,7 @@ fn allowlist_and_typed_properties_do_not_expose_extra_capabilities() {
 // Unique risk: the adopted dependency extension must reject a borrowed outer frame
 // while a nested coroutine changes the active state, before stack access, then root
 // nil/table locals correctly under the actual bundled Lua build.
-#[cfg(feature = "lua54")]
+#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 #[test]
 fn vendored_local_accessor_guards_active_coroutine_and_roots_values() -> mlua::Result<()> {
     use std::cell::RefCell;
@@ -421,7 +427,7 @@ fn scoped_resolve_releases_snapshots_without_gc() {
     }
 }
 
-#[cfg(feature = "lua54")]
+#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 #[test]
 fn commit_checks_cancellation_after_the_last_short_callback() {
     let mut engine = engine();

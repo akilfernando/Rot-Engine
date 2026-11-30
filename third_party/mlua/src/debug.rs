@@ -14,7 +14,9 @@ use ffi::{lua_Debug, lua_State};
 
 use crate::function::Function;
 use crate::state::RawLua;
-use crate::util::{StackGuard, assert_stack, check_stack, linenumber_to_usize, ptr_to_lossy_str, ptr_to_str};
+#[cfg(any(feature = "lua54", feature = "lua55"))]
+use crate::util::check_stack;
+use crate::util::{StackGuard, assert_stack, linenumber_to_usize, ptr_to_lossy_str, ptr_to_str};
 
 /// Contains information about currently executing Lua code.
 ///
@@ -63,9 +65,9 @@ impl<'a> Debug<'a> {
 
     /// Returns the positive-indexed local at this active stack frame.
     ///
-    /// Trial extension for Lua 5.4 only. Names are copied; returned values use
+    /// Rot extension for Lua 5.4 and 5.5. Names are copied; returned values use
     /// mlua's existing GC-rooted representation. Varargs are intentionally excluded.
-    #[cfg(feature = "lua54")]
+    #[cfg(any(feature = "lua54", feature = "lua55"))]
     pub fn local(&self, index: u32) -> crate::Result<Option<(String, crate::Value)>> {
         let index = c_int::try_from(index)
             .ok()

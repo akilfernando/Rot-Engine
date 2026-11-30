@@ -1,4 +1,4 @@
-//! Rot's experimental pose bridge, shared by Lua 5.4 and Luau.
+//! Rot's experimental pose bridge, shared by PUC Lua and Luau.
 //!
 //! The ordinary table C APIs own write barriers and allocation. Raw iteration
 //! is confined to one immutable vector at a time.
@@ -16,12 +16,7 @@ const ALL_XYZ: u8 = 0b111;
 
 #[inline]
 unsafe fn numeric_value(state: *mut ffi::lua_State, index: c_int, kind: c_int) -> Option<f64> {
-    match kind {
-        ffi::LUA_TNUMBER => Some(ffi::lua_tonumber(state, index)),
-        #[cfg(feature = "luau")]
-        ffi::LUA_TINTEGER => Some(ffi::lua_tointeger64(state, index, std::ptr::null_mut()) as f64),
-        _ => None,
-    }
+    (kind == ffi::LUA_TNUMBER).then(|| ffi::lua_tonumber(state, index))
 }
 
 // On entry and success, the vector is at the top of the stack. On error, the
@@ -30,10 +25,9 @@ unsafe fn numeric_value(state: *mut ffi::lua_State, index: c_int, kind: c_int) -
 unsafe fn scan_vector<const READ_VALUES: bool>(
     state: *mut ffi::lua_State,
     vector: c_int,
-) -> std::result::Result<([f32; 3], bool), &'static str> {
+) -> std::result::Result<[f32; 3], &'static str> {
     let mut seen = 0;
     let mut values = [0.0; 3];
-    let mut has_ordinary_keys = true;
     let mut visit = || {
         let key_type = ffi::lua_type(state, -2);
         let index = match numeric_value(state, -2, key_type) {
@@ -47,7 +41,6 @@ unsafe fn scan_vector<const READ_VALUES: bool>(
             return Err("transform vector contains duplicate logical indices");
         }
         seen |= bit;
-        has_ordinary_keys &= key_type == ffi::LUA_TNUMBER;
         if READ_VALUES {
             let value = numeric_value(state, -1, ffi::lua_type(state, -1))
                 .ok_or("transform vector requires numbers")? as f32;
@@ -59,7 +52,7 @@ unsafe fn scan_vector<const READ_VALUES: bool>(
         Ok(())
     };
 
-    #[cfg(feature = "lua54")]
+    #[cfg(any(feature = "lua54", feature = "lua55"))]
     {
         // lua_next preserves the key while advancing, so pop only the value.
         ffi::lua_pushnil(state);
@@ -81,7 +74,7 @@ unsafe fn scan_vector<const READ_VALUES: bool>(
     if seen != ALL_XYZ {
         return Err("transform vector requires exactly3 components");
     }
-    Ok((values, has_ordinary_keys))
+    Ok(values)
 }
 
 #[inline]
@@ -94,7 +87,7 @@ unsafe fn read_vector(
     if ffi::lua_rawget(state, pose) != ffi::LUA_TTABLE {
         return Err("transform component must be a table");
     }
-    let (values, _) = scan_vector::<true>(state, pose + 1)?;
+    let values = scan_vector::<true>(state, pose + 1)?;
     ffi::lua_pop(state, 1);
     Ok(values)
 }
@@ -104,10 +97,7 @@ unsafe fn write_vector(state: *mut ffi::lua_State, pose: c_int, key: c_int, valu
     ffi::lua_pushvalue(state, key);
     let vector = pose + 1;
     let is_table = ffi::lua_rawget(state, pose) == ffi::LUA_TTABLE;
-    // Luau integer-tagged keys are distinct from the ordinary number keys
-    // addressed by rawseti. Replace that noncanonical shape rather than
-    // adding a second set of logical indices to the original table.
-    let reuse = is_table && scan_vector::<false>(state, vector).is_ok_and(|(_, ordinary)| ordinary);
+    let reuse = is_table && scan_vector::<false>(state, vector).is_ok();
     // A failed scan may leave its last key/value above the vector.
     ffi::lua_settop(state, vector);
     if !reuse {

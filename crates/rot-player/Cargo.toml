@@ -14,13 +14,20 @@ name = "rot-player"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["lua54"]
+lua54 = ["rot-behavior/lua54"]
+lua55-experiment = ["rot-behavior/lua55-experiment"]
+luau-experiment = ["rot-behavior/luau-experiment"]
+luau-native-experiment = ["rot-behavior/luau-native-experiment"]
+generic-pose = ["rot-behavior/generic-pose"]
+fast-pose-experiment = ["rot-behavior/fast-pose-experiment"]
+watchdog-experiment = ["rot-behavior/watchdog-experiment"]
 inspection = ["rot-app/inspection"]
 
 [dependencies]
 rot-app = { path = "../rot-app" }
 rot-scene = { path = "../rot-scene" }
-rot-behavior = { path = "../rot-behavior" }
+rot-behavior = { path = "../rot-behavior", default-features = false }
 rot-assets = { path = "../rot-assets" }
 rot-support = { path = "../rot-support" }
 

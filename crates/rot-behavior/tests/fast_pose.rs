@@ -218,45 +218,6 @@ mod fast {
 
     #[cfg(feature = "luau-experiment")]
     #[test]
-    fn fast_pose_luau_distinguishes_discrete_integer_payloads_and_duplicate_logical_keys() {
-        // Only this fixture opens Luau's explicit integer library. It never
-        // changes process-wide feature flags or authored script libraries.
-        let lua = Lua::new_with(mlua::StdLib::INTEGER, mlua::LuaOptions::default()).unwrap();
-        let keys = keys(&lua);
-        let vector: Table = lua
-            .load("return {integer.create(10), 20, 30}")
-            .eval()
-            .unwrap();
-        let pose = row(&lua, &vector);
-        let rows = lua.create_sequence_from([pose.clone()]).unwrap();
-        assert_eq!(read(&rows, &keys, 1).unwrap(), [INITIAL]);
-        let duplicate: Table = lua
-            .load("return {10, 20, 30, [integer.create(1)] = 999}")
-            .eval()
-            .unwrap();
-        pose.raw_set("translation", duplicate).unwrap();
-        let (cursor, error) = read(&rows, &keys, 1).unwrap_err();
-        assert_eq!(cursor, 1);
-        assert!(
-            error.to_string().contains("duplicate logical indices"),
-            "{error}"
-        );
-
-        let discrete: Table = lua
-            .load("return {[integer.create(1)] = 10, [integer.create(2)] = 20, [integer.create(3)] = 30}")
-            .eval()
-            .unwrap();
-        pose.raw_set("translation", &discrete).unwrap();
-        assert_eq!(read(&rows, &keys, 1).unwrap(), [INITIAL]);
-        write(&rows, &keys, [NEXT].into_iter()).unwrap();
-        let canonical: Table = pose.raw_get("translation").unwrap();
-        assert_ne!(canonical.to_pointer(), discrete.to_pointer());
-        assert_eq!(canonical.raw_get::<f32>(1).unwrap(), NEXT[0]);
-        assert_eq!(read(&rows, &keys, 1).unwrap(), [NEXT]);
-    }
-
-    #[cfg(feature = "luau-experiment")]
-    #[test]
     fn fast_pose_luau_protects_frozen_nested_pose_and_outer_writes() {
         let lua = Lua::new();
         let keys = keys(&lua);
