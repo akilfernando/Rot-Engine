@@ -102,7 +102,7 @@ the reviewer's proposed implementation sequence.
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-05](briefs/P5A-05.md) | Ship a clean game window with build settings | Ship | open |
-| [P5A-09](briefs/P5A-09.md) | Cook compressed audio and expose import settings | Assets | open |
+| [P5A-09](briefs/P5A-09.md) | Cook compressed audio and expose import settings | Assets | in progress — Sol, 2026-11-30 |
 | [P5A-10](briefs/P5A-10.md) | Record CPU, GPU and memory frames in a Profiler | Tools | open |
 | [P5A-11](briefs/P5A-11.md) | Find slow Lua callbacks in the Profiler | Tools | open |
 | [P5A-12](briefs/P5A-12.md) | Inspect a frame’s render passes and draws | Tools | open |
