@@ -3101,6 +3101,7 @@ impl ComponentWorkspace {
         if show_scene_icons != self.workspace.prefs.show_scene_icons {
             self.workspace.prefs.show_scene_icons = show_scene_icons;
             self.workspace.changed();
+            self.workspace.flush();
         }
         self.runtime
             .configure_physics_debug(self.physics_debug.epoch());
