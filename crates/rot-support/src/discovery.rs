@@ -274,16 +274,27 @@ pub fn find(running: &[Running], target: &str, cwd: Option<&Path>) -> Vec<Runnin
     }
     .and_then(|p| p.canonicalize().ok());
     if let Some(absolute) = absolute {
-        let found: Vec<_> = running
-            .iter()
-            .filter(|r| {
-                r.scene.as_deref() == Some(&absolute)
-                    || r.project.as_ref().is_some_and(|p| absolute.starts_with(p))
-            })
-            .cloned()
-            .collect();
-        if !found.is_empty() {
-            return found;
+        if absolute.is_file() {
+            return running
+                .iter()
+                .filter(|editor| editor.scene.as_deref() == Some(absolute.as_path()))
+                .cloned()
+                .collect();
+        }
+        if absolute.is_dir() {
+            let found: Vec<_> = running
+                .iter()
+                .filter(|editor| {
+                    editor
+                        .project
+                        .as_ref()
+                        .is_some_and(|project| absolute.starts_with(project))
+                })
+                .cloned()
+                .collect();
+            if !found.is_empty() {
+                return found;
+            }
         }
     }
     running
@@ -318,6 +329,27 @@ mod tests {
             .write_all(&serde_json::to_vec(&locator).unwrap())
             .unwrap();
         fs::write(connection::socket_path(&path), "").unwrap();
+    }
+
+    #[test]
+    fn explicit_scene_path_does_not_select_a_sibling_scene() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().canonicalize().unwrap();
+        let directory = root.join("rot");
+        prepare(&directory).unwrap();
+        let project = root.join("Project");
+        fs::create_dir(&project).unwrap();
+        let open = project.join("main.scene.json");
+        let other = project.join("other.scene.json");
+        fs::write(&open, "{}").unwrap();
+        fs::write(&other, "{}").unwrap();
+        let pid = std::process::id();
+        record(&directory, pid, process_start(pid), &project);
+
+        let running = list(&directory);
+        assert_eq!(find(&running, open.to_str().unwrap(), None).len(), 1);
+        assert!(find(&running, other.to_str().unwrap(), None).is_empty());
+        assert_eq!(find(&running, project.to_str().unwrap(), None).len(), 1);
     }
 
     #[test]

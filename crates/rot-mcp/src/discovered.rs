@@ -214,7 +214,12 @@ fn launch(directory: &Path, target: &str, cwd: Option<&Path>) -> Result<discover
     } else {
         cwd.map(|c| c.join(path)).unwrap_or_default()
     };
-    let Some(scene) = path.canonicalize().ok().and_then(|p| scene_file(&p)) else {
+    let Some(scene) = path
+        .canonicalize()
+        .ok()
+        .and_then(|p| scene_file(&p))
+        .and_then(|scene| scene.canonicalize().ok())
+    else {
         return Err(domain_error("project_not_found", &format!("No open Rot Engine project matches \"{target}\", and it is not a scene file or a project folder with one scene. Call project_list to see open projects.")));
     };
     let editor_name = format!("rot-editor{}", std::env::consts::EXE_SUFFIX);
@@ -253,10 +258,9 @@ fn launch(directory: &Path, target: &str, cwd: Option<&Path>) -> Result<discover
     })?;
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        if let Some(editor) = discovery::list(directory)
-            .into_iter()
-            .find(|r| r.pid == child.id())
-        {
+        if let Some(editor) = discovery::list(directory).into_iter().find(|editor| {
+            editor.pid == child.id() && editor.scene.as_deref() == Some(scene.as_path())
+        }) {
             std::thread::spawn(move || child.wait());
             return Ok(editor);
         }
