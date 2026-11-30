@@ -275,7 +275,7 @@ engines.
 | Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
 | Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
-| Scene view, 50,000 instanced objects | 60 fps | Offscreen 4.94 ms p50, 5.65 ms p95 (`L-06`) |
+| Scene view, 50,000 instanced objects | 60 fps | 90.4–99.0 fps in the [native editor benchmark](decisions/2026-11-30-native-editor-benchmark.md), with 15.1 ms whole-frame work p95 (`P5A-23`) |
 | Changed asset file to visible | 1 s | 507 ms, one fixture |
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
