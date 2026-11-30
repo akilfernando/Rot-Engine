@@ -21,10 +21,14 @@ project folder contains its working directory, else the only one open.
   Engine on it.
 - With none open, tools answer "Rot Engine is not running".
 - The first time an app connects, the editor asks Allow Always, Allow Once
-  or Deny. An app allowed always reconnects without asking, across restarts
-  and rebuilds ([decision](../../docs/decisions/2026-11-17-trust-ai-apps-once.md)).
+  or Deny. Allow Always remembers approval across restarts and rebuilds.
   The app is named by `rot-mcp --client NAME` or by its MCP
-  `clientInfo.name`. Revoke it in File → Advanced → Rot connection….
+  `clientInfo.name`. Revoke it in **AI Connection**.
+- `project_disconnect` ends this adapter's connection. After a confirmed
+  disconnect of an approved session, `project_connect` asks for fresh
+  approval in the current editor. Other connected sessions keep working.
+  If the editor cannot confirm the disconnect, the adapter closes its local
+  connection and reports `disconnect_unconfirmed`.
 - An allowed app may save the open scene and, in a Rot project, build into
   `<project>/Builds`.
 - Turning off `allow_ai_connections` in the editor preferences stops
@@ -497,10 +501,9 @@ the editor. The editor handles approval and shared Undo for either route.
 
 ## Limits today
 
-- One AI app per editor at a time. After a lost connection the adapter
-  reconnects on the next call.
-- The scene is limited to 256 objects and five lights.
-- Linux only.
+- An editor accepts up to eight connections, including sessions awaiting approval.
+  After losing its connection, an adapter must call `project_connect`.
+- Native connections are available on Linux and Windows.
 
 ## Development
 

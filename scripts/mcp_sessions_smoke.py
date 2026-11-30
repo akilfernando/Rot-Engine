@@ -1,0 +1,342 @@
+"""Exercise independent approvals through real editor and rot-mcp processes."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import csv
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+from statistics import median
+import subprocess
+import tempfile
+import time
+
+from mcp_smoke import Adapter
+from ui_drive import Editor, MODS
+
+ROOT = Path(__file__).resolve().parents[1]
+NORTH = "North Layout Assistant"
+SOUTH = "South Layout Assistant"
+DECLINED = "Declined Layout Assistant"
+
+
+class WindowsEditor(Editor):
+    def __enter__(self):
+        self.run.mkdir(parents=True)
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            address = reservation.getsockname()
+        env = {
+            **os.environ,
+            **self.extra_env,
+            "EGUI_INSPECTION": f"{address[0]}:{address[1]}",
+            "ROT_EDITOR_STATE": str(self.run / "editor.json"),
+            "ROT_RECOVERY_DIR": str(self.run / "recovery"),
+        }
+        self.log = (self.run / "editor.log").open("wb")
+        self.process = subprocess.Popen([str(self.binary), "--scene", str(self.scene)],
+                                        cwd=self.scene.parent, env=env,
+                                        stdout=self.log, stderr=subprocess.STDOUT)
+        try:
+            until = time.monotonic() + 90
+            while self.sock is None:
+                assert self.process.poll() is None and time.monotonic() < until, self.log.name
+                try:
+                    self.sock = socket.create_connection(address, timeout=1)
+                except OSError:
+                    time.sleep(.15)
+            self.sock.settimeout(30)
+            assert self._exact(8) == b"eins\0\0\0\1"
+            return self
+        except BaseException:
+            self.cleanup()
+            raise
+
+    def cleanup(self):
+        if self.sock:
+            self.sock.close()
+            self.sock = None
+        if self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(timeout=10)
+        self.log.close()
+
+
+def windows_profile(stack):
+    profile = Path(stack.enter_context(tempfile.TemporaryDirectory(
+        prefix="rot-session-check-", dir=os.environ["LOCALAPPDATA"]
+    )))
+    names = {"APPDATA": "Roaming", "LOCALAPPDATA": "Local", "TEMP": "Temp", "TMP": "Temp"}
+    env = {name: str(profile / folder) for name, folder in names.items()}
+    for path in set(env.values()):
+        Path(path).mkdir()
+    who = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True)
+    sid = next(csv.reader(who.splitlines()))[-1]
+    assert sid.startswith("S-1-"), sid
+    subprocess.run(["icacls", env["LOCALAPPDATA"], "/inheritance:r",
+                    "/grant:r", f"*{sid}:(OI)(CI)F"], check=True)
+    return env
+
+
+def call(client, operation, args=None):
+    return client.call(operation, args)["structuredContent"]
+
+
+def success(reply):
+    assert reply.get("ok") is True, reply
+    return reply["result"]
+
+
+def expect_error(reply, code=None):
+    assert reply.get("ok") is False and "result" not in reply, reply
+    if code is not None:
+        assert reply.get("error", {}).get("code") == code, reply
+
+
+def snapshot(client):
+    return success(call(client, "scene_inspect"))
+
+
+def guards(state):
+    return {"expected_session_token": state["session_token"], "expected_revision": state["revision"]}
+
+
+def current_object(client, object_id):
+    page = snapshot(client)
+    while True:
+        obj = next((item for item in page["objects"] if item["id"] == object_id), None)
+        if obj is not None:
+            return obj
+        follow = page["next_offset"]
+        assert follow is not None, object_id
+        page = success(call(client, "scene_inspect", {"offset": follow}))
+
+
+def wait_until(fn, seconds=15):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        value = fn()
+        if value:
+            return value
+        time.sleep(.15)
+    raise AssertionError("Timed out waiting for the editor's response")
+
+
+def menu(editor, category, prefix):
+    editor.click(category)
+    editor.click(wait_until(lambda: next((label for label in editor.labels()
+                                         if label.startswith(prefix)), None)))
+
+
+def approval(editor, client, button, initial=None):
+    expect_error(initial if initial is not None else call(client, "scene_inspect"), "approval_required")
+
+    def available():
+        labels = editor.labels()
+        if button in labels:
+            return True
+        if "Review Request…" in labels:
+            editor.click("Review Request…")
+        return False
+
+    wait_until(available)
+    time.sleep(.75)
+    editor.click(button)
+    if button == "Deny":
+        expect_error(call(client, "scene_inspect"))
+    else:
+        wait_until(lambda: call(client, "scene_inspect").get("ok") is True)
+
+
+def launch_client(stack, binary, editor, env, name):
+    if os.name == "nt":
+        client = Adapter.__new__(Adapter)
+        client.next_id = 0
+        process_env = {key: value for key, value in os.environ.items() if not key.startswith("ROT_")}
+        client.process = subprocess.Popen([str(binary)], cwd=editor.scene.parent,
+                                          env={**process_env, **env}, stdin=subprocess.PIPE,
+                                          stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    else:
+        client = Adapter(binary, editor.scene.parent, editor.run / "config")
+    stack.callback(client.close)
+    init = client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                        "clientInfo": {"name": name, "version": "1"}})
+    assert "result" in init, init
+    client.notify("notifications/initialized")
+    return client
+
+
+def edit(client, object_id, transform, observed):
+    return call(client, "scene_transform", {"object_id": object_id, "transform": transform,
+                                            **guards(observed)})
+
+
+def moved(transform, dx):
+    return {**transform, "translation": [transform["translation"][0] + dx,
+                                         *transform["translation"][1:]]}
+
+
+def connection_panel(editor):
+    if "Recent Activity" not in editor.labels():
+        menu(editor, "Window", "AI Connection")
+    editor.wait_for("Recent Activity")
+
+
+def row_button(editor, name, button):
+    def rows(label):
+        return [node for node in editor.nodes() if node[2] == label and node[3] is not None]
+
+    until = time.monotonic() + 8
+    while not rows(button):
+        assert time.monotonic() < until, editor.labels()
+        _, _, _, (x0, _, x1, y1), _ = rows("Recent Activity")[0]
+        editor.events([{"PointerMoved": {"x": (x0+x1)/2, "y": y1+105}},
+                       {"MouseWheel": {"unit": "Point", "delta": {"x": 0, "y": -170},
+                                       "modifiers": MODS}}])
+        time.sleep(.22)
+    near = max(node[3][1] for node in rows(name))
+    candidates = rows(button)
+    nth = min(range(len(candidates)), key=lambda index: abs(candidates[index][3][1]-near))
+    editor.click(button, nth=nth+1)
+
+
+def measure(pair, original):
+    samples = []
+    for index in range(210):
+        client, object_id = pair[index % 2]
+        observed = snapshot(client)
+        transform = moved(original[object_id], .5 + (index % 3) * .125)
+        start = time.perf_counter_ns()
+        reply = edit(client, object_id, transform, observed)
+        elapsed = (time.perf_counter_ns() - start) / 1e6
+        success(reply)
+        assert int(snapshot(client)["revision"]) == int(observed["revision"]) + 1
+        if index >= 10:
+            samples.append(elapsed)
+    p95 = sorted(samples)[int((len(samples)-1)*.95)]
+    print(f"scene_transform p50={median(samples):.3f} ms, p95={p95:.3f} ms ({len(samples)} writes)", flush=True)
+    assert p95 <= 30, p95
+    return samples
+
+
+def exercise(editor, first, second, rejected, timing, out):
+    approval(editor, first, "Allow Always")
+    approval(editor, second, "Allow Always")
+    approval(editor, rejected, "Deny")
+    connection_panel(editor)
+    editor.wait_for(NORTH)
+    editor.wait_for(SOUTH)
+    editor.shot("two-approved-apps")
+
+    ids = ("coin-01", "coin-02")
+    ports = (first, second)
+    original = {object_id: current_object(first, object_id)["transform"] for object_id in ids}
+    changes = [moved(original[object_id], .25) for object_id in ids]
+    observed = snapshot(first)
+    assert guards(snapshot(second)) == guards(observed)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(edit, client, oid, transform, observed)
+                    for client, oid, transform in zip(ports, ids, changes, strict=True)]
+        replies = [item.result(timeout=25) for item in requests]
+    assert sum(reply.get("ok") is True for reply in replies) == 1, replies
+    loser = next(index for index, reply in enumerate(replies) if not reply.get("ok"))
+    expect_error(replies[loser], "stale_revision")
+    assert int(snapshot(first)["revision"]) == int(observed["revision"]) + 1
+    assert current_object(first, ids[loser])["transform"] == original[ids[loser]]
+
+    count = snapshot(first)["object_count"]
+    menu(editor, "Edit", "Duplicate")
+    assert snapshot(second)["object_count"] == count + 1
+    menu(editor, "Edit", "Undo")
+    assert snapshot(second)["object_count"] == count
+    success(edit(ports[loser], ids[loser], changes[loser], snapshot(ports[loser])))
+    for client in ports:
+        for object_id, transform in zip(ids, changes, strict=True):
+            assert current_object(client, object_id)["transform"] == transform
+    menu(editor, "Edit", "Undo")
+    for client in ports:
+        assert current_object(client, ids[loser])["transform"] == original[ids[loser]]
+    connection_panel(editor)
+    editor.click("Recent Activity")
+    editor.wait_for("Connection Settings")
+    editor.wait_for(NORTH)
+    editor.wait_for(SOUTH)
+    editor.wait_for("Undone")
+    editor.shot("attributed-edits")
+    editor.click("Connection Settings")
+    print("Two approved adapters, refusal, stale guards, and shared manual history passed.", flush=True)
+
+    if timing:
+        samples = measure(tuple(zip(ports, ids, strict=True)), original)
+        (out / "latency.json").write_text(json.dumps(samples) + "\n")
+
+    success(call(first, "project_disconnect"))
+    expect_error(call(first, "scene_inspect"), "project_disconnected")
+    assert snapshot(second)
+    target = {"project": str(editor.scene.parent)}
+    approval(editor, first, "Allow Always", call(first, "project_connect", target))
+    connection_panel(editor)
+    row_button(editor, NORTH, "Disconnect")
+    wait_until(lambda: not call(first, "scene_inspect").get("ok"))
+    assert snapshot(second)
+    approval(editor, first, "Allow Always", call(first, "project_connect", target))
+
+    shot = first.call("viewport_screenshot")
+    assert any(item.get("type") == "image" for item in shot.get("content", ())), shot["structuredContent"]
+    capture_id = success(shot["structuredContent"])["capture_id"]
+    foreign = call(second, "rot_tools", {"action": "call", "name": "viewport_capture_inspect",
+                                          "arguments": {"capture_id": capture_id}})
+    expect_error(foreign, "capture_not_owned")
+    expect_error(call(second, "viewport_screenshot"), "capture_busy")
+
+    connection_panel(editor)
+    row_button(editor, NORTH, "Revoke")
+    wait_until(lambda: not call(first, "scene_inspect").get("ok"))
+    state = snapshot(second)
+    # Prove surviving authority is usable for a fresh mutation, not a cached receipt.
+    transform = moved(original[ids[1]], 2.0)
+    success(edit(second, ids[1], transform, state))
+    assert current_object(second, ids[1])["transform"] == transform
+    expect_error(call(rejected, "scene_inspect"))
+    editor.shot("protected-sibling")
+    print("Explicit disconnect, editor disconnect, isolated capture, and independent revocation passed.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("editor", type=Path)
+    parser.add_argument("adapter", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--isolated-display", action="store_true",
+                        help="Linux private compositor already selected by the caller")
+    parser.add_argument("--measure", action="store_true",
+                        help="measure the Linux reference budget with release executables")
+    args = parser.parse_args()
+    if args.measure and (os.name == "nt" or not args.isolated_display):
+        parser.error("latency measurement requires a private Linux compositor")
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    fixture = out / "Canopy Session"
+    shutil.copytree(ROOT / "examples" / "rot-platformer", fixture,
+                    ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
+    with ExitStack() as stack:
+        env = windows_profile(stack) if os.name == "nt" else {}
+        driver = WindowsEditor if os.name == "nt" else Editor
+        editor = stack.enter_context(driver(args.editor, out / "Editor",
+                                            fixture / "level-1.scene.json", in_place=True,
+                                            env=env, foreground=args.isolated_display, lease=220))
+        editor.wait_for("File", 85)
+        clients = [launch_client(stack, args.adapter.resolve(strict=True), editor, env, name)
+                   for name in (NORTH, SOUTH, DECLINED)]
+        try:
+            exercise(editor, *clients, args.measure, out)
+        except BaseException:
+            editor.dump_labels("failure")
+            editor.shot("failure")
+            raise
+
+
+if __name__ == "__main__":
+    main()

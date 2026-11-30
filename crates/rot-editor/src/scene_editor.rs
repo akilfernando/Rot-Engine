@@ -139,6 +139,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 enum ReplacementTarget {
     Prepared(Box<SceneEditor>),
+    Document(Box<OpenedScene>, Option<crate::recovery::Journal>),
     Picked(project_startup::ScenePin, Box<OpenedScene>),
 }
 
@@ -187,7 +188,7 @@ pub struct SceneEditor {
     metrics: Option<rot_render::MetricsHandle>,
     generation: u64,
     #[cfg(any(unix, windows))]
-    connection_authority: Option<crate::bridge::Authority>,
+    connection_authority: Option<crate::bridge::EndpointAuthority>,
     #[cfg(any(unix, windows))]
     connection_incarnation: String,
     #[cfg(any(unix, windows))]
@@ -205,8 +206,6 @@ pub struct SceneEditor {
     ai_wait: Option<Instant>,
     ai_connection_requested: bool,
     retired_connection_receipts: std::collections::VecDeque<Value>,
-    #[cfg(unix)]
-    save_grant: Option<persistence_commands::SaveGrant>,
     recovery: crate::recovery_ui::RecoveryUi,
     recovered_component: Option<crate::recovery::Journal>,
     component_recovery_worker: Option<std::sync::mpsc::Receiver<PreparedRecovery>>,
@@ -246,8 +245,6 @@ impl SceneEditor {
             ai_wait: None,
             ai_connection_requested: false,
             retired_connection_receipts: Default::default(),
-            #[cfg(unix)]
-            save_grant: None,
             recovery,
             recovered_component: None,
             component_recovery_worker: None,
@@ -425,11 +422,11 @@ impl SceneEditor {
             if let Some(component) = &mut self.component {
                 self.workspace = component.take_workspace();
             }
-            let mut next =
-                self.prepare_document(OpenedScene::Components(path, Box::new(session)))?;
-            next.recovered_component = Some(journal);
             self.project_picker = None;
-            self.queue_replacement(ReplacementTarget::Prepared(Box::new(next)));
+            self.queue_replacement(ReplacementTarget::Document(
+                Box::new(OpenedScene::Components(path, Box::new(session))),
+                Some(journal),
+            ));
             Ok(())
         });
         if let Err(error) = result {
@@ -438,6 +435,9 @@ impl SceneEditor {
     }
 
     fn component_close_maintenance(&mut self, ctx: &egui::Context) {
+        if self.connection_draining() {
+            return;
+        }
         if let Some(request) = self.component_recovery_close {
             if let Some((id, result)) = self.recovery.take_ack() {
                 debug_assert_eq!(id, request);
@@ -520,7 +520,7 @@ impl SceneEditor {
         }
     }
 
-    fn prepare_document(&mut self, document: OpenedScene) -> Result<Self, String> {
+    fn prepare_document(&mut self, document: OpenedScene) -> Self {
         let render = self.render.clone();
         let metrics = self.metrics.clone();
         match document {
@@ -539,29 +539,18 @@ impl SceneEditor {
                         previous.as_deref_mut(),
                     ),
                 ));
-                Ok(next)
+                next
             }
             OpenedScene::Picked(..) => unreachable!("picked scenes unwrap at handoff"),
         }
     }
 
     fn open_document(&mut self, document: OpenedScene) {
-        if let OpenedScene::Picked(pin, document) = document {
-            self.queue_replacement(ReplacementTarget::Picked(pin, document));
-            return;
-        }
-        match self.prepare_document(document) {
-            Ok(next) => self.queue_replacement(ReplacementTarget::Prepared(Box::new(next))),
-            Err(error) => self.report_open_error(error),
-        }
-    }
-
-    fn report_open_error(&mut self, error: String) {
-        if let Some(component) = &mut self.component {
-            component.report_scene_open_error(error);
-        } else {
-            self.error = error;
-        }
+        let target = match document {
+            OpenedScene::Picked(pin, document) => ReplacementTarget::Picked(pin, document),
+            OpenedScene::Components(..) => ReplacementTarget::Document(Box::new(document), None),
+        };
+        self.queue_replacement(target);
     }
 
     /// Close the open scene and show the Project Hub. The caller has already
@@ -623,8 +612,13 @@ impl SceneEditor {
         }
         let mut next = match target {
             ReplacementTarget::Prepared(next) => next,
+            ReplacementTarget::Document(document, recovered) => {
+                let mut next = self.prepare_document(*document);
+                next.recovered_component = recovered;
+                Box::new(next)
+            }
             ReplacementTarget::Picked(pin, document) => {
-                let result = pin.verify().and_then(|_| self.prepare_document(*document));
+                let result = pin.verify().map(|_| self.prepare_document(*document));
                 match result {
                     Ok(next) => Box::new(next),
                     Err(error) => {
@@ -647,6 +641,8 @@ impl SceneEditor {
         {
             next.connection_incarnation = self.connection_incarnation.clone();
             next.ai_listen = self.ai_listen;
+            next.ai_trust.consent = self.ai_trust.consent.clone();
+            next.ai_trust.store.clone_from(&self.ai_trust.store);
             next.retired_connection_receipts =
                 std::mem::take(&mut self.retired_connection_receipts);
         }
@@ -776,6 +772,8 @@ impl eframe::App for Host {
                 self.editor.return_to_hub();
                 ui.ctx().request_repaint();
             } else if close {
+                #[cfg(any(unix, windows))]
+                self.disconnect_adapter();
                 self.editor.recovery.open = false;
                 self.editor.component_recovery_close = Some(self.editor.recovery.retire());
                 self.editor.component_close_maintenance(ui.ctx());

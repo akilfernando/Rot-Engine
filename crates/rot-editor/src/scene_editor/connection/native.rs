@@ -98,10 +98,14 @@ impl Host {
             return false;
         }
         match preview.owner {
-            Some(owner) => {
-                self.connection_state() == "approval_required" && self.approve_adapter(&owner)
+            Some(owner) => self.approve_adapter(&owner),
+            None if self.bridge.is_none() => {
+                if self.connect_adapter(ctx).is_err() {
+                    return false;
+                }
+                self.editor.ai_listen = true;
+                true
             }
-            None if self.bridge.is_none() => self.connect_adapter(ctx).is_ok(),
             None => false,
         }
     }
@@ -227,23 +231,82 @@ impl Host {
         }
 
         ui.add_space(4.0);
-        let action = match self.connection_state() {
-            "retired" => Some("Start Listening"),
-            "approval_required" => Some("Review Request…"),
-            _ => None,
+        let allowed = self
+            .editor
+            .component
+            .as_ref()
+            .is_some_and(|component| component.ai_listening_allowed());
+        let action = if self.bridge.is_none() && allowed {
+            Some(Text::AiStartListening)
+        } else if self.pending_adapter().is_some() {
+            Some(Text::AiReviewRequest)
+        } else {
+            None
         };
         if let Some(action) = action {
-            if crate::editor_theme::primary_button(ui, action).clicked() {
+            if crate::editor_theme::primary_button(ui, action.plain()).clicked() {
                 state.preview = Some(self.binding_preview());
                 state.focus_cancel = true;
                 state.notice.clear();
             }
         }
-        if self.pending_adapter().is_some() && ui.button(Text::Disconnect.plain()).clicked() {
-            state.preview = None;
-            self.disconnect_adapter();
+        if self
+            .bridge
+            .as_ref()
+            .is_some_and(|bridge| bridge.authority().live())
+        {
+            let stop = ui.button(Text::AiStopListening.plain());
+            crate::editor_theme::paint_focus_ring(ui, &stop);
+            if stop.clicked() {
+                state.preview = None;
+                self.editor.ai_listen = false;
+                self.disconnect_adapter();
+            }
         }
-        if self.editor.component.is_some() && self.connection_state() == "bound" {
+        let peers = self
+            .bridge
+            .as_ref()
+            .map(crate::bridge::Bridge::approved_peers)
+            .unwrap_or_default();
+        let now = std::time::Instant::now();
+        for peer in &peers {
+            ui.push_id(&peer.key, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let name = ai_indicator::display_peer(peer);
+                    if peers.iter().filter(|other| other.app == peer.app).count() > 1 {
+                        ui.label(
+                            Text::AiAppProcess
+                                .plain()
+                                .replace("{app}", &name)
+                                .replace("{pid}", &peer.key.1.to_string()),
+                        );
+                    } else {
+                        ui.label(name);
+                    }
+                    let pulse = std::time::Duration::from_millis(1200);
+                    let recent = peer
+                        .activity
+                        .map(|last| now.saturating_duration_since(last))
+                        .filter(|elapsed| *elapsed < pulse);
+                    if let Some(elapsed) = recent {
+                        ctx.request_repaint_after(pulse - elapsed);
+                    }
+                    ui.weak(if recent.is_some() {
+                        Text::AiEditing.plain()
+                    } else {
+                        Text::Connected.plain()
+                    });
+                    let disconnect = ui
+                        .button(Text::Disconnect.plain())
+                        .on_hover_text(Text::AiDisconnectApp.plain());
+                    crate::editor_theme::paint_focus_ring(ui, &disconnect);
+                    if disconnect.clicked() {
+                        self.disconnect_ai_peer(&peer.key);
+                    }
+                });
+            });
+        }
+        if !peers.is_empty() {
             ui.checkbox(
                 &mut self.editor.ai_status.paused,
                 Text::PauseAiEdits.plain(),
@@ -276,6 +339,10 @@ impl Host {
             preferences.prefs.allow_ai_connections = allow;
             preferences.changed();
             preferences.flush();
+            if !allow {
+                state.preview = None;
+                self.disconnect_adapter();
+            }
         }
         // Details for troubleshooting a connection, kept out of the way.
         ui.collapsing(Text::Diagnostics.plain(), |ui| {
@@ -677,7 +744,22 @@ mod tests {
             .as_ref()
             .unwrap()
             .browser_authorized(&wrong_project));
+        let (_sibling, _) = crate::bridge::tests::approved(host.bridge.as_ref().unwrap());
+        assert_eq!(host.bridge.as_ref().unwrap().approved_peers().len(), 2);
+        let controls = paint(&mut host, &ctx, &mut state, vec![]);
+        assert_eq!(
+            controls
+                .iter()
+                .filter(|(text, _)| text == "Disconnect")
+                .count(),
+            2
+        );
         click(&mut host, &ctx, &mut state, "Disconnect");
+        assert_eq!(host.connection_state(), "bound");
+        assert_eq!(host.bridge.as_ref().unwrap().approved_peers().len(), 1);
+        assert!(!host.bridge.as_ref().unwrap().browser_authorized(&request));
+        assert!(locator_path.exists());
+        click(&mut host, &ctx, &mut state, "Stop Listening");
         assert_eq!(host.connection_state(), "revoked_draining");
         assert!(!host.editor.connection_authority.as_ref().unwrap().live());
         drop(stream);

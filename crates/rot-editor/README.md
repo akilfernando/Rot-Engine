@@ -35,11 +35,19 @@ a manual choice holds until the next crossing. `ROT_WORKSPACE=ai` starts in
 Side by Side and skips the project picker. Close a panel with its ×; bring
 it back from Window. F6 and Shift+F6 move between panels.
 
-## Legacy local AI binding — CP2 candidate
+## AI connections
 
-In generic scene mode on Unix, **File → Advanced → Rot connection…** opens the local connection controls. **Connect AI** previews the intended project/editor session and requires confirmation before starting a listener. When an adapter arrives, **Review adapter approval** previews its exact socket owner identity and local PID; confirmation approves only that owner for that project generation. Cancel/Escape grants nothing. **Disconnect AI** immediately revokes authority and lets the existing lifecycle retire the listener/publication owner asynchronously. Reconnection never implicitly retargets an old owner.
+Use the **AI Connection** toolbar control to see the apps connected to the
+open project. Approve each named app with **Allow Once** or **Allow Always**.
+For an adapter without a reported name, use **Review Request…** and confirm
+the request in the editor. Each app reads the same open scene and shares your
+Undo history. **Pause AI Edits** pauses edits from all apps.
 
-Asset catalog changes may persist immediately before Save; Save/export destinations still require separate grants. These controls do not register or restart Hermes, edit client configuration, or establish adapter executable provenance. Automatic registration remains fail-closed. This is an implementation candidate, not native workflow acceptance; [qualification boundary](../../docs/evidence/E2A-CP2-NATIVE-ROUTE-2026-11-14.md).
+Use **Disconnect** beside an app to end just that connection. The next
+connection from its reported name asks for approval again. **Revoke** in
+the trusted-app list also removes remembered approval for that name.
+**Stop Listening** ends all connections. You can start listening again from
+the same panel or turn local AI access off in Preferences.
 
 ## Built-in shapes — E1
 

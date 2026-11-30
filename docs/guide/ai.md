@@ -79,7 +79,10 @@ the run and stop IDs from `script_debugger_inspect`.
 1. Open **AI Connection** and click **Pause AI Edits** when you want
    some time to edit. The connected app can still read the scene.
 2. Clear **Pause AI Edits** in the same panel when the app can continue editing.
-3. To end the connection, use **Disconnect** in **AI Connection**.
+3. To disconnect an app, select **Disconnect** for its session in **AI
+   Connection**, or ask the app to call `project_disconnect`. Reconnecting
+   to the current editor requires fresh approval. Other approved sessions
+   keep working.
 
 See the [MCP guide](../../crates/rot-mcp/README.md#working-with-the-scene)
 for examples of what you can ask your AI app to do.

@@ -143,6 +143,32 @@ fn cp2_local_status_keeps_disconnected_listening_and_revoked_distinct() {
 }
 
 #[test]
+fn workspace_permission_disables_all_peers_and_prevents_manual_restart() {
+    let ctx = egui::Context::default();
+    let mut host = host("permissions");
+    let locator = host.connect_adapter(&ctx).unwrap();
+    let bridge = host.bridge.as_ref().unwrap();
+    let (_first, _) = approved(bridge);
+    let (_second, _) = approved(bridge);
+    assert_eq!(bridge.approved_peers().len(), 2);
+    host.editor
+        .component
+        .as_mut()
+        .unwrap()
+        .ai_workspace()
+        .prefs
+        .allow_ai_connections = false;
+    tick(&mut host, &ctx);
+    assert!(host
+        .bridge
+        .as_ref()
+        .is_none_or(|bridge| bridge.approved_peers().is_empty()));
+    retire(&mut host, &ctx);
+    assert!(!locator.exists());
+    assert!(host.connect_adapter(&ctx).is_err());
+}
+
+#[test]
 fn document_replacement_is_a_new_project_authority_generation() {
     let ctx = egui::Context::default();
     let mut host = host("save-root");

@@ -4,7 +4,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("rot_tools", "List commands and reference topics, describe either by name, or call an additional command."),
     ("project_list", "List the open Rot Engine editors with their project folder and scene."),
     ("project_connect", "Connect by project name, folder, scene or project_list ID. Opens it if needed."),
-    ("project_disconnect", "Disconnect from the current editor."),
+    ("project_disconnect", "Disconnect this adapter from the current editor. Call project_connect to reconnect."),
     ("asset_inspect", "List assets and sound settings. Pass usage_asset_id for uses and pin guards to continue."),
     ("asset_import", "Import a file from the project. Place GLB models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),

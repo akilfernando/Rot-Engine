@@ -13,6 +13,7 @@ use std::sync::{atomic::AtomicBool, mpsc, Arc};
 use std::time::{Duration, Instant};
 
 type CaptureResult = Result<Value, (String, String)>;
+const CAPTURE_LIFETIME: Duration = Duration::from_secs(5);
 
 fn fail(code: &str) -> (String, String) {
     (code.into(), code.into())
@@ -145,7 +146,7 @@ impl ComponentWorkspace {
         if let Some(request) = &mut self.capture.request {
             if !request.authority.authorized() {
                 self.clear_ai_capture();
-            } else if request.started.elapsed() > Duration::from_secs(5)
+            } else if request.started.elapsed() >= CAPTURE_LIFETIME
                 && !matches!(request.state, State::Finished(_))
             {
                 request.state = State::Finished(Err("capture_expired".into()));
@@ -379,7 +380,7 @@ impl ComponentWorkspace {
     }
 
     fn check_capture(&self, request: &Request) -> Result<(), &'static str> {
-        if request.started.elapsed() > Duration::from_secs(5) {
+        if request.started.elapsed() >= CAPTURE_LIFETIME {
             return Err("capture_expired");
         }
         if request.revision != self.session.revision()
@@ -493,17 +494,14 @@ impl ComponentWorkspace {
                 }
                 self.capture_status(key).map_err(fail)?;
                 if self.capture.request.as_ref().is_some_and(|request| {
-                    !request.authority.same_authorized(authority)
-                        || request.started.elapsed() > Duration::from_secs(5)
+                    !request.authority.authorized() || request.started.elapsed() >= CAPTURE_LIFETIME
                 }) {
                     self.clear_ai_capture();
                 }
-                if self
-                    .capture
-                    .request
-                    .as_ref()
-                    .is_some_and(|request| !matches!(request.state, State::Finished(_)))
-                {
+                if self.capture.request.as_ref().is_some_and(|request| {
+                    !request.authority.same_authorized(authority)
+                        || !matches!(request.state, State::Finished(_))
+                }) {
                     return Err(fail("capture_busy"));
                 }
                 let permit = ReadbackPermit::acquire().ok_or_else(|| fail("capture_busy"))?;
@@ -548,7 +546,7 @@ impl ComponentWorkspace {
                 if request.id != id {
                     return Err(fail("capture_not_found"));
                 }
-                if request.started.elapsed() > Duration::from_secs(5) {
+                if request.started.elapsed() >= CAPTURE_LIFETIME {
                     self.clear_ai_capture();
                     return Err(fail("capture_expired"));
                 }
@@ -1763,18 +1761,74 @@ mod tests {
                 .0,
             "capture_not_owned"
         );
+        assert_eq!(
+            workspace
+                .capture_command(&current, token, "viewport_capture_start", &args)
+                .unwrap_err()
+                .0,
+            "capture_busy"
+        );
+        let (sender, receiver) = mpsc::channel();
+        let worker_permit = match std::mem::replace(
+            &mut workspace.capture.request.as_mut().unwrap().state,
+            State::Reading {
+                receiver,
+                frame: ReadbackFrame::default(),
+                cancel: CancelOnDrop(Arc::new(AtomicBool::new(false))),
+            },
+        ) {
+            State::Queued(permit) => permit,
+            _ => panic!("capture must be queued"),
+        };
         previous.revoke();
         workspace.retire_ai_capture();
+        assert!(sender.send(Ok(json!({}))).is_err());
+        assert_eq!(
+            workspace
+                .capture_command(&current, token, "viewport_capture_start", &args)
+                .unwrap_err()
+                .0,
+            "capture_busy"
+        );
+        drop(worker_permit);
         assert!(workspace.capture.request.is_none());
-        workspace
+        let started = workspace
             .capture_command(&current, token, "viewport_capture_start", &args)
             .unwrap();
-        workspace.capture.request.as_mut().unwrap().started =
-            Instant::now() - Duration::from_secs(6);
-        workspace.retire_ai_capture();
-        assert!(ReadbackPermit::acquire().is_some());
+        let inspect = json!({"capture_id":started["capture_id"]});
+        workspace.capture.request.as_mut().unwrap().state =
+            State::Finished(Ok(json!({"image_base64":"test_readback"})));
+        let newcomer = Authority::test_approved();
+        assert_eq!(
+            workspace
+                .capture_command(&newcomer, token, "viewport_capture_start", &args)
+                .unwrap_err()
+                .0,
+            "capture_busy"
+        );
+        assert_eq!(
+            workspace
+                .capture_command(&newcomer, token, "viewport_capture_inspect", &inspect)
+                .unwrap_err()
+                .0,
+            "capture_not_owned"
+        );
+        assert_eq!(
+            workspace
+                .capture_command(&current, token, "viewport_capture_inspect", &inspect)
+                .unwrap()["image_base64"],
+            "test_readback"
+        );
+        workspace.capture.request.as_mut().unwrap().started = Instant::now() - CAPTURE_LIFETIME;
         workspace
-            .capture_command(&current, token, "viewport_capture_start", &args)
+            .capture_command(&newcomer, token, "viewport_capture_start", &args)
             .unwrap();
+        assert_eq!(
+            workspace
+                .capture_command(&current, token, "viewport_capture_inspect", &inspect)
+                .unwrap_err()
+                .0,
+            "capture_not_owned"
+        );
     }
 }

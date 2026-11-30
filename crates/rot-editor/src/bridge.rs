@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 #[cfg(windows)]
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -16,8 +16,41 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const LIMIT: u64 = 65536;
-/// Requests that may wait for the editor at once.
-const QUEUE: usize = 32;
+const MAX_PEERS: usize = 8;
+
+mod peer;
+
+#[derive(Default)]
+struct ConsentPolicy {
+    denied: std::collections::HashSet<String>,
+    ask_again: std::collections::HashSet<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct ConsentRules(Mutex<ConsentPolicy>);
+
+#[derive(Default)]
+struct Generation {
+    retired: AtomicBool,
+    requests: AtomicUsize,
+    consent: Arc<ConsentRules>,
+}
+
+pub(crate) type PeerKey = (String, u32);
+
+#[derive(Clone)]
+pub(crate) struct PeerInfo {
+    pub(crate) key: PeerKey,
+    pub(crate) app: Option<String>,
+    pub(crate) activity: Option<Instant>,
+}
+
+struct PeerEntry {
+    authority: Authority,
+    worker: JoinHandle<()>,
+}
+
+type Peers = Arc<Mutex<Vec<PeerEntry>>>;
 
 struct Pending {
     request: Value,
@@ -33,7 +66,31 @@ struct RequestState {
 
 /// One lock orders revocation against final publication authorization.
 #[derive(Clone)]
-pub struct Authority(Arc<Mutex<AuthorityState>>);
+pub struct Authority {
+    state: Arc<Mutex<AuthorityState>>,
+    generation: Option<Arc<Generation>>,
+    endpoint_owner: bool,
+}
+
+/// Lifecycle control for the document endpoint. Request authorization always
+/// uses the peer authority carried by its lease.
+#[derive(Clone)]
+pub struct EndpointAuthority(Authority);
+
+impl EndpointAuthority {
+    pub fn live(&self) -> bool {
+        self.0.live()
+    }
+
+    pub fn revoke(&self) {
+        self.0.revoke();
+    }
+
+    pub fn draining(&self) -> bool {
+        self.0.draining()
+    }
+}
+
 #[cfg(unix)]
 type EndpointIdentity = (u64, u64);
 #[cfg(windows)]
@@ -43,27 +100,36 @@ type EndpointRecord = (Locator, PathBuf, EndpointIdentity);
 struct AuthorityState {
     live: bool,
     approved: bool,
-    owner: Option<(String, u32)>,
+    owner: Option<PeerKey>,
     /// The AI app's name and trust token, as its adapter presented them.
     client: Option<(String, String)>,
     /// Approved by Allow Always, so a later revoke in the store ends it.
     remembered: bool,
-    commits: usize,
+    activity: Option<Instant>,
     requests: usize,
     listener_owned: bool,
-    receipts: std::collections::VecDeque<Value>,
+    receipts: Arc<Mutex<std::collections::VecDeque<Value>>>,
     endpoint: Option<EndpointRecord>,
-    #[cfg(windows)]
     trust: Option<PathBuf>,
+    generation: Option<Arc<Generation>>,
 }
 impl AuthorityState {
     fn admitted(&self) -> bool {
-        self.live && self.approved && self.endpoint_valid() && self.trust_valid()
+        self.open() && self.approved && self.trust_valid()
+    }
+    fn open(&self) -> bool {
+        self.active() && self.endpoint_valid()
+    }
+    fn active(&self) -> bool {
+        self.live
+            && self
+                .generation
+                .as_ref()
+                .is_none_or(|group| !group.retired.load(Ordering::Acquire))
     }
     fn trust_valid(&self) -> bool {
-        // A DACL change can leave the last-write time unchanged. Reopen the
-        // private store for application requests and at publication/readback.
-        #[cfg(windows)]
+        // Reopen the private store at admission and authorization. A permission
+        // change can leave the last-write time unchanged.
         if self.remembered {
             return self.trust.as_deref().zip(self.client.as_ref()).is_some_and(
                 |(path, (name, token))| crate::trust::Store::load(path).allowed(name, token),
@@ -88,44 +154,130 @@ impl Authority {
     #[cfg(test)]
     pub(crate) fn test_approved() -> Self {
         let authority = Self::new();
-        authority.0.lock().unwrap().approved = true;
+        authority.state.lock().unwrap().approved = true;
         authority
     }
+    #[cfg(test)]
     fn new() -> Self {
-        Self(Arc::new(Mutex::new(AuthorityState {
-            live: true,
-            approved: false,
-            owner: None,
-            client: None,
-            remembered: false,
-            commits: 0,
-            requests: 0,
-            listener_owned: false,
-            receipts: Default::default(),
-            endpoint: None,
-            #[cfg(windows)]
-            trust: None,
-        })))
+        Self::with_generation(None, false)
+    }
+    fn with_generation(generation: Option<Arc<Generation>>, endpoint_owner: bool) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(AuthorityState {
+                live: true,
+                approved: false,
+                owner: None,
+                client: None,
+                remembered: false,
+                activity: None,
+                requests: 0,
+                listener_owned: false,
+                receipts: Default::default(),
+                endpoint: None,
+                trust: None,
+                generation: generation.clone(),
+            })),
+            generation,
+            endpoint_owner,
+        }
+    }
+    fn peer(&self) -> Self {
+        let authority = Self::with_generation(self.generation.clone(), false);
+        {
+            let master = self.state.lock().unwrap();
+            let mut state = authority.state.lock().unwrap();
+            state.endpoint.clone_from(&master.endpoint);
+            state.trust.clone_from(&master.trust);
+            state.receipts.clone_from(&master.receipts);
+        }
+        authority
     }
     pub fn revoke(&self) {
-        if let Ok(mut state) = self.0.lock() {
+        if let Some(group) = self.generation.as_ref().filter(|_| self.endpoint_owner) {
+            let _policy = group.consent.0.lock().unwrap();
+            group.retired.store(true, Ordering::Release);
+        }
+        if let Ok(mut state) = self.state.lock() {
             state.live = false;
         }
     }
+    fn disconnect(&self, allow_pending: bool) -> bool {
+        let Some(group) = &self.generation else {
+            return false;
+        };
+        let Ok(mut policy) = group.consent.0.lock() else {
+            return false;
+        };
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        if !state.open() || (!allow_pending && !state.approved) {
+            return false;
+        }
+        // A pending peer has only claimed its name and cannot change admission.
+        if let Some((name, _)) = state.client.as_ref().filter(|_| state.approved) {
+            policy.ask_again.insert(name.clone());
+        }
+        state.live = false;
+        true
+    }
+
     pub fn live(&self) -> bool {
-        self.0.lock().is_ok_and(|s| s.live && s.endpoint_valid())
+        self.state.lock().is_ok_and(|s| s.open())
+    }
+    fn active(&self) -> bool {
+        self.state.lock().is_ok_and(|s| s.active())
     }
     pub(crate) fn authorized(&self) -> bool {
-        self.0.lock().is_ok_and(|s| s.admitted())
+        self.state.lock().is_ok_and(|s| s.admitted())
     }
     /// Identity is the authenticated native connection, never caller JSON.
     pub(crate) fn same_authorized(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) && self.authorized()
+        Arc::ptr_eq(&self.state, &other.state) && self.authorized()
     }
     pub fn draining(&self) -> bool {
-        self.0
+        self.state
             .lock()
             .map_or(true, |s| s.requests != 0 || s.listener_owned)
+            || self
+                .generation
+                .as_ref()
+                .filter(|_| self.endpoint_owner)
+                .is_some_and(|group| group.requests.load(Ordering::Acquire) != 0)
+    }
+
+    fn info(&self, approved: bool) -> Option<PeerInfo> {
+        let state = self.state.lock().ok()?;
+        if !state.live || state.approved != approved {
+            return None;
+        }
+        Some(PeerInfo {
+            key: state.owner.clone()?,
+            app: state.client.as_ref().map(|(name, _)| name.clone()),
+            activity: state.activity,
+        })
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn key(&self) -> Option<PeerKey> {
+        self.state.lock().ok()?.owner.clone()
+    }
+
+    fn start_request(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.requests += 1;
+            if let Some(group) = &self.generation {
+                group.requests.fetch_add(1, Ordering::AcqRel);
+            }
+        }
+    }
+    fn finish_request(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.requests -= 1;
+            if let Some(group) = &self.generation {
+                group.requests.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
     }
     /// Async operations acknowledge preparation separately. Their final
     /// publication still races revocation through the same lease gate.
@@ -157,6 +309,7 @@ enum Phase {
 #[must_use]
 pub struct RequestLease {
     shared: Arc<RequestState>,
+    edit: bool,
 }
 
 /// Publication was authorized before expiry. Retain through acknowledgement and
@@ -164,6 +317,7 @@ pub struct RequestLease {
 #[must_use]
 pub struct CommitLease {
     shared: Arc<RequestState>,
+    edit: bool,
 }
 
 #[derive(Debug)]
@@ -182,9 +336,7 @@ fn new_pending_authorized(
     authority: Option<Authority>,
 ) -> (Pending, Arc<RequestState>, mpsc::Receiver<()>) {
     if let Some(authority) = &authority {
-        if let Ok(mut state) = authority.0.lock() {
-            state.requests += 1;
-        }
+        authority.start_request();
     }
     let (wake_reply, receiver) = mpsc::sync_channel(1);
     let shared = Arc::new(RequestState {
@@ -197,6 +349,7 @@ fn new_pending_authorized(
         request,
         lease: RequestLease {
             shared: shared.clone(),
+            edit: false,
         },
     };
     (pending, shared, receiver)
@@ -208,7 +361,7 @@ impl RequestState {
     }
 
     fn begin_prepare_with(&self, now: impl FnOnce() -> Instant) -> bool {
-        let authority = self.authority.as_ref().map(|a| a.0.lock());
+        let authority = self.authority.as_ref().map(|a| a.state.lock());
         if authority
             .as_ref()
             .is_some_and(|s| s.as_ref().map_or(true, |s| !s.admitted()))
@@ -274,7 +427,7 @@ impl RequestLease {
     /// Complete a rejection or read-only result before publication. This method
     /// grants no mutation authority; mutating callbacks must use run_immediate.
     pub fn respond(self, response: Value) -> bool {
-        let authority = self.shared.authority.as_ref().map(|a| a.0.lock());
+        let authority = self.shared.authority.as_ref().map(|a| a.state.lock());
         if authority
             .as_ref()
             .is_some_and(|s| s.as_ref().map_or(true, |s| !s.admitted()))
@@ -304,7 +457,7 @@ impl RequestLease {
     }
 
     fn try_commit_with(self, now: impl FnOnce() -> Instant) -> Result<CommitLease, Expired> {
-        let mut authority = self.shared.authority.as_ref().map(|a| a.0.lock());
+        let authority = self.shared.authority.as_ref().map(|a| a.state.lock());
         if authority
             .as_ref()
             .is_some_and(|s| s.as_ref().map_or(true, |s| !s.admitted()))
@@ -323,18 +476,24 @@ impl RequestLease {
                 return Err(Expired);
             }
             *phase = Phase::Committing;
-            if let Some(Ok(state)) = &mut authority {
-                state.commits += 1;
-            }
         }
         Ok(CommitLease {
             shared: self.shared.clone(),
+            edit: self.edit,
         })
+    }
+
+    pub(crate) fn authority(&self) -> Option<Authority> {
+        self.shared.authority.clone()
+    }
+
+    pub(crate) fn track_edit(&mut self) {
+        self.edit = true;
     }
 
     /// Display name from this lease's socket owner, independent of editor UI state.
     pub fn client_display_name(&self) -> Option<String> {
-        let state = self.shared.authority.as_ref()?.0.lock().ok()?;
+        let state = self.shared.authority.as_ref()?.state.lock().ok()?;
         state
             .client
             .as_ref()
@@ -366,9 +525,7 @@ impl Drop for RequestLease {
         }
         if !transferred {
             if let Some(authority) = &self.shared.authority {
-                if let Ok(mut state) = authority.0.lock() {
-                    state.requests = state.requests.saturating_sub(1);
-                }
+                authority.finish_request();
             }
         }
     }
@@ -380,7 +537,13 @@ impl CommitLease {
     /// reverses publication or authorizes an automatic retry.
     pub fn complete(self, response: Value) {
         if let Some(authority) = &self.shared.authority {
-            if let Ok(mut state) = authority.0.lock() {
+            let receipts = authority.state.lock().ok().map(|mut state| {
+                if self.edit && response["ok"] == true {
+                    state.activity = Some(Instant::now());
+                }
+                state.receipts.clone()
+            });
+            if let Some(receipts) = receipts {
                 let receipt = if serde_json::to_vec(&response)
                     .is_ok_and(|bytes| (bytes.len() as u64) < LIMIT)
                 {
@@ -388,9 +551,11 @@ impl CommitLease {
                 } else {
                     json!({"ok":false,"error":{"code":"receipt_too_large","message":"Authorized operation completed, but its response exceeds bounded receipt storage. Inspect current state without replay."}})
                 };
-                state.receipts.push_back(receipt);
-                if state.receipts.len() > 8 {
-                    state.receipts.pop_front();
+                if let Ok(mut receipts) = receipts.lock() {
+                    receipts.push_back(receipt);
+                    if receipts.len() > 8 {
+                        receipts.pop_front();
+                    }
                 }
             }
         }
@@ -410,10 +575,7 @@ impl CommitLease {
 impl Drop for CommitLease {
     fn drop(&mut self) {
         if let Some(authority) = &self.shared.authority {
-            if let Ok(mut state) = authority.0.lock() {
-                state.commits = state.commits.saturating_sub(1);
-                state.requests = state.requests.saturating_sub(1);
-            }
+            authority.finish_request();
         }
     }
 }
@@ -449,7 +611,8 @@ impl From<tempfile::TempDir> for EndpointDir {
 }
 
 pub struct Bridge {
-    browser: Option<browser::BrowserPairing>,
+    browser: Option<(Authority, browser::BrowserPairing)>,
+    peers: Peers,
     receiver: mpsc::Receiver<Pending>,
     /// A request taken off the queue to look at, not yet dispatched.
     next: Option<Pending>,
@@ -509,6 +672,7 @@ impl Bridge {
 
     /// Listen where `rot-mcp` finds running editors with a private record naming
     /// the project folder and scene.
+    #[cfg(all(test, unix))]
     pub fn start_discoverable(
         ctx: egui::Context,
         incarnation: String,
@@ -517,12 +681,33 @@ impl Bridge {
         scene: Option<&std::path::Path>,
         trust: Option<std::path::PathBuf>,
     ) -> std::io::Result<Self> {
+        Self::start_discoverable_with_consent(
+            ctx,
+            incarnation,
+            generation,
+            directory,
+            scene,
+            trust,
+            Arc::default(),
+        )
+    }
+
+    pub(crate) fn start_discoverable_with_consent(
+        ctx: egui::Context,
+        incarnation: String,
+        generation: String,
+        directory: &std::path::Path,
+        scene: Option<&std::path::Path>,
+        trust: Option<PathBuf>,
+        consent: Arc<ConsentRules>,
+    ) -> std::io::Result<Self> {
         let scene = scene.and_then(|s| s.canonicalize().ok());
         let project = scene.as_ref().and_then(|s| s.parent()).map(Into::into);
         let advertised = Advertised {
             project,
             scene,
             trust,
+            consent,
         };
         #[cfg(unix)]
         {
@@ -553,8 +738,9 @@ impl Bridge {
     ) -> std::io::Result<Self> {
         let (mut endpoint, listener) =
             connection::Endpoint::bind(directory, incarnation, generation, discovery.is_some())?;
-        let (project, scene, trust) =
-            discovery.map_or((None, None, None), |a| (a.project, a.scene, a.trust));
+        let (project, scene, trust, consent) = discovery.map_or_else(Default::default, |a| {
+            (a.project, a.scene, a.trust, a.consent)
+        });
         endpoint.publish(project, scene)?;
         let locator = endpoint.locator().clone();
         let path = endpoint.path().to_path_buf();
@@ -565,6 +751,7 @@ impl Bridge {
             ctx,
             (locator, path, identity),
             trust,
+            consent,
             move || listener.try_accept(),
             move || endpoint.validate(),
         )
@@ -584,11 +771,13 @@ impl Bridge {
         listener.set_nonblocking(true)?;
         let mut locator = Locator::capture(&path, incarnation, generation)?;
         let mut trust = None;
+        let mut consent = Arc::default();
         if let Some(advertised) = discovery {
             locator.project = advertised.project;
             locator.scene = advertised.scene;
             locator.started = crate::discovery::process_start(locator.pid);
             trust = advertised.trust;
+            consent = advertised.consent;
         }
         let locator_path = directory.file("json");
         use std::os::unix::fs::OpenOptionsExt;
@@ -607,6 +796,7 @@ impl Bridge {
             ctx,
             record,
             trust,
+            consent,
             move || match listener.accept() {
                 Ok((stream, _)) => Ok(Some(stream)),
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
@@ -624,6 +814,7 @@ impl Bridge {
         ctx: egui::Context,
         record: EndpointRecord,
         trust: Option<PathBuf>,
+        consent: Arc<ConsentRules>,
         accept: impl Fn() -> std::io::Result<Option<connection::Stream>> + Send + 'static,
         validate: impl Fn() -> std::io::Result<()> + Send + 'static,
         #[cfg(unix)] directory: EndpointDir,
@@ -631,139 +822,64 @@ impl Bridge {
         let locator = record.0.clone();
         #[cfg(windows)]
         let locator_path = record.1.clone();
-        // One adapter sends one request at a time; the room is for bursts.
-        let (sender, receiver) = mpsc::sync_channel(QUEUE);
+        // Each stream enqueues only after its previous request completed.
+        let (sender, receiver) = mpsc::sync_channel(MAX_PEERS);
         let (wake, wake_receiver) = mpsc::sync_channel(1);
-        let authority = Authority::new();
+        let generation = Arc::new(Generation {
+            consent,
+            ..Generation::default()
+        });
+        let authority = Authority::with_generation(Some(generation), true);
         {
-            let mut state = authority.0.lock().unwrap();
+            let mut state = authority.state.lock().unwrap();
             state.listener_owned = true;
             state.endpoint = Some(record);
-            #[cfg(windows)]
-            {
-                state.trust = trust.clone();
-            }
+            state.trust = trust;
         }
+        let peers = Peers::default();
         let worker_authority = authority.clone();
+        let worker_peers = peers.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
         let worker_locator = locator.clone();
-        let capability = connection::unpredictable()?;
-        let worker = std::thread::Builder::new().name("rot-mcp-owner".into()).spawn(move || {
-            let run = || -> std::io::Result<()> {
-                while !worker_stop.load(Ordering::Acquire) && worker_authority.live() {
-                    validate()?;
-                    let Some(mut stream) = accept()? else {
-                        let _ = wake_receiver.recv_timeout(connection::POLL);
-                        continue;
-                    };
-                    let Ok(pid) = connection::peer_pid(&stream) else { continue; };
-                    let mut framing = connection::Framing::default();
-                    let hello_deadline = Instant::now() + connection::DEADLINE;
-                    let hello = loop {
-                        if worker_stop.load(Ordering::Acquire) || !worker_authority.live() { return Ok(()); }
+        let worker = std::thread::Builder::new()
+            .name("rot-mcp-listener".into())
+            .spawn(move || {
+                let run = || -> std::io::Result<()> {
+                    while !worker_stop.load(Ordering::Acquire) && worker_authority.active() {
                         validate()?;
-                        if let Some(value) = framing.poll(&mut stream)? { break value; }
-                        if Instant::now() >= hello_deadline { return Ok(()); }
-                    };
-                    if hello["wire"] != connection::WIRE || hello["binding"] != worker_locator.binding()
-                        || hello.as_object().is_none_or(|m| m.len() != 3 + usize::from(hello.get("client").is_some()))
-                        || hello["hello"].as_str().is_none_or(|s| s.len() != 64)
-                        || hello.get("client").is_some_and(|c| client_identity(c).is_none()) {
-                        let _ = connection::send(&mut stream, &denied("wire_incompatible"));
-                        continue;
-                    }
-                    let client = hello.get("client").and_then(client_identity);
-                    let owner = hello["hello"].as_str().unwrap().to_string();
-                    // An app the creator chose Allow Always for connects
-                    // without a prompt. Read the store before taking the lock.
-                    #[cfg(unix)]
-                    let mut store_seen = trust.as_deref().and_then(crate::trust::Store::modified);
-                    let remembered = client.as_ref().zip(trust.as_ref())
-                        .is_some_and(|((name, token), store)| crate::trust::Store::load(store).allowed(name, token));
-                    {
-                        let mut state = worker_authority.0.lock().map_err(|_| std::io::Error::other("authority poisoned"))?;
-                        if !state.live || state.owner.is_some() { return Ok(()); }
-                        state.owner = Some((owner.clone(), pid));
-                        state.approved = remembered;
-                        state.remembered = remembered;
-                        state.client = client.clone();
-                    }
-                    ctx.request_repaint();
-                    connection::send(&mut stream, &json!({"binding":worker_locator.binding(),"state":"approval_required"}))?;
-                    // A single persistent owner socket. EOF, protocol failure or
-                    // stop retires the whole connection; there is no takeover.
-                    while !worker_stop.load(Ordering::Acquire) && worker_authority.live() {
-                        validate()?;
-                        let Some(request) = framing.poll(&mut stream)? else { continue; };
-                        #[cfg(windows)]
-                        if !worker_authority.0.lock().is_ok_and(|state| state.trust_valid()) {
-                            worker_authority.revoke();
-                            let _ = connection::send(&mut stream, &denied("trust_revoked"));
-                            return Ok(());
-                        }
-                        if request == json!({"wire":connection::WIRE,"bind":owner}) {
-                            let approved = worker_authority.authorized();
-                            let reply = if approved { json!({"binding":worker_locator.binding(),"capability":capability}) }
-                                else { json!({"state":"approval_required"}) };
-                            connection::send(&mut stream, &reply)?;
+                        peer::reap(&worker_peers, false);
+                        let Some(stream) = accept()? else {
+                            let _ = wake_receiver.recv_timeout(connection::POLL);
+                            continue;
+                        };
+                        if worker_peers.lock().unwrap().len() >= MAX_PEERS {
+                            // Closing the transient stream immediately keeps acceptance
+                            // independent of an over-capacity peer's frame deadline.
+                            drop(stream);
                             continue;
                         }
-                        // Revoke elsewhere (another editor, or the file) ends
-                        // an Allow Always connection at its next call.
-                        #[cfg(unix)]
-                        if let (Some(store), Some((name, token))) = (&trust, &client) {
-                            let modified = crate::trust::Store::modified(store);
-                            if modified != store_seen {
-                                store_seen = modified;
-                                let allowed = crate::trust::Store::load(store).allowed(name, token);
-                                let remembered = worker_authority.0.lock().is_ok_and(|s| s.remembered);
-                                if remembered && !allowed {
-                                    worker_authority.revoke();
-                                    let _ = connection::send(&mut stream, &denied("trust_revoked"));
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        if !worker_authority.authorized() || request["wire"] != connection::WIRE
-                            || request["binding"] != worker_locator.binding() || request["capability"] != capability
-                            || request.as_object().is_none_or(|m| m.len() != 5) {
-                            connection::send(&mut stream, &denied("unauthorized"))?;
-                            continue;
-                        }
-                        let deadline = framing.deadline();
-                        let value = json!({"operation":request["operation"],"arguments":request["arguments"]});
-                        let (pending, state, result) = new_pending_authorized(value, deadline, Some(worker_authority.clone()));
-                        if sender.try_send(pending).is_err() { connection::send(&mut stream, &denied("busy"))?; continue; }
-                        ctx.request_repaint();
-                        loop {
-                            if let Some(reply) = state.take_reply_or_expire() {
-                                #[cfg(windows)]
-                                if !worker_authority.authorized() { return Ok(()); }
-                                let reply = if serde_json::to_vec(&reply).map_or(true, |v| v.len() as u64 >= LIMIT) { denied("response_too_large") } else { reply };
-                                connection::send(&mut stream, &reply)?;
-                                break;
-                            }
-                            if Instant::now() >= deadline { connection::send(&mut stream, &denied("outcome_unknown"))?; break; }
-                            if worker_stop.load(Ordering::Acquire) || !worker_authority.live() { return Ok(()); }
-                            // Detect owner EOF even while preparation/publication
-                            // is pending, without admitting pipelined requests.
-                            if owner_sent_data_or_closed(&mut stream)? { return Ok(()); }
-                            let _ = result.recv_timeout(connection::POLL);
-                        }
+                        peer::spawn(
+                            stream,
+                            worker_authority.peer(),
+                            worker_locator.binding(),
+                            sender.clone(),
+                            ctx.clone(),
+                            &worker_peers,
+                        )?;
                     }
-                    return Ok(());
-                }
-                Ok(())
-            };
-            let _ = run();
-            worker_authority.revoke();
-            drop(accept);
-            drop(validate);
-            ctx.request_repaint();
-        })?;
+                    Ok(())
+                };
+                let _ = run();
+                worker_authority.revoke();
+                drop(accept);
+                peer::reap(&worker_peers, true);
+                drop(validate);
+                ctx.request_repaint();
+            })?;
         Ok(Self {
             browser: None,
+            peers,
             receiver,
             next: None,
             #[cfg(unix)]
@@ -780,18 +896,48 @@ impl Bridge {
         })
     }
 
-    pub fn authority(&self) -> Authority {
-        self.authority.clone()
+    pub fn authority(&self) -> EndpointAuthority {
+        EndpointAuthority(self.authority.clone())
     }
+
     pub fn approved(&self) -> bool {
-        self.authority.authorized()
+        !self.approved_peers().is_empty()
     }
+
+    fn peer_authorities(&self) -> Vec<Authority> {
+        self.peers
+            .lock()
+            .map(|peers| peers.iter().map(|p| p.authority.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn approved_peers(&self) -> Vec<PeerInfo> {
+        if !self.authority.active() {
+            return Vec::new();
+        }
+        self.peer_authorities()
+            .iter()
+            .filter_map(|peer| peer.info(true))
+            .collect()
+    }
+
+    pub(crate) fn has_peers(&self) -> bool {
+        !self.peer_authorities().is_empty()
+    }
+
     /// Local owner only; no unauthenticated transport receipt exception.
     pub fn take_terminal_receipts(&self) -> Vec<Value> {
         self.authority
-            .0
+            .state
             .lock()
-            .map(|mut s| s.receipts.drain(..).collect())
+            .ok()
+            .and_then(|state| {
+                state
+                    .receipts
+                    .lock()
+                    .ok()
+                    .map(|mut receipts| receipts.drain(..).collect())
+            })
             .unwrap_or_default()
     }
     pub fn locator_path(&self) -> std::path::PathBuf {
@@ -800,33 +946,137 @@ impl Bridge {
         #[cfg(windows)]
         self.locator_path.clone()
     }
-    pub fn pending_owner(&self) -> Option<(String, u32)> {
-        self.authority.0.lock().ok()?.owner.clone()
+    pub(crate) fn peer_for(&self, key: &PeerKey) -> Option<Authority> {
+        self.peer_authorities().into_iter().find(|peer| {
+            peer.state
+                .lock()
+                .is_ok_and(|state| state.owner.as_ref() == Some(key))
+        })
     }
-    /// The connected AI app's name and trust token, when its adapter named it.
-    pub fn client(&self) -> Option<(String, String)> {
-        self.authority.0.lock().ok()?.client.clone()
+
+    pub fn pending_owner(&self) -> Option<PeerKey> {
+        self.pending_peer(false).map(|(peer, _)| peer.key)
     }
-    /// After Allow Always: a revoke in the store now ends this connection.
-    pub fn remember_client(&self) {
-        if let Ok(mut state) = self.authority.0.lock() {
-            state.remembered = state.client.is_some();
+
+    pub(crate) fn pending_peer(&self, named: bool) -> Option<(PeerInfo, Option<String>)> {
+        if !self.authority.active() {
+            return None;
         }
+        self.peer_authorities().into_iter().find_map(|peer| {
+            let info = peer.info(false)?;
+            let token = peer
+                .state
+                .lock()
+                .ok()?
+                .client
+                .as_ref()
+                .map(|(_, token)| token.clone());
+            (named == token.is_some()).then_some((info, token))
+        })
     }
-    /// This API is human-owner-only, never reachable through MCP. CP2 supplies UI.
-    pub fn approve_owner(&self, owner: &(String, u32)) -> bool {
-        let Ok(mut state) = self.authority.0.lock() else {
+
+    pub(crate) fn approve_named(
+        &self,
+        key: &PeerKey,
+        remember: bool,
+    ) -> Option<std::io::Result<()>> {
+        let peer = self.peer_for(key)?;
+        let group = peer.generation.as_ref()?;
+        let mut policy = group.consent.0.lock().ok()?;
+        let mut state = peer.state.lock().ok()?;
+        if !state.open() || state.approved {
+            return None;
+        }
+        let (name, token) = state.client.as_ref()?;
+        if policy.denied.contains(name) {
+            return None;
+        }
+        let stored = remember.then(|| {
+            let path = state
+                .trust
+                .as_deref()
+                .ok_or_else(|| std::io::Error::other("Missing trusted-apps file"))?;
+            crate::trust::Store::allow(path, name, token)
+        });
+        if stored.as_ref().is_some_and(Result::is_ok) {
+            policy.ask_again.remove(name);
+        }
+        state.remembered = stored.as_ref().is_some_and(Result::is_ok);
+        state.approved = true;
+        Some(stored.unwrap_or(Ok(())))
+    }
+
+    /// Exact unnamed approval remains available only on the local native seam.
+    pub fn approve_owner(&self, owner: &PeerKey) -> bool {
+        let Some(peer) = self.peer_for(owner) else {
             return false;
         };
-        if !state.live
-            || !state.endpoint_valid()
-            || state.approved
-            || state.owner.as_ref() != Some(owner)
-        {
+        let Some(group) = &peer.generation else {
+            return false;
+        };
+        let Ok(_policy) = group.consent.0.lock() else {
+            return false;
+        };
+        let Ok(mut state) = peer.state.lock() else {
+            return false;
+        };
+        if !state.open() || state.approved || state.client.is_some() {
             return false;
         }
         state.approved = true;
         true
+    }
+
+    pub(crate) fn disconnect_peer(&self, key: &PeerKey) -> bool {
+        self.peer_for(key)
+            .is_some_and(|peer| peer.disconnect(false))
+    }
+
+    pub(crate) fn deny_peer(&self, key: &PeerKey) -> bool {
+        let Some(peer) = self.peer_for(key) else {
+            return false;
+        };
+        let Some(group) = &peer.generation else {
+            return false;
+        };
+        let Ok(mut policy) = group.consent.0.lock() else {
+            return false;
+        };
+        let Ok(mut state) = peer.state.lock() else {
+            return false;
+        };
+        if !state.open() || state.approved {
+            return false;
+        }
+        let name = state.client.as_ref().map(|(name, _)| name.clone());
+        state.live = false;
+        drop(state);
+        if let Some(name) = name {
+            policy.denied.insert(name.clone());
+            for peer in self.peer_authorities() {
+                if let Ok(mut state) = peer.state.lock() {
+                    if !state.approved && state.client.as_ref().is_some_and(|(app, _)| app == &name)
+                    {
+                        state.live = false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub(crate) fn revoke_app(&self, path: &std::path::Path, name: &str) -> std::io::Result<()> {
+        let group = self.authority.generation.as_ref().unwrap();
+        let mut policy = group.consent.0.lock().unwrap();
+        policy.ask_again.insert(name.to_owned());
+        for peer in self.peer_authorities() {
+            if let Ok(mut state) = peer.state.lock() {
+                if state.client.as_ref().is_some_and(|(app, _)| app == name) {
+                    state.live = false;
+                }
+            }
+        }
+        crate::trust::Store::revoke(path, name)
     }
     /// Bounded pending slot; neither selection nor transport can grant authority.
     #[cfg(all(test, unix))]
@@ -838,32 +1088,59 @@ impl Bridge {
         {
             return "denied";
         }
-        let pairing = self
-            .browser
-            .get_or_insert_with(|| browser::BrowserPairing::new(request.clone()));
-        pairing.state(&request)
+        if self.browser.as_ref().is_some_and(|(peer, pairing)| {
+            !peer.authorized() || pairing.state(pairing.request()) == "denied"
+        }) {
+            self.browser = None;
+        }
+        if self.browser.is_none() {
+            let mut matching = self.peer_authorities().into_iter().filter(|peer| {
+                if !peer.authorized() {
+                    return false;
+                }
+                request.binding.as_ref().is_none_or(|binding| {
+                    peer.state.lock().is_ok_and(|state| {
+                        state.owner.as_ref().is_some_and(|(id, pid)| {
+                            *id == binding.native_connection && *pid == binding.native_pid
+                        }) && state.endpoint.as_ref().is_some_and(|(locator, _, _)| {
+                            locator.incarnation == binding.native_incarnation
+                                && locator.generation == binding.native_generation
+                                && locator.uid == binding.native_uid
+                        })
+                    })
+                })
+            });
+            let Some(peer) = matching.next() else {
+                return "denied";
+            };
+            if matching.next().is_some() {
+                return "denied";
+            }
+            self.browser = Some((peer, browser::BrowserPairing::new(request.clone())));
+        }
+        self.browser.as_ref().unwrap().1.state(&request)
     }
     pub fn browser_request(&self) -> Option<browser::BrowserRequest> {
-        let pairing = self.browser.as_ref()?;
-        (self.authority.live() && pairing.state(pairing.request()) == "pending")
+        let (peer, pairing) = self.browser.as_ref()?;
+        (peer.authorized() && pairing.state(pairing.request()) == "pending")
             .then(|| pairing.request().clone())
     }
     /// Human-native only; deliberately absent from every command/MCP dispatcher.
     pub fn approve_browser(&mut self, request: &browser::BrowserRequest) -> bool {
-        self.approved() && self.browser.as_mut().is_some_and(|p| p.approve(request))
+        self.browser
+            .as_mut()
+            .is_some_and(|(peer, pairing)| peer.authorized() && pairing.approve(request))
     }
     pub fn deny_browser(&mut self) {
-        if let Some(pairing) = &mut self.browser {
+        if let Some((_, pairing)) = &mut self.browser {
             pairing.deny();
         }
     }
     #[cfg(all(test, unix))]
     pub(crate) fn browser_authorized(&self, request: &browser::BrowserRequest) -> bool {
-        self.approved()
-            && self
-                .browser
-                .as_ref()
-                .is_some_and(|p| p.state(request) == "approved")
+        self.browser.as_ref().is_some_and(|(peer, pairing)| {
+            peer.authorized() && pairing.state(request) == "approved"
+        })
     }
     pub fn disconnect(&mut self) {
         self.deny_browser();
@@ -879,7 +1156,7 @@ impl Bridge {
     pub fn poll_retired(&mut self) -> bool {
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
             let _ = self.worker.take().unwrap().join();
-            if let Ok(mut state) = self.authority.0.lock() {
+            if let Ok(mut state) = self.authority.state.lock() {
                 state.listener_owned = false;
             }
         }
@@ -1010,7 +1287,7 @@ impl EndpointCleanup {
         if locator.validate_socket(&self.socket).is_ok() {
             let _ = std::fs::remove_file(&self.socket);
         }
-        if let Ok(state) = self.authority.0.lock() {
+        if let Ok(state) = self.authority.state.lock() {
             if let Some((_, path, (dev, ino))) = &state.endpoint {
                 if std::fs::symlink_metadata(path)
                     .is_ok_and(|meta| meta.is_file() && meta.dev() == *dev && meta.ino() == *ino)
@@ -1024,7 +1301,7 @@ impl EndpointCleanup {
         }
     }
     fn joined(&self) {
-        if let Ok(mut state) = self.authority.0.lock() {
+        if let Ok(mut state) = self.authority.state.lock() {
             state.listener_owned = false;
         }
         // The listener worker owns and retires the Windows endpoint.
@@ -1098,6 +1375,7 @@ struct Advertised {
     project: Option<std::path::PathBuf>,
     scene: Option<std::path::PathBuf>,
     trust: Option<std::path::PathBuf>,
+    consent: Arc<ConsentRules>,
 }
 
 fn denied(code: &str) -> Value {
@@ -1115,6 +1393,7 @@ pub(crate) fn queued_test_bridge(
     (
         Bridge {
             browser: None,
+            peers: Peers::default(),
             receiver,
             next: None,
             directory: tempfile::tempdir().unwrap().into(),
@@ -1151,7 +1430,7 @@ pub(crate) fn owned_test_lease_from_app(
     app: Option<&str>,
 ) -> (RequestLease, impl FnMut() -> Option<Value>, Authority) {
     let authority = Authority::test_approved();
-    authority.0.lock().unwrap().client = app.map(|app| (app.into(), "test-trust-token".into()));
+    authority.state.lock().unwrap().client = app.map(|app| (app.into(), "test-trust-token".into()));
     let (pending, state, _) = new_pending_authorized(json!({}), deadline, Some(authority.clone()));
     assert!(state.begin_prepare());
     (
@@ -1174,10 +1453,10 @@ pub(crate) mod tests {
             let commit = authority.authorize_publication().unwrap();
             commit.complete(json!({"ok":true,"result":{"payload":"x".repeat(size)}}));
         }
-        let state = authority.0.lock().unwrap();
-        assert_eq!(state.receipts.len(), 8);
-        assert!(state
-            .receipts
+        let state = authority.state.lock().unwrap();
+        let receipts = state.receipts.lock().unwrap();
+        assert_eq!(receipts.len(), 8);
+        assert!(receipts
             .iter()
             .all(|receipt| serde_json::to_vec(receipt).unwrap().len() < LIMIT as usize));
     }
@@ -1186,13 +1465,14 @@ pub(crate) mod tests {
     fn dropping_owner_never_joins_a_blocked_service_on_the_caller() {
         let (release, blocked) = mpsc::sync_channel(1);
         let authority = Authority::new();
-        authority.0.lock().unwrap().listener_owned = true;
+        authority.state.lock().unwrap().listener_owned = true;
         let worker = std::thread::spawn(move || {
             blocked.recv_timeout(Duration::from_secs(3)).unwrap();
         });
         let (dropped, observed) = mpsc::sync_channel(1);
         let bridge = Bridge {
             browser: None,
+            peers: Peers::default(),
             receiver: mpsc::sync_channel(1).1,
             next: None,
             directory: tempfile::tempdir().unwrap().into(),
@@ -1289,7 +1569,7 @@ pub(crate) mod tests {
         use std::sync::Barrier;
         for ordering in ["queued", "prepared", "authorized"] {
             let authority = Authority::new();
-            authority.0.lock().unwrap().approved = true;
+            authority.state.lock().unwrap().approved = true;
             let deadline = Instant::now() + Duration::from_secs(30);
             let (pending, state, receiver) =
                 new_pending_authorized(json!({}), deadline, Some(authority.clone()));
@@ -1339,7 +1619,14 @@ pub(crate) mod tests {
                 ordering == "authorized"
             );
             assert_eq!(
-                authority.0.lock().unwrap().receipts.len(),
+                authority
+                    .state
+                    .lock()
+                    .unwrap()
+                    .receipts
+                    .lock()
+                    .unwrap()
+                    .len(),
                 usize::from(ordering == "authorized")
             );
         }
@@ -1353,7 +1640,7 @@ pub(crate) mod tests {
             let (owner, _) = approved(&bridge);
             let fixture_directory = bridge.directory.path().to_path_buf();
             let mut client = connection::Client::open(bridge.locator_path()).unwrap();
-            let authority = bridge.authority();
+            let authority = bridge.peer_for(&bridge.approved_peers()[0].key).unwrap();
             let (pending, state, _) = new_pending_authorized(
                 json!({}),
                 Instant::now() + Duration::from_secs(30),
@@ -1526,19 +1813,85 @@ pub(crate) mod tests {
             assert_eq!(reply["result"]["operation"], op);
             assert_eq!(calls, 1);
         }
+        let former_a = a.approved_peers()[0].key.clone();
         drop(owner_a);
         drop(owner_b);
         let deadline = Instant::now() + Duration::from_secs(3);
+        while a.approved() || b.approved() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(a.authority().live() && b.authority().live());
+        assert!(!a.approve_owner(&former_a));
+        a.disconnect();
+        b.disconnect();
         while !a.poll_retired() || !b.poll_retired() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(!a.directory.path().join("editor.sock").exists());
         assert!(!b.directory.path().join("editor.sock").exists());
-        assert!(
-            !a.approve_owner(&a.pending_owner().unwrap()),
-            "no restart reclaim"
+        assert!(!a.approve_owner(&former_a), "no restart reclaim");
+    }
+
+    #[test]
+    fn silent_peers_do_not_block_admission_and_ready_requests_follow_fifo() {
+        let mut bridge = Bridge::start(egui::Context::default()).unwrap();
+        let socket = bridge.directory.path().join("editor.sock");
+        let silent = connection::connect_socket(&socket).unwrap();
+        let (mut first, first_binding) = approved(&bridge);
+        let (mut second, second_binding) = approved(&bridge);
+        assert_eq!(first_binding["binding"], second_binding["binding"]);
+        assert_ne!(first_binding["capability"], second_binding["capability"]);
+        let (foreign, dispatched) = roundtrip(
+            &mut bridge,
+            &second,
+            frame(&first_binding, "other", json!({})),
         );
+        assert_eq!(foreign["error"]["code"], "unauthorized");
+        assert_eq!(dispatched, 0);
+
+        let other_silent: Vec<_> = (0..MAX_PEERS - 3)
+            .map(|_| connection::connect_socket(&socket).unwrap())
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while bridge.peers.lock().unwrap().len() != MAX_PEERS {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut rejected = connection::connect_socket(&socket).unwrap();
+        let limit = Instant::now() + Duration::from_millis(400);
+        let mut framing = connection::Framing::default();
+        loop {
+            match framing.poll(&mut rejected) {
+                Err(_) => break,
+                Ok(Some(_)) => panic!("an over-capacity stream reached the handshake"),
+                Ok(None) => assert!(Instant::now() < limit),
+            }
+        }
+        drop(other_silent);
+        drop(silent);
+        connection::send(&mut first, &frame(&first_binding, "first", json!({}))).unwrap();
+        assert_eq!(bridge.wait_for_request(deadline).as_deref(), Some("first"));
+        connection::send(&mut second, &frame(&second_binding, "second", json!({}))).unwrap();
+        let dispatch = |bridge: &mut Bridge, expected: &str| {
+            assert!(bridge.dispatch_command(|_, op, _| {
+                assert_eq!(op, expected);
+                json!({"ok":true})
+            }));
+        };
+        dispatch(&mut bridge, "first");
+        assert_eq!(receive(&mut first)["ok"], true);
+        assert_eq!(bridge.wait_for_request(deadline).as_deref(), Some("second"));
+        connection::send(&mut first, &frame(&first_binding, "first again", json!({}))).unwrap();
+        dispatch(&mut bridge, "second");
+        assert_eq!(
+            bridge.wait_for_request(deadline).as_deref(),
+            Some("first again")
+        );
+        dispatch(&mut bridge, "first again");
+        assert_eq!(receive(&mut second)["ok"], true);
+        assert_eq!(receive(&mut first)["ok"], true);
     }
 
     // Two editors and a dead record: the adapter picks the editor whose
@@ -1646,10 +1999,11 @@ pub(crate) mod tests {
             )
             .unwrap()
         };
-        let call = |bridge: &mut Bridge, token: &str| {
-            let mut client = connection::Client::open(bridge.locator_path()).unwrap();
-            client.identify(json!({"name":"claude-code","token":token}));
-            let worker = std::thread::spawn(move || client.call("scene_inspect", &json!({})));
+        let read = |bridge: &mut Bridge, mut client: connection::Client| {
+            let worker = std::thread::spawn(move || {
+                let reply = client.call("scene_inspect", &json!({}));
+                (client, reply)
+            });
             let deadline = Instant::now() + Duration::from_secs(4);
             while !worker.is_finished() {
                 bridge.dispatch_command(|_, _, _| json!({"ok":true,"result":{}}));
@@ -1657,6 +2011,11 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
             worker.join().unwrap()
+        };
+        let call = |bridge: &mut Bridge, token: &str| {
+            let mut client = connection::Client::open(bridge.locator_path()).unwrap();
+            client.identify(json!({"name":"claude-code","token":token}));
+            read(bridge, client)
         };
         let retire = |mut bridge: Bridge| {
             bridge.disconnect();
@@ -1668,30 +2027,55 @@ pub(crate) mod tests {
         };
 
         let mut bridge = start();
-        assert_eq!(
-            call(&mut bridge, &token)["error"]["code"],
-            "approval_required"
-        );
-        assert_eq!(bridge.client(), Some(("claude-code".into(), token.clone())));
+        let (_client, reply) = call(&mut bridge, &token);
+        assert_eq!(reply["error"]["code"], "approval_required");
+        let (peer, presented) = bridge.pending_peer(true).unwrap();
+        assert_eq!(peer.app.as_deref(), Some("claude-code"));
+        assert_eq!(presented.as_deref(), Some(token.as_str()));
         retire(bridge);
 
         crate::trust::Store::allow(&store, "claude-code", &token).unwrap();
         for _restart in 0..2 {
             let mut bridge = start();
-            assert_eq!(call(&mut bridge, &token)["ok"], true);
+            assert_eq!(call(&mut bridge, &token).1["ok"], true);
             retire(bridge);
         }
         let mut bridge = start();
+        let (mut pending, reply) = call(&mut bridge, &"0".repeat(64));
+        assert_eq!(reply["error"]["code"], "approval_required");
+        pending.disconnect().unwrap();
+
+        let (eof, reply) = call(&mut bridge, &token);
         assert_eq!(
-            call(&mut bridge, &"0".repeat(64))["error"]["code"],
-            "approval_required"
+            reply["ok"], true,
+            "a pending peer cannot suppress remembered admission"
+        );
+        drop(eof);
+        let (mut client, reply) = call(&mut bridge, &token);
+        assert_eq!(
+            reply["ok"], true,
+            "ordinary EOF preserves remembered admission"
+        );
+        let (sibling, reply) = call(&mut bridge, &token);
+        assert_eq!(reply["ok"], true);
+        client.disconnect().unwrap();
+        assert_eq!(
+            call(&mut bridge, &token).1["error"]["code"],
+            "approval_required",
+            "explicit disconnect requires fresh consent"
+        );
+
+        assert_eq!(
+            read(&mut bridge, sibling).1["ok"],
+            true,
+            "same-name sibling survives"
         );
         retire(bridge);
 
         crate::trust::Store::revoke(&store, "claude-code").unwrap();
         let mut bridge = start();
         assert_eq!(
-            call(&mut bridge, &token)["error"]["code"],
+            call(&mut bridge, &token).1["error"]["code"],
             "approval_required"
         );
         retire(bridge);
@@ -1787,6 +2171,7 @@ pub(crate) mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut bridge = Bridge {
             browser: None,
+            peers: Peers::default(),
             receiver,
             next: None,
             directory: directory.into(),
