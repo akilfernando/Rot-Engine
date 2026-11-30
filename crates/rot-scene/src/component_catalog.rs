@@ -297,7 +297,11 @@ mod tests {
             },
             Component::Camera {
                 priority: 5,
-                output: None,
+                output: Some(crate::camera_output::CameraOutput::Viewport {
+                    rect: [0.0, 0.0, 0.5, 1.0],
+                    primary: true,
+                    order: -1,
+                }),
                 view: CameraView::transform_perspective(60.),
             },
             Component::CharacterController {
