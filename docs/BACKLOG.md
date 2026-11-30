@@ -102,6 +102,7 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
+| [P5A-R2](briefs/P5A-R2.md) | Restore native object clipboard shortcuts | Repair | open |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | open |
 
