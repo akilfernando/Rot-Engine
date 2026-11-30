@@ -16,6 +16,7 @@ struct Step {
 enum Wall {
     Closed,
     Rotated,
+    DenseBatch,
     Move,
     Remove,
     Mask,
@@ -65,6 +66,22 @@ fn scene(wall: Wall) -> Scene {
     let mut divider = object("wall", [0., 0., -4.], [3., 3., 0.2], wall_color);
     match wall {
         Wall::Closed => {}
+        Wall::DenseBatch => {
+            // Append the wall last, outside the fixed stratified discovery
+            // samples for this batch. Its hint must find it among small props.
+            for index in 0..128 {
+                scene.objects.push(object(
+                    &format!("tiny-{index}"),
+                    [
+                        -1.7 + 0.05 * (index % 16) as f32,
+                        0.8 + 0.05 * (index / 16) as f32,
+                        -8.,
+                    ],
+                    [0.04; 3],
+                    [0.1, 0.1, 0.2, 1.],
+                ));
+            }
+        }
         Wall::Rotated => divider.transform.rotation[2] = std::f32::consts::FRAC_PI_4,
         Wall::Move => divider.transform.translation[0] = 8.,
         Wall::Remove => return scene,
@@ -293,6 +310,11 @@ fn conservative_occlusion_gpu_probe() {
         Step {
             label: "rotated wall silhouette",
             wall: Wall::Rotated,
+            ..start
+        },
+        Step {
+            label: "wall in dense same-binding batch",
+            wall: Wall::DenseBatch,
             ..start
         },
         Step {

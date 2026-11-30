@@ -1,5 +1,5 @@
 //! Stateless, conservative color-pass occlusion using current-frame cubes.
-use std::ops::Range;
+use std::{ops::Range, sync::OnceLock};
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use rot_scene::AlphaMode;
@@ -12,7 +12,35 @@ const CELLS: usize = SIDE * SIDE * 4 / 3;
 const DEPTH_SLOP: f32 = 0.0001;
 const SEEDS: usize = 8;
 const SAMPLES_PER_BATCH: usize = 32;
+const LARGE_SCENE_INSTANCES: usize = 4096;
+const CHEAP_MESH_INDICES: u32 = 512;
+const CHEAP_INSTANCE_BUDGET: usize = 256;
 const CUBE: [Vec3; 2] = [Vec3::splat(-0.5), Vec3::splat(0.5)];
+
+pub(super) fn enabled_from_env() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ROT_DISABLE_OCCLUSION").as_deref() != Ok("1"))
+}
+
+/// A large apparent extent nominates an extra instance from a dense batch.
+/// This is only a hint for exact projection and opacity checks in prepare.
+#[derive(Clone, Default)]
+pub(super) struct Hint {
+    score: f32,
+    index: usize,
+}
+
+impl Hint {
+    pub fn consider(&mut self, score: f32, index: usize) {
+        if score > self.score && score.is_finite() {
+            *self = Self { score, index };
+        }
+    }
+
+    fn index(&self) -> Option<usize> {
+        (self.score > 0.).then_some(self.index)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ColorRanges {
@@ -115,8 +143,15 @@ fn discover(projection: &Projection, groups: &[DrawGroup]) -> Vec<Seed> {
         }
         let count = group.visible_range.len();
         let samples = count.min(SAMPLES_PER_BATCH);
-        for sample in 0..samples {
-            let instance = &group.instances[sample * count / samples];
+        let hint = group
+            .occluder_hint
+            .index()
+            .filter(|&index| samples < count && index < count);
+        let regular = (0..samples)
+            .map(|sample| sample * count / samples)
+            .filter(|&index| Some(index) != hint);
+        for index in hint.into_iter().chain(regular) {
+            let instance = &group.instances[index];
             if selected_or_skinned(instance) {
                 continue;
             }
@@ -267,6 +302,7 @@ pub(super) fn prepare(
     camera: [f32; 16],
     size: [u32; 2],
     base: usize,
+    visible_count: usize,
     limits: &wgpu::Limits,
 ) -> ColorRanges {
     let projection = Projection {
@@ -283,6 +319,11 @@ pub(super) fn prepare(
         return ColorRanges::default();
     };
     let mut result = ColorRanges::default();
+    let mut cheap_remaining = if visible_count >= LARGE_SCENE_INSTANCES {
+        CHEAP_INSTANCE_BUDGET
+    } else {
+        usize::MAX
+    };
     for (index, group) in groups.iter().enumerate() {
         if group.visible_range.is_empty() || group.alpha_mode != AlphaMode::Opaque {
             continue;
@@ -290,6 +331,15 @@ pub(super) fn prepare(
         let mesh = r.builtins.group_mesh(group, &r.meshes);
         if mesh.skin.is_some() || mesh.count == 0 {
             continue;
+        }
+        if mesh.count <= CHEAP_MESH_INDICES {
+            // For large scenes, spend CPU on the draws where omitting an
+            // instance removes meaningful GPU work. Leave an over-budget
+            // cheap batch intact rather than copy a large untested suffix.
+            let Some(remaining) = cheap_remaining.checked_sub(group.visible_range.len()) else {
+                continue;
+            };
+            cheap_remaining = remaining;
         }
         let mut local = mesh.bounds;
         if let Some([low, high]) = group.lod_bounds {

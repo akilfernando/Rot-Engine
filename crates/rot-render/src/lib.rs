@@ -2872,6 +2872,8 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
     shadow_enabled: bool,
 ) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
+    let occluder_view =
+        (!CAPTURE && (cfg!(test) || occlusion::enabled_from_env())).then(|| view_projection.row(3));
     let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
@@ -3039,6 +3041,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
         binding: binding.into_owned(),
         mesh: mesh.cloned(),
         lod_bounds: None,
+        occluder_hint: Default::default(),
         instances: Vec::new(),
         range: 0..0,
         visible_range: 0..0,
@@ -3098,6 +3101,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
             .as_ref()
             .and_then(|id| scene.materials.get(id));
         let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
+        let mut occluder_extent = 0.;
         let visible = frustum.as_ref().is_none_or(|frustum| {
             let (world_center, world_extents) = if let Some(skinned) = skinned_aabb {
                 skinned
@@ -3113,7 +3117,19 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
                 };
                 frustum::world_aabb(matrix, local_bounds.0, local_bounds.1)
             };
-            frustum.intersects_aabb(world_center, world_extents)
+            let visible = frustum.intersects_aabb(world_center, world_extents);
+            if let Some(depth) = occluder_view.filter(|_| {
+                visible
+                    && !imported
+                    && primitive.is_none()
+                    && alpha_mode == rot_scene::AlphaMode::Opaque
+            }) {
+                let clip_w = depth.dot(world_center.extend(1.));
+                if clip_w > 0. {
+                    occluder_extent = world_extents.max_element() / clip_w;
+                }
+            }
+            visible
         });
         if !visible {
             culled_objects += 1;
@@ -3186,6 +3202,12 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
                 }
             }
             if visible {
+                if !is_selected {
+                    entry
+                        .0
+                        .occluder_hint
+                        .consider(occluder_extent, entry.0.instances.len());
+                }
                 entry.0.instances.push(instance);
             } else {
                 entry.1.push(instance);
@@ -4029,7 +4051,7 @@ impl Resources {
             post,
             particles: None,
             builtin_appearance: true,
-            occlusion_enabled: std::env::var("ROT_DISABLE_OCCLUSION").as_deref() != Ok("1"),
+            occlusion_enabled: occlusion::enabled_from_env(),
             instances,
             instance_uploads: instancing::InstanceUploadTracker::default(),
             instance_layout,
@@ -4906,6 +4928,7 @@ struct DrawGroup {
     occlusion: Option<Arc<rot_assets::Texture>>,
     mesh: Option<Arc<rot_assets::Mesh>>,
     lod_bounds: Option<[Vec3; 2]>,
+    occluder_hint: occlusion::Hint,
     instances: Vec<Instance>,
     range: Range<u32>,
     visible_range: Range<u32>,
@@ -5191,6 +5214,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 self.camera,
                 size,
                 instance_count,
+                visible_count,
                 &device.limits(),
             )
         } else {

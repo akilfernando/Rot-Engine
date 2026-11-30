@@ -854,6 +854,7 @@ mod tests {
                 emissive: None,
                 occlusion: None,
                 lod_bounds: None,
+                occluder_hint: Default::default(),
                 mesh: None,
                 range: 0..count,
                 visible_range: 0..count,

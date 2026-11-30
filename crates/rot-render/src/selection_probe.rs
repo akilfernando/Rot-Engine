@@ -74,6 +74,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                         emissive: None,
                         occlusion: None,
                         lod_bounds: None,
+                        occluder_hint: Default::default(),
                         mesh: Some(mesh.clone()),
                         range: index as u32..index as u32 + 1,
                         visible_range: index as u32..index as u32 + 1,

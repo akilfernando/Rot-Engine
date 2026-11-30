@@ -117,6 +117,7 @@ impl Probe {
                 emissive: None,
                 occlusion: None,
                 lod_bounds: None,
+                occluder_hint: Default::default(),
                 mesh: None,
                 instances: vec![instance],
                 range: 0..1,
@@ -572,6 +573,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
             emissive: None,
             occlusion: None,
             lod_bounds: None,
+            occluder_hint: Default::default(),
             mesh: None,
             instances: vec![object],
             range: 0..1,
@@ -1041,6 +1043,7 @@ fn verify_asset_submission_backpressure(
                 emissive: None,
                 occlusion: None,
                 lod_bounds: None,
+                occluder_hint: Default::default(),
                 mesh: Some(mesh),
                 instances: vec![Instance {
                     uv_transform: [1.0, 1.0, 0.0, 0.0],

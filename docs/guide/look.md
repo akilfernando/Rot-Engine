@@ -56,7 +56,8 @@ base geometry at every distance.
 
 In the built-in **Lit** view, large opaque cubes can hide meshes behind
 them. The renderer checks the current view and keeps drawing geometry
-when coverage is uncertain. Picking and shadow casting still use the
+when coverage is uncertain. In dense views, meshes with more geometry
+take priority in these tests. Picking and shadow casting still use the
 scene geometry. To compare a view with culling disabled, launch the
 editor or player with `ROT_DISABLE_OCCLUSION=1`.
 

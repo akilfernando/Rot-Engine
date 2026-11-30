@@ -1612,6 +1612,7 @@ mod tests {
                 range: 0..count,
                 visible_range: 0..count,
                 lod_bounds: None,
+                occluder_hint: Default::default(),
                 instances,
             }
         };
@@ -2026,6 +2027,7 @@ mod tests {
                     range: 1..2,
                     visible_range: 1..2,
                     lod_bounds: None,
+                    occluder_hint: Default::default(),
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
                 },
             ]
@@ -2258,6 +2260,7 @@ mod tests {
                 range: 0..1,
                 visible_range: 0..1,
                 lod_bounds: None,
+                occluder_hint: Default::default(),
                 instances: vec![floor_inst],
             },
             DrawGroup {
@@ -2276,6 +2279,7 @@ mod tests {
                 range: 1..2,
                 visible_range: 1..2,
                 lod_bounds: None,
+                occluder_hint: Default::default(),
                 instances: vec![skinned_inst],
             },
         ];
