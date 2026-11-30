@@ -103,6 +103,20 @@ impl Outlines {
 }
 
 impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn transient_worlds(
+        &self,
+        worlds: &[DMat4],
+    ) -> HashMap<usize, DMat4> {
+        let mut previews = HashMap::new();
+        self.transform_tool.preview_worlds(worlds, &mut previews);
+        if let Some(scrub) = &self.inspector_scrub {
+            previews.extend(scrub.preview_worlds());
+        } else if let Some(animation) = self.current_animation_preview() {
+            previews.extend(animation.preview_worlds());
+        }
+        previews
+    }
+
     pub(in crate::scene_editor::component_workspace) fn draw_collider_outlines(
         &mut self,
         ui: &egui::Ui,
@@ -121,28 +135,20 @@ impl ComponentWorkspace {
             .and_then(|f| f.component_world_matrices.as_deref())
             .map_or(self.preview_world.as_slice(), Vec::as_slice);
         let poses = frame.and_then(|f| f.component_transforms.as_deref());
-        let animation_current = frame.is_none() && self.current_animation_preview().is_some();
         let edit_mode = self.collider_tool.component.as_deref();
         let tool_paints = live.is_none() && ui.input(|input| input.focused);
-        let outlines = &mut self.collider_tool.outlines;
-        outlines.prepare(scene, self.session.revision(), live);
-        if outlines.slots.is_empty() {
+        self.collider_tool
+            .outlines
+            .prepare(scene, self.session.revision(), live);
+        if self.collider_tool.outlines.slots.is_empty() {
             return;
         }
-        let mut preview_worlds = HashMap::new();
-        if frame.is_none() {
-            self.transform_tool
-                .preview_worlds(worlds, &mut preview_worlds);
-            if let Some(scrub) = &self.inspector_scrub {
-                preview_worlds.extend(scrub.preview_worlds());
-            } else if let Some(animation) = self
-                .animation_preview
-                .as_ref()
-                .filter(|_| animation_current)
-            {
-                preview_worlds.extend(animation.preview_worlds());
-            }
-        }
+        let preview_worlds = if frame.is_none() {
+            self.transient_worlds(worlds)
+        } else {
+            HashMap::new()
+        };
+        let outlines = &mut self.collider_tool.outlines;
         let mut camera = Projector::new(viewport);
         camera.rect = viewport.player_content.unwrap_or(viewport.rect);
         let painter = ui.painter().with_clip_rect(camera.rect);

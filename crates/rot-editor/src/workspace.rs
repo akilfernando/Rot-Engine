@@ -558,6 +558,7 @@ pub(super) struct Preferences {
     pub switch_to_game_on_play: bool,
     pub game_aspect: GameAspect,
     pub maximize_on_play: bool,
+    pub show_scene_icons: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -621,6 +622,7 @@ impl Default for Preferences {
             switch_to_game_on_play: true,
             game_aspect: GameAspect::default(),
             maximize_on_play: false,
+            show_scene_icons: true,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -735,7 +737,7 @@ impl Preferences {
         self.json()
     }
     fn json(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -781,11 +783,12 @@ impl Preferences {
             "switch_to_game_on_play",
             "game_aspect",
             "maximize_on_play",
+            "show_scene_icons",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
-        // style, themed_wording and Game view preferences are optional later fields.
-        if !(keys.len() - 9..=keys.len()).contains(&map.len())
+        // style, themed_wording, and Scene and Game view preferences are optional later fields.
+        if !(keys.len() - 10..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1035,6 +1038,9 @@ impl Preferences {
                 .map_err(|_| "Invalid Game aspect preference.")?,
             maximize_on_play: v.get("maximize_on_play").map_or(Ok(false), |value| {
                 value.as_bool().ok_or("Invalid Game maximize preference.")
+            })?,
+            show_scene_icons: v.get("show_scene_icons").map_or(Ok(true), |value| {
+                value.as_bool().ok_or("Invalid Scene Icons preference.")
             })?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
@@ -2092,6 +2098,20 @@ mod tests {
         assert_eq!(history.prefs.projects.len(), 13);
         assert_eq!(history.prefs.projects.first(), Some(&older));
         assert!(!history.prefs.projects.contains(&first));
+    }
+
+    #[test]
+    fn scene_icons_preference_defaults_on_and_roundtrips_off() {
+        let mut old = Preferences::default().json();
+        old.as_object_mut().unwrap().remove("show_scene_icons");
+        assert!(
+            Preferences::parse(&serde_json::to_vec(&old).unwrap())
+                .unwrap()
+                .show_scene_icons
+        );
+        old["show_scene_icons"] = json!(false);
+        let disabled = Preferences::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(disabled.json()["show_scene_icons"], json!(false));
     }
 
     #[test]

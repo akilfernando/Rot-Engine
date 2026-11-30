@@ -432,10 +432,10 @@ impl ComponentWorkspace {
         ui: &egui::Ui,
         viewport: &ViewportInteraction,
         blocked: bool,
-    ) -> bool {
+    ) -> (bool, bool) {
         if self.collider_tool.mode().is_none() && self.collider_tool.release == PointerRelease::Idle
         {
-            return false;
+            return (false, false);
         }
         let frame = ui.ctx().cumulative_frame_nr();
         let (cursor, focused, pressed, down, released, escape) = ui.input(|input| {
@@ -464,7 +464,7 @@ impl ComponentWorkspace {
             } else if escape {
                 self.collider_tool.exit();
             }
-            return owned || suppressed;
+            return (owned || suppressed, false);
         }
         let target = self
             .selected_index
@@ -478,17 +478,17 @@ impl ComponentWorkspace {
             });
         let Some((row, collider)) = target else {
             self.collider_tool.exit();
-            return owned || suppressed;
+            return (owned || suppressed, false);
         };
         let Ok(world) = self.collider_for_viewport(row, collider) else {
             self.collider_tool.exit();
-            return owned || suppressed;
+            return (owned || suppressed, false);
         };
         if self.view_flags.get(row).is_some_and(|flags| flags.hidden)
             || !self.collider_effective(row, collider.enabled)
         {
             self.collider_tool.exit();
-            return owned || suppressed;
+            return (owned || suppressed, false);
         }
         let camera = Projector::new(viewport);
         let hover = cursor
@@ -549,7 +549,7 @@ impl ComponentWorkspace {
                     };
                     self.collider_tool.cancel();
                     self.error = Some(message.plain().into());
-                    return true;
+                    return (true, hover.is_some());
                 }
             }
         }
@@ -594,13 +594,16 @@ impl ComponentWorkspace {
                     self.commit_collider(gesture);
                 }
                 ui.ctx().request_repaint();
-                return true;
+                return (true, hover.is_some());
             }
         }
         if self.collider_tool.active() {
             ui.ctx().request_repaint();
         }
-        owned || suppressed || self.collider_tool.active()
+        (
+            owned || suppressed || self.collider_tool.active(),
+            hover.is_some(),
+        )
     }
 
     fn commit_collider(&mut self, gesture: Gesture) {

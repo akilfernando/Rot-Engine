@@ -159,6 +159,10 @@ impl TransformTool {
         self.gesture.as_ref().map(|gesture| &gesture.preview)
     }
 
+    pub(super) fn handle_hovered(&self) -> bool {
+        self.enabled && self.gizmo.is_focused()
+    }
+
     pub(super) fn preview_worlds(&self, authored: &[DMat4], out: &mut HashMap<usize, DMat4>) {
         let Some(gesture) = &self.gesture else { return };
         for root in &gesture.roots {

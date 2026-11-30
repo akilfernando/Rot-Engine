@@ -925,6 +925,7 @@ editor_text! {
     LabelGameUi => "Game HUD…",
     LabelGeneral => "General",
     LabelGroupSelection => "Group Selection",
+    SceneIcons => "Scene Icons",
     LabelPlaceSelectionOnGround => "Place Selection on Ground",
     GroundUnlock => "Unlock the objects before placing them on the ground.",
     GroundCannotPlace => "Cannot preserve the world transform of this object." ,

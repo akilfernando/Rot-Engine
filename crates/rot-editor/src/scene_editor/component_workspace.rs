@@ -32,6 +32,8 @@ use std::path::PathBuf;
 
 #[path = "component_audio.rs"]
 pub(super) mod component_audio;
+#[path = "component_markers.rs"]
+mod component_markers;
 #[path = "component_particles.rs"]
 pub(super) mod component_particles;
 
@@ -436,7 +438,7 @@ pub(super) struct ComponentWorkspace {
     viewport_aspect: Option<f32>,
     preview: Result<rot_render::component_preview::ComponentPreview, rot_scene::SceneError>,
     preview_world: Vec<DMat4>,
-    audio_guides: Vec<component_audio::Guide>,
+    component_markers: component_markers::Guides,
     particle_preview: component_particles::ScenePreview,
     local_transform_copy: Option<Transform>,
     animation_preview: Option<component_animation_preview::AnimationPreview>,
@@ -632,11 +634,11 @@ impl ComponentWorkspace {
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
-        let audio_guides = component_audio::guides(session.scene(), &rows, &parents);
+        let component_markers = component_markers::guides(session.scene(), &rows, &parents);
         let mut editor = Self {
             preview,
             preview_world,
-            audio_guides,
+            component_markers,
             particle_preview: Default::default(),
             local_transform_copy: None,
             animation_preview: None,
@@ -1478,7 +1480,7 @@ impl ComponentWorkspace {
         }
         let scene = self.session.scene();
         self.view_flags.clear();
-        self.audio_guides = component_audio::guides(scene, &self.rows, &self.parents);
+        self.component_markers = component_markers::guides(scene, &self.rows, &self.parents);
         let mut hidden = BTreeSet::new();
         let mut locked = BTreeSet::new();
         if !self.scene_view.hidden.is_empty() || !self.scene_view.locked.is_empty() {
@@ -3042,6 +3044,7 @@ impl ComponentWorkspace {
             (!self.runtime.in_play_mode()).then_some(Text::SetGameCameraFromView.plain());
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
+        let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
@@ -3059,6 +3062,9 @@ impl ComponentWorkspace {
                     );
                 },
                 diagnostics: &mut |ui| {
+                    if editing {
+                        ui.checkbox(&mut show_scene_icons, Text::SceneIcons.plain());
+                    }
                     self.physics_debug
                         .menu(ui, &self.physics_settings, physics_frame, in_play);
                 },
@@ -3066,6 +3072,10 @@ impl ComponentWorkspace {
                 cycle_shading_label: Action::ShadingCycle.label(),
             }),
         );
+        if show_scene_icons != self.workspace.prefs.show_scene_icons {
+            self.workspace.prefs.show_scene_icons = show_scene_icons;
+            self.workspace.changed();
+        }
         self.runtime
             .configure_physics_debug(self.physics_debug.epoch());
         let rect = surface.rect;
@@ -3164,8 +3174,14 @@ impl ComponentWorkspace {
             || self.palette.is_some()
             || self.runtime.in_play_mode()
             || self.current_animation_preview().is_some();
-        let audio_pick = editing
-            .then(|| self.draw_audio_guides(ui, &interaction))
+        let marker = editing
+            .then(|| {
+                self.draw_component_markers(
+                    ui,
+                    &interaction,
+                    !edit_blocked && !self.authored_edit_pending(),
+                )
+            })
             .flatten();
         self.physics_debug.draw(
             ui,
@@ -3175,8 +3191,19 @@ impl ComponentWorkspace {
             &self.selection,
         );
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
-        let moving = (frame.is_none() && self.draw_collider_tool(ui, &interaction, edit_blocked))
-            || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
+        let (colliding, collider_hovered) = if frame.is_none() {
+            self.draw_collider_tool(ui, &interaction, edit_blocked)
+        } else {
+            (false, false)
+        };
+        let moving =
+            colliding || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
+        let marker_owner = marker
+            .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
+            .and_then(|marker| {
+                let owner = self.show_marker_hover(ui, &interaction, marker);
+                interaction.response.clicked().then(|| owner.to_owned())
+            });
         if editing && !moving && !ctx.will_discard() {
             self.camera_authoring
                 .submit_scene_view(self.navigation.camera, &interaction);
@@ -3205,7 +3232,7 @@ impl ComponentWorkspace {
             } else if interaction.response.clicked() {
                 self.select_from_panel(
                     &ctx,
-                    DeferredSelection::Object(audio_pick.or(interaction.picked)),
+                    DeferredSelection::Object(marker_owner.or(interaction.picked)),
                 );
             }
         }
