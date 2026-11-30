@@ -1928,6 +1928,11 @@ mod tests {
         );
         assert_eq!(
             component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
+                ["component"]["properties"]["output"]["type"],
+            json!(["object", "null"])
+        );
+        assert_eq!(
+            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
                 ["component"]["properties"]["lod_levels"],
             json!({"type":"array","items":{"type":"object"}})
         );

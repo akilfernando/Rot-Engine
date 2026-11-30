@@ -869,3 +869,60 @@ fn capsule_friction_enter_updates_material_in_one_undo_step() {
         )
     });
 }
+
+#[test]
+fn camera_output_rejects_and_repairs_a_viewport_with_the_keyboard() {
+    use rot_scene::camera_output::CameraOutput;
+
+    let mut rig = Rig::new(|scene| {
+        let mut camera = AddComponent::Camera.instance("test-output".into());
+        let Component::Camera { output, .. } = &mut camera.kind else {
+            unreachable!()
+        };
+        *output = Some(CameraOutput::Viewport {
+            rect: [0.5, 0.0, 0.5, 1.0],
+            primary: false,
+            order: 0,
+        });
+        scene.objects[0].components.push(camera);
+    });
+    let before = rig.editor.session.scene().clone();
+    let width = |object: &ObjectNode| match &object.components[0].kind {
+        Component::Camera {
+            output: Some(CameraOutput::Viewport { rect, .. }),
+            ..
+        } => rect[2],
+        kind => panic!("Expected viewport camera, got {kind:?}"),
+    };
+    for invalid in ["0.75", "0.8"] {
+        rig.type_in(Text::UiWidth, invalid);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(rig.editor.session.revision(), 0);
+        assert!(
+            rig.editor.apply(),
+            "other actions use the committed viewport"
+        );
+        assert_eq!(
+            width(rig.editor.draft.as_ref().unwrap()),
+            invalid.parse::<f32>().unwrap()
+        );
+        assert!(rig
+            .editor
+            .inspector_error
+            .as_deref()
+            .unwrap()
+            .contains("viewport"));
+        if invalid == "0.75" {
+            rig.key(egui::Key::Escape);
+            assert_eq!(width(rig.editor.draft.as_ref().unwrap()), 0.5);
+            assert!(rig.editor.inspector_error.is_none());
+        }
+    }
+    rig.type_in(Text::UiWidth, "0.25");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    rig.assert_change(before, Text::UiWidth.plain(), |scene| {
+        assert_eq!(width(&scene.objects[0]), 0.25);
+    });
+}

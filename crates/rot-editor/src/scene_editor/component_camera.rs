@@ -1,4 +1,8 @@
-use super::ComponentWorkspace;
+use super::super::component_field;
+use super::{
+    component_declared_properties::{reference_field, ReferenceKind, References, Reveal},
+    ComponentWorkspace,
+};
 use crate::{
     behavior_worker::{Frame, RunKey},
     editor_theme,
@@ -7,6 +11,9 @@ use crate::{
 };
 use eframe::egui;
 use rot_scene::{
+    camera_output::{
+        CameraOutput, RenderTextureFormat, RenderTextureName, MAX_RENDER_TEXTURE_DIMENSION,
+    },
     component_scene::{
         CameraSelectionReason, CameraView, Component, ComponentInstance, ComponentScene,
         ObjectHierarchy, ObjectNode, OrthographicClip, TransformCameraPose, TransformLens,
@@ -808,6 +815,12 @@ impl ComponentWorkspace {
             .filter(|component| matches!(component.kind, Component::Camera { .. }))
         {
             let preferred = scene.gameplay_camera.as_deref() == Some(component.id.as_str());
+            let Component::Camera { output, .. } = &component.kind else {
+                continue;
+            };
+            if !preferred && !CameraOutput::is_primary(output.as_ref()) {
+                continue;
+            }
             let label = if preferred {
                 Text::CameraClearPreference
             } else {
@@ -831,6 +844,203 @@ impl ComponentWorkspace {
                 .map(|error| error.to_string());
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputMode {
+    Automatic,
+    Viewport,
+    Texture,
+}
+
+impl OutputMode {
+    fn label(self) -> Text {
+        match self {
+            Self::Automatic => Text::CameraOutputAutomatic,
+            Self::Viewport => Text::CameraOutputViewport,
+            Self::Texture => Text::CameraOutputTexture,
+        }
+    }
+}
+
+pub(in crate::scene_editor) fn output_fields(
+    ui: &mut egui::Ui,
+    component: &str,
+    output: &mut Option<CameraOutput>,
+    references: &References<'_>,
+) -> (bool, Option<Reveal>) {
+    let before = output.clone();
+    let original = match output {
+        None => OutputMode::Automatic,
+        Some(CameraOutput::Viewport { .. }) => OutputMode::Viewport,
+        Some(CameraOutput::Texture { .. }) => OutputMode::Texture,
+    };
+    let mut mode = original;
+    ui_kit::property_row_with_label(ui, Text::CameraOutput.plain(), |ui, label| {
+        egui::ComboBox::from_id_salt("camera-output-mode")
+            .width(ui.available_width())
+            .selected_text(mode.label().plain())
+            .show_ui(ui, |ui| {
+                for choice in [
+                    OutputMode::Automatic,
+                    OutputMode::Viewport,
+                    OutputMode::Texture,
+                ] {
+                    ui.selectable_value(&mut mode, choice, choice.label().plain());
+                }
+            })
+            .response
+            .labelled_by(label);
+    });
+    if mode != original {
+        *output = match mode {
+            OutputMode::Automatic => None,
+            OutputMode::Viewport => Some(CameraOutput::Viewport {
+                rect: [0.0, 0.0, 1.0, 1.0],
+                primary: true,
+                order: 0,
+            }),
+            OutputMode::Texture => Some(CameraOutput::Texture {
+                name: unique_texture_name(component, references.objects),
+                size: [512, 512],
+                format: RenderTextureFormat::Rgba8Srgb,
+                excluded_objects: Vec::new(),
+            }),
+        };
+        component_field::note(ui, Text::CameraOutput);
+    }
+    let mut reveal = None;
+    match output {
+        None => {}
+        Some(CameraOutput::Viewport {
+            rect,
+            primary,
+            order,
+        }) => {
+            for (value, text) in rect.iter_mut().zip([
+                Text::ComponentAxisX,
+                Text::ComponentAxisY,
+                Text::UiWidth,
+                Text::ComponentHeight,
+            ]) {
+                ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+                    component_field::number(ui, value, text, 0.01, 0.0..=1.0)
+                        .labelled_by(label)
+                        .on_hover_text(Text::CameraOutputViewportHint.plain());
+                });
+            }
+            ui_kit::property_row_with_label(ui, Text::CameraOutputPrimary.plain(), |ui, label| {
+                if ui
+                    .checkbox(primary, "")
+                    .labelled_by(label)
+                    .on_hover_text(Text::CameraOutputPrimaryHint.plain())
+                    .changed()
+                {
+                    component_field::note(ui, Text::CameraOutputPrimary);
+                }
+            });
+            ui_kit::property_row_with_label(ui, Text::CameraOutputOrder.plain(), |ui, label| {
+                component_field::number(
+                    ui,
+                    order,
+                    Text::CameraOutputOrder,
+                    1.0,
+                    i32::MIN..=i32::MAX,
+                )
+                .labelled_by(label)
+                .on_hover_text(Text::CameraOutputOrderHint.plain());
+            });
+        }
+        Some(CameraOutput::Texture {
+            name,
+            size,
+            excluded_objects,
+            ..
+        }) => {
+            ui_kit::property_row_with_label(ui, Text::ComponentName.plain(), |ui, label| {
+                let width = ui.available_width();
+                let old = name.0.clone();
+                let field =
+                    component_field::text(ui, &mut name.0, |edit| edit.desired_width(width))
+                        .labelled_by(label);
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::ComponentName, field.id);
+                let _ = field;
+                if name.0 != old {
+                    component_field::note(ui, Text::ComponentName);
+                }
+            });
+            for (value, text) in size.iter_mut().zip([Text::UiWidth, Text::ComponentHeight]) {
+                ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+                    component_field::number(ui, value, text, 1.0, 1..=MAX_RENDER_TEXTURE_DIMENSION)
+                        .labelled_by(label);
+                });
+            }
+            ui_kit::property_row(ui, Text::CameraOutputFormat.plain(), |ui| {
+                ui.label(Text::CameraOutputSrgb.plain());
+            });
+            let mut edit = None;
+            for index in 0..=excluded_objects.len() {
+                let current = excluded_objects.get(index).map(String::as_str);
+                let slot = current.unwrap_or("");
+                let text = Text::CameraOutputExcludeObject;
+                ui.push_id(("camera-exclude", index, slot), |ui| {
+                    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+                        let (chosen, target, _) = reference_field(
+                            ui,
+                            (text.plain(), label),
+                            ReferenceKind::Object,
+                            current,
+                            references,
+                            false,
+                        );
+                        if let Some(chosen) = chosen {
+                            edit = Some((index, chosen));
+                        }
+                        if target.is_some() {
+                            reveal = target;
+                        }
+                    });
+                })
+                .response
+                .on_hover_text(Text::CameraOutputExcludeHint.plain());
+            }
+            if let Some((index, chosen)) = edit {
+                match chosen {
+                    Some(id) if !excluded_objects.contains(&id) => {
+                        if let Some(slot) = excluded_objects.get_mut(index) {
+                            *slot = id;
+                        } else {
+                            excluded_objects.push(id);
+                        }
+                    }
+                    None if index < excluded_objects.len() => {
+                        excluded_objects.remove(index);
+                    }
+                    _ => {}
+                }
+                component_field::note(ui, Text::CameraOutputExcludeObject);
+            }
+        }
+    }
+    (before != *output, reveal)
+}
+
+fn unique_texture_name(component: &str, objects: &[ObjectNode]) -> RenderTextureName {
+    // Component IDs obey the shared ASCII ID grammar. Reserve room for a
+    // readable prefix and numeric suffix within the 128 byte name limit.
+    let id = &component[..component.len().min(100)];
+    (1..)
+        .map(|suffix| {
+            if suffix == 1 { format!("render-{id}") } else { format!("render-{id}-{suffix}") }
+        })
+        .find(|candidate| {
+            !objects.iter().flat_map(|object| &object.components).any(|component| {
+                matches!(&component.kind, Component::Camera { output: Some(CameraOutput::Texture { name, .. }), .. } if &name.0 == candidate)
+            })
+        })
+        .map(RenderTextureName)
+        .expect("finite camera count")
 }
 
 fn camera_mode(view: &CameraView) -> &'static str {

@@ -1573,6 +1573,16 @@ impl ComponentWorkspace {
         if transform_active {
             ui.disable();
         }
+        if self
+            .rejected_camera_output_revision
+            .is_some_and(|revision| {
+                revision != self.session.revision()
+                    || self.runtime.in_play_mode() && !self.edit_scene_during_play
+                    || !blocked && escape_pressed && !popup_was_open
+            })
+        {
+            self.rebuild_draft();
+        }
         if self.asset_browser.selected.is_some() {
             egui::ScrollArea::both()
                 .id_salt("asset_inspector")
@@ -1699,6 +1709,9 @@ impl ComponentWorkspace {
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     crate::focus::scroll_focus_into_view(ui);
+                    let rejected_before = self
+                        .rejected_camera_output_revision
+                        .and_then(|_| self.draft.clone());
                     let mut submit = false;
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
@@ -1919,6 +1932,9 @@ impl ComponentWorkspace {
                                 && !scrub_suppressed
                                 && !transform_edit.dragging
                                 && (submit || self.inspector_changed())
+                                && rejected_before
+                                    .as_ref()
+                                    .is_none_or(|before| self.draft.as_ref() != Some(before))
                             {
                                 self.commit_inspector(ui, None);
                             }
