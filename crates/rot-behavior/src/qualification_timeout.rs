@@ -14,6 +14,11 @@ pub(super) struct QualificationTimeout {
 
 pub(super) struct Scope(Option<(Deadline, Option<Instant>)>);
 
+pub(super) struct ParkedDeadline {
+    deadline: Deadline,
+    remaining: Duration,
+}
+
 impl QualificationTimeout {
     pub(super) fn set(&mut self, duration: Option<Duration>) {
         self.duration = duration;
@@ -36,6 +41,14 @@ impl QualificationTimeout {
         Ok(Scope(Some((Rc::clone(&self.deadline), previous))))
     }
 
+    pub(super) fn park(&self) -> Option<ParkedDeadline> {
+        let deadline = self.deadline.take()?;
+        Some(ParkedDeadline {
+            deadline: Rc::clone(&self.deadline),
+            remaining: deadline.saturating_duration_since(Instant::now()),
+        })
+    }
+
     pub(super) fn expired(&self) -> bool {
         self.deadline
             .get()
@@ -48,5 +61,13 @@ impl Drop for Scope {
         if let Some((deadline, previous)) = self.0.take() {
             deadline.set(previous);
         }
+    }
+}
+
+impl Drop for ParkedDeadline {
+    fn drop(&mut self) {
+        let now = Instant::now();
+        self.deadline
+            .set(Some(now.checked_add(self.remaining).unwrap_or(now)));
     }
 }

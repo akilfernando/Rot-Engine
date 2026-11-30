@@ -78,6 +78,17 @@ impl Job {
         limits: Limits,
         command: bool,
     ) -> Self {
+        Self::spawn_with_timeout(scene, authoring, points, limits, command, None)
+    }
+
+    fn spawn_with_timeout(
+        scene: Scene,
+        authoring: Authoring,
+        points: Vec<Breakpoint>,
+        limits: Limits,
+        command: bool,
+        timeout: Option<Duration>,
+    ) -> Self {
         let (created_tx, created) = mpsc::sync_channel(1);
         let (ready_tx, ready) = mpsc::sync_channel(1);
         let (wake, wakes) = mpsc::sync_channel(1);
@@ -98,6 +109,10 @@ impl Job {
             engine.set_debugger(Some(session)).unwrap();
             created_tx.send(handle).unwrap();
             let mut runtime = engine.reset(&scene, &authoring).unwrap();
+            #[cfg(feature = "watchdog-experiment")]
+            engine.set_qualification_timeout(timeout);
+            #[cfg(not(feature = "watchdog-experiment"))]
+            assert!(timeout.is_none());
             ready_tx.send(()).unwrap();
             if start_rx.recv().is_err() {
                 return;
@@ -206,10 +221,24 @@ fn next_nested_tail_same_line_and_root_return() {
     let job = Job::spawn(scene, authoring, vec![point(looped, 3)], Limits::default());
     job.start();
     let first = job.stop();
+    let local_i = |stop: &StopSnapshot| {
+        let index = stop.frames[0]
+            .locals
+            .iter()
+            .find(|local| local.name == "i")
+            .unwrap()
+            .node;
+        match stop.nodes[index as usize] {
+            ValueNode::Integer(i) => i,
+            ref value => panic!("expected integer loop counter, got {value:?}"),
+        }
+    };
+    assert_eq!(local_i(&first), 0);
     job.handle().set_breakpoints(vec![]).unwrap();
     job.handle().resume(first.stop, Resume::Next).unwrap();
     let second = job.stop();
     assert_eq!(second.line, Some(3));
+    assert_eq!(local_i(&second), 1);
     job.handle().resume(second.stop, Resume::Continue).unwrap();
     job.finish().result.unwrap();
 }
@@ -457,4 +486,86 @@ fn armed_budget_parity_and_hash_bound_breakpoints() {
             assert_eq!(runtime.tick(), 1);
         }
     }
+}
+
+#[cfg(feature = "watchdog-experiment")]
+#[test]
+fn intentional_debugger_pause_does_not_spend_the_guard_deadline() {
+    let text = "return {update=function(o)\n o.translation[1]=4\n return o\nend}";
+    let (scene, authoring) = fixture(text);
+    let timeout = Duration::from_millis(100);
+    let job = Job::spawn_with_timeout(
+        scene,
+        authoring,
+        vec![point(text, 2)],
+        Limits::default(),
+        false,
+        Some(timeout),
+    );
+    job.start();
+    let stop = job.stop();
+    thread::sleep(timeout + Duration::from_millis(30));
+    job.handle().resume(stop.stop, Resume::Continue).unwrap();
+    let report = job.finish();
+    report.result.unwrap();
+    assert_eq!((report.tick, report.commit_revision), (1, 1));
+    assert_eq!(report.scene.objects[0].transform.translation[0], 4.0);
+}
+
+#[cfg(feature = "luau-experiment")]
+#[test]
+fn luau_step_hook_keeps_coroutine_registers_and_detaches() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let lua = mlua::Lua::new();
+    lua.set_compiler(
+        mlua::chunk::Compiler::new()
+            .set_optimization_level(0)
+            .set_debug_level(2),
+    );
+    #[cfg(feature = "luau-native-experiment")]
+    lua.enable_jit(false);
+    let build = || {
+        lua.load(
+            "return coroutine.create(function(input)\n local sum=input+1\n coroutine.yield(sum)\n return sum\nend)",
+        )
+        .set_name("fixture")
+        .eval::<mlua::Thread>()
+        .unwrap()
+    };
+    let before_attach = build();
+    let observed = Rc::new(RefCell::new(Vec::new()));
+    let events = observed.clone();
+    lua.set_luau_step_hook(move |_, frame| {
+        if frame.current_line() != Some(3) {
+            return Ok(());
+        }
+        let mut input = None;
+        let mut sum = None;
+        for index in 1..=8 {
+            let Some((name, value)) = frame.local(index)? else {
+                break;
+            };
+            match name.as_str() {
+                "input" => input = value.as_integer(),
+                "sum" => sum = value.as_integer(),
+                _ => (),
+            }
+        }
+        events.borrow_mut().push((input, sum));
+        Ok(())
+    })
+    .unwrap();
+    let after_attach = build();
+    assert_eq!(before_attach.resume::<i64>(40).unwrap(), 41);
+    assert_eq!(after_attach.resume::<i64>(50).unwrap(), 51);
+    assert!(observed.borrow().contains(&(Some(40), Some(41))));
+    assert!(observed.borrow().contains(&(Some(50), Some(51))));
+    let count = observed.borrow().len();
+    lua.remove_luau_step_hook().unwrap();
+    assert_eq!(before_attach.resume::<i64>(()).unwrap(), 41);
+    assert_eq!(after_attach.resume::<i64>(()).unwrap(), 51);
+    assert_eq!(build().resume::<i64>(60).unwrap(), 61);
+    assert_eq!(observed.borrow().len(), count);
 }

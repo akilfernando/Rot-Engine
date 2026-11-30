@@ -94,6 +94,8 @@ pub(crate) struct ExtraData {
     pub(super) interrupt_callback: Option<crate::types::InterruptCallback>,
     #[cfg(feature = "luau")]
     pub(super) interrupt_handle: Option<crate::luau::InterruptHandle>,
+    #[cfg(feature = "luau")]
+    pub(super) luau_step_callback: Option<crate::types::LuauStepCallback>,
     pub(super) thread_triggers: ThreadTriggers,
     pub(super) thread_event_callback: Option<ThreadEventCallback>,
     pub(super) thread_event_state: *mut ffi::lua_State,
@@ -220,6 +222,8 @@ impl ExtraData {
             interrupt_callback: None,
             #[cfg(feature = "luau")]
             interrupt_handle: None,
+            #[cfg(feature = "luau")]
+            luau_step_callback: None,
             thread_triggers: ThreadTriggers::default(),
             thread_event_callback: None,
             thread_event_state: ptr::null_mut(),

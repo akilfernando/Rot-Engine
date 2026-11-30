@@ -74,9 +74,15 @@ impl Drop for RawLua {
                 if let Some(handle) = (*self.extra.get()).interrupt_handle.take() {
                     handle.invalidate();
                 }
-                // Reset any callbacks
-                (*ffi::lua_callbacks(self.main_state())).interrupt = None;
-                (*ffi::lua_callbacks(self.main_state())).userthread = None;
+                // Reset callbacks owned by this state before closing it.
+                let callbacks = ffi::lua_callbacks(self.main_state());
+                (*callbacks).interrupt = None;
+                (*callbacks).userthread = None;
+                if (*self.extra.get()).luau_step_callback.is_some() {
+                    (*callbacks).debugstep = None;
+                    (*callbacks).preresume = None;
+                    (*callbacks).postresume = None;
+                }
             }
 
             #[cfg(not(feature = "luau"))]

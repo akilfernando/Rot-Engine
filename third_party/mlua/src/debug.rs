@@ -14,7 +14,7 @@ use ffi::{lua_Debug, lua_State};
 
 use crate::function::Function;
 use crate::state::RawLua;
-#[cfg(any(feature = "lua54", feature = "lua55"))]
+#[cfg(any(feature = "lua54", feature = "lua55", feature = "luau"))]
 use crate::util::check_stack;
 use crate::util::{StackGuard, assert_stack, linenumber_to_usize, ptr_to_lossy_str, ptr_to_str};
 
@@ -30,6 +30,8 @@ pub struct Debug<'a> {
     #[cfg_attr(not(feature = "luau"), allow(unused))]
     level: c_int,
     ar: *mut lua_Debug,
+    #[cfg(feature = "luau")]
+    luau_single_step: bool,
 }
 
 impl<'a> Debug<'a> {
@@ -39,6 +41,16 @@ impl<'a> Debug<'a> {
             lua,
             ar,
             level,
+            #[cfg(feature = "luau")]
+            luau_single_step: false,
+        }
+    }
+
+    #[cfg(feature = "luau")]
+    pub(crate) fn new_luau_step(lua: &'a RawLua, ar: *mut lua_Debug) -> Self {
+        Self {
+            luau_single_step: true,
+            ..Self::new(lua, 0, ar)
         }
     }
 
@@ -65,9 +77,9 @@ impl<'a> Debug<'a> {
 
     /// Returns the positive-indexed local at this active stack frame.
     ///
-    /// Rot extension for Lua 5.4 and 5.5. Names are copied; returned values use
-    /// mlua's existing GC-rooted representation. Varargs are intentionally excluded.
-    #[cfg(any(feature = "lua54", feature = "lua55"))]
+    /// Rot extension for Lua 5.4, 5.5 and interpreted Luau frames. Names are
+    /// copied, values are rooted, and varargs are excluded.
+    #[cfg(any(feature = "lua54", feature = "lua55", feature = "luau"))]
     pub fn local(&self, index: u32) -> crate::Result<Option<(String, crate::Value)>> {
         let index = c_int::try_from(index)
             .ok()
@@ -87,7 +99,10 @@ impl<'a> Debug<'a> {
             }
             let _sg = StackGuard::new(self.state);
             check_stack(self.state, 2)?;
+            #[cfg(not(feature = "luau"))]
             let name = ffi::lua_getlocal(self.state, self.ar, index);
+            #[cfg(feature = "luau")]
+            let name = ffi::lua_getlocal(self.state, self.level, index);
             if name.is_null() {
                 return Ok(None);
             }
@@ -95,6 +110,44 @@ impl<'a> Debug<'a> {
             let value = self.lua.try_pop_value()?;
             Ok(Some((name, value)))
         }
+    }
+
+    /// Identifies the active Luau state and stack depth as opaque comparison keys.
+    /// A state key is only meaningful while this VM lives.
+    #[cfg(feature = "luau")]
+    pub fn luau_step_stack(&self) -> (usize, usize) {
+        (self.state as usize, unsafe {
+            ffi::lua_stackdepth(self.state) as usize
+        })
+    }
+
+    /// Returns the tracked frame's bytecode position, return opcode and closure
+    /// identity from a Luau single-step hook. Unsupported layouts return None.
+    #[cfg(feature = "luau")]
+    pub fn luau_step_position(&self) -> Option<(u32, bool, usize)> {
+        if !self.luau_single_step || self.lua.state() != self.state {
+            return None;
+        }
+        #[cfg(rot_vm_layout)]
+        {
+            unsafe extern "C" {
+                fn rot_luau_debug_frame(
+                    state: *mut lua_State,
+                    instruction: *mut c_int,
+                    returning: *mut c_int,
+                    closure: *mut *const std::ffi::c_void,
+                ) -> c_int;
+            }
+            let mut pc = 0;
+            let mut returning = 0;
+            let mut closure = std::ptr::null();
+            let available =
+                unsafe { rot_luau_debug_frame(self.state, &mut pc, &mut returning, &mut closure) };
+            if available != 0 {
+                return Some((pc as u32, returning != 0, closure as usize));
+            }
+        }
+        None
     }
 
     /// Returns the function that is running at the given level.

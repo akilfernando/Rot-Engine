@@ -959,6 +959,97 @@ impl Lua {
         }
     }
 
+    /// Installs an owner-thread callback for interpreted Luau instructions.
+    ///
+    /// Attach at an idle VM boundary. The callback runs synchronously and may
+    /// inspect the active frame. It must not execute Lua or change debugger state.
+    #[cfg(feature = "luau")]
+    pub fn set_luau_step_hook<F>(&self, callback: F) -> Result<()>
+    where
+        F: Fn(&Lua, &Debug) -> Result<()> + MaybeSend + 'static,
+    {
+        let lua = self.lock();
+        let extra = lua.extra.get();
+        let state = lua.main_state();
+        unsafe {
+            if ffi::lua_stackdepth(lua.state()) != 0 {
+                return Err(Error::runtime(
+                    "cannot change the Luau debugger while Lua is executing",
+                ));
+            }
+            let hooks = ffi::lua_callbacks(state);
+            if (*extra).luau_step_callback.is_none()
+                && ((*hooks).debugstep.is_some()
+                    || (*hooks).preresume.is_some()
+                    || (*hooks).postresume.is_some())
+            {
+                return Err(Error::runtime("Luau step callbacks are already in use"));
+            }
+            let _old = (*extra).luau_step_callback.replace(XRc::new(callback));
+            (*hooks).debugstep = Some(Self::luau_step_proc);
+            (*hooks).preresume = Some(Self::luau_step_resume);
+            (*hooks).postresume = Some(Self::luau_step_yield);
+            (*hooks).userthread = Some(Self::userthread_proc);
+            ffi::lua_singlestep(state, 1);
+        }
+        Ok(())
+    }
+
+    /// Removes the interpreted instruction hook at an idle VM boundary.
+    #[cfg(feature = "luau")]
+    pub fn remove_luau_step_hook(&self) -> Result<()> {
+        let lua = self.lock();
+        let extra = lua.extra.get();
+        let state = lua.main_state();
+        unsafe {
+            if ffi::lua_stackdepth(lua.state()) != 0 {
+                return Err(Error::runtime(
+                    "cannot change the Luau debugger while Lua is executing",
+                ));
+            }
+            if let Some(_old) = (*extra).luau_step_callback.take() {
+                let hooks = ffi::lua_callbacks(state);
+                (*hooks).debugstep = None;
+                (*hooks).preresume = None;
+                (*hooks).postresume = None;
+                (*hooks).userthread = (*extra)
+                    .thread_triggers
+                    .on_create
+                    .then_some(Self::userthread_proc);
+                ffi::lua_singlestep(state, 0);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "luau")]
+    unsafe extern "C-unwind" fn luau_step_resume(state: *mut ffi::lua_State) {
+        ffi::lua_singlestep(state, 1);
+    }
+
+    #[cfg(feature = "luau")]
+    unsafe extern "C-unwind" fn luau_step_yield(state: *mut ffi::lua_State) {
+        ffi::lua_singlestep(state, 0);
+    }
+
+    #[cfg(feature = "luau")]
+    unsafe extern "C-unwind" fn luau_step_proc(state: *mut ffi::lua_State, frame: *mut ffi::lua_Debug) {
+        let extra = ExtraData::get(state);
+        let Some(callback) = (*extra).luau_step_callback.as_ref() else {
+            return;
+        };
+        if XRc::strong_count(callback) > 1 {
+            return; // Do not reenter a hook during a protected stack operation.
+        }
+        util::callback_error_luau_step(state, extra, |extra, _| {
+            // Clone only after reserving fallible VM error storage.
+            let callback = (*extra).luau_step_callback.clone();
+            let callback = mlua_expect!(callback, "no callback set in luau_step_proc");
+            let debug = Debug::new_luau_step((*extra).raw_lua(), frame);
+            callback((*extra).lua(), &debug)
+        })
+    }
+
     /// Sets a callback invoked when thread lifecycle events occur.
     ///
     /// `triggers` controls which events trigger the callback, see [`ThreadTriggers`] for more
@@ -1002,7 +1093,8 @@ impl Lua {
             #[cfg(feature = "luau")]
             {
                 let proc = Self::userthread_proc as _;
-                (*ffi::lua_callbacks(lua.main_state())).userthread = triggers.on_create.then_some(proc);
+                let needs_hook = triggers.on_create || (*lua.extra.get()).luau_step_callback.is_some();
+                (*ffi::lua_callbacks(lua.main_state())).userthread = needs_hook.then_some(proc);
             }
         }
     }
@@ -1018,7 +1110,10 @@ impl Lua {
             (*extra).thread_triggers = ThreadTriggers::new();
             #[cfg(feature = "luau")]
             {
-                (*ffi::lua_callbacks(lua.main_state())).userthread = None;
+                (*ffi::lua_callbacks(lua.main_state())).userthread = (*extra)
+                    .luau_step_callback
+                    .is_some()
+                    .then_some(Self::userthread_proc);
             }
         }
     }
@@ -1031,6 +1126,11 @@ impl Lua {
         }
 
         let extra = ExtraData::get(child);
+        // New coroutines inherit singlestep from the parent. Only an active
+        // resume owns the flag, so detach leaves idle coroutines unarmed.
+        if (*extra).luau_step_callback.is_some() {
+            ffi::lua_singlestep(child, 0);
+        }
         if !(*extra).thread_triggers.on_create || !(*extra).thread_event_state.is_null() {
             return;
         }
@@ -1406,8 +1506,14 @@ impl Lua {
     #[cfg(any(feature = "luau", doc))]
     #[cfg_attr(docsrs, doc(cfg(feature = "luau")))]
     pub fn set_compiler(&self, compiler: Compiler) {
+        self.replace_compiler(Some(compiler));
+    }
+
+    /// Replaces the default Luau compiler and returns its previous settings.
+    #[cfg(any(feature = "luau", doc))]
+    pub fn replace_compiler(&self, compiler: Option<Compiler>) -> Option<Compiler> {
         let lua = self.lock();
-        unsafe { (*lua.extra.get()).compiler = Some(compiler) };
+        unsafe { mem::replace(&mut (*lua.extra.get()).compiler, compiler) }
     }
 
     /// Reports whether Luau's native code generator supports the current platform.
@@ -1425,8 +1531,14 @@ impl Lua {
     #[cfg(any(feature = "luau-jit", doc))]
     #[cfg_attr(docsrs, doc(cfg(feature = "luau-jit")))]
     pub fn enable_jit(&self, enable: bool) {
+        self.replace_jit_enabled(enable);
+    }
+
+    /// Replaces the default JIT setting for new chunks, returning the previous value.
+    #[cfg(any(feature = "luau-jit", doc))]
+    pub fn replace_jit_enabled(&self, enable: bool) -> bool {
         let lua = self.lock();
-        unsafe { (*lua.extra.get()).enable_jit = enable };
+        unsafe { mem::replace(&mut (*lua.extra.get()).enable_jit, enable) }
     }
 
     /// Configures JIT options for this Lua VM.

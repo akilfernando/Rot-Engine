@@ -3328,20 +3328,40 @@ fn experiment_step_watchdog_aborts_in_flight_and_live_reload_recovers() {
     assert_eq!(runtime.object_translation("actor"), Some([2.0, 0.0, 0.0]));
 }
 
-#[cfg(feature = "luau-experiment")]
+#[cfg(feature = "luau-native-experiment")]
 #[test]
-fn experiment_step_luau_rejects_the_unavailable_line_debugger() {
+fn luau_debugger_restores_native_compilation_after_detach() {
+    if !mlua::Lua::jit_supported() {
+        return;
+    }
     let mut engine = Engine::new(Limits::default()).unwrap();
-    let (debugger, _) = crate::debug::DebugSession::new(
+    let probe = engine
+        .lua
+        .create_function(|lua, ()| Ok(lua.custom_execution(1).expect("script caller")))
+        .unwrap();
+    let source = r#"--!native
+        return function(probe)
+            local installed, running = probe()
+            return installed, running
+        end
+    "#;
+    let read = |engine: &mut Engine| {
+        let main = engine.compile_lua("probe", source).unwrap();
+        let function = main.call::<mlua::Function>(()).unwrap();
+        function.call::<(bool, bool)>(probe.clone()).unwrap()
+    };
+    assert_eq!(read(&mut engine), (true, true));
+    let (debugger, _handle) = crate::debug::DebugSession::new(
         crate::debug::DebugRunId::new(1),
         engine.cancellation(),
         Vec::new(),
         None,
     )
     .unwrap();
-    let error = engine.set_debugger(Some(debugger)).unwrap_err();
-    assert_eq!(error.code, DiagnosticCode::UnsupportedBackend);
+    engine.set_debugger(Some(debugger)).unwrap();
+    assert_eq!(read(&mut engine), (false, false));
     engine.set_debugger(None).unwrap();
+    assert_eq!(read(&mut engine), (true, true));
 }
 
 #[cfg(feature = "watchdog-experiment")]

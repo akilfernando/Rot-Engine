@@ -1,6 +1,5 @@
 //! Bounded owned inspection of an executing Lua call. No interpreter values leave the owner.
 use std::collections::HashMap;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -8,23 +7,17 @@ use std::sync::{
 };
 
 use crate::Phase;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
-use mlua::debug::{Debug, DebugEvent};
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
+use mlua::debug::Debug;
+#[cfg(not(feature = "luau-experiment"))]
+use mlua::debug::DebugEvent;
 use mlua::{Lua, Value};
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 use std::sync::atomic::AtomicU64;
 
 const MAX_BREAKPOINTS: usize = 256;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 const MAX_FRAMES: usize = 8;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 const MAX_LOCALS: usize = 64;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 const MAX_NODES: usize = 2048;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 const MAX_STRINGS: usize = 64 * 1024;
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 static NEXT_STOP: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -136,7 +129,6 @@ struct Shared {
     wake: Condvar,
     cancel: Arc<AtomicBool>,
     local_cancel: AtomicBool,
-    #[cfg_attr(feature = "luau-experiment", allow(dead_code))]
     notify: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl Shared {
@@ -230,7 +222,6 @@ pub fn validate_breakpoints(points: &[Breakpoint]) -> Result<(), DebugError> {
     Ok(())
 }
 #[derive(Clone)]
-#[cfg_attr(feature = "luau-experiment", allow(dead_code))]
 pub(crate) struct Context {
     pub source_id: String,
     pub source_hash: String,
@@ -238,14 +229,23 @@ pub(crate) struct Context {
     pub object_id: Option<String>,
     pub phase: Phase,
 }
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 struct StepTarget {
     depth: usize,
+    #[cfg(not(feature = "luau-experiment"))]
     replaced: bool,
+    #[cfg(feature = "luau-experiment")]
+    state: usize,
+}
+
+#[cfg(feature = "luau-experiment")]
+#[derive(Clone, Copy)]
+struct LuauLine {
+    closure: usize,
+    line: u32,
+    pc: Option<u32>,
 }
 /// Move into Engine on its owning thread. The paired handle contains only owned DTOs.
 pub struct DebugSession {
-    #[cfg_attr(feature = "luau-experiment", allow(dead_code))]
     run: DebugRunId,
     shared: Arc<Shared>,
     context: Option<Context>,
@@ -257,9 +257,14 @@ pub struct DebugSession {
     commit_revision: u64,
     attempted_commit_revision: u64,
     depth: usize,
-    #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
     next: Option<StepTarget>,
     pause_requested: bool,
+    #[cfg(feature = "luau-experiment")]
+    luau_lines: HashMap<usize, Vec<Option<LuauLine>>>,
+    #[cfg(feature = "luau-experiment")]
+    active_luau_state: usize,
+    #[cfg(feature = "watchdog-experiment")]
+    timeout: Option<crate::qualification_timeout::QualificationTimeout>,
 }
 impl Drop for DebugSession {
     fn drop(&mut self) {
@@ -305,13 +310,26 @@ impl DebugSession {
                 commit_revision: 0,
                 attempted_commit_revision: 0,
                 depth: 0,
-                #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
                 next: None,
                 pause_requested: false,
+                #[cfg(feature = "luau-experiment")]
+                luau_lines: HashMap::new(),
+                #[cfg(feature = "luau-experiment")]
+                active_luau_state: 0,
+                #[cfg(feature = "watchdog-experiment")]
+                timeout: None,
             },
             DebugHandle { shared },
         ))
     }
+    #[cfg(feature = "watchdog-experiment")]
+    pub(crate) fn set_timeout(
+        &mut self,
+        timeout: crate::qualification_timeout::QualificationTimeout,
+    ) {
+        self.timeout = Some(timeout);
+    }
+
     pub(crate) fn load_modules(
         &mut self,
         files: &std::collections::BTreeMap<String, rot_scene::component_scene::ScriptFile>,
@@ -350,25 +368,27 @@ impl DebugSession {
     }
     pub(crate) fn context(&mut self, context: Context) {
         self.context = Some(context);
-        self.depth = 0;
-        #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
-        {
-            self.next = None;
-        }
+        self.clear_position();
+        self.next = None;
     }
+
+    fn clear_position(&mut self) {
+        self.depth = 0;
+        #[cfg(feature = "luau-experiment")]
+        self.luau_lines.clear();
+    }
+
     pub(crate) fn phase(&mut self, phase: Phase) {
         if let Some(context) = &mut self.context {
             context.phase = phase;
         }
-        self.depth = 0;
+        self.clear_position();
     }
+
     pub(crate) fn clear(&mut self) {
         self.context = None;
-        #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
-        {
-            self.next = None;
-        }
-        self.depth = 0;
+        self.clear_position();
+        self.next = None;
         let mut state = self.shared.lock();
         state.stop = None;
         state.resume = None;
@@ -379,7 +399,7 @@ impl DebugSession {
     pub(crate) fn take_pause_requested(&mut self) -> bool {
         std::mem::take(&mut self.pause_requested)
     }
-    #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
+    #[cfg(not(feature = "luau-experiment"))]
     pub(crate) fn hook(&mut self, lua: &Lua, debug: &Debug) -> mlua::Result<()> {
         if self.context.is_none() {
             return Ok(());
@@ -407,51 +427,124 @@ impl DebugSession {
                 }
             }
             DebugEvent::Line => {
-                let context = self.context.as_ref().expect("active evaluation context");
                 let line = debug.current_line().and_then(|n| u32::try_from(n).ok());
-                let frame = debug.source();
-                let Some(chunk) = frame.source.as_deref() else {
-                    return Ok(());
-                };
-                let (source_id, source_hash, frame_source) =
-                    if chunk.strip_prefix("@rot/") == Some(context.source_id.as_str()) {
-                        (&context.source_id, &context.source_hash, &context.source_id)
-                    } else if let Some((path, (asset_id, hash))) = chunk
-                        .strip_prefix('@')
-                        .and_then(|path| self.modules.get_key_value(path))
-                    {
-                        (asset_id, hash, path)
-                    } else {
-                        return Ok(());
-                    };
-                let breakpoint = self.shared.lock().breakpoints.iter().any(|p| {
-                    &p.source_id == source_id
-                        && &p.source_hash == source_hash
-                        && Some(p.line) == line
-                        && p.binding_id
-                            .as_ref()
-                            .is_none_or(|id| id == &context.binding_id)
-                });
                 let next = self.next.as_ref().is_some_and(|target| {
                     self.depth < target.depth || (self.depth == target.depth && !target.replaced)
                 });
-                if breakpoint || next {
-                    let reason = if breakpoint {
-                        StopReason::Breakpoint
-                    } else {
-                        StopReason::Next
-                    };
-                    let mut context = context.clone();
-                    context.source_id.clone_from(frame_source);
-                    context.source_hash.clone_from(source_hash);
-                    self.pause(lua, &context, line, reason)?;
-                }
+                self.line(lua, debug, line, next)?;
             }
             _ => {}
         }
         Ok(())
     }
-    #[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
+
+    #[cfg(feature = "luau-experiment")]
+    pub(crate) fn hook_luau(&mut self, lua: &Lua, debug: &Debug) -> mlua::Result<()> {
+        if self.context.is_none() || self.suppressed {
+            return Ok(());
+        }
+        let Some(line) = debug
+            .current_line()
+            .and_then(|line| u32::try_from(line).ok())
+        else {
+            return Ok(());
+        };
+        if self.authored_source(debug).is_none() {
+            return Ok(());
+        }
+
+        let (state, depth) = debug.luau_step_stack();
+        self.active_luau_state = state;
+        self.depth = depth;
+        let position = debug.luau_step_position();
+        let closure = position.map_or_else(
+            || debug.function().to_pointer() as usize,
+            |(_, _, closure)| closure,
+        );
+        let pc = position.map(|(pc, _, _)| pc);
+        let (line_event, root) = {
+            let frames = self.luau_lines.entry(state).or_default();
+            frames.resize(depth, None);
+            let frame = &mut frames[depth - 1];
+            let entered = frame.is_none_or(|previous| {
+                previous.closure != closure
+                    || previous.line != line
+                    || matches!((previous.pc, pc), (Some(previous), Some(pc)) if pc <= previous)
+            });
+            *frame = Some(LuauLine { closure, line, pc });
+            let root = frames.iter().flatten().count() == 1;
+            (entered, root)
+        };
+        if line_event {
+            let next = self
+                .next
+                .as_ref()
+                .is_some_and(|target| state == target.state && depth <= target.depth);
+            self.line(lua, debug, Some(line), next)?;
+        }
+        // A return is reached after the pause on this opcode. Request the
+        // existing post-commit pause when Next leaves the authored root.
+        if root && position.is_some_and(|(_, returning, _)| returning) {
+            if self
+                .next
+                .as_ref()
+                .is_some_and(|target| state == target.state)
+            {
+                self.next = None;
+                self.pause_requested = true;
+            }
+            self.luau_lines.remove(&state);
+        }
+        Ok(())
+    }
+
+    fn authored_source(&self, debug: &Debug) -> Option<(&String, &String, &String)> {
+        let context = self.context.as_ref()?;
+        let frame = debug.source();
+        let chunk = frame.source.as_deref()?;
+        if chunk.strip_prefix("@rot/") == Some(context.source_id.as_str()) {
+            Some((&context.source_id, &context.source_hash, &context.source_id))
+        } else {
+            let (path, (asset_id, hash)) = chunk
+                .strip_prefix('@')
+                .and_then(|path| self.modules.get_key_value(path))?;
+            Some((asset_id, hash, path))
+        }
+    }
+
+    fn line(
+        &mut self,
+        lua: &Lua,
+        debug: &Debug,
+        line: Option<u32>,
+        next: bool,
+    ) -> mlua::Result<()> {
+        let Some((source_id, source_hash, frame_source)) = self.authored_source(debug) else {
+            return Ok(());
+        };
+        let context = self.context.as_ref().expect("active authored context");
+        let breakpoint = self.shared.lock().breakpoints.iter().any(|p| {
+            &p.source_id == source_id
+                && &p.source_hash == source_hash
+                && Some(p.line) == line
+                && p.binding_id
+                    .as_ref()
+                    .is_none_or(|id| id == &context.binding_id)
+        });
+        if breakpoint || next {
+            let reason = if breakpoint {
+                StopReason::Breakpoint
+            } else {
+                StopReason::Next
+            };
+            let mut context = context.clone();
+            context.source_id.clone_from(frame_source);
+            context.source_hash.clone_from(source_hash);
+            self.pause(lua, &context, line, reason)?;
+        }
+        Ok(())
+    }
+
     fn pause(
         &mut self,
         lua: &Lua,
@@ -489,6 +582,8 @@ impl DebugSession {
         if state.disconnected || self.cancelled() {
             return Err(mlua::Error::runtime("behavior cancelled while debugging"));
         }
+        #[cfg(feature = "watchdog-experiment")]
+        let _parked_deadline = self.timeout.as_ref().and_then(|timeout| timeout.park());
         state.stop = Some(snapshot);
         state.resume = None;
         drop(state);
@@ -506,7 +601,10 @@ impl DebugSession {
                     Resume::Continue => None,
                     Resume::Next => Some(StepTarget {
                         depth: self.depth,
+                        #[cfg(not(feature = "luau-experiment"))]
                         replaced: false,
+                        #[cfg(feature = "luau-experiment")]
+                        state: self.active_luau_state,
                     }),
                 };
                 return Ok(());
@@ -520,7 +618,6 @@ impl DebugSession {
     }
 }
 
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 struct Inspector {
     nodes: Vec<ValueNode>,
     bytes: usize,
@@ -528,7 +625,6 @@ struct Inspector {
     seen: HashSet<usize>,
     truncated: bool,
 }
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 impl Inspector {
     fn text(&mut self, bytes: &[u8]) -> String {
         // Slice borrowed Lua bytes before allocating; lossy UTF8 may expand up to 3x.
@@ -600,7 +696,6 @@ impl Inspector {
         Ok(index)
     }
 }
-#[cfg(any(feature = "lua54", feature = "lua55-experiment"))]
 fn inspect(lua: &Lua, metadata_bytes: usize) -> mlua::Result<(Vec<Frame>, Vec<ValueNode>, bool)> {
     let mut i = Inspector {
         nodes: vec![ValueNode::Truncated],

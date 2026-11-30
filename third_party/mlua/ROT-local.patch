@@ -1,17 +1,30 @@
 --- a/src/debug.rs
 +++ b/src/debug.rs
 @@ -16,0 +17,2 @@
-+#[cfg(any(feature = "lua54", feature = "lua55"))]
++#[cfg(any(feature = "lua54", feature = "lua55", feature = "luau"))]
 +use crate::util::check_stack;
-@@ -60,0 +63,34 @@
+@@ -30,0 +33,2 @@
++    #[cfg(feature = "luau")]
++    luau_single_step: bool,
+@@ -39,0 +44,10 @@
++            #[cfg(feature = "luau")]
++            luau_single_step: false,
 +        }
++    }
++
++    #[cfg(feature = "luau")]
++    pub(crate) fn new_luau_step(lua: &'a RawLua, ar: *mut lua_Debug) -> Self {
++        Self {
++            luau_single_step: true,
++            ..Self::new(lua, 0, ar)
+@@ -61,0 +76,75 @@
 +    }
 +
 +    /// Returns the positive-indexed local at this active stack frame.
 +    ///
-+    /// Rot extension for Lua 5.4 and 5.5. Names are copied; returned values use
-+    /// mlua's existing GC-rooted representation. Varargs are intentionally excluded.
-+    #[cfg(any(feature = "lua54", feature = "lua55"))]
++    /// Rot extension for Lua 5.4, 5.5 and interpreted Luau frames. Names are
++    /// copied, values are rooted, and varargs are excluded.
++    #[cfg(any(feature = "lua54", feature = "lua55", feature = "luau"))]
 +    pub fn local(&self, index: u32) -> crate::Result<Option<(String, crate::Value)>> {
 +        let index = c_int::try_from(index)
 +            .ok()
@@ -31,22 +44,62 @@
 +            }
 +            let _sg = StackGuard::new(self.state);
 +            check_stack(self.state, 2)?;
++            #[cfg(not(feature = "luau"))]
 +            let name = ffi::lua_getlocal(self.state, self.ar, index);
++            #[cfg(feature = "luau")]
++            let name = ffi::lua_getlocal(self.state, self.level, index);
 +            if name.is_null() {
 +                return Ok(None);
 +            }
 +            let name = std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
 +            let value = self.lua.try_pop_value()?;
 +            Ok(Some((name, value)))
---- a/src/table.rs
-+++ b/src/table.rs
-@@ -166,0 +167,3 @@
-+#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "lua55", feature = "luau")))]
-+mod fast_pose;
-+
-@@ -1148,0 +1152,213 @@
++        }
 +    }
 +
++    /// Identifies the active Luau state and stack depth as opaque comparison keys.
++    /// A state key is only meaningful while this VM lives.
++    #[cfg(feature = "luau")]
++    pub fn luau_step_stack(&self) -> (usize, usize) {
++        (self.state as usize, unsafe {
++            ffi::lua_stackdepth(self.state) as usize
++        })
++    }
++
++    /// Returns the tracked frame's bytecode position, return opcode and closure
++    /// identity from a Luau single-step hook. Unsupported layouts return None.
++    #[cfg(feature = "luau")]
++    pub fn luau_step_position(&self) -> Option<(u32, bool, usize)> {
++        if !self.luau_single_step || self.lua.state() != self.state {
++            return None;
++        }
++        #[cfg(rot_vm_layout)]
++        {
++            unsafe extern "C" {
++                fn rot_luau_debug_frame(
++                    state: *mut lua_State,
++                    instruction: *mut c_int,
++                    returning: *mut c_int,
++                    closure: *mut *const std::ffi::c_void,
++                ) -> c_int;
++            }
++            let mut pc = 0;
++            let mut returning = 0;
++            let mut closure = std::ptr::null();
++            let available =
++                unsafe { rot_luau_debug_frame(self.state, &mut pc, &mut returning, &mut closure) };
++            if available != 0 {
++                return Some((pc as u32, returning != 0, closure as usize));
++            }
++        }
++        None
+--- a/src/table.rs
++++ b/src/table.rs
+@@ -165,0 +166,3 @@
++
++#[cfg(all(feature = "fast-pose-experiment", any(feature = "lua54", feature = "lua55", feature = "luau")))]
++mod fast_pose;
+@@ -1150,0 +1154,213 @@
 +    #[cfg(feature = "lua54")]
 +    #[inline(always)]
 +    unsafe fn read_raw_vec3(
@@ -258,9 +311,122 @@
 +                }
 +            })
 +        }
++    }
++
 --- a/src/state.rs
 +++ b/src/state.rs
-@@ -1140,0 +1141,29 @@
+@@ -961,0 +962,91 @@
++    /// Installs an owner-thread callback for interpreted Luau instructions.
++    ///
++    /// Attach at an idle VM boundary. The callback runs synchronously and may
++    /// inspect the active frame. It must not execute Lua or change debugger state.
++    #[cfg(feature = "luau")]
++    pub fn set_luau_step_hook<F>(&self, callback: F) -> Result<()>
++    where
++        F: Fn(&Lua, &Debug) -> Result<()> + MaybeSend + 'static,
++    {
++        let lua = self.lock();
++        let extra = lua.extra.get();
++        let state = lua.main_state();
++        unsafe {
++            if ffi::lua_stackdepth(lua.state()) != 0 {
++                return Err(Error::runtime(
++                    "cannot change the Luau debugger while Lua is executing",
++                ));
++            }
++            let hooks = ffi::lua_callbacks(state);
++            if (*extra).luau_step_callback.is_none()
++                && ((*hooks).debugstep.is_some()
++                    || (*hooks).preresume.is_some()
++                    || (*hooks).postresume.is_some())
++            {
++                return Err(Error::runtime("Luau step callbacks are already in use"));
++            }
++            let _old = (*extra).luau_step_callback.replace(XRc::new(callback));
++            (*hooks).debugstep = Some(Self::luau_step_proc);
++            (*hooks).preresume = Some(Self::luau_step_resume);
++            (*hooks).postresume = Some(Self::luau_step_yield);
++            (*hooks).userthread = Some(Self::userthread_proc);
++            ffi::lua_singlestep(state, 1);
++        }
++        Ok(())
++    }
++
++    /// Removes the interpreted instruction hook at an idle VM boundary.
++    #[cfg(feature = "luau")]
++    pub fn remove_luau_step_hook(&self) -> Result<()> {
++        let lua = self.lock();
++        let extra = lua.extra.get();
++        let state = lua.main_state();
++        unsafe {
++            if ffi::lua_stackdepth(lua.state()) != 0 {
++                return Err(Error::runtime(
++                    "cannot change the Luau debugger while Lua is executing",
++                ));
++            }
++            if let Some(_old) = (*extra).luau_step_callback.take() {
++                let hooks = ffi::lua_callbacks(state);
++                (*hooks).debugstep = None;
++                (*hooks).preresume = None;
++                (*hooks).postresume = None;
++                (*hooks).userthread = (*extra)
++                    .thread_triggers
++                    .on_create
++                    .then_some(Self::userthread_proc);
++                ffi::lua_singlestep(state, 0);
++            }
++        }
++        Ok(())
++    }
++
++    #[cfg(feature = "luau")]
++    unsafe extern "C-unwind" fn luau_step_resume(state: *mut ffi::lua_State) {
++        ffi::lua_singlestep(state, 1);
++    }
++
++    #[cfg(feature = "luau")]
++    unsafe extern "C-unwind" fn luau_step_yield(state: *mut ffi::lua_State) {
++        ffi::lua_singlestep(state, 0);
++    }
++
++    #[cfg(feature = "luau")]
++    unsafe extern "C-unwind" fn luau_step_proc(state: *mut ffi::lua_State, frame: *mut ffi::lua_Debug) {
++        let extra = ExtraData::get(state);
++        let Some(callback) = (*extra).luau_step_callback.as_ref() else {
++            return;
++        };
++        if XRc::strong_count(callback) > 1 {
++            return; // Do not reenter a hook during a protected stack operation.
++        }
++        util::callback_error_luau_step(state, extra, |extra, _| {
++            // Clone only after reserving fallible VM error storage.
++            let callback = (*extra).luau_step_callback.clone();
++            let callback = mlua_expect!(callback, "no callback set in luau_step_proc");
++            let debug = Debug::new_luau_step((*extra).raw_lua(), frame);
++            callback((*extra).lua(), &debug)
++        })
++    }
++
+@@ -1005 +1096,2 @@
+-                (*ffi::lua_callbacks(lua.main_state())).userthread = triggers.on_create.then_some(proc);
++                let needs_hook = triggers.on_create || (*lua.extra.get()).luau_step_callback.is_some();
++                (*ffi::lua_callbacks(lua.main_state())).userthread = needs_hook.then_some(proc);
+@@ -1021 +1113,4 @@
+-                (*ffi::lua_callbacks(lua.main_state())).userthread = None;
++                (*ffi::lua_callbacks(lua.main_state())).userthread = (*extra)
++                    .luau_step_callback
++                    .is_some()
++                    .then_some(Self::userthread_proc);
+@@ -1033,0 +1129,5 @@
++        // New coroutines inherit singlestep from the parent. Only an active
++        // resume owns the flag, so detach leaves idle coroutines unarmed.
++        if (*extra).luau_step_callback.is_some() {
++            ffi::lua_singlestep(child, 0);
++        }
+@@ -1137,0 +1238,29 @@
++        }
++    }
++
 +    /// Returns whether an active Luau frame has native code and whether it is
 +    /// executing that code, respectively. Level 1 is the Lua caller when
 +    /// queried from a Rust callback. Returns `None` for a nonexistent frame.
@@ -287,10 +453,17 @@
 +                lua_hascustomexecution(state, level) != 0,
 +                lua_incustomexecution(state, level) != 0,
 +            ))
-+        }
+@@ -1380,2 +1509,16 @@
+-        let lua = self.lock();
+-        unsafe { (*lua.extra.get()).compiler = Some(compiler) };
++        self.replace_compiler(Some(compiler));
 +    }
 +
-@@ -1381,0 +1411,8 @@
++    /// Replaces the default Luau compiler and returns its previous settings.
++    #[cfg(any(feature = "luau", doc))]
++    pub fn replace_compiler(&self, compiler: Option<Compiler>) -> Option<Compiler> {
++        let lua = self.lock();
++        unsafe { mem::replace(&mut (*lua.extra.get()).compiler, compiler) }
 +    }
 +
 +    /// Reports whether Luau's native code generator supports the current platform.
@@ -299,3 +472,150 @@
 +    #[cfg(feature = "luau-jit")]
 +    pub fn jit_supported() -> bool {
 +        unsafe { ffi::luau_codegen_supported() != 0 }
+@@ -1391,2 +1534,8 @@
+-        let lua = self.lock();
+-        unsafe { (*lua.extra.get()).enable_jit = enable };
++        self.replace_jit_enabled(enable);
++    }
++
++    /// Replaces the default JIT setting for new chunks, returning the previous value.
++    #[cfg(any(feature = "luau-jit", doc))]
++    pub fn replace_jit_enabled(&self, enable: bool) -> bool {
++        let lua = self.lock();
++        unsafe { mem::replace(&mut (*lua.extra.get()).enable_jit, enable) }
+--- a/src/state/extra.rs
++++ b/src/state/extra.rs
+@@ -96,0 +97,2 @@
++    #[cfg(feature = "luau")]
++    pub(super) luau_step_callback: Option<crate::types::LuauStepCallback>,
+@@ -222,0 +225,2 @@
++            #[cfg(feature = "luau")]
++            luau_step_callback: None,
+--- a/src/state/raw.rs
++++ b/src/state/raw.rs
+@@ -77,3 +77,9 @@
+-                // Reset any callbacks
+-                (*ffi::lua_callbacks(self.main_state())).interrupt = None;
+-                (*ffi::lua_callbacks(self.main_state())).userthread = None;
++                // Reset callbacks owned by this state before closing it.
++                let callbacks = ffi::lua_callbacks(self.main_state());
++                (*callbacks).interrupt = None;
++                (*callbacks).userthread = None;
++                if (*self.extra.get()).luau_step_callback.is_some() {
++                    (*callbacks).debugstep = None;
++                    (*callbacks).preresume = None;
++                    (*callbacks).postresume = None;
++                }
+--- a/src/state/util.rs
++++ b/src/state/util.rs
+@@ -28,0 +29,26 @@
++    state: *mut ffi::lua_State,
++    extra: *mut ExtraData,
++    wrap_error: bool,
++    f: F,
++) -> R
++where
++    F: FnOnce(*mut ExtraData, c_int) -> Result<R>,
++{
++    callback_error_ext_impl::<false, _, _>(state, extra, wrap_error, f)
++}
++
++#[cfg(feature = "luau")]
++pub(super) unsafe fn callback_error_luau_step<F, R>(
++    state: *mut ffi::lua_State,
++    extra: *mut ExtraData,
++    f: F,
++) -> R
++where
++    F: FnOnce(*mut ExtraData, c_int) -> Result<R>,
++{
++    // A Luau VM debugstep hook runs directly over the active Lua frame.
++    // Keep the preallocated failure above that frame's registers.
++    callback_error_ext_impl::<true, _, _>(state, extra, false, f)
++}
++
++unsafe fn callback_error_ext_impl<const UNSHIFTED: bool, F, R>(
+@@ -49 +75 @@
+-        New(NonNull<WrappedFailure>),
++        New(NonNull<WrappedFailure>, c_int),
+@@ -55 +81 @@
+-        unsafe fn reserve(state: *mut ffi::lua_State, extra: *mut ExtraData) -> Self {
++        unsafe fn reserve<const UNSHIFTED: bool>(state: *mut ffi::lua_State, extra: *mut ExtraData) -> Self {
+@@ -61 +87 @@
+-            Self::reserve_new(state)
++            Self::reserve_new::<UNSHIFTED>(state)
+@@ -66 +92 @@
+-        unsafe fn reserve_new(state: *mut ffi::lua_State) -> Self {
++        unsafe fn reserve_new<const UNSHIFTED: bool>(state: *mut ffi::lua_State) -> Self {
+@@ -71 +96,0 @@
+-            // Place it to the beginning of the stack
+@@ -73 +98,7 @@
+-            ffi::lua_insert(state, 1);
++            let index = if UNSHIFTED {
++                ffi::lua_gettop(state)
++            } else {
++                // Ordinary callbacks keep the reserved userdata below their arguments.
++                ffi::lua_insert(state, 1);
++                1
++            };
+@@ -75 +106 @@
+-            PreallocatedFailure::New(NonNull::new_unchecked(ud))
++            PreallocatedFailure::New(NonNull::new_unchecked(ud), index)
+@@ -79 +110,5 @@
+-        unsafe fn r#use(&self, state: *mut ffi::lua_State, extra: *mut ExtraData) -> *mut WrappedFailure {
++        unsafe fn r#use<const UNSHIFTED: bool>(
++            &self,
++            state: *mut ffi::lua_State,
++            extra: *mut ExtraData,
++        ) -> *mut WrappedFailure {
+@@ -82 +117,5 @@
+-                PreallocatedFailure::New(ud) => {
++                PreallocatedFailure::New(ud, index) => {
++                    if UNSHIFTED && index != 1 {
++                        ffi::lua_settop(state, index);
++                        ffi::lua_replace(state, 1);
++                    }
+@@ -101 +140 @@
+-        unsafe fn release(self, state: *mut ffi::lua_State, extra: *mut ExtraData) {
++        unsafe fn release<const UNSHIFTED: bool>(self, state: *mut ffi::lua_State, extra: *mut ExtraData) {
+@@ -103 +142 @@
+-                PreallocatedFailure::New(_) => Self::release_new(state, extra),
++                PreallocatedFailure::New(_, index) => Self::release_new::<UNSHIFTED>(state, extra, index),
+@@ -110 +149,5 @@
+-        unsafe fn release_new(state: *mut ffi::lua_State, extra: *mut ExtraData) {
++        unsafe fn release_new<const UNSHIFTED: bool>(
++            state: *mut ffi::lua_State,
++            extra: *mut ExtraData,
++            index: c_int,
++        ) {
+@@ -112 +155,3 @@
+-            ffi::lua_rotate(state, 1, -1);
++            if !UNSHIFTED || index < ffi::lua_gettop(state) {
++                ffi::lua_rotate(state, index, -1);
++            }
+@@ -123 +168 @@
+-    let prealloc_failure = PreallocatedFailure::reserve(state, extra);
++    let prealloc_failure = PreallocatedFailure::reserve::<UNSHIFTED>(state, extra);
+@@ -141 +186 @@
+-            prealloc_failure.release(state, extra);
++            prealloc_failure.release::<UNSHIFTED>(state, extra);
+@@ -146 +191 @@
+-            let wrapped_error = prealloc_failure.r#use(state, extra);
++            let wrapped_error = prealloc_failure.r#use::<UNSHIFTED>(state, extra);
+@@ -184 +229 @@
+-            let wrapped_panic = prealloc_failure.r#use(state, extra);
++            let wrapped_panic = prealloc_failure.r#use::<UNSHIFTED>(state, extra);
+--- a/src/types.rs
++++ b/src/types.rs
+@@ -4,0 +5 @@
++use crate::debug::Debug;
+@@ -6 +7 @@
+-use crate::debug::{Debug, HookTriggers};
++use crate::debug::HookTriggers;
+@@ -196,0 +198,6 @@
++pub(crate) type LuauStepCallback = XRc<dyn Fn(&Lua, &Debug) -> Result<()> + Send>;
++
++#[cfg(all(not(feature = "send"), feature = "luau"))]
++pub(crate) type LuauStepCallback = XRc<dyn Fn(&Lua, &Debug) -> Result<()>>;
++
++#[cfg(all(feature = "send", feature = "luau"))]

@@ -2,7 +2,7 @@ use std::env;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(rot_vm_layout)");
-    println!("cargo:rerun-if-env-changed=LUAU_CFLAGS");
+    println!("cargo:rerun-if-env-changed=LUAU_CXXFLAGS");
     println!("cargo:rerun-if-env-changed=LUAU_INCLUDE_DIRS");
 
     if env::var("TARGET").as_deref() != Ok("x86_64-unknown-linux-gnu") {
@@ -10,7 +10,7 @@ fn main() {
     }
 
     #[cfg(feature = "luau")]
-    if env::var_os("LUAU_CFLAGS").is_none() && env::var_os("LUAU_INCLUDE_DIRS").is_none() {
+    if env::var_os("LUAU_CXXFLAGS").is_none() && env::var_os("LUAU_INCLUDE_DIRS").is_none() {
         build_luau();
         return;
     }
@@ -25,8 +25,6 @@ fn main() {
 
 #[cfg(feature = "luau")]
 fn build_luau() {
-    use std::path::Path;
-
     const DEBUG: &str = "src/luau/rot_debug_frame.cpp";
     const POSE: &str = "src/table/rot_canonical_luau.cpp";
     const HEADERS: &str = "rot_vm_headers/luau-0.748";
@@ -47,17 +45,12 @@ fn build_luau() {
             if cfg!(feature = "luau-vector4") { "4" } else { "3" },
         );
 
-    let debug = Path::new(DEBUG).is_file();
-    if debug {
-        config.file(DEBUG);
-    }
+    config.file(DEBUG);
     if cfg!(feature = "vm-canonical-pose-experiment") {
         config.file(POSE);
     }
-    if debug || cfg!(feature = "vm-canonical-pose-experiment") {
-        config.compile("rot_luau_layout");
-        println!("cargo:rustc-cfg=rot_vm_layout");
-    }
+    config.compile("rot_luau_layout");
+    println!("cargo:rustc-cfg=rot_vm_layout");
 }
 
 #[cfg(all(

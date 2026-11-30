@@ -656,6 +656,13 @@ struct TickInput<'a> {
 /// Accepted mesh assets indexed by their project IDs.
 pub type CollisionMeshes = Arc<BTreeMap<String, Arc<rot_assets::Mesh>>>;
 
+#[cfg(feature = "luau-experiment")]
+struct LuauDebugSettings {
+    compiler: Option<mlua::chunk::Compiler>,
+    #[cfg(feature = "luau-native-experiment")]
+    jit: bool,
+}
+
 /// Owned by one thread; Lua/Rc intentionally prevent Send/Sync. No scheduler is included.
 pub struct Engine {
     lua: Lua,
@@ -672,6 +679,8 @@ pub struct Engine {
     failure: Rc<Cell<Option<DiagnosticCode>>>,
     debugger_armed: Rc<Cell<bool>>,
     debugger: Rc<RefCell<Option<debug::DebugSession>>>,
+    #[cfg(feature = "luau-experiment")]
+    luau_debug_settings: Option<LuauDebugSettings>,
     batch_state: Rc<RefCell<Option<Table>>>,
     batch_active: Rc<Cell<bool>>,
     batch_last_cursor: Rc<Cell<usize>>,
@@ -820,6 +829,8 @@ impl Engine {
             failure,
             debugger_armed,
             debugger: Rc::new(RefCell::new(None)),
+            #[cfg(feature = "luau-experiment")]
+            luau_debug_settings: None,
             batch_state,
             batch_active,
             batch_last_cursor,
@@ -835,14 +846,6 @@ impl Engine {
     /// Owner-thread idle boundary only; attaching arms line/call/return hooks.
     /// Reset validation still executes with stops suppressed.
     pub fn set_debugger(&mut self, session: Option<debug::DebugSession>) -> Result<(), Diagnostic> {
-        #[cfg(feature = "luau-experiment")]
-        if session.is_some() {
-            return Err(Diagnostic::plain(
-                DiagnosticCode::UnsupportedBackend,
-                Phase::Setup,
-                "the Lua line debugger is unavailable in the Luau experiment",
-            ));
-        }
         if session
             .as_ref()
             .is_some_and(|session| !session.uses_cancellation(&self.cancel))
@@ -853,11 +856,50 @@ impl Engine {
                 "debugger and engine must share the same cancellation token",
             ));
         }
-        self.install_hook(session.is_some())?;
-        self.debugger_armed.set(session.is_some());
+        let armed = session.is_some();
+        self.install_hook(armed)?;
+        #[cfg(feature = "luau-experiment")]
+        self.configure_luau_debug_compilation(armed);
+        #[cfg(feature = "watchdog-experiment")]
+        let session = session.map(|mut session| {
+            session.set_timeout(self.qualification_timeout.clone());
+            session
+        });
+        self.debugger_armed.set(armed);
         *self.debugger.borrow_mut() = session;
         Ok(())
     }
+    #[cfg(feature = "luau-experiment")]
+    fn configure_luau_debug_compilation(&mut self, armed: bool) {
+        match (armed, self.luau_debug_settings.is_some()) {
+            (true, false) => {
+                // O1 folds locals even with debug level 2. Keep their values
+                // visible to the inspector for debugger-armed Play.
+                let compiler = mlua::chunk::Compiler::new()
+                    .set_optimization_level(0)
+                    .set_debug_level(2);
+                self.luau_debug_settings = Some(LuauDebugSettings {
+                    compiler: self.lua.replace_compiler(Some(compiler)),
+                    #[cfg(feature = "luau-native-experiment")]
+                    jit: self.lua.replace_jit_enabled(false),
+                });
+            }
+            (false, true) => {
+                let previous = self
+                    .luau_debug_settings
+                    .take()
+                    .expect("debug settings saved");
+                self.lua.replace_compiler(previous.compiler);
+                #[cfg(feature = "luau-native-experiment")]
+                self.lua.replace_jit_enabled(previous.jit);
+            }
+            _ => return,
+        }
+        // Settings apply when chunks load. Retire compiled main chunks from
+        // the previous mode. The editor arms before Reset loads project files.
+        self.cache.clear();
+    }
+
     /// Next reaching its root return asks the scheduler to pause after atomic commit.
     pub fn take_debug_pause_requested(&self) -> bool {
         self.debugger_armed.get()
@@ -868,7 +910,34 @@ impl Engine {
                 .is_some_and(debug::DebugSession::take_pause_requested)
     }
     #[cfg(feature = "luau-experiment")]
-    fn install_hook(&self, _armed: bool) -> Result<(), Diagnostic> {
+    fn install_hook(&self, armed: bool) -> Result<(), Diagnostic> {
+        let step_hook = if armed {
+            let debugger = self.debugger.clone();
+            let failure = self.failure.clone();
+            let closing_play = self.closing_play.clone();
+            self.lua.set_luau_step_hook(move |lua, frame| {
+                if !closing_play.get() {
+                    if let Some(session) = debugger.borrow_mut().as_mut() {
+                        if session.cancelled() {
+                            failure.set(Some(DiagnosticCode::Cancelled));
+                            return Err(mlua::Error::runtime("behavior cancelled"));
+                        }
+                        if let Err(error) = session.hook_luau(lua, frame) {
+                            if session.cancelled() {
+                                failure.set(Some(DiagnosticCode::Cancelled));
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
+                Ok(())
+            })
+        } else {
+            self.lua.remove_luau_step_hook()
+        };
+        step_hook.map_err(|error| {
+            Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &error.to_string())
+        })?;
         let cancel = self.cancel.clone();
         let failure = self.failure.clone();
         let closing_play = self.closing_play.clone();
