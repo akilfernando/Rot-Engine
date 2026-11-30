@@ -679,7 +679,7 @@ fn tools() -> Value {
         "description":"Canonical decimal u64; maximum 18446744073709551615."});
     let mut tools = vec![
         json!({"name":"project_list","description":"List the Rot Engine editors that are open, with their project folder and scene (or the registered projects, when a registry is configured).","inputSchema":object_schema(json!({}),vec![])}),
-        json!({"name":"project_connect","description":"Choose which open editor to work with, by project name, project folder, scene file or ID from project_list. A folder or scene file that is not open is opened in Rot Engine. Only needed when several editors are open or none is. With a registry configured, connect the exact registered project and include the returned connection in later calls.","inputSchema":object_schema(json!({"project":{"type":"string","minLength":1,"maxLength":1024}}),vec!["project"])}),
+        json!({"name":"project_connect","description":"Choose which open editor to work with, by project name, project folder, scene file or ID from project_list. A folder or scene file that is not open is opened in Rot Engine. Required when the current editor or document changes, when several editors are open, or when none is running. With a registry configured, connect the exact registered project and include the returned connection in later calls.","inputSchema":object_schema(json!({"project":{"type":"string","minLength":1,"maxLength":1024}}),vec!["project"])}),
     ];
     for (name, description) in [
         ("asset_inspect", "Inspect pages of project assets, GLB models, prefabs, materials, and import issues. Follow *_next_offset fields using the matching offsets."),
@@ -1327,8 +1327,8 @@ struct Adapter {
     binding: Value,
     /// No configuration: find running editors in this directory.
     discovery: Option<std::path::PathBuf>,
-    /// The editor chosen with project_connect, by process ID.
-    pinned: Option<u32>,
+    /// The selected editor incarnation and open document, including after retirement.
+    pinned: Option<discovery::Selection>,
     /// The AI app's name, presented with its trust token.
     client_name: Option<String>,
 }

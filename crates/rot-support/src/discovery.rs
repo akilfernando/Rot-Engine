@@ -1,7 +1,8 @@
-//! Finding running editors. Each editor with a scene open keeps a socket and a
-//! record, `<pid>.sock` and `<pid>.json`, in one private per-user directory.
-//! The record is the editor's connection locator plus its project and scene.
-use crate::connection::{self, Locator};
+//! Finding running editors through private, per-user locator records.
+#[cfg(any(unix, windows))]
+use crate::connection;
+use crate::connection::Locator;
+#[cfg(any(unix, windows))]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,34 @@ use std::path::{Path, PathBuf};
 /// environment, so without the variable `/run/user/<uid>` is used when it
 /// exists, else a private folder in the system temporary directory.
 pub fn directory() -> PathBuf {
+    #[cfg(windows)]
+    return std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("Rot-Discovery");
+    #[cfg(not(windows))]
     crate::platform::dirs::runtime_dir("rot")
+}
+
+#[cfg(windows)]
+pub(crate) fn open_directory(
+    requested: &Path,
+    create: bool,
+) -> io::Result<crate::platform::ipc::PrivateDir> {
+    use crate::platform::ipc::PrivateDir;
+    let expected = directory();
+    if create && requested != expected {
+        return Err(io::Error::other("unexpected Windows discovery directory"));
+    }
+    let opened = if create {
+        PrivateDir::open_or_create("Rot-Discovery")?
+    } else {
+        PrivateDir::open("Rot-Discovery")?
+    };
+    if requested != expected && requested != opened.path() {
+        return Err(io::Error::other("unexpected Windows discovery directory"));
+    }
+    Ok(opened)
 }
 
 /// Create the directory owner-only, or check that an existing one is ours.
@@ -19,7 +47,9 @@ pub fn prepare(directory: &Path) -> io::Result<()> {
     {
         crate::platform::ipc::create_private_dir(directory)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return open_directory(directory, true).map(drop);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = directory;
         Err(crate::platform::ipc::unsupported())
@@ -38,8 +68,73 @@ pub struct Running {
     pub project: Option<PathBuf>,
     pub scene: Option<PathBuf>,
     pub record: PathBuf,
+    locator: Box<Locator>,
+    #[cfg(any(unix, windows))]
+    stamp: connection::LocatorFile,
 }
+/// A chosen editor and document across fresh listeners for the same scene.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selection {
+    pid: u32,
+    started: Option<String>,
+    incarnation: String,
+    generation: String,
+    project: Option<PathBuf>,
+    scene: Option<PathBuf>,
+}
+
+impl Selection {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.started.is_some() && process_start(self.pid) == self.started
+    }
+}
+
 impl Running {
+    #[cfg(any(unix, windows))]
+    fn from_locator(record: PathBuf, locator: Locator, stamp: connection::LocatorFile) -> Self {
+        Self {
+            pid: locator.pid,
+            project: locator.project.clone(),
+            scene: locator.scene.clone(),
+            record,
+            locator: Box::new(locator),
+            stamp,
+        }
+    }
+
+    pub fn matches_client(&self, client: &crate::connection::Client) -> bool {
+        #[cfg(any(unix, windows))]
+        return client.matches_file(self.stamp) && client.matches_locator(&self.locator);
+        #[cfg(not(any(unix, windows)))]
+        client.matches_locator(&self.locator)
+    }
+
+    pub fn open_client(&self) -> io::Result<crate::connection::Client> {
+        let client = crate::connection::Client::open(self.record.clone())?;
+        if !self.matches_client(&client) {
+            return Err(io::Error::other(
+                "discovery record changed during selection",
+            ));
+        }
+        Ok(client)
+    }
+
+    pub fn selection(&self) -> Selection {
+        let locator = &self.locator;
+        Selection {
+            pid: locator.pid,
+            started: locator.started.clone(),
+            incarnation: locator.incarnation.clone(),
+            generation: locator.generation.clone(),
+            project: locator.project.clone(),
+            scene: locator.scene.clone(),
+        }
+    }
+
     /// The project folder's name, or "Untitled" for an unsaved scene.
     pub fn name(&self) -> String {
         self.project
@@ -54,7 +149,11 @@ impl Running {
 
 /// Running editors, oldest process ID first. Records of editors that have
 /// exited are removed.
+#[cfg(unix)]
 pub fn list(directory: &Path) -> Vec<Running> {
+    if crate::platform::ipc::check_private_dir_writable_only_by_owner(directory).is_err() {
+        return Vec::new();
+    }
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -69,31 +168,59 @@ pub fn list(directory: &Path) -> Vec<Running> {
         else {
             continue;
         };
-        let Some(locator) = fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Locator>(&bytes).ok())
-        else {
+        let Ok((locator, stamp)) = connection::read_unix_record(&path) else {
             continue;
         };
-        let alive = locator.pid == pid
-            && locator.started.is_some()
-            && process_start(pid) == locator.started;
+        if locator.pid != pid {
+            continue;
+        }
+        let alive = locator.started.is_some() && process_start(pid) == locator.started;
         if !alive {
-            if locator.pid == pid {
+            if connection::read_unix_record(&path).is_ok_and(|current| current == (locator, stamp))
+            {
                 let _ = fs::remove_file(connection::socket_path(&path));
                 let _ = fs::remove_file(&path);
             }
             continue;
         }
-        running.push(Running {
-            pid,
-            project: locator.project,
-            scene: locator.scene,
-            record: path,
-        });
+        running.push(Running::from_locator(path, locator, stamp));
     }
     running.sort_by_key(|r| r.pid);
     running
+}
+
+#[cfg(windows)]
+pub fn list(directory: &Path) -> Vec<Running> {
+    let Ok(directory) = open_directory(directory, false) else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(directory.path()) else {
+        return Vec::new();
+    };
+    let mut running = Vec::new();
+    for entry in entries.flatten() {
+        let filename = entry.file_name();
+        let Some(name) = filename.to_str().filter(|s| {
+            s.ends_with(".json") && s.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        }) else {
+            continue;
+        };
+        let Ok((locator, stamp)) = connection::read_windows_locator(&directory, name) else {
+            continue;
+        };
+        if process_start(locator.pid) != locator.started {
+            let _ = directory.remove_if_same(name, stamp);
+        } else {
+            running.push(Running::from_locator(entry.path(), locator, stamp));
+        }
+    }
+    running.sort_by(|a, b| a.pid.cmp(&b.pid).then_with(|| a.record.cmp(&b.record)));
+    running
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn list(_directory: &Path) -> Vec<Running> {
+    Vec::new()
 }
 
 pub enum Choice {
@@ -105,15 +232,26 @@ pub enum Choice {
 /// The editor whose project folder contains `cwd` (the innermost one), else
 /// the only editor running.
 pub fn choose(running: Vec<Running>, cwd: Option<&Path>) -> Choice {
-    let containing = cwd.and_then(|cwd| {
-        running
+    if let Some(cwd) = cwd.and_then(|cwd| cwd.canonicalize().ok()) {
+        let mut containing: Vec<_> = running
             .iter()
             .filter(|r| r.project.as_ref().is_some_and(|p| cwd.starts_with(p)))
-            .max_by_key(|r| r.project.as_ref().map_or(0, |p| p.as_os_str().len()))
-            .cloned()
-    });
-    if let Some(found) = containing {
-        return Choice::One(found);
+            .collect();
+        if let Some(depth) = containing
+            .iter()
+            .filter_map(|r| r.project.as_ref().map(|p| p.components().count()))
+            .max()
+        {
+            containing.retain(|r| {
+                r.project
+                    .as_ref()
+                    .is_some_and(|p| p.components().count() == depth)
+            });
+            return match containing.as_slice() {
+                [one] => Choice::One((*one).clone()),
+                _ => Choice::Several(containing.into_iter().cloned().collect()),
+            };
+        }
     }
     match running.len() {
         0 => Choice::None,
@@ -158,6 +296,8 @@ pub fn find(running: &[Running], target: &str, cwd: Option<&Path>) -> Vec<Runnin
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
 
     fn record(directory: &Path, pid: u32, started: Option<String>, project: &Path) {
         let mut locator: Locator = serde_json::from_value(serde_json::json!({
@@ -169,7 +309,14 @@ mod tests {
         locator.scene = Some(project.join("main.scene.json"));
         locator.started = started;
         let path = directory.join(format!("{pid}.json"));
-        fs::write(&path, serde_json::to_vec(&locator).unwrap()).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap()
+            .write_all(&serde_json::to_vec(&locator).unwrap())
+            .unwrap();
         fs::write(connection::socket_path(&path), "").unwrap();
     }
 
@@ -221,6 +368,13 @@ mod tests {
             find(&running, "Two", None)[0].project.as_deref(),
             Some(two.as_path())
         );
+        let mut same_root = running.clone();
+        same_root[0].project = Some(one.clone());
+        same_root[1].project = Some(one.clone());
+        assert!(matches!(
+            choose(same_root, Some(&inside)),
+            Choice::Several(ref choices) if choices.len() == 2
+        ));
         assert!(find(&running, "Three", Some(&root)).is_empty());
         assert_eq!(
             find(&running, ".", Some(&inside))[0].project.as_deref(),

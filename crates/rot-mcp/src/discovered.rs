@@ -22,8 +22,11 @@ impl Adapter {
                     .map(|editor| {
                         let mut entry = editor.describe();
                         entry["connected"] = json!(
-                            self.pinned == Some(editor.pid)
-                                && self.client.as_ref().is_some_and(|c| c.available())
+                            self.pinned.as_ref() == Some(&editor.selection())
+                                && self
+                                    .client
+                                    .as_ref()
+                                    .is_some_and(|c| editor.matches_client(c) && c.available())
                         );
                         entry
                     })
@@ -104,13 +107,18 @@ impl Adapter {
 
     fn reach_once(&mut self, directory: &Path, cwd: Option<&Path>) -> Result<(), Value> {
         let running = discovery::list(directory);
-        if let Some(pid) = self.pinned {
-            let Some(editor) = running.iter().find(|r| r.pid == pid) else {
-                self.pinned = None;
-                self.client = None;
-                return Err(domain_error("editor_closed", "The Rot Engine editor this app was connected to has closed. Call project_connect to choose another."));
-            };
-            return self.select(&editor.clone());
+        if let Some(pinned) = &self.pinned {
+            if let Some(editor) = running.iter().find(|editor| editor.selection() == *pinned) {
+                return self.select(editor);
+            }
+            self.client = None;
+            if running.iter().any(|editor| editor.pid == pinned.pid()) {
+                return Err(domain_error("connection_changed", "The selected editor or document changed. Call project_connect to choose the active document."));
+            }
+            if pinned.is_alive() {
+                return Err(bridge_unavailable());
+            }
+            return Err(domain_error("editor_closed", "The Rot Engine editor this app was connected to has closed. Call project_connect to choose another."));
         }
         match discovery::choose(running, cwd) {
             discovery::Choice::One(editor) => self.select(&editor),
@@ -122,12 +130,18 @@ impl Adapter {
     }
 
     fn select(&mut self, editor: &discovery::Running) -> Result<(), Value> {
-        let current =
-            self.pinned == Some(editor.pid) && self.client.as_ref().is_some_and(|c| c.available());
+        let selection = editor.selection();
+        if self.pinned.as_ref() != Some(&selection) {
+            self.client = None;
+            self.pinned = Some(selection);
+            self.binding = json!({"project_id":editor.pid.to_string(),"epoch":connection::unpredictable().map_err(|_| bridge_unavailable())?});
+        }
+        let current = self
+            .client
+            .as_ref()
+            .is_some_and(|client| editor.matches_client(client) && client.available());
         if !current {
-            let mut client = connection::Client::open(editor.record.clone()).map_err(|_| {
-                domain_error("bridge_unavailable", "Rot Engine is still opening or another AI app is connected to it. Try again shortly.")
-            })?;
+            let mut client = editor.open_client().map_err(|_| bridge_unavailable())?;
             // Name the app and present its token, so an app the creator
             // allowed always connects without asking again.
             let name = self.client_name.clone().unwrap_or_else(|| "AI app".into());
@@ -137,12 +151,15 @@ impl Adapter {
             }
             self.client = Some(client);
         }
-        if self.pinned != Some(editor.pid) || self.binding.is_null() {
-            self.binding = json!({"project_id":editor.pid.to_string(),"epoch":connection::unpredictable().expect("local randomness")});
-        }
-        self.pinned = Some(editor.pid);
         Ok(())
     }
+}
+
+fn bridge_unavailable() -> Value {
+    domain_error(
+        "bridge_unavailable",
+        "Rot Engine is still opening or another AI app is connected to it. Try again shortly.",
+    )
 }
 
 fn several_running(code: &str, several: &[discovery::Running]) -> Value {
@@ -201,11 +218,20 @@ fn launch(directory: &Path, target: &str, cwd: Option<&Path>) -> Result<discover
         return Err(domain_error("project_not_found", &format!("No open Rot Engine project matches \"{target}\", and it is not a scene file or a project folder with one scene. Call project_list to see open projects.")));
     };
     let editor_name = format!("rot-editor{}", std::env::consts::EXE_SUFFIX);
-    let editor = std::env::current_exe()
+    let installed_editor = std::env::current_exe()
         .ok()
+        .filter(|exe| exe.is_absolute())
         .map(|exe| exe.with_file_name(&editor_name))
-        .filter(|exe| exe.is_file())
-        .unwrap_or_else(|| PathBuf::from(&editor_name));
+        .filter(|exe| exe.is_file());
+    #[cfg(windows)]
+    let editor = installed_editor.ok_or_else(|| {
+        domain_error(
+            "editor_start_failed",
+            "The installed Rot Engine editor was not found next to rot-mcp.exe.",
+        )
+    })?;
+    #[cfg(not(windows))]
+    let editor = installed_editor.unwrap_or_else(|| PathBuf::from(&editor_name));
     let mut command = std::process::Command::new(editor);
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("ROT_MCP_") {
@@ -251,5 +277,117 @@ fn launch(directory: &Path, target: &str, cwd: Option<&Path>) -> Result<discover
             ));
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::fs::{self, OpenOptions, Permissions};
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    fn advertise(
+        directory: &Path,
+        project: &str,
+        generation: &str,
+    ) -> (std::os::unix::net::UnixListener, PathBuf) {
+        let record = directory.join(format!("{}.json", std::process::id()));
+        let socket = connection::socket_path(&record);
+        let listener = connection::bind_socket(&socket).unwrap();
+        fs::set_permissions(&socket, Permissions::from_mode(0o600)).unwrap();
+        let mut locator =
+            connection::Locator::capture(&socket, "editor-incarnation".into(), generation.into())
+                .unwrap();
+        locator.started = discovery::process_start(std::process::id());
+        locator.project = Some(directory.join(project));
+        locator.scene = Some(directory.join(project).join("scene.json"));
+        OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&record)
+            .unwrap()
+            .write_all(&serde_json::to_vec(&locator).unwrap())
+            .unwrap();
+        (listener, record)
+    }
+
+    #[test]
+    fn same_process_relisten_preserves_selection_but_new_document_requires_explicit_connect() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let directory = root.join("rot");
+        discovery::prepare(&directory).unwrap();
+        let (listener, record) = advertise(&directory, "Project", "first");
+        let original = discovery::list(&directory).pop().unwrap();
+        // Hold the old record open so a replacement cannot reuse its inode.
+        let _record_pin = fs::File::open(&record).unwrap();
+        drop(listener);
+        fs::remove_file(connection::socket_path(&record)).unwrap();
+        fs::remove_file(&record).unwrap();
+        let (listener, _) = advertise(&directory, "Project", "first");
+        let relistened = discovery::list(&directory).pop().unwrap();
+        assert_eq!(original.selection(), relistened.selection());
+        assert!(original.open_client().is_err());
+        assert!(relistened.open_client().is_ok());
+        drop(listener);
+        fs::remove_file(connection::socket_path(&record)).unwrap();
+        fs::remove_file(&record).unwrap();
+        // Opening another scene session at the same path is still a new document.
+        let (_listener, _) = advertise(&directory, "Project", "second");
+        let mut adapter = Adapter {
+            pinned: Some(original.selection()),
+            ..Adapter::default()
+        };
+        for _ in 0..2 {
+            let error = adapter.reach_once(&directory, None).unwrap_err();
+            assert_eq!(error["error"]["code"], "connection_changed");
+            assert_eq!(adapter.pinned.as_ref(), Some(&original.selection()));
+            assert!(adapter.client.is_none());
+        }
+    }
+
+    #[test]
+    fn closed_editor_stays_pinned_even_when_only_another_editor_is_running() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let directory = root.join("rot");
+        discovery::prepare(&directory).unwrap();
+        let (_listener, record) = advertise(&directory, "Other", "second");
+        let mut old_editor = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let mut old_locator: connection::Locator =
+            serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
+        old_locator.pid = old_editor.id();
+        old_locator.started = discovery::process_start(old_editor.id());
+        old_locator.project = Some(root.join("First"));
+        OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(directory.join(format!("{}.json", old_editor.id())))
+            .unwrap()
+            .write_all(&serde_json::to_vec(&old_locator).unwrap())
+            .unwrap();
+        let old = discovery::list(&directory)
+            .into_iter()
+            .find(|editor| editor.pid == old_editor.id())
+            .unwrap()
+            .selection();
+        old_editor.kill().unwrap();
+        old_editor.wait().unwrap();
+        let mut adapter = Adapter {
+            pinned: Some(old.clone()),
+            ..Adapter::default()
+        };
+        for _ in 0..2 {
+            let error = adapter.reach_once(&directory, None).unwrap_err();
+            assert_eq!(error["error"]["code"], "editor_closed");
+            assert_eq!(adapter.pinned.as_ref(), Some(&old));
+            assert!(adapter.client.is_none());
+        }
     }
 }

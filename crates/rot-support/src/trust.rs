@@ -1,10 +1,12 @@
 //! The AI apps this user has trusted, in one owner-only file:
-//! `$XDG_CONFIG_HOME/rot/ai-apps.json`. Each app has a name, a random token
+//! `$XDG_CONFIG_HOME/rot/ai-apps.json` on Linux and
+//! `%LOCALAPPDATA%/Rot-Trust/ai-apps.json` on Windows. Each app has a name, a random token
 //! that its adapter presents, and whether the creator chose Allow Always.
 //! Programs running as this user can read the tokens and add trust; the user
 //! accepted that on 2026-11-17 (docs/decisions/2026-11-17-trust-ai-apps-once.md).
 //! The checks below keep out other users and accidental damage.
 use serde::{Deserialize, Serialize};
+#[cfg(not(windows))]
 use std::fs;
 use std::io;
 #[cfg(unix)]
@@ -14,12 +16,19 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// Untrusted entries kept; older ones are dropped so the file stays small.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const UNTRUSTED_KEPT: usize = 32;
-#[cfg(unix)]
-const MAX_BYTES: u64 = 65536;
+#[cfg(any(unix, windows))]
+const MAX_BYTES: usize = 65536;
 
 pub fn path() -> PathBuf {
+    #[cfg(windows)]
+    return std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("Rot-Trust")
+        .join("ai-apps.json");
+    #[cfg(not(windows))]
     crate::platform::dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("/nonexistent"))
         .join("rot")
@@ -71,6 +80,19 @@ fn check_directory(directory: &Path) -> io::Result<()> {
     crate::platform::ipc::check_private_dir_writable_only_by_owner(directory)
 }
 
+#[cfg(windows)]
+fn open_directory(requested: &Path, create: bool) -> io::Result<crate::platform::ipc::PrivateDir> {
+    use crate::platform::ipc::PrivateDir;
+    if requested != path() {
+        return Err(io::Error::other("unexpected Windows AI trust path"));
+    }
+    if create {
+        PrivateDir::open_or_create("Rot-Trust")
+    } else {
+        PrivateDir::open("Rot-Trust")
+    }
+}
+
 impl Store {
     /// The store, `None` when there is no file yet, or an error when the file
     /// or its folder is not private to this user or cannot be read.
@@ -85,7 +107,7 @@ impl Store {
         if !meta.is_file()
             || meta.mode() & 0o077 != 0
             || meta.uid() != crate::platform::ipc::current_uid()
-            || meta.len() > MAX_BYTES
+            || meta.len() > MAX_BYTES as u64
         {
             return Err(io::Error::other(format!(
                 "{} must be a private file of at most 64 KiB",
@@ -95,7 +117,28 @@ impl Store {
         Ok(Some(serde_json::from_slice(&fs::read(path)?)?))
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    pub fn read(path: &Path) -> io::Result<Option<Self>> {
+        let directory = match open_directory(path, false) {
+            Ok(directory) => directory,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Self::read_private(&directory).map(|(store, _)| store)
+    }
+
+    #[cfg(windows)]
+    fn read_private(
+        directory: &crate::platform::ipc::PrivateDir,
+    ) -> io::Result<(Option<Self>, Option<crate::platform::ipc::FileStamp>)> {
+        match directory.read_file("ai-apps.json", MAX_BYTES) {
+            Ok((bytes, stamp)) => Ok((Some(serde_json::from_slice(&bytes)?), Some(stamp))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok((None, None)),
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
     pub fn read(_path: &Path) -> io::Result<Option<Self>> {
         Err(crate::platform::ipc::unsupported())
     }
@@ -107,6 +150,11 @@ impl Store {
 
     /// When the file last changed, to notice edits by other processes.
     pub fn modified(path: &Path) -> Option<std::time::SystemTime> {
+        #[cfg(windows)]
+        return open_directory(path, false)
+            .and_then(|dir| dir.file("ai-apps.json")?.metadata()?.modified())
+            .ok();
+        #[cfg(not(windows))]
         fs::symlink_metadata(path).and_then(|m| m.modified()).ok()
     }
 
@@ -140,15 +188,7 @@ impl Store {
         lock.lock()?;
         let mut store = Self::read(path)?.unwrap_or_default();
         let result = change(&mut store);
-        let untrusted = store.apps.iter().filter(|a| !a.allowed).count();
-        let mut drop = untrusted.saturating_sub(UNTRUSTED_KEPT);
-        store.apps.retain(|a| {
-            let keep = a.allowed || drop == 0;
-            if !keep {
-                drop -= 1;
-            }
-            keep
-        });
+        store.prune_untrusted();
         let temporary = path.with_extension(format!("tmp{}", std::process::id()));
         // unlink never follows a link, and create_new (O_EXCL) refuses to
         // open through one.
@@ -164,8 +204,37 @@ impl Store {
         Ok(result)
     }
 
+    #[cfg(windows)]
+    fn update<T>(path: &Path, change: impl FnOnce(&mut Self) -> T) -> io::Result<T> {
+        let directory = open_directory(path, true)?;
+        let _lock = directory.lock_file("ai-apps.lock")?;
+        let (store, previous) = Self::read_private(&directory)?;
+        let mut store = store.unwrap_or_default();
+        let result = change(&mut store);
+        store.prune_untrusted();
+        let bytes = serde_json::to_vec_pretty(&store)?;
+        if bytes.len() > MAX_BYTES {
+            return Err(io::Error::other("AI trust store exceeds 64 KiB"));
+        }
+        directory.publish("ai-apps.json", &bytes, previous)?;
+        Ok(result)
+    }
+
+    #[cfg(any(unix, windows))]
+    fn prune_untrusted(&mut self) {
+        let untrusted = self.apps.iter().filter(|a| !a.allowed).count();
+        let mut drop = untrusted.saturating_sub(UNTRUSTED_KEPT);
+        self.apps.retain(|a| {
+            let keep = a.allowed || drop == 0;
+            if !keep {
+                drop -= 1;
+            }
+            keep
+        });
+    }
+
     /// The adapter's token for `name`, creating an untrusted entry if needed.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub fn token_for(path: &Path, name: &str) -> io::Result<String> {
         if let Some(app) = Self::read(path)?
             .unwrap_or_default()
@@ -191,13 +260,13 @@ impl Store {
         })
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     pub fn token_for(_path: &Path, _name: &str) -> io::Result<String> {
         Err(crate::platform::ipc::unsupported())
     }
 
     /// Allow Always: trust this name with this token from now on.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub fn allow(path: &Path, name: &str, token: &str) -> io::Result<()> {
         Self::update(path, |store| {
             store.apps.retain(|a| a.name != name);
@@ -209,18 +278,18 @@ impl Store {
         })
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     pub fn allow(_path: &Path, _name: &str, _token: &str) -> io::Result<()> {
         Err(crate::platform::ipc::unsupported())
     }
 
     /// Revoke: forget the app, so its next connection asks again.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub fn revoke(path: &Path, name: &str) -> io::Result<()> {
         Self::update(path, |store| store.apps.retain(|a| a.name != name))
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     pub fn revoke(_path: &Path, _name: &str) -> io::Result<()> {
         Err(crate::platform::ipc::unsupported())
     }

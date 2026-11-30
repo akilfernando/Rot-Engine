@@ -2,7 +2,7 @@ use super::{current_user_sid, permission_denied};
 use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions},
-    io::{self, Read},
+    io::{self, Read, Write},
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf, Prefix},
 };
@@ -116,6 +116,69 @@ impl PrivateDir {
         protect(&mut file, &self.user_sid, false)?;
         check_acl(&file, &self.user_sid, true)?;
         Ok(file)
+    }
+
+    /// Open a cooperative update lock only after checking the same file handle.
+    pub fn lock_file(&self, name: &str) -> io::Result<File> {
+        check_name(name)?;
+        match self.create_file(name) {
+            Ok(file) => drop(file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(error),
+        }
+        let file = no_delete_options()
+            .read(true)
+            .write(true)
+            .open(self.path.join(name))?;
+        check_type(&file, false)?;
+        check_acl(&file, &self.user_sid, true)?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    /// Publish completed bytes. Updating an existing file requires the caller
+    /// to hold its update lock and supply the validated old file identity.
+    pub fn publish(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        previous: Option<FileStamp>,
+    ) -> io::Result<FileStamp> {
+        check_name(name)?;
+        let mut entropy = [0u8; 16];
+        super::unpredictable_bytes(&mut entropy)?;
+        let temporary = format!("pending-{:032x}", u128::from_le_bytes(entropy));
+        let mut file = self.create_file(&temporary)?;
+        let result = (|| {
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            let identity = FileStamp::from_handle(&file)?;
+            drop(file);
+            let from = self.path.join(&temporary);
+            let to = self.path.join(name);
+            if let Some(previous) = previous {
+                if !previous.matches(&self.file(name)?)? {
+                    return Err(permission_denied(
+                        "Windows IPC file changed before replacement",
+                    ));
+                }
+                fs::rename(from, to)?;
+            } else {
+                // Linking the completed file fails if the destination exists.
+                fs::hard_link(from, to)?;
+            }
+            Ok(identity)
+        })();
+        let _ = self.remove_file(&temporary);
+        result
+    }
+
+    /// A removal may only target the verified record owned by this endpoint.
+    pub fn remove_if_same(&self, name: &str, identity: FileStamp) -> io::Result<()> {
+        if !identity.matches(&self.file(name)?)? {
+            return Err(permission_denied("Windows IPC record was replaced"));
+        }
+        self.remove_file(name)
     }
 
     /// Removes a uniquely named record in the held directory.
@@ -314,6 +377,37 @@ fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn windows_publication_preserves_existing_and_rejects_stale_files() {
+        let base = std::env::var_os("LOCALAPPDATA").unwrap();
+        let location = tempfile::Builder::new()
+            .prefix("rot-ipc-test-")
+            .tempdir_in(base)
+            .unwrap();
+        let directory = PrivateDir::open_under(location.path(), "managed", true).unwrap();
+        let lock = directory.lock_file("record.lock").unwrap();
+        let first = directory.publish("record.json", b"first", None).unwrap();
+        assert!(directory.publish("record.json", b"ignored", None).is_err());
+        assert_eq!(
+            directory.read_file("record.json", 20).unwrap(),
+            (b"first".to_vec(), first)
+        );
+        let second = directory
+            .publish("record.json", b"second", Some(first))
+            .unwrap();
+        assert_ne!(first, second);
+        assert!(directory
+            .publish("record.json", b"ignored", Some(first))
+            .is_err());
+        assert!(directory.remove_if_same("record.json", first).is_err());
+        assert_eq!(
+            directory.read_file("record.json", 20).unwrap(),
+            (b"second".to_vec(), second)
+        );
+        directory.remove_if_same("record.json", second).unwrap();
+        drop(lock);
+    }
 
     #[test]
     fn windows_private_directory_checks_records_by_handle() {
