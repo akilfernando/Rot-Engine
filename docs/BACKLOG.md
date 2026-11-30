@@ -100,7 +100,7 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-R1](briefs/P5A-R1.md) | Restore the saved Level 1 Play Check | Repair | open |
+| [P5A-R1](briefs/P5A-R1.md) | Restore the saved Level 1 Play Check | Repair | in progress — Sol, 2026-11-30 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | open |
 
