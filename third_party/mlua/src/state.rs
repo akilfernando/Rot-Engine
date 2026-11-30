@@ -1138,6 +1138,35 @@ impl Lua {
         }
     }
 
+    /// Returns whether an active Luau frame has native code and whether it is
+    /// executing that code, respectively. Level 1 is the Lua caller when
+    /// queried from a Rust callback. Returns `None` for a nonexistent frame.
+    #[cfg(feature = "luau")]
+    pub fn custom_execution(&self, level: usize) -> Option<(bool, bool)> {
+        // Luau 0.748 VM/include/lua.h. The pinned luau0-src builds these
+        // declarations with C linkage; mlua-sys 0.14.0 omits them.
+        unsafe extern "C" {
+            fn lua_hascustomexecution(state: *mut ffi::lua_State, level: c_int) -> c_int;
+            fn lua_incustomexecution(state: *mut ffi::lua_State, level: c_int) -> c_int;
+        }
+
+        let level = c_int::try_from(level).ok()?;
+        let lua = self.lock();
+        let state = lua.state();
+        // Both queries only read the selected call frame and do not allocate,
+        // mutate the stack, or invoke Lua code. Hold the active state lock
+        // across the depth check and each query, including in coroutines.
+        unsafe {
+            if level >= ffi::lua_stackdepth(state) {
+                return None;
+            }
+            Some((
+                lua_hascustomexecution(state, level) != 0,
+                lua_incustomexecution(state, level) != 0,
+            ))
+        }
+    }
+
     /// Creates a traceback of the call stack at the given level.
     ///
     /// The `msg` parameter, if provided, is added at the beginning of the traceback.
@@ -1379,6 +1408,14 @@ impl Lua {
     pub fn set_compiler(&self, compiler: Compiler) {
         let lua = self.lock();
         unsafe { (*lua.extra.get()).compiler = Some(compiler) };
+    }
+
+    /// Reports whether Luau's native code generator supports the current platform.
+    ///
+    /// A supported generator may still decline to compile an individual function.
+    #[cfg(feature = "luau-jit")]
+    pub fn jit_supported() -> bool {
+        unsafe { ffi::luau_codegen_supported() != 0 }
     }
 
     /// Toggles JIT compilation mode for new chunks of code.
