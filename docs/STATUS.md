@@ -36,7 +36,8 @@ Canvas menus accept mouse, keyboard and gamepad. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Audio supports streaming, mixer buses and FLAC cooking. Preview and script
 particle effects. Assets previews models and materials, and Profiler records
-frame and Lua timings. Frame Debugger inspects captured passes and draws.
+frame and Lua timings. Frame Debugger shows passes and draws. Scene view shows
+Play contacts and joints.
 Build Settings set the export name, version, icon,
 window and anti-aliasing. Games open directly into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit with
@@ -47,7 +48,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 953 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 957 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 13 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
@@ -100,8 +101,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Not verified
 
-- Windows hardware Vulkan, controller input and stereo output. Physical feel of
-  revised Canopy look controls and pointer-to-display latency for gizmos.
+- Physical Windows Vulkan, keyboard startup, controller and stereo audio.
+- Canopy look feel and pointer-to-display gizmo latency.
 
 ## Installed on this machine
 
