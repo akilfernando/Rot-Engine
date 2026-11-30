@@ -108,7 +108,7 @@ editor_text! {
     CameraOutputViewport => "Viewport",
     CameraOutputTexture => "Render Texture",
     CameraOutputPrimary => "Primary",
-    CameraOutputPrimaryHint => "Allow this camera to supply the primary Game view. Turn off to render this viewport independently.",
+    CameraOutputPrimaryHint => "Turn off to render this camera independently of the primary Game view.",
     CameraOutputOrder => "Order",
     CameraOutputOrderHint => "Viewports with higher orders draw on top.",
     CameraOutputViewportHint => "Normalized coordinates measured from the bottom-left of the Game view.",
