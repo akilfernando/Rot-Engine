@@ -11,6 +11,7 @@ repository.workspace = true
 default = ["lua54"]
 lua54 = ["mlua/lua54", "mlua/vendored"]
 luau-experiment = ["mlua/luau", "generic-pose", "watchdog-experiment"]
+luau-native-experiment = ["luau-experiment", "mlua/luau-jit"]
 generic-pose = []
 watchdog-experiment = []
 

@@ -144,3 +144,10 @@ The failures cover Lua's number-to-string formatting, `math.random(0)`,
 rounding an integer literal above 2⁵³ before host state admission,
 the raw `_VERSION` check, and Luau VM setup at the test's 512 KiB limit.
 The default engine budget used by all five fixtures is 256 MiB.
+
+Optional control E uses `build_step step-luau-native luau-native-experiment`
+for a separate native Luau binary with D's pose path and interrupt policy.
+The JSON marks the native request. The Stage 1 capability probe can confirm
+host support, and individual functions may still fall back to the VM.
+Run the in-flight watchdog test under `luau-native-experiment` before using
+that binary for timing.

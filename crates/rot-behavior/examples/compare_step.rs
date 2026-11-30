@@ -381,7 +381,14 @@ fn main() -> Result<()> {
         }
     }
     let report = serde_json::json!({
-        "backend": if cfg!(feature = "luau-experiment") { "luau" } else { "lua54" },
+        "backend": if cfg!(feature = "luau-native-experiment") {
+            "luau_native"
+        } else if cfg!(feature = "luau-experiment") {
+            "luau"
+        } else {
+            "lua54"
+        },
+        "native_requested": cfg!(feature = "luau-native-experiment"),
         "vm_source": if cfg!(feature = "luau-experiment") { "luau0-src 0.22.0+luau740" } else { "lua-src 551.0.2 (Lua 5.4.9)" },
         "generic_pose": cfg!(feature = "generic-pose"),
         "watchdog_hooks": cfg!(feature = "watchdog-experiment"),
