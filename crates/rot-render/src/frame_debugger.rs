@@ -319,12 +319,24 @@ impl Builder {
         range: std::ops::Range<u32>,
     ) -> Event {
         let mut event = Event {
-            mesh: Some(group.key.clone().unwrap_or_else(|| {
+            mesh: Some(
                 group
-                    .primitive
-                    .map_or_else(|| "Cube".to_owned(), |primitive| format!("{primitive:?}"))
-            })),
-            texture: group.binding.texture.clone(),
+                    .key
+                    .as_deref()
+                    .map(crate::authored_asset_id)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        group
+                            .primitive
+                            .map_or_else(|| "Cube".to_owned(), |primitive| format!("{primitive:?}"))
+                    }),
+            ),
+            texture: group
+                .binding
+                .texture
+                .as_deref()
+                .map(crate::authored_asset_id)
+                .map(str::to_owned),
             indices,
             instances: range.end - range.start,
             ..Event::new(pass, Kind::Mesh, size)

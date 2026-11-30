@@ -398,12 +398,8 @@ impl LightingGpu {
         })
     }
 
-    pub fn new(
-        device: &wgpu::Device,
-        ibl: &super::ibl_gpu::IblGpu,
-        cluster: &super::cluster_gpu::ClusterGpu,
-    ) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("authored lighting, IBL, and clustered lights ABI"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -495,7 +491,16 @@ impl LightingGpu {
                     count: None,
                 },
             ],
-        });
+        })
+    }
+
+    pub fn new_view(
+        device: &wgpu::Device,
+        ibl: &super::ibl_gpu::IblGpu,
+        cluster: &super::cluster_gpu::ClusterGpu,
+        layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let layout = layout.clone();
         let current = LightingPacket::legacy();
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scene light packet"),

@@ -14,13 +14,13 @@ struct MeshValidation {
 impl<'a> MeshPlan<'a> {
     fn new(
         current: &BTreeMap<String, GpuMesh>,
-        groups: &'a [DrawGroup],
+        groups: impl IntoIterator<Item = &'a DrawGroup>,
         validation: &mut MeshValidation,
     ) -> Self {
         // Shared geometry can occur in several material/sampler groups. Validate
         // each changed unique ID once, never once per group or idle frame.
         let mut sources = groups
-            .iter()
+            .into_iter()
             .filter_map(|group| group.key.as_deref().zip(group.mesh.as_ref()))
             .collect::<BTreeMap<_, _>>();
         validation
@@ -123,7 +123,7 @@ impl AssetGpu {
     pub fn plan_mesh<'a>(
         &mut self,
         current: &BTreeMap<String, GpuMesh>,
-        groups: &'a [DrawGroup],
+        groups: impl IntoIterator<Item = &'a DrawGroup>,
     ) -> MeshPlan<'a> {
         MeshPlan::new(current, groups, &mut self.mesh_validation)
     }

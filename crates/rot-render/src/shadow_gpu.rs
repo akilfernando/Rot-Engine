@@ -102,6 +102,7 @@ pub(super) struct Frame {
     pub precision_limited: bool,
 }
 
+#[derive(Clone)]
 struct Map {
     id: u64,
     _texture: wgpu::Texture,
@@ -115,6 +116,7 @@ impl Map {
     }
 }
 
+#[derive(Clone)]
 struct CsmMap {
     id: u64,
     _texture: wgpu::Texture,
@@ -129,6 +131,7 @@ impl CsmMap {
     }
 }
 
+#[derive(Clone)]
 struct AtlasMap {
     id: u64,
     _texture: wgpu::Texture,
@@ -308,6 +311,17 @@ pub(super) struct Request<'a> {
     pub timestamps: Option<&'a wgpu::QuerySet>,
 }
 
+pub(super) struct ShadowGpuShared {
+    pub layout: wgpu::BindGroupLayout,
+    depth_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    neutral: Map,
+    neutral_csm: CsmMap,
+    neutral_atlas: AtlasMap,
+    pipelines: [wgpu::RenderPipeline; 2],
+    mask_pipelines: [[wgpu::RenderPipeline; 2]; 2],
+}
+
 pub(super) struct ShadowGpu {
     pub layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
@@ -338,17 +352,28 @@ pub(super) struct ShadowGpu {
     allocations: u64,
     passes: u64,
     uniform_uploads: u64,
+    #[cfg(test)]
     last_frame: Option<u64>,
     frame: Frame,
 }
 
 impl ShadowGpu {
+    #[cfg(test)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         instance_layout: &wgpu::BindGroupLayout,
         material_layout: &wgpu::BindGroupLayout,
     ) -> Self {
+        let shared = Self::shared(device, queue, instance_layout, material_layout);
+        Self::new_view(device, queue, &shared)
+    }
+    pub fn shared(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        instance_layout: &wgpu::BindGroupLayout,
+        material_layout: &wgpu::BindGroupLayout,
+    ) -> ShadowGpuShared {
         let entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -421,43 +446,6 @@ impl ShadowGpu {
                 },
             ],
         });
-        let current = Packet {
-            matrix: Mat4::IDENTITY.to_cols_array(),
-            parameters: [0.; 4],
-        };
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fixed80byte Sun shadow packet"),
-            contents: bytemuck::bytes_of(&current),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let current_csm = CsmShadowUniform::default();
-        let csm_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("CSM and shadow atlas uniform"),
-            contents: bytemuck::bytes_of(&current_csm),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let initial_local_entry = [LocalShadowEntry::default()];
-        let local_shadows_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("local shadow entries"),
-            size: (MAX_ATLAS_TILES as u64) * LOCAL_SHADOW_ENTRY_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(
-            &local_shadows_buffer,
-            0,
-            bytemuck::bytes_of(&initial_local_entry[0]),
-        );
-
-        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(16));
-        let slot_stride = UNIFORM_BYTES.next_multiple_of(align);
-        let dynamic_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shadow pass dynamic depth transforms"),
-            size: MAX_DEPTH_SLOTS as u64 * slot_stride,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("nearest Sun comparison; fixed3x3 PCF"),
             compare: Some(wgpu::CompareFunction::LessEqual),
@@ -490,18 +478,6 @@ impl ShadowGpu {
         }
         queue.submit([encoder.finish()]);
 
-        let sample_bind = Self::create_sample_bind(
-            device,
-            &layout,
-            &uniform,
-            &sampler,
-            &csm_uniform,
-            &local_shadows_buffer,
-            &neutral.view,
-            &neutral_csm.array_view,
-            &neutral_atlas.view,
-        );
-
         let depth_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX,
@@ -515,18 +491,6 @@ impl ShadowGpu {
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow depth-only dynamic uniform"),
             entries: &[depth_entry],
-        });
-        let depth_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("dynamic shadow depth projection"),
-            layout: &depth_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &dynamic_uniform,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(UNIFORM_BYTES),
-                }),
-            }],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Sun depth ABI without sampled attachment"),
@@ -635,6 +599,87 @@ impl ShadowGpu {
             })
         });
 
+        ShadowGpuShared {
+            layout,
+            depth_layout,
+            sampler,
+            neutral,
+            neutral_csm,
+            neutral_atlas,
+            pipelines,
+            mask_pipelines,
+        }
+    }
+    pub fn new_view(device: &wgpu::Device, queue: &wgpu::Queue, shared: &ShadowGpuShared) -> Self {
+        let layout = shared.layout.clone();
+        let depth_layout = shared.depth_layout.clone();
+        let sampler = shared.sampler.clone();
+        let neutral = shared.neutral.clone();
+        let neutral_csm = shared.neutral_csm.clone();
+        let neutral_atlas = shared.neutral_atlas.clone();
+        let pipelines = shared.pipelines.clone();
+        let mask_pipelines = shared.mask_pipelines.clone();
+        let current = Packet {
+            matrix: Mat4::IDENTITY.to_cols_array(),
+            parameters: [0.; 4],
+        };
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fixed80byte Sun shadow packet"),
+            contents: bytemuck::bytes_of(&current),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let current_csm = CsmShadowUniform::default();
+        let csm_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("CSM and shadow atlas uniform"),
+            contents: bytemuck::bytes_of(&current_csm),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let initial_local_entry = [LocalShadowEntry::default()];
+        let local_shadows_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("local shadow entries"),
+            size: (MAX_ATLAS_TILES as u64) * LOCAL_SHADOW_ENTRY_BYTES,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &local_shadows_buffer,
+            0,
+            bytemuck::bytes_of(&initial_local_entry[0]),
+        );
+
+        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(16));
+        let slot_stride = UNIFORM_BYTES.next_multiple_of(align);
+        let dynamic_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shadow pass dynamic depth transforms"),
+            size: MAX_DEPTH_SLOTS as u64 * slot_stride,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let sample_bind = Self::create_sample_bind(
+            device,
+            &layout,
+            &uniform,
+            &sampler,
+            &csm_uniform,
+            &local_shadows_buffer,
+            &neutral.view,
+            &neutral_csm.array_view,
+            &neutral_atlas.view,
+        );
+
+        let depth_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dynamic shadow depth projection"),
+            layout: &depth_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &dynamic_uniform,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                }),
+            }],
+        });
         Self {
             layout,
             uniform,
@@ -665,6 +710,7 @@ impl ShadowGpu {
             allocations: 0,
             passes: 0,
             uniform_uploads: 1,
+            #[cfg(test)]
             last_frame: None,
             frame: Frame::default(),
         }
@@ -841,6 +887,7 @@ impl ShadowGpu {
         &self.sample_bind
     }
 
+    #[cfg(test)]
     pub fn claim_frame(&mut self, context: &egui::Context) -> bool {
         // Claim before any instance/camera/uniform writes or transitions, so a
         // second callback cannot alter data already encoded in this frame.
@@ -1677,7 +1724,12 @@ mod tests {
                 COLOR,
                 [width, height],
             );
-            let frame = resources.get::<Resources>().unwrap().shadows.frame;
+            let frame = resources
+                .get::<Resources>()
+                .unwrap()
+                .primary()
+                .shadows
+                .frame;
             (bytes, frame)
         };
 
@@ -1770,6 +1822,7 @@ mod tests {
         let csm_flags = resources
             .get::<Resources>()
             .unwrap()
+            .primary()
             .shadows
             .current_csm
             .csm_flags;

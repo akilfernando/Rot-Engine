@@ -112,7 +112,7 @@ impl Probe {
             bind_group_layouts: &[
                 Some(&camera_layout),
                 Some(&resources.materials.layout),
-                Some(&resources.lighting.layout),
+                Some(&resources.primary().lighting.layout),
                 Some(&shadow_layout),
             ],
             immediate_size: 0,
@@ -233,7 +233,7 @@ impl Probe {
         let camera = Mat4::perspective_rh(45_f32.to_radians(), 1., 0.1, 100.)
             * Mat4::look_at_rh(Vec3::new(6., 6., 6.), Vec3::new(0., 0.3, 0.), Vec3::Y);
         queue.write_buffer(
-            &resources.camera,
+            &resources.primary().camera,
             0,
             bytemuck::cast_slice(&camera.to_cols_array()),
         );
@@ -288,7 +288,7 @@ impl Probe {
             }
         });
         queue.write_buffer(
-            &self.resources.instances,
+            &self.resources.primary().instances,
             0,
             bytemuck::cast_slice(&instances),
         );
@@ -302,7 +302,10 @@ impl Probe {
             lighting.points[0].position_inverse_range_squared = [0., 2., 0., 1. / 16.];
             lighting.points[0].color_intensity = [1., 0.5, 0.2, 0.];
         }
-        self.resources.lighting.prepare(queue, &lighting);
+        self.resources
+            .primary_mut()
+            .lighting
+            .prepare(queue, &lighting);
         let corners = models.into_iter().flat_map(|model| {
             [-0.5, 0.5].into_iter().flat_map(move |x| {
                 [-0.5, 0.5].into_iter().flat_map(move |y| {
@@ -363,7 +366,7 @@ impl Probe {
             });
             pass.set_pipeline(&self.shadow_depth);
             pass.set_bind_group(0, &self.depth_bind, &[]);
-            pass.set_bind_group(1, &self.resources.instance_bind, &[]);
+            pass.set_bind_group(1, &self.resources.primary().instance_bind, &[]);
             pass.set_vertex_buffer(0, self.resources.builtins.cube.vertices.slice(..));
             pass.set_vertex_buffer(1, self.resources.default_skin.slice(..));
             pass.set_index_buffer(
@@ -385,7 +388,7 @@ impl Probe {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.resources.target.as_ref().unwrap().depth,
+                    view: &self.resources.primary().target.as_ref().unwrap().depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.),
                         store: wgpu::StoreOp::Discard,
@@ -404,13 +407,13 @@ impl Probe {
                 false,
                 rot_scene::AlphaMode::Opaque,
             ));
-            pass.set_bind_group(0, &self.resources.camera_bind, &[]);
+            pass.set_bind_group(0, &self.resources.primary().camera_bind, &[]);
             pass.set_bind_group(
                 1,
                 self.resources.materials.bind(&BindingKey::default()),
                 &[],
             );
-            pass.set_bind_group(2, &self.resources.lighting.bind, &[]);
+            pass.set_bind_group(2, &self.resources.primary().lighting.bind, &[]);
             pass.set_bind_group(3, &self.shadow_bind, &[]);
             pass.set_vertex_buffer(0, self.resources.builtins.cube.vertices.slice(..));
             pass.set_vertex_buffer(
@@ -746,7 +749,11 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
 
     let camera = Mat4::perspective_rh(45_f32.to_radians(), 1., 0.1, 100.)
         * Mat4::look_at_rh(Vec3::new(0., 5., 5.), Vec3::ZERO, Vec3::Y);
-    queue.write_buffer(&r.camera, 0, bytemuck::cast_slice(&camera.to_cols_array()));
+    queue.write_buffer(
+        &r.primary().camera,
+        0,
+        bytemuck::cast_slice(&camera.to_cols_array()),
+    );
 
     let direction = Vec3::new(0., 1., -1.).normalize();
     let mut lighting = LightingPacket::authored_dark();
@@ -754,7 +761,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
     lighting.ambient = [0.12, 0.12, 0.12, 0.];
     lighting.direction_to_light = direction.extend(0.).to_array();
     lighting.directional_color_intensity = [0.9, 0.9, 0.9, 0.];
-    r.lighting.prepare(queue, &lighting);
+    r.primary_mut().lighting.prepare(queue, &lighting);
 
     let floor_model = Mat4::from_scale_rotation_translation(
         Vec3::new(6., 0.1, 6.),
@@ -791,7 +798,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
             response: [0.; 4],
         };
         queue.write_buffer(
-            &r.instances,
+            &r.primary().instances,
             0,
             bytemuck::cast_slice(&[floor_instance, caster_instance]),
         );
@@ -836,19 +843,20 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
             },
         ];
         let mut encoder = device.create_command_encoder(&Default::default());
-        let frame = r.shadows.prepare(
+        let view = r.views[ViewKey::Scene.index()].as_mut().unwrap();
+        let frame = view.shadows.prepare(
             device,
             queue,
             &mut encoder,
             shadow_gpu::Geometry {
                 groups: &groups,
-                meshes: &r.meshes,
-                builtins: &r.builtins,
-                materials: &r.materials,
-                zero_uv: &r.zero_uv,
-                default_skin: &r.default_skin,
+                meshes: &r.shared.meshes,
+                builtins: &r.shared.builtins,
+                materials: &r.shared.materials,
+                zero_uv: &r.shared.zero_uv,
+                default_skin: &r.shared.default_skin,
                 skin_matrices: &[],
-                instance_bind: &r.instance_bind,
+                instance_bind: &view.instance_bind,
             },
             shadow_gpu::Request {
                 settings: Some(SunShadow {
@@ -903,7 +911,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &r.target.as_ref().unwrap().depth,
+                    view: &r.primary().target.as_ref().unwrap().depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.),
                         store: wgpu::StoreOp::Discard,
@@ -912,9 +920,9 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 }),
                 ..Default::default()
             });
-            pass.set_bind_group(0, &r.camera_bind, &[]);
-            pass.set_bind_group(2, &r.lighting.bind, &[]);
-            pass.set_bind_group(3, r.shadows.bind(), &[]);
+            pass.set_bind_group(0, &r.primary().camera_bind, &[]);
+            pass.set_bind_group(2, &r.primary().lighting.bind, &[]);
+            pass.set_bind_group(3, r.primary().shadows.bind(), &[]);
             for group in &groups {
                 if group.alpha_mode == AlphaMode::Blend {
                     continue;

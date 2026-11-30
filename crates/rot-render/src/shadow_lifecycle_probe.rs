@@ -530,13 +530,12 @@ fn sun_shadow_gpu_retirement_lifecycle_probe() {
 /// scene target. This tests actual SceneCallback prepare/paint and copied pixels,
 /// rather than treating claim_frame or its per-callback flag as visual proof.
 fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
-    use egui_wgpu::CallbackTrait;
     use std::sync::atomic::AtomicBool;
 
     const SIZE: u32 = 64;
     let context = egui::Context::default();
     let r = Resources::new(device, queue, COLOR, 1);
-    let metrics = r.metrics.clone();
+    let metrics = r.primary().metrics.clone();
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let object = Instance {
@@ -772,9 +771,9 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     };
     {
         let r = resources.get_mut::<Resources>().unwrap();
-        r.hold_target_acknowledgement = true;
+        r.primary_mut().hold_target_acknowledgement = true;
         assert!(r.resize(device, queue, [63, 63], COLOR, 1, &context));
-        assert!(r.retiring_target.is_some());
+        assert!(r.primary().retiring_target.is_some());
     }
     let mut encoder = device.create_command_encoder(&Default::default());
     context
@@ -817,6 +816,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         resources
             .get::<Resources>()
             .unwrap()
+            .primary()
             .retiring_target
             .as_ref()
             .unwrap()
@@ -925,18 +925,19 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     {
         let r = resources.get_mut::<Resources>().unwrap();
         assert!(
-            r.retiring_target.is_some(),
+            r.primary().retiring_target.is_some(),
             "the test hold keeps the fixed retirement slot occupied"
         );
-        r.hold_target_acknowledgement = false;
-        let allocations = r.target_allocations;
+        r.primary_mut().hold_target_acknowledgement = false;
+        let allocations = r.primary().target_allocations;
         assert!(r.resize(device, queue, [63, 63], COLOR, 1, &context));
         assert!(
-            r.retiring_target.is_none(),
+            r.primary().retiring_target.is_none(),
             "release must reap the genuinely completed target"
         );
         assert_eq!(
-            r.target_allocations, allocations,
+            r.primary().target_allocations,
+            allocations,
             "reaping does not allocate another target"
         );
     }
@@ -962,7 +963,6 @@ fn verify_asset_submission_backpressure(
     queue: &wgpu::Queue,
     change: AbandonedChange,
 ) {
-    use egui_wgpu::CallbackTrait;
     use std::sync::atomic::AtomicBool;
 
     let context = egui::Context::default();
@@ -990,7 +990,7 @@ fn verify_asset_submission_backpressure(
     ) {
         r.enable_hdr(device, 1);
     }
-    let metrics = r.metrics.clone();
+    let metrics = r.primary().metrics.clone();
     renderer.callback_resources.insert(r);
     let render = egui_wgpu::RenderState {
         adapter: adapter.clone(),
@@ -1333,6 +1333,7 @@ fn verify_asset_submission_backpressure(
                 .callback_resources
                 .get::<Resources>()
                 .unwrap()
+                .primary()
                 .retained_image_eligible
                 .load(Ordering::Acquire),
             "stale paint cannot re-enable retained-image eligibility"
@@ -1484,6 +1485,7 @@ fn verify_asset_submission_backpressure(
                 .callback_resources
                 .get::<Resources>()
                 .unwrap()
+                .primary()
                 .retained_image_eligible
                 .load(Ordering::Acquire),
             "an exact fresh D paint must restore eligibility for its configuration"

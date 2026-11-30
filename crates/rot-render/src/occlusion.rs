@@ -4,7 +4,7 @@ use std::{ops::Range, sync::OnceLock};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use rot_scene::AlphaMode;
 
-use super::{DrawGroup, Instance, Resources};
+use super::{DrawGroup, Instance, SharedResources};
 
 const SIDE: usize = 64;
 const LEVELS: usize = SIDE.ilog2() as usize + 1;
@@ -297,7 +297,7 @@ fn center(cell: usize) -> f32 {
 }
 
 pub(super) fn prepare(
-    r: &Resources,
+    r: &SharedResources,
     groups: &[DrawGroup],
     camera: [f32; 16],
     size: [u32; 2],

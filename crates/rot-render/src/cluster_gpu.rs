@@ -122,6 +122,11 @@ impl ClusterParams {
     }
 }
 
+pub(super) struct ClusterGpuShared {
+    bind_layout: wgpu::BindGroupLayout,
+    compute_pipeline: wgpu::ComputePipeline,
+}
+
 pub(super) struct ClusterGpu {
     pub params_buffer: wgpu::Buffer,
     pub lights_buffer: wgpu::Buffer,
@@ -136,31 +141,7 @@ pub(super) struct ClusterGpu {
 }
 
 impl ClusterGpu {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let initial_params = ClusterParams::from_camera(ClusterCamera::default(), [1, 1], 0);
-        let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("clustered light params"),
-            contents: bytemuck::bytes_of(&initial_params),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("clustered local lights"),
-            size: (MAX_GPU_LOCAL_LIGHTS * size_of::<LocalLightGpu>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let counts_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cluster light counts"),
-            size: (TOTAL_CLUSTERS * size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let indices_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cluster light indices"),
-            size: (TOTAL_CLUSTERS * MAX_LIGHTS_PER_CLUSTER * size_of::<u32>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
+    pub fn shared(device: &wgpu::Device) -> ClusterGpuShared {
         let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("clustered light cull layout"),
             entries: &[
@@ -219,6 +200,38 @@ impl ClusterGpu {
             entry_point: Some("main"),
             compilation_options: Default::default(),
             cache: None,
+        });
+        ClusterGpuShared {
+            bind_layout,
+            compute_pipeline,
+        }
+    }
+    pub fn new_view(device: &wgpu::Device, shared: &ClusterGpuShared) -> Self {
+        let bind_layout = shared.bind_layout.clone();
+        let compute_pipeline = shared.compute_pipeline.clone();
+        let initial_params = ClusterParams::from_camera(ClusterCamera::default(), [1, 1], 0);
+        let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("clustered light params"),
+            contents: bytemuck::bytes_of(&initial_params),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("clustered local lights"),
+            size: (MAX_GPU_LOCAL_LIGHTS * size_of::<LocalLightGpu>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let counts_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cluster light counts"),
+            size: (TOTAL_CLUSTERS * size_of::<u32>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let indices_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cluster light indices"),
+            size: (TOTAL_CLUSTERS * MAX_LIGHTS_PER_CLUSTER * size_of::<u32>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
         });
         let compute_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("clustered light cull bind"),
@@ -590,12 +603,14 @@ mod tests {
         let dispatches_after_first = resources
             .get::<Resources>()
             .unwrap()
+            .primary()
             .cluster
             .cull_dispatches();
         let _ = render_once(&mut resources, view_p, proj_p, eye.extend(1.0).to_array());
         let dispatches_after_repeat = resources
             .get::<Resources>()
             .unwrap()
+            .primary()
             .cluster
             .cull_dispatches();
         assert_eq!(dispatches_after_first, dispatches_after_repeat);

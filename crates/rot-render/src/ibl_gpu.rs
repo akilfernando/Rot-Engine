@@ -227,21 +227,37 @@ struct BakedResources {
     _specular_cube: wgpu::Texture,
     specular_view: wgpu::TextureView,
     specular_face_mips: Vec<wgpu::TextureView>,
-    _brdf_lut: wgpu::Texture,
     brdf_view: wgpu::TextureView,
+}
+
+struct BakePipelines {
     bake_layout: wgpu::BindGroupLayout,
     bake_brdf_pipeline: wgpu::RenderPipeline,
     bake_prefilter_pipeline: wgpu::RenderPipeline,
-    brdf_baked: bool,
+}
+
+struct SkyPipelines {
+    camera_layout: wgpu::BindGroupLayout,
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    pipelines: std::collections::HashMap<(wgpu::TextureFormat, u32), wgpu::RenderPipeline>,
 }
 
 struct SkyRenderResources {
-    shader: wgpu::ShaderModule,
     camera_buffer: wgpu::Buffer,
     camera_bind: wgpu::BindGroup,
-    pipeline_layout: wgpu::PipelineLayout,
-    sdr: Option<(wgpu::TextureFormat, u32, wgpu::RenderPipeline)>,
-    hdr: Option<(u32, wgpu::RenderPipeline)>,
+    pipeline: wgpu::RenderPipeline,
+}
+
+pub(super) struct IblGpuShared {
+    dummy_cube: wgpu::Texture,
+    dummy_cube_view: wgpu::TextureView,
+    dummy_lut: wgpu::Texture,
+    dummy_lut_view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    bake: std::sync::OnceLock<BakePipelines>,
+    brdf_view: Option<wgpu::TextureView>,
+    sky: Option<SkyPipelines>,
 }
 
 pub(super) struct IblGpu {
@@ -258,7 +274,7 @@ pub(super) struct IblGpu {
 }
 
 impl IblGpu {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn shared(device: &wgpu::Device, queue: &wgpu::Queue) -> IblGpuShared {
         let dummy_cube = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ibl dummy cube"),
             size: wgpu::Extent3d {
@@ -344,6 +360,23 @@ impl IblGpu {
             ..Default::default()
         });
 
+        IblGpuShared {
+            dummy_cube,
+            dummy_cube_view,
+            dummy_lut,
+            dummy_lut_view,
+            sampler,
+            bake: std::sync::OnceLock::new(),
+            brdf_view: None,
+            sky: None,
+        }
+    }
+    pub fn new_view(device: &wgpu::Device, shared: &IblGpuShared) -> Self {
+        let dummy_cube = shared.dummy_cube.clone();
+        let dummy_cube_view = shared.dummy_cube_view.clone();
+        let dummy_lut = shared.dummy_lut.clone();
+        let dummy_lut_view = shared.dummy_lut_view.clone();
+        let sampler = shared.sampler.clone();
         let current_uniform = IblUniform::zeroed();
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ibl uniform"),
@@ -377,10 +410,7 @@ impl IblGpu {
             .map_or(&self.dummy_lut_view, |baked| &baked.brdf_view)
     }
 
-    fn ensure_baked(&mut self, device: &wgpu::Device) -> bool {
-        if self.baked.is_some() {
-            return false;
-        }
+    fn bake_pipelines(device: &wgpu::Device) -> BakePipelines {
         let shader = device.create_shader_module(wgpu::include_wgsl!("ibl_bake.wgsl"));
         let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ibl bake params layout"),
@@ -430,6 +460,17 @@ impl IblGpu {
         let bake_brdf_pipeline = make_pipeline("ibl bake brdf lut", "fs_brdf_lut");
         let bake_prefilter_pipeline = make_pipeline("ibl bake specular cube", "fs_prefilter");
 
+        BakePipelines {
+            bake_layout,
+            bake_brdf_pipeline,
+            bake_prefilter_pipeline,
+        }
+    }
+
+    fn ensure_baked(&mut self, device: &wgpu::Device, brdf_view: &wgpu::TextureView) -> bool {
+        if self.baked.is_some() {
+            return false;
+        }
         let specular_cube = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ibl specular cubemap"),
             size: wgpu::Extent3d {
@@ -462,32 +503,11 @@ impl IblGpu {
             }
         }
 
-        let brdf_lut = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ibl brdf integration lut"),
-            size: wgpu::Extent3d {
-                width: BRDF_SIZE,
-                height: BRDF_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let brdf_view = brdf_lut.create_view(&Default::default());
-
         self.baked = Some(BakedResources {
             _specular_cube: specular_cube,
             specular_view,
             specular_face_mips,
-            _brdf_lut: brdf_lut,
-            brdf_view,
-            bake_layout,
-            bake_brdf_pipeline,
-            bake_prefilter_pipeline,
-            brdf_baked: false,
+            brdf_view: brdf_view.clone(),
         });
         true
     }
@@ -496,6 +516,7 @@ impl IblGpu {
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
+        shared: &mut IblGpuShared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
@@ -521,15 +542,29 @@ impl IblGpu {
             return false;
         };
 
-        let views_upgraded = self.ensure_baked(device);
-        let key = IblKey::from_inputs(sky, lighting);
-        let baked = self.baked.as_mut().expect("ensured baked");
+        let pipelines = shared.bake.get_or_init(|| Self::bake_pipelines(device));
+        if shared.brdf_view.is_none() {
+            let brdf_lut = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("ibl brdf integration lut"),
+                size: wgpu::Extent3d {
+                    width: BRDF_SIZE,
+                    height: BRDF_SIZE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let brdf_view = brdf_lut.create_view(&Default::default());
 
-        if !baked.brdf_baked {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ibl brdf lut bake pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &baked.brdf_view,
+                    view: &brdf_view,
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
@@ -546,13 +581,13 @@ impl IblGpu {
             });
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("ibl brdf params bind"),
-                layout: &baked.bake_layout,
+                layout: &pipelines.bake_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
                     resource: zero_params.as_entire_binding(),
                 }],
             });
-            pass.set_pipeline(&baked.bake_brdf_pipeline);
+            pass.set_pipeline(&pipelines.bake_brdf_pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
@@ -562,12 +597,17 @@ impl IblGpu {
                     encoder,
                     Pass::Brdf,
                     [BRDF_SIZE; 2],
-                    &baked.brdf_view,
+                    &brdf_view,
                     Preview::Color,
                 );
             }
-            baked.brdf_baked = true;
+            shared.brdf_view = Some(brdf_view);
         }
+
+        let views_upgraded =
+            self.ensure_baked(device, shared.brdf_view.as_ref().expect("baked BRDF LUT"));
+        let key = IblKey::from_inputs(sky, lighting);
+        let baked = self.baked.as_mut().expect("ensured baked");
 
         if self.last_key.as_ref() != Some(&key) {
             let sh = integrate_sky_sh(&key);
@@ -614,7 +654,7 @@ impl IblGpu {
                     });
                     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("ibl prefilter params bind"),
-                        layout: &baked.bake_layout,
+                        layout: &pipelines.bake_layout,
                         entries: &[wgpu::BindGroupEntry {
                             binding: 0,
                             resource: buf.as_entire_binding(),
@@ -634,7 +674,7 @@ impl IblGpu {
                         })],
                         ..Default::default()
                     });
-                    pass.set_pipeline(&baked.bake_prefilter_pipeline);
+                    pass.set_pipeline(&pipelines.bake_prefilter_pipeline);
                     pass.set_bind_group(0, &bind, &[]);
                     pass.draw(0..3, 0..1);
                     drop(pass);
@@ -675,6 +715,7 @@ impl IblGpu {
 
     pub fn prepare_sky_draw(
         &mut self,
+        shared: &mut IblGpuShared,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         lighting_layout: &wgpu::BindGroupLayout,
@@ -683,7 +724,7 @@ impl IblGpu {
     ) {
         let (format, samples) = target;
         let (inv_view_projection, eye_mode) = camera;
-        let render = self.sky_render.get_or_insert_with(|| {
+        let sky = shared.sky.get_or_insert_with(|| {
             let shader = device.create_shader_module(wgpu::include_wgsl!("sky.wgsl"));
             let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("sky camera uniform layout"),
@@ -700,53 +741,30 @@ impl IblGpu {
                     count: None,
                 }],
             });
-            let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("sky camera uniform"),
-                size: size_of::<SkyCameraUniform>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let camera_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("sky camera bind"),
-                layout: &camera_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera_buffer.as_entire_binding(),
-                }],
-            });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("sky backdrop pipeline layout"),
                 bind_group_layouts: &[Some(&camera_layout), Some(lighting_layout)],
                 immediate_size: 0,
             });
-            SkyRenderResources {
+            SkyPipelines {
+                camera_layout,
                 shader,
-                camera_buffer,
-                camera_bind,
                 pipeline_layout,
-                sdr: None,
-                hdr: None,
+                pipelines: Default::default(),
             }
         });
-
-        let camera_packet = SkyCameraUniform {
-            inv_view_projection,
-            eye_mode,
-        };
-        queue.write_buffer(&render.camera_buffer, 0, bytemuck::bytes_of(&camera_packet));
-
         let create_sky_pipeline = |target_format: wgpu::TextureFormat, sample_count: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Rot Engine procedural sky backdrop"),
-                layout: Some(&render.pipeline_layout),
+                layout: Some(&sky.pipeline_layout),
                 vertex: wgpu::VertexState {
-                    module: &render.shader,
+                    module: &sky.shader,
                     entry_point: Some("vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &render.shader,
+                    module: &sky.shader,
                     entry_point: Some("fs"),
                     compilation_options: Default::default(),
                     targets: &[Some(target_format.into())],
@@ -768,40 +786,49 @@ impl IblGpu {
             })
         };
 
-        if format == super::HDR_COLOR {
-            let needs_rebuild = render
-                .hdr
-                .as_ref()
-                .is_none_or(|(cached_samples, _)| *cached_samples != samples);
-            if needs_rebuild {
-                render.hdr = Some((samples, create_sky_pipeline(format, samples)));
+        let pipeline = sky
+            .pipelines
+            .entry(target)
+            .or_insert_with(|| create_sky_pipeline(format, samples))
+            .clone();
+        let render = self.sky_render.get_or_insert_with(|| {
+            let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sky camera uniform"),
+                size: size_of::<SkyCameraUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let camera_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sky camera bind"),
+                layout: &sky.camera_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: camera_buffer.as_entire_binding(),
+                }],
+            });
+            SkyRenderResources {
+                camera_buffer,
+                camera_bind,
+                pipeline: pipeline.clone(),
             }
-        } else {
-            let needs_rebuild = render
-                .sdr
-                .as_ref()
-                .is_none_or(|(f, s, _)| *f != format || *s != samples);
-            if needs_rebuild {
-                render.sdr = Some((format, samples, create_sky_pipeline(format, samples)));
-            }
-        }
+        });
+        render.pipeline = pipeline;
+        let camera_packet = SkyCameraUniform {
+            inv_view_projection,
+            eye_mode,
+        };
+        queue.write_buffer(&render.camera_buffer, 0, bytemuck::bytes_of(&camera_packet));
     }
 
     pub fn render_sky<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,
         lighting_bind: &'pass wgpu::BindGroup,
-        format: wgpu::TextureFormat,
     ) {
         let Some(render) = &self.sky_render else {
             return;
         };
-        let pipeline = if format == super::HDR_COLOR {
-            &render.hdr.as_ref().expect("hdr sky pipeline").1
-        } else {
-            &render.sdr.as_ref().expect("sdr sky pipeline").2
-        };
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(&render.pipeline);
         pass.set_bind_group(0, &render.camera_bind, &[]);
         pass.set_bind_group(1, lighting_bind, &[]);
         pass.draw(0..3, 0..1);

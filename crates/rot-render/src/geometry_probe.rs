@@ -98,7 +98,6 @@ fn verify_case(
     name: &str,
     meshes: Vec<Arc<rot_assets::Mesh>>,
 ) {
-    use egui_wgpu::CallbackTrait;
     let count = meshes.len();
     let columns = count.div_ceil(3).max(6);
     let width = columns * 64;
@@ -175,7 +174,7 @@ fn verify_case(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    r.target.as_mut().unwrap().color = image.create_view(&Default::default());
+    r.primary_mut().target.as_mut().unwrap().color = image.create_view(&Default::default());
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let callback = SceneCallback {
@@ -263,7 +262,7 @@ fn verify_case(
         std::fs::write(output, ppm).unwrap();
     }
     let r = resources.get::<Resources>().unwrap();
-    let metrics = r.metrics.lock().unwrap();
+    let metrics = r.metrics[ViewKey::Scene.index()].lock().unwrap();
     eprintln!(
         "Geometry boundary {name}: CPU={cpu_bytes} uploaded={} live={} mesh_ids={}",
         metrics.mesh_upload_bytes,
@@ -293,7 +292,11 @@ fn verify_case(
     assert_eq!(actual_bytes, cpu_bytes as u64);
     assert_eq!(
         metrics.mesh_bytes,
-        actual_bytes + r.builtins.bytes() + r.zero_uv.size() + r.default_tangent.size()
+        actual_bytes
+            + r.builtins.bytes()
+            + r.zero_uv.size()
+            + r.default_tangent.size()
+            + r.default_skin.size()
     );
     // Each fully visible triangle reaches the left edge of its cell. A cube
     // fallback covers only the central half, so this observes actual geometry.

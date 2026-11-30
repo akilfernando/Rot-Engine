@@ -7,17 +7,17 @@ use rot_scene::{
 };
 use std::time::Duration;
 
-struct Harness {
-    render: egui_wgpu::RenderState,
+pub(super) struct Harness {
+    pub render: egui_wgpu::RenderState,
     metrics: MetricsHandle,
-    context: egui::Context,
-    size: [u32; 2],
+    pub context: egui::Context,
+    pub size: [u32; 2],
     target: wgpu::Texture,
     view: wgpu::TextureView,
 }
 
 impl Harness {
-    fn new(size: [u32; 2], requested_samples: u32) -> Self {
+    pub fn new(size: [u32; 2], requested_samples: u32) -> Self {
         let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
         setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
         configure_setup(&mut setup);
@@ -36,7 +36,7 @@ impl Harness {
         if let Some(samples) = supported_hdr_samples(&adapter, &device, requested_samples) {
             resources.enable_hdr(&device, samples);
         }
-        let metrics = Arc::clone(&resources.metrics);
+        let metrics = Arc::clone(&resources.primary().metrics);
         renderer.callback_resources.insert(resources);
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Particle probe composite"),
@@ -73,17 +73,7 @@ impl Harness {
         textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
         read_pixels: bool,
     ) -> Vec<u8> {
-        let Self {
-            render,
-            context,
-            size,
-            ..
-        } = self;
-        let device = &render.device;
-        let queue = &render.queue;
-        let rect =
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
-        maintain_assets(render, context).unwrap();
+        maintain_assets(&self.render, &self.context).unwrap();
         let mut navigation = NavigationOptions {
             show_controls: false,
             player_view: true,
@@ -94,37 +84,51 @@ impl Harness {
             },
             ..Default::default()
         };
+        self.composite(read_pixels, |ui| {
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                surface.allow_solid_sdr();
+                surface.set_transform_camera(Some(TransformCameraPose {
+                    eye: [0.0, 0.0, 5.0],
+                    forward: [0.0, 0.0, -1.0],
+                    up: [0.0, 1.0, 0.0],
+                    projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+                    aspect_ratio: None,
+                    clip: Some(CameraClip {
+                        near: 0.1,
+                        far: Some(100.0),
+                    }),
+                }));
+                render_viewport_draw_frame(
+                    ui,
+                    frame,
+                    &[],
+                    &BTreeMap::new(),
+                    textures,
+                    &mut navigation,
+                    surface,
+                );
+            });
+        })
+    }
+
+    pub fn composite(&self, read_pixels: bool, mut draw: impl FnMut(&mut egui::Ui)) -> Vec<u8> {
+        let Self {
+            render,
+            context,
+            size,
+            ..
+        } = self;
+        let device = &render.device;
+        let queue = &render.queue;
+        let rect =
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
         let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(rect),
                 ..Default::default()
             },
-            |ui| {
-                egui::CentralPanel::no_frame().show(ui, |ui| {
-                    let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
-                    surface.allow_solid_sdr();
-                    surface.set_transform_camera(Some(TransformCameraPose {
-                        eye: [0.0, 0.0, 5.0],
-                        forward: [0.0, 0.0, -1.0],
-                        up: [0.0, 1.0, 0.0],
-                        projection: TransformProjection::Orthographic { vertical_size: 3.0 },
-                        aspect_ratio: None,
-                        clip: Some(CameraClip {
-                            near: 0.1,
-                            far: Some(100.0),
-                        }),
-                    }));
-                    render_viewport_draw_frame(
-                        ui,
-                        frame,
-                        &[],
-                        &BTreeMap::new(),
-                        textures,
-                        &mut navigation,
-                        surface,
-                    );
-                });
-            },
+            &mut draw,
         );
         let jobs = context.tessellate(output.shapes, output.pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor {

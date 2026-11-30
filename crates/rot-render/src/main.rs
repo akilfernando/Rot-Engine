@@ -34,6 +34,7 @@ struct Options {
     objects: Option<usize>,
     benchmark: bool,
     benchmark_indoor: bool,
+    benchmark_views: Option<usize>,
     write_scene: Option<PathBuf>,
 }
 fn arguments() -> Result<Option<Options>, String> {
@@ -45,13 +46,14 @@ fn arguments() -> Result<Option<Options>, String> {
         objects: None,
         benchmark: false,
         benchmark_indoor: false,
+        benchmark_views: None,
         write_scene: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--help" {
             println!(
-                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor [--objects 5000|50000] [--frames N]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
+                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor|--benchmark-views N [--objects 5000|50000] [--frames N]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
             );
             return Ok(None);
         }
@@ -64,6 +66,16 @@ fn arguments() -> Result<Option<Options>, String> {
             .next()
             .ok_or_else(|| format!("{arg} requires a value"))?;
         match arg.as_str() {
+            "--benchmark-views" => {
+                options.benchmark = true;
+                options.benchmark_views = Some(
+                    value
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=3).contains(n))
+                        .ok_or("--benchmark-views must be 1, 2 or 3")?,
+                );
+            }
             "--scene" => options.path = Some(value),
             "--shader" => options.shader = Some(value.into()),
             "--write-scene" => options.write_scene = Some(value.into()),
@@ -284,7 +296,9 @@ fn run() -> Result<(), String> {
             counts
         };
         let frames = options.frames.unwrap_or(120);
-        return if options.benchmark_indoor {
+        return if let Some(views) = options.benchmark_views {
+            rot_render::benchmark::run_views(counts, frames, views)
+        } else if options.benchmark_indoor {
             rot_render::benchmark::run_indoor(counts, frames)
         } else {
             rot_render::benchmark::run(counts, frames)

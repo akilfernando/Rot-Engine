@@ -26,6 +26,8 @@ mod particles;
 mod post_gpu;
 mod primitives;
 pub mod profiler;
+#[cfg(test)]
+mod render_views_probe;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
@@ -207,10 +209,10 @@ pub struct Metrics {
     pub shadow_units_per_texel: Option<f64>,
     pub shadow_detail_limited: bool,
     pub shadow_precision_limited: bool,
-    /// Retained mesh payload plus the built-in cube and shared constant UV.
+    /// Retained mesh payload, built-in primitives and shared fallback attributes.
     pub mesh_bytes: u64,
     /// Cumulative vertex/UV/index payload creation, including the built-in cube
-    /// and the shared eight-byte constant UV attribute outside asset admission.
+    /// and shared fallback attributes outside asset admission.
     pub mesh_uploads: u64,
     pub mesh_upload_bytes: u64,
     /// Retained immutable base-color payload, including the two one-pixel defaults.
@@ -279,7 +281,7 @@ pub struct ShadowObservation {
 pub fn shadow_observation(render: &egui_wgpu::RenderState) -> Option<ShadowObservation> {
     let renderer = render.renderer.read();
     let resources = renderer.callback_resources.get::<Resources>()?;
-    let m = resources.metrics.lock().ok()?;
+    let m = resources.metrics[ViewKey::Scene.index()].lock().ok()?;
     (m.frames > 0).then_some(ShadowObservation {
         prepared_frames: m.frames,
         status: m.shadow_status,
@@ -327,7 +329,7 @@ pub struct DisplayObservation {
 pub fn display_observation(render: &egui_wgpu::RenderState) -> Option<DisplayObservation> {
     let renderer = render.renderer.read();
     let resources = renderer.callback_resources.get::<Resources>()?;
-    let m = resources.metrics.lock().ok()?;
+    let m = resources.metrics[ViewKey::Scene.index()].lock().ok()?;
     (m.frames > 0).then_some(DisplayObservation {
         asset_pending: m.asset_pending,
         asset_live_mesh_bytes: m.asset_live_mesh_bytes,
@@ -354,20 +356,47 @@ pub fn display_observation(render: &egui_wgpu::RenderState) -> Option<DisplayObs
     })
 }
 
+/// Retire slots absent from the host's final layout and progress submitted GPU work.
+/// Pass the visible slots after the render submission, including an empty list
+/// when none are visible. Layout and discarded egui passes do not call this.
+pub fn maintain_views(
+    render: &egui_wgpu::RenderState,
+    ctx: &egui::Context,
+    visible: &[ViewKey],
+) -> Result<bool, String> {
+    maintain_render_work(render, ctx, Some(visible))
+}
+
 /// Nonblocking owner-thread progress after the preceding native queue submission.
-/// Public/headless callers must likewise submit callback work (including queued
-/// uploads when surface acquisition failed) before invoking maintenance. A layout
-/// pass is not submission evidence. Idle calls do not poll or schedule wakeups.
+/// Single-view hosts can use this entry point without reporting visibility.
+/// Idle calls do not poll or schedule wakeups.
 pub fn maintain_assets(
     render: &egui_wgpu::RenderState,
     ctx: &egui::Context,
+) -> Result<bool, String> {
+    maintain_render_work(render, ctx, None)
+}
+
+fn maintain_render_work(
+    render: &egui_wgpu::RenderState,
+    ctx: &egui::Context,
+    visible: Option<&[ViewKey]>,
 ) -> Result<bool, String> {
     let unfinished = {
         let mut renderer = render.renderer.write();
         let Some(resources) = renderer.callback_resources.get_mut::<Resources>() else {
             return Ok(false);
         };
-        resources.arm_assets(&render.queue, ctx)?
+        if let Some(visible) = visible {
+            resources.retire_hidden(&render.queue, ctx, visible);
+        }
+        let unfinished = resources.arm_assets(&render.queue, ctx)?;
+        if visible.is_some_and(|visible| visible.is_empty()) && !unfinished {
+            resources
+                .shared
+                .release_assets(&render.device, &render.queue, ctx);
+        }
+        unfinished || resources.assets.pending() || resources.retired.iter().any(Option::is_some)
     };
     if !unfinished {
         return Ok(false);
@@ -387,7 +416,14 @@ pub fn maintain_assets(
         resources.asset_metrics();
         return Err(error);
     }
-    let pending = resources.assets.reap();
+    let mut pending = resources.assets.reap();
+    if visible.is_some_and(|visible| visible.is_empty()) && !pending {
+        resources
+            .shared
+            .release_assets(&render.device, &render.queue, ctx);
+        pending = resources.assets.pending();
+    }
+    pending |= resources.reap_retired();
     resources.asset_metrics();
     if pending {
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -396,7 +432,6 @@ pub fn maintain_assets(
 }
 
 /// Install once on the eframe device; resources are dropped with that device/renderer.
-/// The current bounded integration supports one scene viewport per eframe renderer.
 pub fn install(render: &egui_wgpu::RenderState) -> MetricsHandle {
     install_with_sample_limit(render, None)
 }
@@ -431,12 +466,12 @@ pub fn install_with_sample_limit(
     if let Some(samples) = supported_hdr_samples(&render.adapter, &render.device, requested) {
         resources.enable_hdr(&render.device, samples);
     }
-    let metrics = resources.metrics.clone();
+    let metrics = resources.metrics[ViewKey::Scene.index()].clone();
     eprintln!(
         "Rot Engine shared 3D: adapter={} backend={:?} timestamps={} texture_compression_bc={} msaa_requested={} msaa_effective={} target_payload_cap_bytes={}",
         render.adapter.get_info().name,
         render.adapter.get_info().backend,
-        resources.timestamps.is_some(), render.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+        metrics.lock().expect("metrics lock").timestamp_enabled, render.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
         requested, sample_count, MAX_TARGET_BYTES
     );
     render.renderer.write().callback_resources.insert(resources);
@@ -932,8 +967,35 @@ static DEFAULT_VIEWPORT_WORDING: ViewportWording = ViewportWording {
     ],
 };
 
+/// Stable renderer slot within a host window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ViewKey {
+    #[default]
+    Scene,
+    Game,
+    CameraPreview,
+}
+
+impl ViewKey {
+    const COUNT: usize = 3;
+    const ALL: [Self; Self::COUNT] = [Self::Scene, Self::Game, Self::CameraPreview];
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+pub fn view_metrics(render: &egui_wgpu::RenderState, key: ViewKey) -> Option<MetricsHandle> {
+    let renderer = render.renderer.read();
+    let resources = renderer.callback_resources.get::<Resources>()?;
+    Some(resources.metrics[key.index()].clone())
+}
+
 #[derive(Clone, Debug)]
 pub struct NavigationOptions {
+    pub view_key: ViewKey,
+    /// Increment when new content must not reuse the retained image for this slot.
+    pub view_content_epoch: u64,
     pub wording: &'static ViewportWording,
     /// Presentation-only: the native compact shell supplies these controls.
     pub show_controls: bool,
@@ -981,6 +1043,8 @@ pub struct NavigationOptions {
 impl Default for NavigationOptions {
     fn default() -> Self {
         Self {
+            view_key: ViewKey::default(),
+            view_content_epoch: 0,
             wording: &DEFAULT_VIEWPORT_WORDING,
             show_controls: true,
             show_editor_grid: false,
@@ -1384,9 +1448,12 @@ pub fn viewport_with_assets(
 
 #[derive(Debug, Default)]
 struct FrameEvidence {
+    view_key: ViewKey,
     scene_callback_queued: bool,
     state: std::sync::atomic::AtomicU8,
     configuration: std::sync::atomic::AtomicU64,
+    generation: std::sync::atomic::AtomicU64,
+    view_content_epoch: u64,
     profiler: Option<profiler::Receipt>,
     debugger: Option<Box<frame_debugger::Invocation>>,
 }
@@ -1396,16 +1463,24 @@ struct FrameEvidence {
 #[derive(Clone, Debug, Default)]
 pub struct FrameReceipt(Arc<FrameEvidence>);
 impl FrameReceipt {
+    #[cfg(test)]
     fn scene_callback(
+        view_key: ViewKey,
         profiler: Option<profiler::Receipt>,
         debugger: Option<frame_debugger::Invocation>,
     ) -> Self {
         Self(Arc::new(FrameEvidence {
+            view_key,
             scene_callback_queued: true,
             profiler,
             debugger: debugger.map(Box::new),
             ..Default::default()
         }))
+    }
+
+    /// Stable renderer slot for the layout pass that produced this receipt.
+    pub fn view_key(&self) -> ViewKey {
+        self.0.view_key
     }
 
     /// This viewport queued a scene callback. Its resources must be installed
@@ -1420,23 +1495,31 @@ impl FrameReceipt {
     fn reset(&self) {
         self.0.state.store(0, std::sync::atomic::Ordering::Release);
     }
-    fn encoded(&self, configuration: u64) {
+    fn encoded(&self, generation: u64, configuration: u64) {
+        self.0
+            .generation
+            .store(generation, std::sync::atomic::Ordering::Release);
         self.0
             .configuration
             .store(configuration, std::sync::atomic::Ordering::Release);
         self.0.state.store(1, std::sync::atomic::Ordering::Release);
     }
-    fn retained(&self, configuration: u64) {
+    fn retained(&self, generation: u64, configuration: u64) {
+        self.0
+            .generation
+            .store(generation, std::sync::atomic::Ordering::Release);
         self.0
             .configuration
             .store(configuration, std::sync::atomic::Ordering::Release);
         self.0.state.store(2, std::sync::atomic::Ordering::Release);
     }
-    fn matches_configuration(&self, configuration: u64) -> bool {
-        self.0
-            .configuration
-            .load(std::sync::atomic::Ordering::Acquire)
-            == configuration
+    fn matches_configuration(&self, generation: u64, configuration: u64) -> bool {
+        self.0.generation.load(std::sync::atomic::Ordering::Acquire) == generation
+            && self
+                .0
+                .configuration
+                .load(std::sync::atomic::Ordering::Acquire)
+                == configuration
     }
     fn painted(&self) -> bool {
         self.0
@@ -2061,6 +2144,20 @@ fn paint_gizmo(
     painter.galley(center - galley.size() * 0.5, galley, text_color);
 }
 
+/// Typical room for the renderer statistics at the default UI scale.
+pub const STATS_OVERLAY_SIZE: egui::Vec2 = egui::vec2(170., 90.);
+
+pub fn paint_viewport_stats(ui: &egui::Ui, anchor: egui::Pos2, navigation: &NavigationOptions) {
+    let triangles = navigation.metrics.as_ref().map_or(0, |metrics| {
+        metrics
+            .lock()
+            .expect("metrics lock")
+            .color_submitted_indices
+            / 3
+    });
+    paint_stats(ui.painter(), ui.visuals(), anchor, navigation, triangles);
+}
+
 /// Unity-style Stats: frame time and the FPS it allows, GPU scene time when
 /// timestamps are available, draw calls and triangles.
 fn paint_stats(
@@ -2318,7 +2415,10 @@ fn render_draw_scene(
                 let message = navigation.wording.camera_error;
                 ui.colored_label(egui::Color32::RED, message);
                 return ViewportInteraction {
-                    receipt: FrameReceipt::default(),
+                    receipt: FrameReceipt(Arc::new(FrameEvidence {
+                        view_key: navigation.view_key,
+                        ..Default::default()
+                    })),
                     rect: surface.rect,
                     player_content: None,
                     response: surface.response,
@@ -2373,7 +2473,10 @@ fn render_draw_scene(
                 let (view, projection, gizmo_projection) =
                     surface.camera.matrices(surface.rect.aspect_ratio());
                 return ViewportInteraction {
-                    receipt: FrameReceipt::default(),
+                    receipt: FrameReceipt(Arc::new(FrameEvidence {
+                        view_key: navigation.view_key,
+                        ..Default::default()
+                    })),
                     rect: surface.rect,
                     player_content: None,
                     response: surface.response,
@@ -2668,7 +2771,10 @@ fn render_draw_scene(
         && navigation.frame_debugger.is_none()
     {
         paint_solid_sdr(ui, draw_rect, scene.background);
-        FrameReceipt::default()
+        FrameReceipt(Arc::new(FrameEvidence {
+            view_key: navigation.view_key,
+            ..Default::default()
+        }))
     } else {
         let debugger =
             navigation
@@ -2681,15 +2787,26 @@ fn render_draw_scene(
                     clip: ui.painter().clip_rect(),
                     sources: debug_sources,
                 });
-        let receipt = FrameReceipt::scene_callback(navigation.profiler.clone(), debugger);
+        let receipt = FrameReceipt(Arc::new(FrameEvidence {
+            view_key: navigation.view_key,
+            view_content_epoch: navigation.view_content_epoch,
+            scene_callback_queued: true,
+            profiler: navigation.profiler.clone(),
+            debugger: debugger.map(Box::new),
+            ..Default::default()
+        }));
         let inv_camera = if view_projection.determinant().abs() > 1e-12 {
             view_projection.inverse().to_cols_array()
         } else {
             Mat4::IDENTITY.to_cols_array()
         };
+        let mut groups = groups;
+        for group in &mut groups {
+            group.qualify_assets();
+        }
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             draw_rect,
-            SceneCallback {
+            render_views::ViewportCallback(Arc::new(SceneCallback {
                 receipt: receipt.clone(),
                 groups,
                 particles,
@@ -2714,7 +2831,7 @@ fn render_draw_scene(
                 shadow,
                 context: ui.ctx().clone(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
-            },
+            })),
         ));
         receipt
     };
@@ -3738,7 +3855,10 @@ struct Timestamps {
     read: wgpu::Buffer,
     pending: Arc<Mutex<bool>>,
 }
-struct Resources {
+mod render_views;
+use render_views::{Resources, ViewResources};
+
+struct SharedResources {
     builtin_sdr: ScenePipelines,
     hdr_pipelines: BTreeMap<u32, ScenePipelines>,
     wireframe_supported: bool,
@@ -3753,7 +3873,6 @@ struct Resources {
     composite_layout: wgpu::BindGroupLayout,
     composite: wgpu::RenderPipeline,
     output_format: wgpu::TextureFormat,
-    capture_in_flight: std::sync::Weak<()>,
     builtins: BuiltinMeshes,
     zero_uv: wgpu::Buffer,
     default_tangent: wgpu::Buffer,
@@ -3762,43 +3881,22 @@ struct Resources {
     pipeline_layout: wgpu::PipelineLayout,
     materials: MaterialGpu,
     assets: asset_gpu::AssetGpu,
-    ibl: ibl_gpu::IblGpu,
-    cluster: ClusterGpu,
-    lighting: LightingGpu,
-    shadows: shadow_gpu::ShadowGpu,
-    post: post_gpu::PostGpu,
-    particles: Option<particles::ParticleGpu>,
     builtin_appearance: bool,
     occlusion_enabled: bool,
-    instances: wgpu::Buffer,
-    instance_uploads: instancing::InstanceUploadTracker,
     instance_layout: wgpu::BindGroupLayout,
-    instance_bind: wgpu::BindGroup,
-    capacity: usize,
-    skin_matrices: wgpu::Buffer,
-    skin_capacity: usize,
-    camera: wgpu::Buffer,
     camera_layout: wgpu::BindGroupLayout,
     editor_grid_sdr: Option<wgpu::RenderPipeline>,
     editor_grid_hdr: BTreeMap<u32, wgpu::RenderPipeline>,
-    camera_bind: wgpu::BindGroup,
-    target: Option<Target>,
-    retiring_target: Option<RetiringTarget>,
-    // Test holds observation only; the genuine completion flag is untouched.
-    #[cfg(test)]
-    hold_target_acknowledgement: bool,
-    target_allocations: u64,
-    display_uniform: wgpu::Buffer,
-    display_packet: [[f32; 4]; 4],
-    // Configuration includes actual target allocation and composite packet.
-    // Eligibility is set only by exact fresh paint, and survives receipt reuse.
-    image_configuration: u64,
-    retained_image_eligible: std::sync::atomic::AtomicBool,
     sample_count: u32,
-    timestamps: Option<Timestamps>,
-    metrics: MetricsHandle,
+    lighting_layout: wgpu::BindGroupLayout,
+    cluster_shared: cluster_gpu::ClusterGpuShared,
+    ibl_shared: ibl_gpu::IblGpuShared,
+    shadows_shared: shadow_gpu::ShadowGpuShared,
+    post_shared: post_gpu::PostGpuShared,
+    particle_pipelines: Option<particles::ParticleGpuShared>,
+    metrics: [MetricsHandle; ViewKey::COUNT],
 }
-impl Resources {
+impl SharedResources {
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -3848,19 +3946,20 @@ impl Resources {
             entries: &[instance_entry(0), skin_entry(1)],
         });
         let materials = MaterialGpu::new(device, queue);
-        let ibl = ibl_gpu::IblGpu::new(device, queue);
-        let cluster = ClusterGpu::new(device);
-        let lighting = LightingGpu::new(device, &ibl, &cluster);
-        let shadows =
-            shadow_gpu::ShadowGpu::new(device, queue, &instance_layout, &materials.layout);
-        let post = post_gpu::PostGpu::new(device, queue);
+        let ibl_shared = ibl_gpu::IblGpu::shared(device, queue);
+        let cluster_shared = ClusterGpu::shared(device);
+        let lighting_layout = LightingGpu::layout(device);
+        let shadows_shared =
+            shadow_gpu::ShadowGpu::shared(device, queue, &instance_layout, &materials.layout);
+        let shadow_layout = &shadows_shared.layout;
+        let post_shared = post_gpu::PostGpu::shared(device, queue);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fixed scene ABI"),
             bind_group_layouts: &[
                 Some(&camera_layout),
                 Some(&materials.layout),
-                Some(&lighting.layout),
-                Some(&shadows.layout),
+                Some(&lighting_layout),
+                Some(shadow_layout),
             ],
             immediate_size: 0,
         });
@@ -3966,58 +4065,19 @@ impl Resources {
         });
         let mesh_bytes =
             builtins.bytes() + zero_uv.size() + default_tangent.size() + default_skin.size();
-        let camera = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("scene camera"),
-            size: 80,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let metrics = std::array::from_fn(|_| {
+            Arc::new(Mutex::new(Metrics {
+                mesh_bytes,
+                mesh_uploads: 1 + rot_scene::Primitive::ALL.len() as u64,
+                mesh_upload_bytes: mesh_bytes,
+                lighting_bytes: LIGHTING_BYTES,
+                lighting_uploads: 1,
+                lighting_upload_bytes: LIGHTING_BYTES,
+                timestamp_enabled: device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+                sample_count,
+                ..Default::default()
+            }))
         });
-        let instances = instance_buffer(device, 1);
-        let skin_matrices = skin_matrices_buffer(device, 1);
-        let camera_bind =
-            camera_bind_group(device, &camera_layout, &camera, &instances, &skin_matrices);
-        let instance_bind =
-            instance_bind_group(device, &instance_layout, &instances, &skin_matrices);
-        let display_packet = [[0.; 4]; 4];
-        let display_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fixed display packet"),
-            contents: bytemuck::cast_slice(&display_packet),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let timestamps = device
-            .features()
-            .contains(wgpu::Features::TIMESTAMP_QUERY)
-            .then(|| Timestamps {
-                queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("shadow/color GPU times"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: 4,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp resolve"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp readback"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
-                pending: Arc::new(Mutex::new(false)),
-            });
-        let metrics = Arc::new(Mutex::new(Metrics {
-            mesh_bytes,
-            mesh_uploads: 1 + rot_scene::Primitive::ALL.len() as u64,
-            mesh_upload_bytes: mesh_bytes,
-            lighting_bytes: LIGHTING_BYTES,
-            lighting_uploads: 1,
-            lighting_upload_bytes: LIGHTING_BYTES,
-            timestamp_enabled: timestamps.is_some(),
-            sample_count,
-            ..Default::default()
-        }));
         Self {
             builtin_sdr: pipeline.clone(),
             hdr_pipelines: BTreeMap::new(),
@@ -4035,7 +4095,6 @@ impl Resources {
             composite_layout,
             composite,
             output_format: output,
-            capture_in_flight: std::sync::Weak::new(),
             builtins,
             zero_uv,
             default_tangent,
@@ -4044,80 +4103,21 @@ impl Resources {
             pipeline_layout,
             materials,
             assets: Default::default(),
-            ibl,
-            cluster,
-            lighting,
-            shadows,
-            post,
-            particles: None,
             builtin_appearance: true,
             occlusion_enabled: occlusion::enabled_from_env(),
-            instances,
-            instance_uploads: instancing::InstanceUploadTracker::default(),
             instance_layout,
-            instance_bind,
-            capacity: 1,
-            skin_matrices,
-            skin_capacity: 1,
-            camera,
             camera_layout,
             editor_grid_sdr: None,
             editor_grid_hdr: BTreeMap::new(),
-            camera_bind,
-            target: None,
-            retiring_target: None,
-            #[cfg(test)]
-            hold_target_acknowledgement: false,
-            target_allocations: 0,
-            display_uniform,
-            display_packet,
-            image_configuration: 0,
-            retained_image_eligible: std::sync::atomic::AtomicBool::new(false),
             sample_count,
-            timestamps,
+            lighting_layout,
+            cluster_shared,
+            ibl_shared,
+            shadows_shared,
+            post_shared,
+            particle_pipelines: None,
             metrics,
         }
-    }
-    fn ensure_instance_capacity(&mut self, device: &wgpu::Device, count: usize) {
-        if count <= self.capacity {
-            return;
-        }
-        self.capacity = count.next_power_of_two();
-        self.instances = instance_buffer(device, self.capacity);
-        self.instance_uploads.clear();
-        self.camera_bind = camera_bind_group(
-            device,
-            &self.camera_layout,
-            &self.camera,
-            &self.instances,
-            &self.skin_matrices,
-        );
-        self.instance_bind = instance_bind_group(
-            device,
-            &self.instance_layout,
-            &self.instances,
-            &self.skin_matrices,
-        );
-    }
-    fn ensure_skin_capacity(&mut self, device: &wgpu::Device, count: usize) {
-        if count <= self.skin_capacity {
-            return;
-        }
-        self.skin_capacity = count.next_power_of_two();
-        self.skin_matrices = skin_matrices_buffer(device, self.skin_capacity);
-        self.camera_bind = camera_bind_group(
-            device,
-            &self.camera_layout,
-            &self.camera,
-            &self.instances,
-            &self.skin_matrices,
-        );
-        self.instance_bind = instance_bind_group(
-            device,
-            &self.instance_layout,
-            &self.instances,
-            &self.skin_matrices,
-        );
     }
     fn enable_hdr(&mut self, device: &wgpu::Device, samples: u32) {
         self.hdr_samples = Some(samples);
@@ -4182,192 +4182,23 @@ impl Resources {
         }
     }
     fn asset_metrics(&self) {
-        let (mesh, texture) = self.assets.retired_bytes();
-        let mut metrics = self.metrics.lock().expect("metrics lock");
-        metrics.asset_pending = self.assets.pending();
-        metrics.asset_epoch_phase = self.assets.phase();
-        metrics.asset_live_mesh_bytes = self.meshes.values().map(|mesh| mesh.bytes).sum();
-        metrics.asset_retired_mesh_bytes = mesh;
-        metrics.asset_live_texture_bytes = self.materials.bytes() - self.materials.fallback_bytes();
-        metrics.asset_retired_texture_bytes = texture;
+        let (retired_mesh, retired_texture) = self.assets.retired_bytes();
+        let live_mesh = self.meshes.values().map(|mesh| mesh.bytes).sum();
+        let live_texture = self.materials.bytes() - self.materials.fallback_bytes();
+        for handle in &self.metrics {
+            let mut metrics = handle.lock().expect("metrics lock");
+            metrics.asset_pending = self.assets.pending();
+            metrics.asset_epoch_phase = self.assets.phase();
+            metrics.asset_live_mesh_bytes = live_mesh;
+            metrics.asset_retired_mesh_bytes = retired_mesh;
+            metrics.asset_live_texture_bytes = live_texture;
+            metrics.asset_retired_texture_bytes = retired_texture;
+        }
     }
     fn arm_assets(&mut self, queue: &wgpu::Queue, ctx: &egui::Context) -> Result<bool, String> {
         let result = self.assets.arm(queue, ctx);
         self.asset_metrics();
         result
-    }
-    fn invalidate_image(&mut self) {
-        self.image_configuration += 1;
-        self.retained_image_eligible
-            .store(false, std::sync::atomic::Ordering::Release);
-    }
-    fn retain_image(&self, receipt: &FrameReceipt) -> bool {
-        let eligible = self.target.is_some()
-            && self
-                .retained_image_eligible
-                .load(std::sync::atomic::Ordering::Acquire);
-        self.metrics.lock().expect("metrics lock").display_status = if eligible {
-            DisplayStatus::Pending
-        } else {
-            DisplayStatus::PendingUnavailable
-        };
-        receipt.retained(self.image_configuration);
-        eligible
-    }
-    fn resize(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        size: [u32; 2],
-        format: wgpu::TextureFormat,
-        samples: u32,
-        context: &egui::Context,
-    ) -> bool {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let may_reap = {
-            #[cfg(test)]
-            {
-                !self.hold_target_acknowledgement
-            }
-            #[cfg(not(test))]
-            {
-                true
-            }
-        };
-        if may_reap
-            && self
-                .retiring_target
-                .as_ref()
-                .is_some_and(|old| old.completed.load(Ordering::Acquire))
-        {
-            self.retiring_target = None;
-        }
-        if self.retiring_target.is_some() {
-            context.request_repaint();
-        }
-        if self.target.as_ref().is_some_and(|target| {
-            target.size == size && target.format == format && target.samples == samples
-        }) {
-            return true;
-        }
-        // Latest request is re-evaluated on the next callback; never queue target
-        // candidates. A full retirement slot applies backpressure before allocation.
-        if self.retiring_target.is_some() {
-            context.request_repaint();
-            return false;
-        }
-        // A new allocation (including same-size format/sample changes) is
-        // unproven until a matching fresh callback actually composites it.
-        self.invalidate_image();
-        if let Some(target) = self.target.take() {
-            let completed = Arc::new(AtomicBool::new(false));
-            let flag = completed.clone();
-            let completion_context = context.clone();
-            // All references to this target were encoded by earlier claimed
-            // callbacks and submitted by eframe before this frame began. This
-            // fence covers that prior work, not this frame's unfinished encoder.
-            queue.on_submitted_work_done(move || {
-                flag.store(true, Ordering::Release);
-                completion_context.request_repaint();
-            });
-            self.retiring_target = Some(RetiringTarget { target, completed });
-            context.request_repaint();
-        }
-        let texture = |format, usage, sample_count| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Rot Engine viewport target"),
-                    size: wgpu::Extent3d {
-                        width: size[0],
-                        height: size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
-        };
-        let color = texture(
-            format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            1,
-        );
-        let multisample =
-            (samples > 1).then(|| texture(format, wgpu::TextureUsages::RENDER_ATTACHMENT, samples));
-        let selection_mask = texture(
-            SELECTION_MASK,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            1,
-        );
-        let selection_mask_msaa = (samples > 1).then(|| {
-            texture(
-                SELECTION_MASK,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
-                samples,
-            )
-        });
-        let depth = texture(
-            DEPTH,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            samples,
-        );
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("scene sampling"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        self.post.invalidate_views();
-        let initial_post = self.post.initial_outputs();
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scene composite"),
-            layout: &self.composite_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&color),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.display_uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&selection_mask),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(initial_post.bloom_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(initial_post.ao_view),
-                },
-            ],
-        });
-        self.target = Some(Target {
-            color,
-            multisample,
-            selection_mask,
-            selection_mask_msaa,
-            depth,
-            sampler,
-            bind,
-            post_generation: initial_post.view_generation,
-            size,
-            format,
-            samples,
-        });
-        self.target_allocations += 1;
-        true
     }
 }
 fn camera_bind_group(
@@ -4934,6 +4765,17 @@ struct DrawGroup {
     visible_range: Range<u32>,
 }
 impl DrawGroup {
+    fn qualify_assets(&mut self) {
+        qualify_asset_id(&mut self.key, self.mesh.as_ref());
+        let binding = &mut self.binding;
+        qualify_asset_id(&mut binding.texture, self.texture.as_ref());
+        qualify_asset_id(&mut binding.roughness, self.roughness.as_ref());
+        qualify_asset_id(&mut binding.metallic, self.metallic.as_ref());
+        qualify_asset_id(&mut binding.normal, self.normal.as_ref());
+        qualify_asset_id(&mut binding.emissive, self.emissive.as_ref());
+        qualify_asset_id(&mut binding.occlusion, self.occlusion.as_ref());
+    }
+
     fn material_inputs(&self) -> (&BindingKey, MaterialTextureInputs<'_>) {
         (
             &self.binding,
@@ -4948,6 +4790,21 @@ impl DrawGroup {
         )
     }
 }
+// Scene authoring and Play can hold distinct accepted snapshots under the
+// same name. Cache both while the views need them. Weak stamps on the stored
+// resources keep allocation identities unique until the corresponding handle
+// has left both live and retired generations.
+fn qualify_asset_id<T>(id: &mut Option<String>, source: Option<&Arc<T>>) {
+    use std::fmt::Write;
+    if let (Some(id), Some(source)) = (id, source) {
+        let _ = write!(id, "\0{:p}", Arc::as_ptr(source));
+    }
+}
+
+fn authored_asset_id(key: &str) -> &str {
+    key.split_once('\0').map_or(key, |(id, _)| id)
+}
+
 struct SceneCallback {
     receipt: FrameReceipt,
     groups: Vec<DrawGroup>,
@@ -4976,39 +4833,24 @@ struct SceneCallback {
     // another viewport's pixels after its own prepare was skipped.
     prepared: std::sync::atomic::AtomicBool,
 }
-impl egui_wgpu::CallbackTrait for SceneCallback {
-    fn prepare(
+impl SceneCallback {
+    #[allow(clippy::too_many_arguments)]
+    fn encode(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         screen: &egui_wgpu::ScreenDescriptor,
         encoder: &mut wgpu::CommandEncoder,
-        resources: &mut egui_wgpu::CallbackResources,
-    ) -> Vec<wgpu::CommandBuffer> {
-        self.receipt.reset();
-        self.prepared
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-        let start = Instant::now();
-        let Some(r) = resources.get_mut::<Resources>() else {
-            return Vec::new();
-        };
-        if !r.shadows.claim_frame(&self.context) {
-            r.metrics.lock().expect("metrics lock").shadow_status = ShadowStatus::MultipleViewports;
-            return Vec::new();
+        r: &mut SharedResources,
+        view: &mut ViewResources,
+        assets_pending: bool,
+        start: Instant,
+    ) {
+        view.receipt = Arc::downgrade(&self.receipt.0);
+        if view.content_epoch != self.receipt.0.view_content_epoch {
+            view.content_epoch = self.receipt.0.view_content_epoch;
+            view.invalidate_image();
         }
-        // The unique frame claim precedes maintenance: a duplicate callback
-        // cannot treat an extra layout pass as a queue-submission boundary.
-        let maintenance_failed = r.arm_assets(queue, &self.context).is_err();
-        let material_plan = r.materials.plan(
-            device,
-            self.groups.iter().map(DrawGroup::material_inputs).chain(
-                self.particles.iter().flat_map(|particles| {
-                    particles.draws.iter().map(particles::Draw::material_inputs)
-                }),
-            ),
-        );
-        let mesh_plan = r.assets.plan_mesh(&r.meshes, &self.groups);
-        let assets_changed = material_plan.changed(&r.materials) || mesh_plan.changed(&r.meshes);
         let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { .. });
         let requested_exposure = match self.display {
             rot_scene::DisplayProfile::SurfaceHdr { exposure_stops } => exposure_stops,
@@ -5070,7 +4912,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             format,
         );
         {
-            let mut metrics = r.metrics.lock().expect("metrics lock");
+            let mut metrics = view.metrics.lock().expect("metrics lock");
             metrics.display_requested_hdr = requested_hdr;
             metrics.display_available_hdr = r.hdr_samples.is_some();
             metrics.display_requested_exposure_stops = requested_exposure;
@@ -5079,20 +4921,20 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             metrics.target_requested_bytes = format_target_bytes(requested_size, samples, format);
             metrics.target_resolution_limited = requested_size != size;
         }
-        if maintenance_failed || (assets_changed && r.assets.pending()) {
+        if assets_pending {
             self.prepared.store(
-                r.retain_image(&self.receipt),
+                view.retain_image(&self.receipt),
                 std::sync::atomic::Ordering::Relaxed,
             );
-            return Vec::new();
+            return;
         }
-        let ready = r.resize(device, queue, size, format, samples, &self.context);
+        let ready = view.resize(r, device, queue, size, format, samples, &self.context);
         {
-            let mut metrics = r.metrics.lock().expect("metrics lock");
-            metrics.target_retiring_bytes = r.retiring_target.as_ref().map_or(0, |old| {
+            let mut metrics = view.metrics.lock().expect("metrics lock");
+            metrics.target_retiring_bytes = view.retiring_target.as_ref().map_or(0, |old| {
                 format_target_bytes(old.target.size, old.target.samples, old.target.format)
             });
-            metrics.target_allocations = r.target_allocations;
+            metrics.target_allocations = view.target_allocations;
             metrics.display_status = if ready {
                 status
             } else {
@@ -5105,10 +4947,10 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             // do not write new scene/camera/material state.
             // Duplicate callbacks returned before this point remain unpaintable.
             self.prepared.store(
-                r.retain_image(&self.receipt),
+                view.retain_image(&self.receipt),
                 std::sync::atomic::Ordering::Relaxed,
             );
-            return Vec::new();
+            return;
         }
         let mut debugger = self.receipt.0.debugger.as_ref().and_then(|invocation| {
             frame_debugger::Builder::begin(
@@ -5118,7 +4960,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 size,
                 samples,
                 &self.context,
-                &mut r.capture_in_flight,
+                &mut view.capture_in_flight,
             )
         });
         let mut color_ops = debugger.as_ref().map(|_| frame_debugger::Trace::default());
@@ -5186,17 +5028,15 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 debug_bypass,
             ],
         ];
-        if display_packet != r.display_packet {
-            r.invalidate_image();
-            queue.write_buffer(&r.display_uniform, 0, bytemuck::cast_slice(&display_packet));
-            r.display_packet = display_packet;
+        if display_packet != view.display_packet {
+            view.invalidate_image();
+            queue.write_buffer(
+                &view.display_uniform,
+                0,
+                bytemuck::cast_slice(&display_packet),
+            );
+            view.display_packet = display_packet;
         }
-        if assets_changed {
-            r.assets.begin(&r.meshes, &r.materials, &self.context);
-        }
-        let texture_uploads = r.materials.prepare_plan(device, queue, material_plan);
-        let (mesh_uploads, mesh_upload_bytes) = mesh_plan.apply(device, &mut r.meshes);
-        r.asset_metrics();
         let (instance_count, visible_count) = self.groups.iter().fold((0, 0), |counts, group| {
             (
                 counts.0 + group.instances.len(),
@@ -5221,11 +5061,11 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             occlusion::ColorRanges::default()
         };
         let total_instances = instance_count + color_ranges.appended.len();
-        r.ensure_instance_capacity(device, total_instances);
+        view.ensure_instance_capacity(r, device, total_instances);
         if !self.skin_matrices.is_empty() {
-            r.ensure_skin_capacity(device, self.skin_matrices.len());
+            view.ensure_skin_capacity(r, device, self.skin_matrices.len());
             let raw: Vec<[f32; 16]> = self.skin_matrices.iter().map(Mat4::to_cols_array).collect();
-            queue.write_buffer(&r.skin_matrices, 0, bytemuck::cast_slice(&raw));
+            queue.write_buffer(&view.skin_matrices, 0, bytemuck::cast_slice(&raw));
         }
         let mut upload_refs: Vec<(&[Instance], u32)> = self
             .groups
@@ -5236,14 +5076,19 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             upload_refs.push((&color_ranges.appended, instance_count as u32));
         }
         let (instance_uploads, instance_upload_bytes) =
-            r.instance_uploads
+            view.instance_uploads
                 .sync(&upload_refs, total_instances, |offset, bytes| {
-                    queue.write_buffer(&r.instances, offset, bytes);
+                    queue.write_buffer(&view.instances, offset, bytes);
                 });
-        queue.write_buffer(&r.camera, 0, bytemuck::cast_slice(&self.camera));
-        queue.write_buffer(&r.camera, 64, bytemuck::cast_slice(&self.camera_eye_mode));
-        let lighting_uploaded = r.lighting.prepare(queue, &self.lighting.uniform);
-        if r.ibl.prepare(
+        queue.write_buffer(&view.camera, 0, bytemuck::cast_slice(&self.camera));
+        queue.write_buffer(
+            &view.camera,
+            64,
+            bytemuck::cast_slice(&self.camera_eye_mode),
+        );
+        let lighting_uploaded = view.lighting.prepare(queue, &self.lighting.uniform);
+        if view.ibl.prepare(
+            &mut r.ibl_shared,
             device,
             queue,
             encoder,
@@ -5255,37 +5100,42 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             &self.lighting.uniform,
             debugger.as_mut(),
         ) {
-            r.lighting.rebuild_bind(device, &r.ibl, &r.cluster);
+            view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
         let draw_sky = r.builtin_appearance
             && self.sky.is_some_and(|sky| sky.show_backdrop)
             && matches!(effective_mode, ShadingMode::Lit | ShadingMode::Unlit);
         if draw_sky {
-            r.ibl.prepare_sky_draw(
+            view.ibl.prepare_sky_draw(
+                &mut r.ibl_shared,
                 device,
                 queue,
-                &r.lighting.layout,
+                &view.lighting.layout,
                 (format, samples),
                 (self.inv_camera, self.camera_eye_mode),
             );
         }
         let particles_ready = self.particles.as_ref().is_some_and(|particles| {
-            r.particles
-                .get_or_insert_with(|| {
-                    particles::ParticleGpu::new(device, &r.materials.layout, &r.lighting.layout)
-                })
-                .prepare(
-                    device,
-                    queue,
-                    &particles.snapshot,
-                    &particles.draws,
-                    particles::Camera::from_view(
-                        Mat4::from_cols_array(&self.camera_view),
-                        self.camera,
-                        self.camera_eye_mode,
-                    ),
-                    (format, samples),
-                )
+            let shared = r.particle_pipelines.get_or_insert_with(|| {
+                particles::ParticleGpuShared::new(device, &r.materials.layout, &r.lighting_layout)
+            });
+            let gpu = view
+                .particles
+                .get_or_insert_with(|| particles::ParticleGpu::new(device, shared));
+            let ready = gpu.prepare(
+                device,
+                queue,
+                &particles.snapshot,
+                particles::Camera::from_view(
+                    Mat4::from_cols_array(&self.camera_view),
+                    self.camera,
+                    self.camera_eye_mode,
+                ),
+            );
+            if ready {
+                shared.prepare(device, &particles.draws, (format, samples));
+            }
+            ready
         });
         if self.show_editor_grid {
             if applied_hdr {
@@ -5305,7 +5155,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         } else {
             r.editor_grid_sdr.as_ref()
         };
-        let timing = r
+        let timing = view
             .timestamps
             .as_ref()
             .filter(|t| !*t.pending.lock().expect("timestamp lock"));
@@ -5314,7 +5164,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         } else {
             self.lighting.local_lights.clone()
         };
-        let shadow = r.shadows.prepare(
+        let shadow = view.shadows.prepare(
             device,
             queue,
             encoder,
@@ -5326,7 +5176,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 zero_uv: &r.zero_uv,
                 default_skin: &r.default_skin,
                 skin_matrices: &self.skin_matrices,
-                instance_bind: &r.instance_bind,
+                instance_bind: &view.instance_bind,
             },
             shadow_gpu::Request {
                 settings: self.shadow,
@@ -5347,8 +5197,8 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         } else {
             &updated_local_lights
         };
-        let target = r.target.as_ref().expect("target just resized");
-        let dispatched = r.cluster.prepare(
+        let target = view.target.as_ref().expect("target just resized");
+        let dispatched = view.cluster.prepare(
             queue,
             encoder,
             self.cluster_camera,
@@ -5427,7 +5277,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                         ops.push(ColorOp::Mesh(idx));
                     }
                 };
-            bind_scene(&mut pass, r);
+            bind_scene(&mut pass, view);
             for (index, _) in self
                 .groups
                 .iter()
@@ -5437,10 +5287,10 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 draw_group(&mut pass, index, &mut color_ops);
             }
             if draw_sky {
-                r.ibl.render_sky(&mut pass, &r.lighting.bind, format);
+                view.ibl.render_sky(&mut pass, &view.lighting.bind);
             }
             if let Some(grid) = grid {
-                draw_grid(&mut pass, grid, &r.camera_bind);
+                draw_grid(&mut pass, grid, &view.camera_bind);
             }
             // Keep normal binding order and only append events when armed.
             if let Some(ops) = &mut color_ops {
@@ -5458,20 +5308,21 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                     match *draw {
                         TransparentDraw::Mesh(index) => {
                             if !mesh_bound {
-                                bind_scene(&mut pass, r);
+                                bind_scene(&mut pass, view);
                                 mesh_bound = true;
                             }
                             draw_group(&mut pass, index, &mut color_ops);
                         }
                         TransparentDraw::Particles(index) if particles_ready => {
-                            r.particles
+                            view.particles
                                 .as_ref()
                                 .expect("prepared particle pipeline")
                                 .draw(
                                     &mut pass,
+                                    r.particle_pipelines.as_ref().expect("particle pipelines"),
                                     &particles.draws[index],
                                     &r.materials,
-                                    &r.lighting.bind,
+                                    &view.lighting.bind,
                                     (format, samples),
                                 );
                             if let Some(ops) = &mut color_ops {
@@ -5487,7 +5338,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 .iter()
                 .any(|g| g.alpha_mode == rot_scene::AlphaMode::Blend)
             {
-                bind_scene(&mut pass, r);
+                bind_scene(&mut pass, view);
                 for (index, _) in self
                     .groups
                     .iter()
@@ -5523,7 +5374,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &r.camera_bind, &[]);
+            pass.set_bind_group(0, &view.camera_bind, &[]);
             for (group_index, group) in self.groups.iter().enumerate() {
                 let visible = &group.instances[..group.visible_range.len()];
                 if !visible.iter().any(|instance| instance.response[3] > 0.5) {
@@ -5564,6 +5415,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 device,
                 source: target,
                 renderer: r,
+                view,
                 scene: self,
                 pipelines,
                 grid,
@@ -5591,8 +5443,8 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 }),
                 _ => None,
             };
-            let target = r.target.as_mut().expect("target just resized");
-            let post_out = r.post.prepare(
+            let target = view.target.as_mut().expect("target just resized");
+            let post_out = view.post.prepare(
                 device,
                 queue,
                 encoder,
@@ -5609,13 +5461,13 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 target.rebuild_composite_bind(
                     device,
                     &r.composite_layout,
-                    &r.display_uniform,
+                    &view.display_uniform,
                     &post_out,
                 );
             }
         }
         if let (Some(invocation), Some(builder)) = (&self.receipt.0.debugger, debugger) {
-            let target = r.target.as_ref().expect("target just resized");
+            let target = view.target.as_ref().expect("target just resized");
             builder.finish(
                 device,
                 encoder,
@@ -5638,9 +5490,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             encoder.copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, count * 8);
             let buffer = t.read.clone();
             let pending = t.pending.clone();
-            let metrics = r.metrics.clone();
+            let metrics = view.metrics.clone();
             let period = queue.get_timestamp_period() as f64;
-            let record = r.metrics.lock().expect("metrics lock").frames >= 10;
+            let record = view.metrics.lock().expect("metrics lock").frames >= 10;
             let profile = self.receipt.0.profiler.clone();
             encoder.map_buffer_on_submit(&t.read, wgpu::MapMode::Read, .., move |result| {
                 if result.is_ok() {
@@ -5673,17 +5525,13 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 *pending.lock().expect("timestamp lock") = false;
             });
         }
-        let mut metrics = r.metrics.lock().expect("metrics lock");
+        let mut metrics = view.metrics.lock().expect("metrics lock");
         metrics.frames += 1;
         if metrics.frames > 10 && metrics.cpu_prepare_us.len() < MAX_SAMPLES {
             metrics
                 .cpu_prepare_us
                 .push(self.cpu_us + start.elapsed().as_secs_f64() * 1.0e6);
         }
-        metrics.mesh_uploads += mesh_uploads;
-        metrics.mesh_upload_bytes += mesh_upload_bytes;
-        metrics.texture_uploads += texture_uploads.count;
-        metrics.texture_upload_bytes += texture_uploads.bytes;
         if lighting_uploaded {
             metrics.lighting_uploads += 1;
             metrics.lighting_upload_bytes += LIGHTING_BYTES;
@@ -5722,8 +5570,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         metrics.mesh_bytes = r.builtins.bytes()
             + r.zero_uv.size()
             + r.default_tangent.size()
+            + r.default_skin.size()
             + r.meshes.values().map(|mesh| mesh.bytes).sum::<u64>();
-        metrics.instance_capacity_bytes = (r.capacity * size_of::<Instance>()) as u64;
+        metrics.instance_capacity_bytes = (view.capacity * size_of::<Instance>()) as u64;
         metrics.target_bytes = format_target_bytes(size, samples, format);
         metrics.sample_count = samples;
         metrics.display_applied_hdr = applied_hdr;
@@ -5736,10 +5585,10 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 timing.is_some(),
             );
         }
-        self.receipt.encoded(r.image_configuration);
+        self.receipt
+            .encoded(view.generation, view.image_configuration);
         self.prepared
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        Vec::new()
     }
     fn paint(
         &self,
@@ -5750,11 +5599,18 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         if !self.prepared.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        if let Some(r) = resources.get::<Resources>() {
-            if !self.receipt.matches_configuration(r.image_configuration) {
+        let Some(r) = resources.get::<Resources>() else {
+            return;
+        };
+        if let Some(view) = &r.views[self.receipt.view_key().index()] {
+            if view.receipt.as_ptr() != Arc::as_ptr(&self.receipt.0)
+                || !self
+                    .receipt
+                    .matches_configuration(view.generation, view.image_configuration)
+            {
                 return;
             }
-            if let Some(target) = r.target.as_ref() {
+            if let Some(target) = view.target.as_ref() {
                 pass.set_pipeline(&r.composite);
                 pass.set_bind_group(0, &target.bind, &[]);
                 pass.draw(0..3, 0..1);
@@ -5762,7 +5618,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                     if let Some(capture) = &self.receipt.0.debugger {
                         capture.submitted(pass, &self.context);
                     }
-                    r.retained_image_eligible
+                    view.retained_image_eligible
                         .store(true, std::sync::atomic::Ordering::Release);
                 }
             }
@@ -7880,7 +7736,7 @@ mod tests {
                 .unwrap()
                 .matrices(1.0);
             queue.write_buffer(
-                &r.camera,
+                &r.primary().camera,
                 0,
                 bytemuck::cast_slice(&(camera.1 * camera.0).to_cols_array()),
             );
@@ -7899,7 +7755,7 @@ mod tests {
                 pbr_params: [0.0, 1.0, 1.0, 0.0],
                 pbr_maps: [0.0; 4],
             };
-            queue.write_buffer(&r.instances, 0, bytemuck::bytes_of(&object));
+            queue.write_buffer(&r.primary().instances, 0, bytemuck::bytes_of(&object));
             // The second submission replaces attachments while prior work may be pending.
             for size in [[32, 32], [67, 41]] {
                 assert!(r.resize(
@@ -7910,7 +7766,7 @@ mod tests {
                     samples,
                     &egui::Context::default()
                 ));
-                let target = r.target.as_ref().unwrap();
+                let target = r.primary().target.as_ref().unwrap();
                 let mut encoder = device.create_command_encoder(&Default::default());
                 {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -7931,10 +7787,10 @@ mod tests {
                         false,
                         rot_scene::AlphaMode::Opaque,
                     ));
-                    pass.set_bind_group(0, &r.camera_bind, &[]);
+                    pass.set_bind_group(0, &r.primary().camera_bind, &[]);
                     pass.set_bind_group(1, r.materials.bind(&BindingKey::default()), &[]);
-                    pass.set_bind_group(2, &r.lighting.bind, &[]);
-                    pass.set_bind_group(3, r.shadows.bind(), &[]);
+                    pass.set_bind_group(2, &r.primary().lighting.bind, &[]);
+                    pass.set_bind_group(3, r.primary().shadows.bind(), &[]);
                     pass.set_vertex_buffer(0, r.builtins.cube.vertices.slice(..));
                     pass.set_vertex_buffer(
                         1,

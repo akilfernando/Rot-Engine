@@ -604,6 +604,7 @@ fn frame_debugger_gpu_probe() {
             let draws = particles::draws(Some(&emitter), &BTreeMap::new(), |_| 0.0);
             let callback = SceneCallback {
                 receipt: FrameReceipt::scene_callback(
+                    ViewKey::Scene,
                     None,
                     request.map(|request| frame_debugger::Invocation {
                         request,

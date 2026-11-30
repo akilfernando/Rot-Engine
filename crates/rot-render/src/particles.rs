@@ -44,12 +44,15 @@ pub(super) fn draws(
                 .as_deref()
                 .and_then(|id| textures.get(id))
                 .filter(|texture| texture.role == rot_assets::TextureRole::BaseColor);
+            let mut texture_key =
+                texture.and_then(|_| system.texture.as_deref().map(str::to_owned));
+            super::qualify_asset_id(&mut texture_key, texture);
             Some(Draw {
                 depth: depth(Vec3::from_array(system.center)),
                 range,
                 blend: system.blend,
                 key: BindingKey {
-                    texture: texture.and_then(|_| system.texture.as_deref().map(str::to_owned)),
+                    texture: texture_key,
                     sampling: 3, // Linear filtering and clamp addressing.
                     ..Default::default()
                 },
@@ -108,18 +111,22 @@ impl Camera {
     }
 }
 
-pub(super) struct ParticleGpu {
-    camera: wgpu::Buffer,
-    camera_bind: wgpu::BindGroup,
+pub(super) struct ParticleGpuShared {
+    camera_layout: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
     shader: wgpu::ShaderModule,
     pipelines: HashMap<(wgpu::TextureFormat, u32, usize), wgpu::RenderPipeline>,
+}
+
+pub(super) struct ParticleGpu {
+    camera: wgpu::Buffer,
+    camera_bind: wgpu::BindGroup,
     instances: wgpu::Buffer,
     staging: Vec<Instance>,
     uploaded: Weak<ParticleFrame>,
 }
 
-impl ParticleGpu {
+impl ParticleGpuShared {
     pub(super) fn new(
         device: &wgpu::Device,
         material: &wgpu::BindGroupLayout,
@@ -138,6 +145,45 @@ impl ParticleGpu {
                 count: None,
             }],
         });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Particle billboard"),
+            bind_group_layouts: &[Some(&camera_layout), Some(material), Some(lighting)],
+            immediate_size: 0,
+        });
+        Self {
+            camera_layout,
+            layout,
+            shader: device.create_shader_module(wgpu::include_wgsl!("particles.wgsl")),
+            pipelines: HashMap::new(),
+        }
+    }
+
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        draws: &[Draw],
+        target: (wgpu::TextureFormat, u32),
+    ) {
+        let (format, samples) = target;
+        for draw in draws {
+            self.pipelines
+                .entry((format, samples, draw.variant()))
+                .or_insert_with(|| {
+                    pipeline(
+                        device,
+                        &self.layout,
+                        &self.shader,
+                        draw.blend,
+                        draw.texture.is_some(),
+                        target,
+                    )
+                });
+        }
+    }
+}
+
+impl ParticleGpu {
+    pub(super) fn new(device: &wgpu::Device, shared: &ParticleGpuShared) -> Self {
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Particle billboard camera"),
             size: size_of::<Camera>() as u64,
@@ -146,23 +192,15 @@ impl ParticleGpu {
         });
         let camera_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Particle billboard camera"),
-            layout: &camera_layout,
+            layout: &shared.camera_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: camera.as_entire_binding(),
             }],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Particle billboard"),
-            bind_group_layouts: &[Some(&camera_layout), Some(material), Some(lighting)],
-            immediate_size: 0,
-        });
         Self {
             camera,
             camera_bind,
-            layout,
-            shader: device.create_shader_module(wgpu::include_wgsl!("particles.wgsl")),
-            pipelines: HashMap::new(),
             instances: instance_buffer(device, size_of::<Instance>() as u64),
             staging: Vec::new(),
             uploaded: Weak::new(),
@@ -174,9 +212,7 @@ impl ParticleGpu {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &Arc<ParticleFrame>,
-        draws: &[Draw],
         camera: Camera,
-        target: (wgpu::TextureFormat, u32),
     ) -> bool {
         let bytes = frame.particles.len() as u64 * size_of::<Instance>() as u64;
         let max_bytes = device.limits().max_buffer_size;
@@ -201,34 +237,20 @@ impl ParticleGpu {
         }
 
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&camera));
-        let (format, samples) = target;
-        for draw in draws {
-            self.pipelines
-                .entry((format, samples, draw.variant()))
-                .or_insert_with(|| {
-                    pipeline(
-                        device,
-                        &self.layout,
-                        &self.shader,
-                        draw.blend,
-                        draw.texture.is_some(),
-                        target,
-                    )
-                });
-        }
         true
     }
 
     pub(super) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        shared: &ParticleGpuShared,
         draw: &Draw,
         materials: &MaterialGpu,
         lighting: &wgpu::BindGroup,
         target: (wgpu::TextureFormat, u32),
     ) {
         let (format, samples) = target;
-        pass.set_pipeline(&self.pipelines[&(format, samples, draw.variant())]);
+        pass.set_pipeline(&shared.pipelines[&(format, samples, draw.variant())]);
         pass.set_bind_group(0, &self.camera_bind, &[]);
         pass.set_bind_group(1, materials.bind(&draw.key), &[]);
         pass.set_bind_group(2, lighting, &[]);

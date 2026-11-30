@@ -59,7 +59,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resourc
         "ordinary redraw must not upload unchanged geometry"
     );
     let identity = Mat4::IDENTITY.to_cols_array();
-    queue.write_buffer(&r.camera, 0, bytemuck::cast_slice(&identity));
+    queue.write_buffer(&r.primary().camera, 0, bytemuck::cast_slice(&identity));
     let instance = Instance {
         uv_transform: [1.0, 1.0, 0.0, 0.0],
         emission_color: [0.0; 4],
@@ -75,7 +75,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resourc
         base_color: [1.0, 1.0, 1.0, 0.0],
         response: [0.; 4],
     };
-    queue.write_buffer(&r.instances, 0, bytemuck::bytes_of(&instance));
+    queue.write_buffer(&r.primary().instances, 0, bytemuck::bytes_of(&instance));
     retire_sources(mesh, texture);
     // Source values are already gone before submitting queued texture writes
     // and drawing. GPU resources retain their copied data, not the CPU Arcs.
@@ -100,9 +100,9 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resourc
         emission_color: [0.25, 0.5, 0.0, 0.0],
         ..instance
     };
-    queue.write_buffer(&r.instances, 0, bytemuck::bytes_of(&emitting));
+    queue.write_buffer(&r.primary().instances, 0, bytemuck::bytes_of(&emitting));
     assert_pixel(&render(device, queue, r, &key), 16, 16, [137, 188, 0]);
-    queue.write_buffer(&r.instances, 0, bytemuck::bytes_of(&instance));
+    queue.write_buffer(&r.primary().instances, 0, bytemuck::bytes_of(&instance));
     assert_eq!(render(device, queue, r, &key), bytes);
 
     // Both values change under the same stable IDs: geometry now covers only
@@ -543,7 +543,7 @@ fn render(
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &r.target.as_ref().unwrap().depth,
+                view: &r.primary().target.as_ref().unwrap().depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Discard,
@@ -556,10 +556,10 @@ fn render(
             r.pipeline
                 .for_mesh(gpu, false, rot_scene::AlphaMode::Opaque),
         );
-        pass.set_bind_group(0, &r.camera_bind, &[]);
+        pass.set_bind_group(0, &r.primary().camera_bind, &[]);
         pass.set_bind_group(1, r.materials.bind(key), &[]);
-        pass.set_bind_group(2, &r.lighting.bind, &[]);
-        pass.set_bind_group(3, r.shadows.bind(), &[]);
+        pass.set_bind_group(2, &r.primary().lighting.bind, &[]);
+        pass.set_bind_group(3, r.primary().shadows.bind(), &[]);
         pass.set_vertex_buffer(0, gpu.vertices.slice(..));
         pass.set_vertex_buffer(1, gpu.uvs.as_ref().unwrap_or(&r.zero_uv).slice(..));
         pass.set_vertex_buffer(
@@ -617,7 +617,6 @@ fn render(
 /// Exercise the production callback's packet/upload path in the existing GPU
 /// lifecycle case. A copyable test attachment avoids changing product targets.
 pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r: Resources) {
-    use egui_wgpu::CallbackTrait;
     use rot_scene::{Ambient, Light, LightKind, Lighting, OpaqueMaterial, Transform};
     let mesh = Arc::new(rot_assets::parse_obj(b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n").unwrap());
     // This local plane is not axis-aligned: non-uniform scale must use the
@@ -805,14 +804,14 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    r.target.as_mut().unwrap().color = image.create_view(&Default::default());
+    r.primary_mut().target.as_mut().unwrap().color = image.create_view(&Default::default());
     let read = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("lighting readback"),
         size: 64 * 64 * 4,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let metrics = r.metrics.clone();
+    let metrics = r.primary().metrics.clone();
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let screen = egui_wgpu::ScreenDescriptor {
@@ -1163,7 +1162,6 @@ fn reference_lighting(
 /// and composite, both output-transfer conventions, scalar reuse and restoration.
 /// These numerical checks do not replace the moving curved-surface quality gate.
 pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples: u32) {
-    use egui_wgpu::CallbackTrait;
     use rot_scene::DisplayProfile;
     verify_unstored_grazing_radiance(device, queue);
     let mut outputs = Vec::new();
@@ -1219,7 +1217,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let metrics = r.metrics.clone();
+        let metrics = r.primary().metrics.clone();
         let mut resources = egui_wgpu::CallbackResources::default();
         resources.insert(r);
         let context = egui::Context::default();
@@ -1318,13 +1316,14 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 lighting.direction_to_light = [-1., 0., 0.00001, 0.];
                 let r = resources.get_mut::<Resources>().unwrap();
                 let color = grazing_image.create_view(&Default::default());
-                let initial_post = r.post.initial_outputs();
-                let target = r.target.as_mut().unwrap();
+                let view = r.views[ViewKey::Scene.index()].as_mut().unwrap();
+                let initial_post = view.post.initial_outputs();
+                let target = view.target.as_mut().unwrap();
                 target.color = color;
                 target.rebuild_composite_bind(
                     device,
-                    &r.composite_layout,
-                    &r.display_uniform,
+                    &r.shared.composite_layout,
+                    &view.display_uniform,
                     &initial_post,
                 );
             }
@@ -2503,7 +2502,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
 
     let mut r = Resources::new(device, queue, COLOR, 1);
     r.enable_hdr(device, 1);
-    let metrics = r.metrics.clone();
+    let metrics = r.primary().metrics.clone();
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let context = egui::Context::default();
@@ -2974,7 +2973,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
     };
 
     let r = Resources::new(device, queue, COLOR, 1);
-    let metrics = r.metrics.clone();
+    let metrics = r.primary().metrics.clone();
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let context = egui::Context::default();

@@ -596,6 +596,7 @@ impl MaterialGpu {
         self.invalid.retain(|id| invalid.contains(id.as_str()));
         for id in invalid {
             if self.invalid.insert(id.to_owned()) {
+                let id = super::authored_asset_id(id);
                 eprintln!("Rot Engine texture {id} invalid or over renderer limits; role-specific material fallback");
             }
         }

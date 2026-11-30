@@ -1,6 +1,7 @@
 //! Repeatable v23 scenes and the production viewport on an offscreen target.
 use super::{
-    component_preview, configure_setup, install, maintain_assets, CameraState, NavigationOptions,
+    component_preview, configure_setup, install, maintain_views, view_metrics, CameraState,
+    NavigationOptions, ViewKey,
 };
 use eframe::{egui, egui_wgpu};
 use rot_scene::component_scene::{
@@ -138,14 +139,27 @@ fn indoor_scene(objects: usize) -> Result<ComponentScene, String> {
 }
 
 pub fn run(counts: &[usize], frames: u64) -> Result<(), String> {
-    run_selected(counts, frames, false)
+    run_selected(counts, frames, false, None)
 }
 
 pub fn run_indoor(counts: &[usize], frames: u64) -> Result<(), String> {
-    run_selected(counts, frames, true)
+    run_selected(counts, frames, true, None)
 }
 
-fn run_selected(counts: &[usize], frames: u64, indoor: bool) -> Result<(), String> {
+/// Fixed 960×540 panes on the same 1920×1080 composite for every view count.
+pub fn run_views(counts: &[usize], frames: u64, views: usize) -> Result<(), String> {
+    if !(1..=3).contains(&views) {
+        return Err("Benchmark view count must be 1, 2 or 3.".into());
+    }
+    run_selected(counts, frames, false, Some(views))
+}
+
+fn run_selected(
+    counts: &[usize],
+    frames: u64,
+    indoor: bool,
+    panes: Option<usize>,
+) -> Result<(), String> {
     if !(1..=super::MAX_SAMPLES as u64).contains(&frames) {
         return Err(format!(
             "Benchmark --frames must be 1..={}.",
@@ -200,7 +214,7 @@ fn run_selected(counts: &[usize], frames: u64, indoor: bool) -> Result<(), Strin
         })
         .create_view(&Default::default());
     for &objects in counts {
-        measure_scene(&render, &target, objects, frames, indoor)?;
+        measure_scene(&render, &target, objects, frames, indoor, panes)?;
     }
     Ok(())
 }
@@ -211,6 +225,7 @@ fn measure_scene(
     objects: usize,
     frames: u64,
     indoor: bool,
+    panes: Option<usize>,
 ) -> Result<(), String> {
     let (scene, meshes) = if indoor {
         let mesh = rot_assets::parse_obj(OCTAHEDRON).map_err(|error| error.to_string())?;
@@ -236,22 +251,29 @@ fn measure_scene(
             }
         })
         .sum();
-    let metrics = install(render);
+    install(render);
     let ctx = egui::Context::default();
     let rect = egui::Rect::from_min_size(
         egui::Pos2::ZERO,
         egui::vec2(SCREEN[0] as f32, SCREEN[1] as f32),
     );
-    let mut navigation = NavigationOptions {
-        show_controls: false,
-        camera: indoor.then_some(INDOOR_CAMERA),
-        ..Default::default()
-    };
+    let keys = &ViewKey::ALL[..panes.unwrap_or(1)];
+    let size = panes.map_or(SCREEN, |_| [960, 540]);
+    let mut navigation: Vec<_> = keys
+        .iter()
+        .map(|&key| NavigationOptions {
+            view_key: key,
+            show_controls: false,
+            camera: indoor.then_some(INDOOR_CAMERA),
+            ..Default::default()
+        })
+        .collect();
     let textures = BTreeMap::new();
     let mut elapsed = Vec::with_capacity(frames as usize);
+    let mut cpu_submit = Vec::with_capacity(frames as usize);
     for index in 0..frames + WARMUP {
         let start = Instant::now();
-        maintain_assets(render, &ctx)?;
+        maintain_views(render, &ctx, keys)?;
         let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(rect),
@@ -259,9 +281,25 @@ fn measure_scene(
             },
             |ui| {
                 egui::CentralPanel::no_frame().show(ui, |ui| {
-                    let surface =
-                        super::allocate_viewport(ui, preview.scene(), &[], &mut navigation);
-                    preview.render(ui, &[], &meshes, &textures, &mut navigation, surface);
+                    for (index, navigation) in navigation.iter_mut().enumerate() {
+                        let origin = egui::pos2(
+                            (index % 2) as f32 * size[0] as f32,
+                            (index / 2) as f32 * size[1] as f32,
+                        );
+                        let bounds = egui::Rect::from_min_size(
+                            origin,
+                            egui::vec2(size[0] as f32, size[1] as f32),
+                        );
+                        let mut view = ui.new_child(
+                            egui::UiBuilder::new()
+                                .id_salt(navigation.view_key.index())
+                                .max_rect(bounds),
+                        );
+                        view.set_clip_rect(bounds);
+                        let surface =
+                            super::allocate_viewport(&mut view, preview.scene(), &[], navigation);
+                        preview.render(&mut view, &[], &meshes, &textures, navigation, surface);
+                    }
                 });
             },
         );
@@ -304,6 +342,9 @@ fn measure_scene(
         output.textures_delta.clear();
         drop(renderer);
         let submit = queue.submit(callbacks.into_iter().chain([encoder.finish()]));
+        if index >= WARMUP {
+            cpu_submit.push(start.elapsed().as_secs_f64() * 1_000_000.0);
+        }
         device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(submit),
@@ -314,16 +355,26 @@ fn measure_scene(
             elapsed.push(start.elapsed().as_secs_f64() * 1_000_000.0);
         }
     }
-    let metrics = metrics.lock().map_err(|error| error.to_string())?;
-    if metrics.objects != objects
-        || metrics.frames < frames + WARMUP
-        || metrics.target_size != SCREEN
-    {
-        return Err(format!(
-            "Incomplete workload: expected {objects} objects at {SCREEN:?}, drew {} at {:?} over {} frames.",
-            metrics.objects, metrics.target_size, metrics.frames
-        ));
+    let view_reports: Vec<_> = keys
+        .iter()
+        .map(|&key| {
+            let handle = view_metrics(render, key).expect("benchmark renderer installed");
+            let metrics = handle.lock().expect("metrics lock").clone();
+            (key, metrics)
+        })
+        .collect();
+    for (key, metrics) in &view_reports {
+        if metrics.objects != objects
+            || metrics.frames < frames + WARMUP
+            || metrics.target_size != size
+        {
+            return Err(format!(
+                "Incomplete {key:?} workload: expected {objects} objects at {size:?}, drew {} at {:?} over {} frames.",
+                metrics.objects, metrics.target_size, metrics.frames
+            ));
+        }
     }
+    let metrics = &view_reports[0].1;
     println!(
         "{objects} objects ({} culled) · {triangles} triangles · {} scene draws · {}× MSAA · steady instance upload {} B",
         metrics.culled_objects,
@@ -338,8 +389,28 @@ fn measure_scene(
         metrics.occlusion_culled,
         metrics.color_submitted_indices,
     );
-    summarize("CPU prepare", &metrics.cpu_prepare_us);
-    summarize("GPU scene", &metrics.gpu_scene_us);
+    if panes.is_some() {
+        println!(
+            "  {} views at {}×{} · shared meshes {} B, textures {} B",
+            keys.len(),
+            size[0],
+            size[1],
+            metrics.mesh_bytes,
+            metrics.texture_bytes,
+        );
+        for (key, metrics) in &view_reports {
+            println!(
+                "  {key:?} target {} B, instances {} B, shadows {} B",
+                metrics.target_bytes, metrics.instance_capacity_bytes, metrics.shadow_map_bytes
+            );
+            summarize(&format!("{key:?} CPU prepare"), &metrics.cpu_prepare_us);
+            summarize(&format!("{key:?} GPU scene"), &metrics.gpu_scene_us);
+        }
+        summarize("CPU through queue submit", &cpu_submit);
+    } else {
+        summarize("CPU prepare", &metrics.cpu_prepare_us);
+        summarize("GPU scene", &metrics.gpu_scene_us);
+    }
     summarize("Offscreen frame through GPU completion", &elapsed);
     Ok(())
 }

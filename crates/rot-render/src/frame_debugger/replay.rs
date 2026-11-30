@@ -1,7 +1,7 @@
 //! Incremental replay of the exact color and selection draw streams.
 
 use super::*;
-use crate::{Resources, SceneCallback, ScenePipelines, Target};
+use crate::{SceneCallback, ScenePipelines, SharedResources, Target, ViewResources};
 
 #[derive(Clone, Copy)]
 pub(crate) enum ColorOp {
@@ -19,7 +19,8 @@ pub(crate) struct SelectionOp {
 pub(crate) struct ColorReplay<'a> {
     pub device: &'a wgpu::Device,
     pub source: &'a Target,
-    pub renderer: &'a Resources,
+    pub renderer: &'a SharedResources,
+    pub view: &'a ViewResources,
     pub scene: &'a SceneCallback,
     pub pipelines: &'a ScenePipelines,
     pub grid: Option<&'a wgpu::RenderPipeline>,
@@ -41,6 +42,7 @@ impl ColorReplay<'_> {
         let target = self.source;
         let scene = self.scene;
         let r = self.renderer;
+        let view = self.view;
         let scratch = (debugger.has_preview_space(Pass::Color)
             && debugger.reserve_scratch(crate::format_target_bytes(
                 target.size,
@@ -97,7 +99,13 @@ impl ColorReplay<'_> {
                     Event {
                         vertices: 6,
                         instances: draw.range.end - draw.range.start,
-                        texture: draw.material_inputs().0.texture.clone(),
+                        texture: draw
+                            .material_inputs()
+                            .0
+                            .texture
+                            .as_deref()
+                            .map(crate::authored_asset_id)
+                            .map(str::to_owned),
                         ..Event::new(Pass::Color, Kind::Particles, target.size)
                     }
                 }
@@ -115,26 +123,27 @@ impl ColorReplay<'_> {
                     );
                     match *op {
                         ColorOp::Mesh(index) => {
-                            bind_scene(&mut pass, r);
+                            bind_scene(&mut pass, view);
                             draw_mesh(&mut pass, r, self.pipelines, &scene.groups[index]);
                         }
-                        ColorOp::Sky => {
-                            r.ibl.render_sky(&mut pass, &r.lighting.bind, target.format)
-                        }
-                        ColorOp::Grid => {
-                            draw_grid(&mut pass, self.grid.expect("recorded grid"), &r.camera_bind)
-                        }
+                        ColorOp::Sky => view.ibl.render_sky(&mut pass, &view.lighting.bind),
+                        ColorOp::Grid => draw_grid(
+                            &mut pass,
+                            self.grid.expect("recorded grid"),
+                            &view.camera_bind,
+                        ),
                         ColorOp::Particles(index) => {
                             let draw =
                                 &scene.particles.as_ref().expect("recorded particles").draws[index];
-                            r.particles
+                            view.particles
                                 .as_ref()
                                 .expect("recorded particle pipeline")
                                 .draw(
                                     &mut pass,
+                                    r.particle_pipelines.as_ref().expect("particle pipelines"),
                                     draw,
                                     &r.materials,
-                                    &r.lighting.bind,
+                                    &view.lighting.bind,
                                     (target.format, target.samples),
                                 );
                         }
@@ -159,6 +168,7 @@ impl ColorReplay<'_> {
     ) {
         let target = self.source;
         let r = self.renderer;
+        let view = self.view;
         let scene = self.scene;
         let mask = scratch
             .filter(|_| debugger.has_preview_space(Pass::Selection))
@@ -212,7 +222,7 @@ impl ColorReplay<'_> {
                         &scratch.depth,
                         wgpu::LoadOp::Load,
                     );
-                    pass.set_bind_group(0, &r.camera_bind, &[]);
+                    pass.set_bind_group(0, &view.camera_bind, &[]);
                     bind_selection(&mut pass, r, pipelines, group);
                     pass.draw_indexed(0..mesh.count, 0, draw.range.clone());
                 }
@@ -225,15 +235,15 @@ impl ColorReplay<'_> {
     }
 }
 
-pub(crate) fn bind_scene(pass: &mut wgpu::RenderPass<'_>, r: &Resources) {
-    pass.set_bind_group(0, &r.camera_bind, &[]);
-    pass.set_bind_group(2, &r.lighting.bind, &[]);
-    pass.set_bind_group(3, r.shadows.bind(), &[]);
+pub(crate) fn bind_scene(pass: &mut wgpu::RenderPass<'_>, view: &ViewResources) {
+    pass.set_bind_group(0, &view.camera_bind, &[]);
+    pass.set_bind_group(2, &view.lighting.bind, &[]);
+    pass.set_bind_group(3, view.shadows.bind(), &[]);
 }
 
 pub(crate) fn draw_mesh(
     pass: &mut wgpu::RenderPass<'_>,
-    r: &Resources,
+    r: &SharedResources,
     pipelines: &ScenePipelines,
     group: &crate::DrawGroup,
 ) {
@@ -242,7 +252,7 @@ pub(crate) fn draw_mesh(
 
 pub(crate) fn draw_mesh_range(
     pass: &mut wgpu::RenderPass<'_>,
-    r: &Resources,
+    r: &SharedResources,
     pipelines: &ScenePipelines,
     group: &crate::DrawGroup,
     range: std::ops::Range<u32>,
@@ -277,7 +287,7 @@ pub(crate) fn draw_grid(
 
 pub(crate) fn bind_selection<'a>(
     pass: &mut wgpu::RenderPass<'_>,
-    r: &'a Resources,
+    r: &'a SharedResources,
     pipelines: &crate::SelectionPipelines,
     group: &crate::DrawGroup,
 ) -> &'a crate::GpuMesh {

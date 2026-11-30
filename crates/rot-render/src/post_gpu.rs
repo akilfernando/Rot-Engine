@@ -44,6 +44,22 @@ pub(super) struct PostOutputs<'a> {
     pub view_generation: u64,
 }
 
+pub(super) struct PostGpuShared {
+    linear_sampler: wgpu::Sampler,
+    neutral_ao_view: wgpu::TextureView,
+    neutral_bloom_view: wgpu::TextureView,
+    ssao_raw_layout: wgpu::BindGroupLayout,
+    ssao_msaa_layout: wgpu::BindGroupLayout,
+    ssao_blur_layout: wgpu::BindGroupLayout,
+    bloom_layout: wgpu::BindGroupLayout,
+    ssao_1x_pipeline: wgpu::RenderPipeline,
+    ssao_msaa_pipeline: wgpu::RenderPipeline,
+    ssao_blur_pipeline: wgpu::RenderPipeline,
+    bloom_prefilter_pipeline: wgpu::RenderPipeline,
+    bloom_down_pipeline: wgpu::RenderPipeline,
+    bloom_up_pipeline: wgpu::RenderPipeline,
+}
+
 pub(super) struct PostGpu {
     linear_sampler: wgpu::Sampler,
     neutral_ao_view: wgpu::TextureView,
@@ -151,7 +167,7 @@ fn solid_1x1(
 }
 
 impl PostGpu {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn shared(device: &wgpu::Device, queue: &wgpu::Queue) -> PostGpuShared {
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("post processing linear sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -178,12 +194,6 @@ impl PostGpu {
         let ssao_msaa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("post ssao msaa shader"),
             source: wgpu::ShaderSource::Wgsl(ssao_msaa_src.into()),
-        });
-        let ssao_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("post ssao uniform"),
-            size: size_of::<SsaoUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
         });
         let uniform_entry = |min_bytes: u64, dynamic: bool| wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -288,14 +298,6 @@ impl PostGpu {
         );
 
         let bloom_shader = device.create_shader_module(wgpu::include_wgsl!("post_bloom.wgsl"));
-        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(16));
-        let bloom_slot_stride = (size_of::<BloomUniform>() as u64).next_multiple_of(align);
-        let bloom_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("post bloom dynamic uniforms"),
-            size: BLOOM_SLOTS as u64 * bloom_slot_stride,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let bloom_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post bloom layout"),
             entries: &[
@@ -351,6 +353,50 @@ impl PostGpu {
             true,
         );
 
+        PostGpuShared {
+            linear_sampler,
+            neutral_ao_view,
+            neutral_bloom_view,
+            ssao_raw_layout,
+            ssao_msaa_layout,
+            ssao_blur_layout,
+            bloom_layout,
+            ssao_1x_pipeline,
+            ssao_msaa_pipeline,
+            ssao_blur_pipeline,
+            bloom_prefilter_pipeline,
+            bloom_down_pipeline,
+            bloom_up_pipeline,
+        }
+    }
+    pub fn new_view(device: &wgpu::Device, shared: &PostGpuShared) -> Self {
+        let linear_sampler = shared.linear_sampler.clone();
+        let neutral_ao_view = shared.neutral_ao_view.clone();
+        let neutral_bloom_view = shared.neutral_bloom_view.clone();
+        let ssao_raw_layout = shared.ssao_raw_layout.clone();
+        let ssao_msaa_layout = shared.ssao_msaa_layout.clone();
+        let ssao_blur_layout = shared.ssao_blur_layout.clone();
+        let bloom_layout = shared.bloom_layout.clone();
+        let ssao_1x_pipeline = shared.ssao_1x_pipeline.clone();
+        let ssao_msaa_pipeline = shared.ssao_msaa_pipeline.clone();
+        let ssao_blur_pipeline = shared.ssao_blur_pipeline.clone();
+        let bloom_prefilter_pipeline = shared.bloom_prefilter_pipeline.clone();
+        let bloom_down_pipeline = shared.bloom_down_pipeline.clone();
+        let bloom_up_pipeline = shared.bloom_up_pipeline.clone();
+        let ssao_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("post ssao uniform"),
+            size: size_of::<SsaoUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(16));
+        let bloom_slot_stride = (size_of::<BloomUniform>() as u64).next_multiple_of(align);
+        let bloom_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("post bloom dynamic uniforms"),
+            size: BLOOM_SLOTS as u64 * bloom_slot_stride,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Self {
             linear_sampler,
             neutral_ao_view,

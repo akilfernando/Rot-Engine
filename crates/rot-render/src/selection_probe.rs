@@ -1,7 +1,6 @@
 //! Visible-fragment selection contract in the existing opt-in Vulkan probe.
 //! No golden screenshots: selection must leave occluders and material interiors alone.
 use super::*;
-use egui_wgpu::CallbackTrait;
 
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
     let mesh = Arc::new(
@@ -31,7 +30,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
     ] {
         let mut r = Resources::new(device, queue, output, samples);
         r.enable_hdr(device, samples);
-        let metrics = r.metrics.clone();
+        let metrics = r.primary().metrics.clone();
         let mut resources = egui_wgpu::CallbackResources::default();
         resources.insert(r);
         let mut images = Vec::new();

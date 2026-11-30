@@ -163,7 +163,7 @@ fn frame(
         true,
     );
     let callback = SceneCallback {
-        receipt: FrameReceipt::scene_callback(None, None),
+        receipt: FrameReceipt::scene_callback(ViewKey::Scene, None, None),
         groups,
         particles: None,
         skin_matrices: Vec::new(),
@@ -202,10 +202,7 @@ fn frame(
         "{} retained a stale frame",
         step.label
     );
-    let metrics = resources
-        .get::<Resources>()
-        .unwrap()
-        .metrics
+    let metrics = resources.get::<Resources>().unwrap().metrics[ViewKey::Scene.index()]
         .lock()
         .unwrap()
         .clone();
