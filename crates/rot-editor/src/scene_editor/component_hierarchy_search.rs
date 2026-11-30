@@ -581,7 +581,9 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    if let Some(action) = editor.workspace.component_shortcuts(ui.ctx(), false) {
+                    if let Some(action) =
+                        editor.workspace.component_shortcuts(ui.ctx(), false, false)
+                    {
                         editor.command(action);
                     }
                     let popup = egui::Popup::is_any_open(ui.ctx());

@@ -1,4 +1,4 @@
-//! Rot's native input side channel. Standard egui events and modifiers stay intact.
+//! Rot's native input side channel and per-viewport policies.
 use std::sync::Arc;
 
 use egui::{Context, Id, ViewportId};
@@ -77,4 +77,103 @@ pub fn rot_set_game_cursor(ctx: &Context, locked: bool, hidden: bool) {
 pub(crate) fn game_cursor(ctx: &Context, viewport: ViewportId) -> (bool, bool) {
     ctx.data(|data| data.get_temp(viewport.0.with("rot-game-cursor")))
         .unwrap_or_default()
+}
+
+/// Route the platform copy, cut and paste chords to the host's key bindings
+/// in this viewport. A focused text edit always keeps the native clipboard.
+pub fn rot_set_clipboard_key_routing(ctx: &Context, enabled: bool) {
+    let id = ctx.viewport_id().0.with("rot-clipboard-keys");
+    ctx.data_mut(|data| {
+        if enabled {
+            data.insert_temp(id, true);
+        } else {
+            data.remove::<bool>(id);
+        }
+    });
+}
+
+pub(crate) fn hosts_clipboard_chord(
+    ctx: &Context,
+    viewport: ViewportId,
+    modifiers: egui::Modifiers,
+    key: egui::Key,
+) -> bool {
+    modifiers.command_only()
+        && matches!(key, egui::Key::C | egui::Key::X | egui::Key::V)
+        && ctx.data(|data| {
+            data.get_temp(viewport.0.with("rot-clipboard-keys"))
+                .unwrap_or(false)
+        })
+        && !ctx.text_edit_focused()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Key, Modifiers, OutputCommand, RawInput, TextEdit};
+
+    #[test]
+    fn clipboard_chord_routing_preserves_text_and_dedicated_keys() {
+        let ctx = Context::default();
+        let root = ViewportId::ROOT;
+        let other = ViewportId(Id::unique("other"));
+        let modifiers = Modifiers::CTRL | Modifiers::COMMAND;
+        let routed = |viewport, key| hosts_clipboard_chord(&ctx, viewport, modifiers, key);
+
+        for key in [Key::C, Key::X, Key::V] {
+            assert!(!routed(root, key));
+        }
+        rot_set_clipboard_key_routing(&ctx, true);
+        for key in [Key::C, Key::X, Key::V] {
+            assert!(routed(root, key));
+            assert!(!routed(other, key));
+        }
+        for key in [Key::Copy, Key::Cut, Key::Paste, Key::Insert, Key::Delete] {
+            assert!(!routed(root, key));
+        }
+
+        let mut value = String::new();
+        let id = Id::unique("clipboard-text");
+        let show_text = |ui: &mut egui::Ui, value: &mut String| {
+            ui.add(TextEdit::singleline(value).id(id)).request_focus();
+        };
+        ctx.run_ui(RawInput::default(), |ui| show_text(ui, &mut value))
+            .textures_delta
+            .clear();
+        assert!(ctx.text_edit_focused());
+        for key in [Key::C, Key::X, Key::V] {
+            assert!(!routed(root, key));
+        }
+        let mut output = ctx.run_ui(
+            RawInput {
+                events: vec![
+                    Event::Paste("local text".into()),
+                    Event::Key {
+                        key: Key::A,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    },
+                    Event::Copy,
+                    Event::Cut,
+                ],
+                ..Default::default()
+            },
+            |ui| show_text(ui, &mut value),
+        );
+        output.textures_delta.clear();
+        assert!(value.is_empty());
+        assert_eq!(
+            output.platform_output.commands.iter()
+                .filter(|command| matches!(command, OutputCommand::CopyText(text) if text == "local text"))
+                .count(),
+            2
+        );
+
+        ctx.memory_mut(|memory| memory.surrender_focus(id));
+        assert!(routed(root, Key::V));
+        rot_set_clipboard_key_routing(&ctx, false);
+        assert!(!routed(root, Key::V));
+    }
 }

@@ -22,6 +22,7 @@ mod resources;
 mod tests;
 
 pub use eframe::egui;
+pub use egui_winit::rot_set_clipboard_key_routing;
 pub use host::{run, run_packaged_player, run_with_deferred_scene_renderer, HostOptions};
 
 /// Sample the current committed endpoints at presentation time in either game host.
