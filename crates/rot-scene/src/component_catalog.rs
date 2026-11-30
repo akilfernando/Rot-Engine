@@ -189,7 +189,7 @@ pub fn catalog() -> Value {
 mod tests {
     use super::*;
     use crate::component_scene::{
-        AnimatorStart, CameraView, Component, ComponentInstance, Geometry, JointKind,
+        AnimatorStart, CameraView, Component, ComponentInstance, Geometry, JointKind, MeshLodLevel,
         RigidBodyType, ScriptMovement, ScriptSourceKind,
     };
     use crate::{
@@ -343,7 +343,10 @@ mod tests {
                 },
                 tint: [0.5; 4],
                 material: Some("mat".into()),
-                lod_levels: Vec::new(),
+                lod_levels: vec![MeshLodLevel {
+                    screen_height: 0.5,
+                    geometry: Geometry::Cube,
+                }],
             },
             Component::RigidBody {
                 body_type: RigidBodyType::Kinematic,
