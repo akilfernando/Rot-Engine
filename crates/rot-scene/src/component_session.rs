@@ -1,3 +1,6 @@
+#[path = "component_session_activity.rs"]
+mod ai_activity;
+
 use super::{
     prefab::Materialization, CameraView, Component, ComponentScene, ObjectHierarchy, ObjectNode,
     PrefabInstance, PrefabProperty, PrefabSource,
@@ -7,6 +10,8 @@ use crate::{
     BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile, Fog, OpaqueMaterial,
     PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky, Transform,
 };
+use ai_activity::affected_objects;
+pub use ai_activity::CommittedAiEdit;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
@@ -2053,11 +2058,31 @@ impl ComponentSession {
     }
 
     /// Mark an accepted AI edit. Undo, Redo and unchanged edits leave the original author intact.
-    pub fn mark_ai_edit(&mut self, previous: u64, fallback_label: &'static str) {
-        if let Some(entry) = self.just_committed(previous) {
-            entry.origin = HistoryOrigin::Ai;
-            entry.label.get_or_insert_with(|| fallback_label.to_owned());
+    pub fn mark_ai_edit(
+        &mut self,
+        previous: u64,
+        fallback_label: &'static str,
+    ) -> Option<CommittedAiEdit> {
+        let history_index = self.undo.len().checked_sub(1)?;
+        let entry = self.just_committed(previous)?;
+        if entry.origin == HistoryOrigin::Ai {
+            return None;
         }
+        entry.origin = HistoryOrigin::Ai;
+        let label = entry
+            .label
+            .get_or_insert_with(|| fallback_label.to_owned())
+            .clone();
+        let entry = &self.undo[history_index];
+        let (object_ids, additional_objects) =
+            affected_objects(&entry.changes, &self.scene.objects);
+        Some(CommittedAiEdit {
+            label,
+            creation_revision: entry.creation_revision,
+            history_index,
+            object_ids,
+            additional_objects,
+        })
     }
 
     fn just_committed(&mut self, previous: u64) -> Option<&mut HistoryEntry> {
@@ -2550,6 +2575,11 @@ mod tests {
         assert_eq!(result.root_ids, [ids["rig"].clone(), ids["marker"].clone()]);
         assert_eq!(ids.len(), 4);
         assert!(!ids.values().any(|id| id == "duplicate-1"));
+        let edit = session.mark_ai_edit(0, "Duplicate").unwrap();
+        assert_eq!(
+            edit.object_ids,
+            ["wheel", "sign", "rig", "marker"].map(|id| ids[id].as_str())
+        );
         let objects = &session.scene().objects;
         assert_eq!(
             objects
@@ -2836,6 +2866,10 @@ mod tests {
         let original_world = scene.world_matrices().unwrap();
         assert_eq!(session.place_next_to(0, "red", "green", true).unwrap(), 0);
         assert_eq!(session.place_next_to(0, "blue", "green", false).unwrap(), 1);
+        let edit = session.mark_ai_edit(0, "Reorder").unwrap();
+        assert_eq!(edit.object_ids, ["blue"]);
+        assert_eq!(edit.additional_objects, 0);
+        assert!(session.mark_ai_edit(0, "Reorder").is_none());
         let ordered = session.scene().clone();
         assert_eq!(
             ordered

@@ -1393,6 +1393,15 @@ editor_text! {
 
     // Native
     AiConnection => "AI Connection",
+    AiActivity => "Recent Activity",
+    AiActivityBack => "Connection Settings",
+    AiActivityEmpty => "No Recent AI Edits",
+    AiActivityApp => "AI app",
+    AiActivityRevision => "Revision {revision}",
+    AiActivityApplied => "Applied",
+    AiActivityUndone => "Undone",
+    AiActivityTargetUnavailable => "{id} (Unavailable)",
+    AiActivityMoreTargets => "+{count} more objects",
     AllowAiAppsToConnect => "Allow AI Apps to Connect",
     AllowBrowserOnce => "Allow Browser Once",
     CloseAiConnection => "Close AI Connection",

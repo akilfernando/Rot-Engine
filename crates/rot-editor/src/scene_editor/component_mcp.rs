@@ -37,11 +37,22 @@ fn history_edit_label(op: &str) -> Text {
 }
 
 impl ComponentWorkspace {
+    #[cfg(test)]
     pub(in crate::scene_editor) fn ai_command(
         &mut self,
         token: &str,
         op: &str,
         args: &Value,
+    ) -> Value {
+        self.ai_command_from_app(token, op, args, None)
+    }
+
+    pub(in crate::scene_editor) fn ai_command_from_app(
+        &mut self,
+        token: &str,
+        op: &str,
+        args: &Value,
+        app: Option<String>,
     ) -> Value {
         let previous = self.session.revision();
         let result = if matches!(
@@ -91,9 +102,8 @@ impl ComponentWorkspace {
             self.execute_ai_command(token, op, args)
                 .map_err(|(code, message)| (code.to_owned(), message))
         };
-        if result.is_ok() && self.session.revision() != previous {
-            self.session
-                .mark_ai_edit(previous, history_edit_label(op).plain());
+        if result.is_ok() {
+            self.note_ai_edit(previous, history_edit_label(op), app);
         }
         self.ai_response(token, result)
     }

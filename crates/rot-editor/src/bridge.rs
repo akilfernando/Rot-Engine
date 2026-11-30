@@ -332,6 +332,15 @@ impl RequestLease {
         })
     }
 
+    /// Display name from this lease's socket owner, independent of editor UI state.
+    pub fn client_display_name(&self) -> Option<String> {
+        let state = self.shared.authority.as_ref()?.0.lock().ok()?;
+        state
+            .client
+            .as_ref()
+            .map(|(name, _)| crate::trust::display_name(name))
+    }
+
     /// Authorize before executing legacy code, with no phase mutex held while
     /// the callback accesses editor state or performs its existing I/O.
     pub fn run_immediate(self, handle: impl FnOnce() -> Value) -> bool {
@@ -1133,7 +1142,16 @@ pub(crate) fn preparing_test_lease(
 pub(crate) fn owned_test_lease(
     deadline: Instant,
 ) -> (RequestLease, impl FnMut() -> Option<Value>, Authority) {
+    owned_test_lease_from_app(deadline, None)
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn owned_test_lease_from_app(
+    deadline: Instant,
+    app: Option<&str>,
+) -> (RequestLease, impl FnMut() -> Option<Value>, Authority) {
     let authority = Authority::test_approved();
+    authority.0.lock().unwrap().client = app.map(|app| (app.into(), "test-trust-token".into()));
     let (pending, state, _) = new_pending_authorized(json!({}), deadline, Some(authority.clone()));
     assert!(state.begin_prepare());
     (

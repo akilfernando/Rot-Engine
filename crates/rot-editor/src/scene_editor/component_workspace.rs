@@ -76,8 +76,11 @@ mod component_hierarchy_search;
 #[path = "component_frame_debugger.rs"]
 mod component_frame_debugger;
 
+#[path = "component_ai_activity.rs"]
+mod component_ai_activity;
 #[path = "component_profiler.rs"]
 mod component_profiler;
+
 #[path = "component_undo_history.rs"]
 mod component_undo_history;
 
@@ -370,6 +373,7 @@ fn sibling_move_items(
 
 pub(super) struct ComponentWorkspace {
     session: ComponentSession,
+    ai_activity: component_ai_activity::RecentActivity,
     path: PathBuf,
     #[cfg(unix)]
     save_incarnation: u64,
@@ -685,6 +689,7 @@ impl ComponentWorkspace {
             play_checks: Default::default(),
             input_actions: Default::default(),
             session,
+            ai_activity: Default::default(),
             path,
             #[cfg(unix)]
             save_incarnation: super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),

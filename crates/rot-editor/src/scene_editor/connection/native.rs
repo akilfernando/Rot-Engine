@@ -5,6 +5,7 @@ use crate::strings::Text;
 #[derive(Clone, Default)]
 pub(super) struct NativeUi {
     open: bool,
+    activity: bool,
     return_focus: Option<egui::Id>,
     preview: Option<Preview>,
     focus_cancel: bool,
@@ -137,7 +138,11 @@ impl Host {
                 .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(14)))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.heading(Text::AiConnection.plain());
+                        ui.heading(if state.activity {
+                            Text::AiActivity.plain()
+                        } else {
+                            Text::AiConnection.plain()
+                        });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close = ui
                                 .button(Text::CloseErrorDetails.plain())
@@ -150,16 +155,40 @@ impl Host {
                                 state.open = false;
                                 ctx.request_repaint();
                             }
+                            let activity = ui.button(if state.activity {
+                                Text::AiActivityBack.plain()
+                            } else {
+                                Text::AiActivity.plain()
+                            });
+                            crate::editor_theme::paint_focus_ring(ui, &activity);
+                            if activity.clicked() {
+                                state.activity = !state.activity;
+                                activity.request_focus();
+                                ctx.request_repaint();
+                            }
                         });
                     });
                     ui.add_space(6.0);
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        self.connection_status_ui(ui);
-                        self.binding_controls_ui(ui, &mut state);
-                    });
+                    if state.activity {
+                        egui::ScrollArea::vertical()
+                            .id_salt("recent_activity")
+                            .show(ui, |ui| {
+                                if let Some(component) = &mut self.editor.component {
+                                    component.show_ai_activity(ui);
+                                }
+                            });
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .id_salt("connection_settings")
+                            .show(ui, |ui| {
+                                self.connection_status_ui(ui);
+                                self.binding_controls_ui(ui, &mut state);
+                            });
+                    }
                 });
         }
         if !state.open {
+            state.activity = false;
             state.preview = None;
             if let Some(return_focus) = state.return_focus.take() {
                 ctx.memory_mut(|memory| memory.request_focus(return_focus));
@@ -439,6 +468,18 @@ mod tests {
             input: Default::default(),
             bridge: None,
         };
+        let updated = host.editor.component.as_mut().unwrap().ai_command_from_app(
+            "guard",
+            "scene_rename",
+            &json!({
+                "expected_session_token": "guard",
+                "expected_revision": "0",
+                "object_id": "sun",
+                "name": "Edited Sun",
+            }),
+            Some("Codex".into()),
+        );
+        assert_eq!(updated["ok"], true, "{updated}");
         let mut draw = |width, height, events| {
             let mut dock_width = 0.0;
             let mut output = ctx.run_ui(
@@ -527,7 +568,19 @@ mod tests {
             |(id, node)| *id == close && node.label() == Some(Text::CloseErrorDetails.plain())
         ));
         let (_, tab) = draw(960.0, 1080.0, key(egui::Key::Tab, egui::Modifiers::NONE));
-        assert_eq!(tab.focus, button_id(&tab, "Start Listening"));
+        assert_eq!(tab.focus, button_id(&tab, Text::AiActivity.plain()));
+        draw(960.0, 1080.0, key(egui::Key::Enter, egui::Modifiers::NONE));
+        let (_, activity) = draw(960.0, 1080.0, vec![]);
+        assert_clickable(&activity, Role::Button, "Edited Sun");
+        assert_eq!(
+            activity.focus,
+            button_id(&activity, Text::AiActivityBack.plain())
+        );
+        let (_, target) = draw(960.0, 1080.0, key(egui::Key::Tab, egui::Modifiers::NONE));
+        assert_eq!(target.focus, button_id(&target, "Edited Sun"));
+        draw(960.0, 1080.0, key(egui::Key::Enter, egui::Modifiers::NONE));
+        draw(960.0, 1080.0, key(egui::Key::Tab, egui::Modifiers::SHIFT));
+        draw(960.0, 1080.0, key(egui::Key::Enter, egui::Modifiers::NONE));
         let (width, resized) = draw(1920.0, 1080.0, vec![]);
         assert_eq!(width, 1504.0);
         assert_eq!(resized.focus, tab.focus, "moving the panel must keep focus");
@@ -537,6 +590,12 @@ mod tests {
         let (width, closed) = draw(1920.0, 1080.0, vec![]);
         assert_eq!(width, 1920.0);
         assert_eq!(closed.focus, opener);
+        let inspected = host.editor.component.as_mut().unwrap().ai_command(
+            "guard",
+            "scene_inspect",
+            &json!({}),
+        );
+        assert_eq!(inspected["result"]["selected_object_ids"], json!(["sun"]));
     }
 
     #[test]

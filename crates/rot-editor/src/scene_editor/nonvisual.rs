@@ -185,6 +185,7 @@ impl Host {
                     component.dispatch_asset_write(&token, op, &args, lease);
                     return;
                 }
+                let app = lease.client_display_name();
                 lease.run_immediate(|| {
                     if matches!(
                         op,
@@ -196,7 +197,7 @@ impl Host {
                     ) {
                         component.ai_capture_command(&authority, &token, op, &args)
                     } else {
-                        component.ai_command(&token, op, &args)
+                        component.ai_command_from_app(&token, op, &args, app)
                     }
                 });
             });

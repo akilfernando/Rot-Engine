@@ -19,6 +19,7 @@ pub(super) struct PendingWrite {
     worker: AssetWrite,
     phase: Phase,
     history: Option<ProjectPlayerEdit>,
+    app: Option<String>,
 }
 
 enum Phase {
@@ -78,6 +79,7 @@ impl ComponentWorkspace {
         match result {
             Ok(mut pending) => {
                 pending.token = token.into();
+                pending.app = lease.client_display_name();
                 pending.phase = Phase::Preparing(Some(lease));
                 self.ai_asset_write = Some(pending);
             }
@@ -167,6 +169,7 @@ impl ComponentWorkspace {
             worker,
             phase: Phase::Preparing(None),
             history,
+            app: None,
         })
     }
 
@@ -265,9 +268,10 @@ impl ComponentWorkspace {
                                     )
                                     .map_err(|error| ("asset_error".into(), error.to_string()))?;
                                 if commit.is_some() {
-                                    self.session.mark_ai_edit(
+                                    self.note_ai_edit(
                                         pending.scene_revision,
-                                        Text::AssetImportSettings.plain(),
+                                        Text::AssetImportSettings,
+                                        pending.app.take(),
                                     );
                                 }
                             }
@@ -425,8 +429,11 @@ mod tests {
             "asset_id":"beep", "sound_compression":"flac",
             "sound_quality":"economy", "sound_load_type":"streaming"
         });
-        let (lease, mut reply) =
-            crate::bridge::preparing_test_lease(Instant::now() + Duration::from_secs(5));
+        assert_eq!(editor.recent_ai_asset_edit(), None);
+        let (lease, mut reply, _authority) = crate::bridge::owned_test_lease_from_app(
+            Instant::now() + Duration::from_secs(5),
+            Some("codex-mcp-client"),
+        );
         editor.dispatch_asset_write("test-token", "asset_refresh", &args, lease);
         wait(&mut editor, has_settings(economy));
         assert_eq!(reply().unwrap()["ok"], true);
@@ -439,6 +446,10 @@ mod tests {
         let published = editor.session.history_action(2).unwrap();
         assert_eq!(published.origin, HistoryOrigin::Ai);
         assert_eq!(published.label, Some(Text::AssetImportSettings.plain()));
+        assert_eq!(
+            editor.recent_ai_asset_edit(),
+            Some(("Codex", 3, [].as_slice()))
+        );
         editor.prefab_history(3, true).unwrap();
         wait(&mut editor, has_settings(high));
         assert_eq!(editor.session.scene().objects.len(), 1);

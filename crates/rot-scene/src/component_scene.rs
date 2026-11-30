@@ -21,13 +21,13 @@ use crate::{
 
 #[path = "component_session.rs"]
 mod session;
-#[cfg(unix)]
-pub use session::{ComponentSave, PreparedComponentSave};
 pub use session::{
-    ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip, PrefabFileEdit,
-    ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, SavedComponentPin,
+    CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
+    PrefabFileEdit, ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, SavedComponentPin,
     SavedComponentScene,
 };
+#[cfg(unix)]
+pub use session::{ComponentSave, PreparedComponentSave};
 #[path = "component_prefab.rs"]
 mod prefab;
 pub use prefab::{

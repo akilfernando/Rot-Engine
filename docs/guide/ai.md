@@ -27,6 +27,17 @@ edits can be used together in the same scene.
 along the right edge in wider windows. Press Tab to reach its controls and
 Enter on **Close** to dismiss the panel.
 
+## Review recent AI edits
+
+Choose **Recent Activity** in **AI Connection** to see which approved app
+made each recent edit and at which revision. Select an object in an entry
+to open it in the editor. Deleted objects are marked **Unavailable**.
+**Undone** means the edit was reversed, including edits omitted from
+history after a new change.
+
+The open scene keeps its recent activity while you save or disconnect.
+It clears when you open another scene or close the editor.
+
 ## Try and undo a change
 
 1. Ask the app to inspect the scene and add an object named **Guide Cube**.
