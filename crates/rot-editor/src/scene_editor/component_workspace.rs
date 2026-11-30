@@ -478,6 +478,7 @@ pub(super) struct ComponentWorkspace {
     inspector_error: Option<String>,
     error: Option<String>,
     console: crate::console::Console,
+    pub(super) profiler: super::profiler::Profiler,
     dock: Option<egui_tiles::Tree<Pane>>,
     other_dock: Option<egui_tiles::Tree<Pane>>,
     active_layout: LayoutKind,
@@ -748,6 +749,7 @@ impl ComponentWorkspace {
             inspector_error: None,
             error: None,
             console: crate::console::Console::default(),
+            profiler: Default::default(),
             dock: None,
             other_dock: None,
             active_layout: LayoutKind::Default,
@@ -815,6 +817,12 @@ impl ComponentWorkspace {
     pub(super) fn set_metrics(&mut self, metrics: Option<rot_render::MetricsHandle>) {
         self.game_view.navigation.metrics = metrics.clone();
         self.navigation.metrics = metrics;
+    }
+
+    pub(super) fn begin_profile_frame(&mut self, id: u64, seconds: Option<f32>) {
+        let receipt = self.profiler.begin_frame(id, seconds);
+        self.navigation.profiler = receipt.clone();
+        self.game_view.navigation.profiler = receipt;
     }
 
     pub(super) fn set_frame_cpu_seconds(&mut self, seconds: Option<f32>) {
@@ -2513,6 +2521,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Assets);
                 return Handled::Done;
             }
+            Action::ToggleProfiler => {
+                self.toggle_pane(Pane::Profiler);
+                return Handled::Done;
+            }
             Action::ToggleConsole => {
                 self.toggle_pane(Pane::Console);
                 return Handled::Done;
@@ -3863,6 +3875,7 @@ impl ComponentWorkspace {
                             | Action::FindContent
                             | Action::ToggleAssets
                             | Action::ToggleConsole
+                            | Action::ToggleProfiler
                             | Action::Preferences
                             | Action::KeyboardShortcuts
                             | Action::ProjectSettings

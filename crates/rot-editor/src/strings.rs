@@ -998,6 +998,7 @@ editor_text! {
     LabelShortcuts => "Shortcuts",
     LabelStep => "Step",
     LabelToggleConsole => "Console",
+    LabelToggleProfiler => "Profiler",
     LabelTop => "Top View",
     LabelUndo => "Undo",
     LabelViewport => "Viewport",

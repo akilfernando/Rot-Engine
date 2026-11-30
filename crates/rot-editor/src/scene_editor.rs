@@ -34,6 +34,7 @@ mod palette;
 mod persistence_commands;
 mod play_checks;
 mod player_view;
+mod profiler;
 #[cfg(any(target_os = "linux", windows))]
 mod project_assets;
 mod project_picker;
@@ -738,7 +739,10 @@ impl eframe::App for Host {
             self.editor.ai_toast_ui(ui.ctx());
         }
         if let Some(component) = &mut self.editor.component {
-            component.set_frame_cpu_seconds(frame.info().cpu_usage);
+            let frame_id = ui.ctx().cumulative_frame_nr();
+            let cpu_usage = frame.info().cpu_usage;
+            component.set_frame_cpu_seconds(cpu_usage);
+            component.begin_profile_frame(frame_id, cpu_usage);
             let document = component.show(ui, &self.editor.ai_status);
             let close = component.take_recovery_close();
             let to_hub = component.take_hub_request();
@@ -777,6 +781,9 @@ impl eframe::App for Host {
                 if !self.editor.recovery.open && !self.component_replacement_pending() {
                     self.service_bridge(ui.ctx());
                     self.editor.recovery_maintenance(ui.ctx());
+                }
+                if let Some(component) = &mut self.editor.component {
+                    component.profiler.arm_present(frame_id);
                 }
             }
             return;

@@ -31,6 +31,8 @@ mod descriptor;
 mod device;
 mod drm;
 mod instance;
+#[cfg(feature = "rot-present-observer")]
+pub mod rot_present;
 mod sampler;
 mod semaphore_list;
 mod swapchain;
@@ -1503,7 +1505,10 @@ impl crate::Queue for Queue {
     ) -> Result<(), crate::SurfaceError> {
         let mut swapchain = surface.swapchain.write();
 
-        unsafe { swapchain.as_mut().unwrap().present(self, texture) }
+        let result = unsafe { swapchain.as_mut().unwrap().present(self, texture) };
+        #[cfg(feature = "rot-present-observer")]
+        rot_present::finish(result.is_ok());
+        result
     }
 
     unsafe fn get_timestamp_period(&self) -> f32 {

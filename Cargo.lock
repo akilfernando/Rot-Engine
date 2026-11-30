@@ -3621,6 +3621,8 @@ dependencies = [
  "tempfile",
  "transform-gizmo-egui",
  "wgpu",
+ "wgpu-hal",
+ "winsafe",
 ]
 
 [[package]]

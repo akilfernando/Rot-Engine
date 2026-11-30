@@ -37,6 +37,47 @@ when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#
 3. Click **Stop** to return to editing. Temporary Play Values are
    discarded.
 
+## Profile editor frames
+
+Open **Window → Profiler** and click **Record**. In Canopy Crossing, record
+from the title scene, start Play, finish a course and continue to the next.
+**Stop** returns to Edit with the capture available. Try moving the Scene
+camera once, let the editor sit idle, then move it again. Click **Pause** in
+the Profiler to freeze the capture, including any GPU samples still pending.
+Click or drag on the graph to select a frame. With the graph focused, use
+**Left** and **Right** to step, or **End** to follow the newest frame.
+**Record** resumes capture in the same 300-frame history.
+
+- **CPU Work (ms)** measures eframe's CPU-side elapsed time for the editor
+  frame, including UI and rendering preparation. It excludes time spent
+  in acquire, submit and present calls, and separates the editor frame
+  from CPU work on the simulation worker.
+- **Renderer Prepare (ms)** measures CPU scene assembly and preparation
+  for the Scene or Game viewport. It is part of CPU Work.
+- **Present Interval (ms)** is the time between successful Vulkan queue
+  present calls on the editor surface. It includes gaps while the editor
+  is idle. A new recording interval starts with its first successful
+  present, so that frame has no prior interval.
+- **GPU Scene (ms)** uses GPU timestamps from the start of the shadow pass
+  through the end of the color pass, or the color pass by itself. UI, post
+  effects, composite and presentation are outside that span. Some frames
+  wait for results, skip timing while another frame's readback is busy,
+  or draw without a scene callback. A device without timestamp queries
+  shows **Unavailable** where a scene callback ran.
+- **Process Resident (MiB)** is the editor process's RSS on Linux or working
+  set on Windows. It is sampled at most every 250 ms during actual editor
+  frames. Hover to see the sample age.
+- **Tracked Assets (MiB)** is the logical payload of live and retiring
+  imported GPU meshes and textures. Built-in and fallback assets, render
+  targets, pipeline memory and driver overhead are outside this count.
+  It is a renderer inventory separate from the operating system's process
+  memory measure.
+
+The Profiler follows frames the editor is already drawing and adds each
+frame when eframe reports its CPU time on the next frame. It covers both
+Edit and Play and keeps the capture in memory for the open document. Vulkan queuing gives the present cadence, while physical display
+timing depends on the compositor and monitor.
+
 ## Add keyboard and mouse controls
 
 Open **Edit → Project Settings… → Input Actions**. Add a **Button** for

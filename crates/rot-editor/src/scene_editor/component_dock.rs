@@ -16,10 +16,11 @@ pub(super) enum Pane {
     Assets,
     Console,
     ScriptDebugger,
+    Profiler,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -27,6 +28,7 @@ impl Pane {
         Self::Assets,
         Self::Console,
         Self::ScriptDebugger,
+        Self::Profiler,
     ];
 
     /// Scene and Game never close: they are the one render surface.
@@ -43,27 +45,29 @@ impl Pane {
             Self::Assets => Text::ComponentAssets.plain(),
             Self::Console => "Console",
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
+            Self::Profiler => Action::ToggleProfiler.label(),
         }
     }
 }
 
 /// Unity's default arrangement: Hierarchy | Scene, Game | Inspector over
 /// Assets, Console (UX-STANDARDS section 3).
-fn insert_debugger(tree: &mut Tree<Pane>) {
+fn insert_hidden_pane(tree: &mut Tree<Pane>, pane: Pane) {
     let parent = [Pane::Console, Pane::Assets, Pane::Scene]
         .into_iter()
-        .find_map(|pane| tree.tiles.parent_of(tile_of(tree, pane)?));
-    if let Some(parent) = parent.filter(|parent| {
-        matches!(
-            tree.tiles.get(*parent),
-            Some(Tile::Container(Container::Tabs(_)))
-        )
-    }) {
-        let debugger = tree.tiles.insert_pane(Pane::ScriptDebugger);
+        .filter_map(|pane| tree.tiles.parent_of(tile_of(tree, pane)?))
+        .find(|parent| {
+            matches!(
+                tree.tiles.get(*parent),
+                Some(Tile::Container(Container::Tabs(_)))
+            )
+        });
+    if let Some(parent) = parent {
+        let tile = tree.tiles.insert_pane(pane);
         if let Some(Tile::Container(Container::Tabs(tabs))) = tree.tiles.get_mut(parent) {
-            tabs.add_child(debugger);
+            tabs.add_child(tile);
         }
-        tree.set_visible(debugger, false);
+        tree.set_visible(tile, false);
     }
 }
 
@@ -89,7 +93,8 @@ pub(super) fn default_tree() -> Tree<Pane> {
     root.shares.set_share(bottom, 0.245);
     let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
     let mut tree = Tree::new(egui::Id::unique("rot_dock"), root, tiles);
-    insert_debugger(&mut tree);
+    insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
+    insert_hidden_pane(&mut tree, Pane::Profiler);
     tree
 }
 
@@ -143,7 +148,8 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     root.shares.set_share(right, 0.36);
     let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
     let mut tree = Tree::new(egui::Id::unique("rot_dock_side_by_side"), root, tiles);
-    insert_debugger(&mut tree);
+    insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
+    insert_hidden_pane(&mut tree, Pane::Profiler);
     tree
 }
 
@@ -204,8 +210,10 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             serde_json::from_value::<Tree<Pane>>(value["layouts"][kind.key()].clone())
                 .ok()
                 .map(|mut tree| {
-                    if tile_of(&tree, Pane::ScriptDebugger).is_none() {
-                        insert_debugger(&mut tree);
+                    for pane in [Pane::ScriptDebugger, Pane::Profiler] {
+                        if tile_of(&tree, pane).is_none() {
+                            insert_hidden_pane(&mut tree, pane);
+                        }
                     }
                     tree
                 })
@@ -367,6 +375,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::ScriptDebugger => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.debugger_ui(ui, env.blocked);
+                });
+            }
+            Pane::Profiler => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.add_enabled_ui(!env.blocked, |ui| editor.profiler.ui(ui));
                 });
             }
             Pane::Console => {
@@ -794,12 +807,23 @@ impl ComponentWorkspace {
             (Action::ToggleAssets, Pane::Assets),
             (Action::ToggleConsole, Pane::Console),
             (Action::ScriptDebugger, Pane::ScriptDebugger),
+            (Action::ToggleProfiler, Pane::Profiler),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;
-            ui.checkbox(&mut shown, action.label());
+            let item = ui.checkbox(&mut shown, action.label());
+            if pane == Pane::Profiler {
+                let shortcut = self.workspace.shortcut_hint(action);
+                if !shortcut.is_empty() {
+                    item.on_hover_text(shortcut);
+                }
+            }
             if shown != before {
-                self.toggle_pane(pane);
+                if pane == Pane::Profiler {
+                    self.command_from_ui(ui.ctx(), action);
+                } else {
+                    self.toggle_pane(pane);
+                }
                 ui.close();
             }
         }
@@ -2023,6 +2047,39 @@ mod tests {
         std::fs::write(&layout, value.to_string()).unwrap();
         let (saved, warning) = load_layouts(Some(&layout));
         assert!(warning.is_some() && !saved.loaded);
+    }
+
+    #[test]
+    fn profile_migrates_both_saved_layouts_without_moving_existing_tabs() {
+        let folder = tempfile::tempdir().unwrap();
+        let layout = folder.path().join("layout.json");
+        let mut default = default_tree();
+        let mut side_by_side = side_by_side_tree();
+        for tree in [&mut default, &mut side_by_side] {
+            let profiler = tile_of(tree, Pane::Profiler).unwrap();
+            tree.remove_recursively(profiler);
+            let console = tile_of(tree, Pane::Console).unwrap();
+            tree.set_visible(console, false);
+        }
+        let saved = serde_json::json!({
+            "format": "rot-editor-layout", "version": 1, "active": "side_by_side",
+            "layouts": { "default": default, "side_by_side": side_by_side },
+        });
+        std::fs::write(&layout, saved.to_string()).unwrap();
+
+        let (layouts, warning) = load_layouts(Some(&layout));
+        assert!(warning.is_none() && layouts.loaded);
+        assert_eq!(layouts.active, LayoutKind::SideBySide);
+        for tree in [layouts.default, layouts.side_by_side] {
+            let profiler = tile_of(&tree, Pane::Profiler).unwrap();
+            let console = tile_of(&tree, Pane::Console).unwrap();
+            assert!(!tree.is_visible(profiler));
+            assert!(!tree.is_visible(console));
+            assert_eq!(
+                tree.tiles.parent_of(profiler),
+                tree.tiles.parent_of(console)
+            );
+        }
     }
 
     /// F6 visits each visible dock once in reading order and wraps; Shift+F6

@@ -20,6 +20,7 @@ mod particle_probe;
 mod particles;
 mod post_gpu;
 mod primitives;
+pub mod profiler;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
@@ -142,6 +143,7 @@ pub fn refresh_shader(render: &egui_wgpu::RenderState, source: &str) -> Result<(
 /// Enable optional timestamps, native sample counts and BC where supported.
 pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
     let previous = setup.device_descriptor.clone();
+    let enable_timestamps = std::env::var("ROT_DISABLE_TIMESTAMPS").as_deref() != Ok("1");
     let enable_bc = std::env::var("ROT_DISABLE_BC").as_deref() != Ok("1");
     setup.device_descriptor = Arc::new(move |adapter| {
         let mut desc = previous(adapter);
@@ -149,6 +151,10 @@ pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
             & (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                 | wgpu::Features::POLYGON_MODE_LINE);
+        if !enable_timestamps {
+            desc.required_features
+                .remove(wgpu::Features::TIMESTAMP_QUERY);
+        }
         if enable_bc {
             desc.required_features |= adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
         } else {
@@ -938,6 +944,7 @@ pub struct NavigationOptions {
     pub metrics: Option<MetricsHandle>,
     /// CPU time of the previous editor frame, for the Stats overlay.
     pub frame_cpu_seconds: Option<f32>,
+    pub profiler: Option<profiler::Receipt>,
     /// The surface may hold keyboard focus (a running game owns the keys).
     /// Off by default so Tab skips the viewport like any other surface.
     pub focusable: bool,
@@ -968,6 +975,7 @@ impl Default for NavigationOptions {
             show_colliders: false,
             metrics: None,
             frame_cpu_seconds: None,
+            profiler: None,
             focusable: false,
         }
     }
@@ -1294,6 +1302,7 @@ struct FrameEvidence {
     scene_callback_queued: bool,
     state: std::sync::atomic::AtomicU8,
     configuration: std::sync::atomic::AtomicU64,
+    profiler: Option<profiler::Receipt>,
 }
 /// Scalar-only evidence for one exact callback; no scene/asset/callback owner.
 /// Fresh means its newly encoded scene was composited in paint, not that GPU
@@ -1301,9 +1310,10 @@ struct FrameEvidence {
 #[derive(Clone, Debug, Default)]
 pub struct FrameReceipt(Arc<FrameEvidence>);
 impl FrameReceipt {
-    fn scene_callback() -> Self {
+    fn scene_callback(profiler: Option<profiler::Receipt>) -> Self {
         Self(Arc::new(FrameEvidence {
             scene_callback_queued: true,
+            profiler,
             ..Default::default()
         }))
     }
@@ -2534,7 +2544,7 @@ fn render_draw_scene(
         paint_solid_sdr(ui, draw_rect, scene.background);
         FrameReceipt::default()
     } else {
-        let receipt = FrameReceipt::scene_callback();
+        let receipt = FrameReceipt::scene_callback(navigation.profiler.clone());
         let inv_camera = if view_projection.determinant().abs() > 1e-12 {
             view_projection.inverse().to_cols_array()
         } else {
@@ -5379,6 +5389,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             let metrics = r.metrics.clone();
             let period = queue.get_timestamp_period() as f64;
             let record = r.metrics.lock().expect("metrics lock").frames >= 10;
+            let profile = self.receipt.0.profiler.clone();
             encoder.map_buffer_on_submit(&t.read, wgpu::MapMode::Read, .., move |result| {
                 if result.is_ok() {
                     let bytes = buffer
@@ -5386,7 +5397,11 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                         .get_mapped_range()
                         .expect("completed timestamp mapping");
                     let values: &[u64] = bytemuck::cast_slice(&bytes);
-                    if let Some((total, color, depth)) = gpu_durations(values, has_shadow, period) {
+                    let durations = gpu_durations(values, has_shadow, period);
+                    if let Some(profile) = profile {
+                        profile.complete(durations.map(|(total, _, _)| total));
+                    }
+                    if let Some((total, color, depth)) = durations {
                         let mut m = metrics.lock().expect("metrics lock");
                         m.last_gpu_scene_us = Some(total);
                         if record && m.gpu_scene_us.len() < MAX_SAMPLES {
@@ -5398,6 +5413,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                     drop(bytes);
                     buffer.unmap();
                 } else {
+                    if let Some(profile) = profile {
+                        profile.complete(None);
+                    }
                     eprintln!("Rot Engine GPU timestamp readback failed: {result:?}");
                 }
                 *pending.lock().expect("timestamp lock") = false;
@@ -5463,6 +5481,13 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         metrics.display_applied_hdr = applied_hdr;
         metrics.display_applied_exposure_stops = if applied_hdr { requested_exposure } else { 0. };
         metrics.target_size = size;
+        if let Some(profile) = &self.receipt.0.profiler {
+            profile.prepared(
+                self.cpu_us + start.elapsed().as_secs_f64() * 1.0e6,
+                &metrics,
+                timing.is_some(),
+            );
+        }
         self.receipt.encoded(r.image_configuration);
         self.prepared
             .store(true, std::sync::atomic::Ordering::Relaxed);

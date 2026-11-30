@@ -106,6 +106,7 @@ pub(super) enum Action {
     ToggleInspector,
     ToggleAssets,
     ToggleConsole,
+    ToggleProfiler,
     AiConnection,
     PlayChecks,
     ScriptDebugger,
@@ -143,7 +144,7 @@ const RETIRED_ACTIONS: [&str; 4] = [
 ];
 
 impl Action {
-    pub const ALL: [Self; 95] = [
+    pub const ALL: [Self; 96] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -213,6 +214,7 @@ impl Action {
         Self::ToggleInspector,
         Self::ToggleAssets,
         Self::ToggleConsole,
+        Self::ToggleProfiler,
         Self::AiConnection,
         Self::PlayChecks,
         Self::ScriptDebugger,
@@ -312,6 +314,7 @@ impl Action {
             Self::ToggleInspector => Text::ComponentInspector.plain(),
             Self::ToggleAssets => Text::ComponentAssets.plain(),
             Self::ToggleConsole => Text::LabelToggleConsole.plain(),
+            Self::ToggleProfiler => Text::LabelToggleProfiler.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
@@ -411,6 +414,7 @@ impl Action {
             Self::ToggleInspector => "Toggle Inspector",
             Self::ToggleAssets => "Toggle Assets",
             Self::ToggleConsole => "Toggle Console",
+            Self::ToggleProfiler => "Toggle Profiler",
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
             Self::ScriptDebugger => "Script debugger",
@@ -679,6 +683,7 @@ impl Default for Preferences {
                         Action::ToggleInspector,
                         Action::ToggleAssets,
                         Action::ToggleConsole,
+                        Action::ToggleProfiler,
                         Action::AiConnection,
                         Action::PlayChecks,
                         Action::ScriptDebugger,

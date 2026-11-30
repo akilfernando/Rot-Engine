@@ -13,7 +13,7 @@ repository = "https://github.com/akilfernando/Ruster"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-# Bounded upstream SPIR-V layout workaround; see third_party/wgpu-hal/ROT-PATCH.md.
+# Rot Vulkan fixes and editor present observation; see third_party/wgpu-hal/ROT-PATCH.md.
 [patch.crates-io]
 wgpu-hal = { path = "third_party/wgpu-hal" }
 egui-winit = { path = "third_party/egui-winit" }

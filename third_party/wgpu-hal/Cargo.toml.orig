@@ -43,6 +43,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 [lib]
 
 [features]
+rot-present-observer = []
 ########################
 ### Backend Features ###
 ########################
