@@ -454,6 +454,7 @@ editor_text! {
     BuildArchiveUnavailable => "The archive is missing or has moved.",
     ComponentBuild => "Build",
     ComponentBuildRun => "Build and Run",
+    ComponentSaveContinueBuild => "Save and Continue",
     ComponentSaveBeforeBuild => "Save the scene before building.",
     BuildInvalidDestination => "Couldn't build. The output path is invalid.",
     BuildChooseAbsolutePath => "Enter an absolute path for a new build.",

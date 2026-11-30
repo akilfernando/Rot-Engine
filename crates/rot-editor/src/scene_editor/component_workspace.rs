@@ -492,6 +492,8 @@ pub(super) struct ComponentWorkspace {
     browser: project_picker::FileBrowser,
     #[cfg(target_os = "linux")]
     build: super::component_build::BuildUi,
+    #[cfg(target_os = "linux")]
+    build_after_save: Option<Action>,
     close_pending: bool,
     clear_play_save_data_pending: bool,
     close_approved: bool,
@@ -760,6 +762,8 @@ impl ComponentWorkspace {
             browser: Default::default(),
             #[cfg(target_os = "linux")]
             build: Default::default(),
+            #[cfg(target_os = "linux")]
+            build_after_save: None,
             close_pending: false,
             clear_play_save_data_pending: false,
             close_approved: false,
@@ -849,7 +853,8 @@ impl ComponentWorkspace {
             || self.asset_publish_pending()
             || self.asset_import.is_some()
             || self.ai_asset_write.is_some()
-            || self.build.is_open();
+            || self.build.is_open()
+            || self.build_after_save.is_some();
         blocked
     }
 
@@ -1061,7 +1066,7 @@ impl ComponentWorkspace {
     // Native camera authoring and the approved bridge share these transition guards.
     pub(super) fn ai_transition_pending(&self) -> bool {
         #[cfg(target_os = "linux")]
-        if self.build.is_open() || self.asset_publish_pending() {
+        if self.build.is_open() || self.build_after_save.is_some() || self.asset_publish_pending() {
             return true;
         }
         self.close_pending
@@ -2462,14 +2467,12 @@ impl ComponentWorkspace {
             }
             #[cfg(target_os = "linux")]
             Action::Export | Action::BuildAndRun => {
-                let startup = self
-                    .startup_project
-                    .as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(super::project_startup::ProjectDirectory::observe);
-                self.build
-                    .open(&self.path, &self.session.scene().id, startup);
-                self.build.prefer_run(action == Action::BuildAndRun);
+                if self.session.is_dirty() {
+                    self.build_after_save = Some(action);
+                    self.error = None;
+                } else {
+                    self.open_build(action);
+                }
                 return Handled::Done;
             }
             #[cfg(target_os = "linux")]
@@ -3252,6 +3255,52 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
+    fn open_build(&mut self, action: Action) {
+        let startup = self
+            .startup_project
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(super::project_startup::ProjectDirectory::observe);
+        self.build
+            .open(&self.path, &self.session.scene().id, startup);
+        self.build.prefer_run(action == Action::BuildAndRun);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn show_build_save_prompt(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.build_after_save else {
+            return;
+        };
+        let mut save = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("component_save_before_build"))
+            .frame(editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                ui.heading(Text::ComponentUnsaved.plain());
+                ui.label(Text::ComponentSaveBeforeBuild.plain());
+                if let Some(error) = &self.error {
+                    ui.colored_label(editor_theme::colors(ui).error, error);
+                }
+                ui.horizontal(|ui| {
+                    cancel = ui.button(Text::ComponentCancel.plain()).clicked();
+                    save =
+                        editor_theme::primary_button(ui, Text::ComponentSaveContinueBuild.plain())
+                            .clicked()
+                            || ui.input_mut(|input| {
+                                input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                            });
+                });
+            });
+        if cancel || modal.should_close() {
+            self.build_after_save = None;
+        } else if save && self.save() {
+            self.build_after_save = None;
+            self.open_build(action);
+            ctx.request_repaint();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
     }
@@ -3614,7 +3663,7 @@ impl ComponentWorkspace {
             self.hierarchy_focus = Some((draft.index, false));
         }
         #[cfg(target_os = "linux")]
-        let build_open = self.build.is_open();
+        let build_open = self.build.is_open() || self.build_after_save.is_some();
         #[cfg(not(target_os = "linux"))]
         let build_open = false;
         #[cfg(target_os = "linux")]
@@ -3867,6 +3916,7 @@ impl ComponentWorkspace {
                 draft_dirty,
                 self.assets_loading(),
             );
+            self.show_build_save_prompt(&ctx);
         }
         self.component_play_checks_ui(&ctx);
         self.show_project_settings(&ctx);

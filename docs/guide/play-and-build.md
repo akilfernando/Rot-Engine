@@ -86,7 +86,8 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add
    scenes to **Scenes in Build**. Put the opening scene first.
-2. Choose **File → Build…**.
+2. Choose **File → Build…**. If the open scene has unsaved changes, choose
+   **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, choose **Folder** as the **Output Format**.
    Check **Build Folder** and use a new path in a folder you can write to.
 4. Click **Build** to package the game. After **Build finished**, use
