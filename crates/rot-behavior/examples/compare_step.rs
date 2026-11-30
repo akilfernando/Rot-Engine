@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::Instant;
 
+use rot_behavior::script_profile::{Callback, Report};
 use rot_behavior::{Engine, Limits};
 use rot_scene::component_scene::{
     Component, ComponentInstance, ComponentScene, ObjectNode, ScriptFile, ScriptMovement,
@@ -10,6 +11,9 @@ use rot_scene::component_scene::{
 use rot_scene::{BehaviorBinding, BindingTarget, Transform};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+
+#[path = "step_workloads/mixed.rs"]
+mod mixed;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -21,15 +25,28 @@ enum Fixture {
     PerObjectPose,
     HostCalls,
     Allocations,
+    Empty,
+    ShippingLogic,
+    ShippingTransform,
+    Mixed,
+    ScriptArray,
 }
 
 impl Fixture {
-    const ALL: [Self; 5] = [
+    const CONTROLS: [Self; 5] = [
         Self::Math,
         Self::PackedPose,
         Self::PerObjectPose,
         Self::HostCalls,
         Self::Allocations,
+    ];
+
+    const QUALIFICATION: [Self; 5] = [
+        Self::Empty,
+        Self::ShippingLogic,
+        Self::ShippingTransform,
+        Self::Mixed,
+        Self::ScriptArray,
     ];
 
     fn key(self) -> &'static str {
@@ -39,11 +56,49 @@ impl Fixture {
             Self::PerObjectPose => "per_object_pose",
             Self::HostCalls => "host_calls",
             Self::Allocations => "allocations",
+            Self::Empty => "empty",
+            Self::ShippingLogic => "shipping_logic",
+            Self::ShippingTransform => "shipping_transform",
+            Self::Mixed => "mixed",
+            Self::ScriptArray => "script_array",
         }
     }
 
     fn source(self) -> &'static str {
         match self {
+            // The two bodies below mirror build_10k_script_scene in
+            // src/lua_component_tests.rs, which owns the 2 ms p50 budget.
+            Self::ShippingLogic => {
+                r#"
+                local acc = 0
+                return {
+                    on_update = function(transform, props, dt)
+                        acc = acc + dt
+                    end,
+                }
+            "#
+            }
+            Self::ShippingTransform => {
+                r#"
+                return {
+                    on_update = function(transform, props, dt)
+                        transform.translation[1] = transform.translation[1] + dt
+                    end,
+                }
+            "#
+            }
+            Self::ScriptArray => {
+                r#"
+                local path = {3, 5, 7, 11, 13, 17, 19, 23}
+                local cursor, distance = 0, 0
+                return { on_update = function(t)
+                    cursor = cursor % #path + 1
+                    distance = (distance + path[cursor]) % 4093
+                    t.translation[2] = distance
+                end }
+            "#
+            }
+            Self::Empty | Self::Mixed => unreachable!("fixtures have their own sources"),
             Self::Math => {
                 r#"
                 local accumulator = 17
@@ -84,10 +139,10 @@ impl Fixture {
     }
 
     fn attachments(self) -> usize {
-        if matches!(self, Self::PerObjectPose) {
-            2
-        } else {
-            1
+        match self {
+            Self::Empty => 0,
+            Self::PerObjectPose => 2,
+            _ => 1,
         }
     }
 
@@ -110,13 +165,89 @@ impl Fixture {
             Self::Allocations => {
                 (1..=frames).fold(17, |score, frame| (13 * score + frame) % 4093) as f32
             }
+            Self::ScriptArray => {
+                let residual = [0, 3, 8, 15, 26, 39, 56, 75];
+                ((98 * (frames / 8) + residual[(frames % 8) as usize]) % 4093) as f32
+            }
             _ => 0.0,
+        }
+    }
+
+    fn seed_x(self, index: usize) -> f32 {
+        match self {
+            Self::ShippingLogic | Self::ShippingTransform => 0.0,
+            _ => (index % 53) as f32 / 8.0,
+        }
+    }
+
+    fn source_id(self, index: usize) -> &'static str {
+        match self {
+            Self::Mixed => mixed::SCRIPTS[index % mixed::SCRIPTS.len()].0,
+            Self::ShippingLogic | Self::ShippingTransform => "mover",
+            _ => "benchmark",
+        }
+    }
+
+    fn script_files(self) -> BTreeMap<String, ScriptFile> {
+        let scripts: Vec<_> = match self {
+            Self::Empty => Vec::new(),
+            Self::Mixed => mixed::SCRIPTS.to_vec(),
+            _ => vec![(self.source_id(0), self.source())],
+        };
+        scripts
+            .into_iter()
+            .map(|(id, text)| {
+                let path = match id {
+                    "mover" => "Scripts/mover.lua".into(),
+                    "benchmark" => "Assets/Benchmark.lua".into(),
+                    _ => format!("Assets/Scripts/{id}.lua"),
+                };
+                (id.into(), script_file(id, path, text))
+            })
+            .collect()
+    }
+
+    fn expected_translation(
+        self,
+        index: usize,
+        frames: u32,
+        shipping_x: f32,
+        expected_y: f32,
+    ) -> [f32; 3] {
+        let seed = self.seed_x(index);
+        match self {
+            Self::Mixed => mixed::translation(index, frames, seed),
+            Self::ShippingTransform => [shipping_x, 0.0, 0.0],
+            Self::PackedPose | Self::PerObjectPose => [seed + frames as f32 / 64.0, 0.0, 0.0],
+            _ => [seed, expected_y, 0.0],
+        }
+    }
+
+    fn expected_callbacks(self, count: usize, frame: u32) -> CallbackCounts {
+        let role_count =
+            |ordinal| (count + mixed::SCRIPTS.len() - 1 - ordinal) / mixed::SCRIPTS.len();
+        CallbackCounts {
+            update: count * self.attachments(),
+            listener: if matches!(self, Self::Mixed) && frame.is_multiple_of(2) {
+                role_count(2)
+            } else {
+                0
+            },
+            coroutine: if matches!(self, Self::Mixed) && frame.is_multiple_of(4) {
+                role_count(3)
+            } else {
+                0
+            },
         }
     }
 }
 
-fn seed_x(ordinal: usize) -> f32 {
-    (ordinal % 53) as f32 / 8.0
+fn script_file(id: &str, path: String, text: &str) -> ScriptFile {
+    ScriptFile {
+        asset_id: format!("asset-{id}"),
+        path,
+        text: text.into(),
+    }
 }
 
 fn scene(fixture: Fixture, count: usize) -> ComponentScene {
@@ -125,12 +256,16 @@ fn scene(fixture: Fixture, count: usize) -> ComponentScene {
             let id = format!("o{index:05}");
             let components = (0..fixture.attachments())
                 .map(|attachment| ComponentInstance {
-                    id: format!("s{index:05}-{attachment}"),
+                    id: if matches!(fixture, Fixture::ShippingLogic | Fixture::ShippingTransform) {
+                        format!("s{index:05}")
+                    } else {
+                        format!("s{index:05}-{attachment}")
+                    },
                     enabled: true,
                     kind: Component::Script {
                         binding: BehaviorBinding {
                             target: BindingTarget::Object(id.clone()),
-                            source_id: "benchmark".into(),
+                            source_id: fixture.source_id(index).into(),
                             enabled: true,
                             properties: BTreeMap::new(),
                             state_defaults: BTreeMap::new(),
@@ -150,7 +285,7 @@ fn scene(fixture: Fixture, count: usize) -> ComponentScene {
                 layer_generation: 0,
                 parent: None,
                 transform: Transform {
-                    translation: [seed_x(index), 0.0, 0.0],
+                    translation: [fixture.seed_x(index), 0.0, 0.0],
                     ..Transform::default()
                 },
                 components,
@@ -158,7 +293,11 @@ fn scene(fixture: Fixture, count: usize) -> ComponentScene {
         })
         .collect();
     ComponentScene {
-        id: "compare-step".into(),
+        id: if matches!(fixture, Fixture::ShippingLogic | Fixture::ShippingTransform) {
+            "bench-10k".into()
+        } else {
+            "compare-step".into()
+        },
         objects,
         prefabs: BTreeMap::new(),
         runtime_prefabs: BTreeMap::new(),
@@ -170,19 +309,54 @@ fn scene(fixture: Fixture, count: usize) -> ComponentScene {
         post_process: None,
         ambient: None,
         sources: BTreeMap::new(),
-        script_files: BTreeMap::from([(
-            "benchmark".into(),
-            ScriptFile {
-                asset_id: "asset-benchmark".into(),
-                path: "Assets/Benchmark.lua".into(),
-                text: fixture.source().into(),
-            },
-        )]),
-        script_modules: BTreeMap::new(),
+        script_files: fixture.script_files(),
+        script_modules: if matches!(fixture, Fixture::Mixed) {
+            BTreeMap::from([(
+                mixed::MODULE_PATH.into(),
+                script_file("market", mixed::MODULE_PATH.into(), mixed::MODULE),
+            )])
+        } else {
+            BTreeMap::new()
+        },
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,
         gravity: None,
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+struct CallbackCounts {
+    update: usize,
+    listener: usize,
+    coroutine: usize,
+}
+
+impl CallbackCounts {
+    fn verify(profile: &Report, expected: &Self) -> Result<Self> {
+        let mut actual = Self::default();
+        for row in &profile.rows {
+            let calls = usize::try_from(row.totals.calls)?;
+            match row.callback {
+                Callback::Update => actual.update += calls,
+                Callback::Listener => actual.listener += calls,
+                Callback::Coroutine => actual.coroutine += calls,
+                other => return Err(format!("unexpected profiled callback {other:?}").into()),
+            }
+        }
+        if expected.listener == 0 && expected.coroutine == 0 {
+            // The original two-attachment 10k control exceeds profiler detail
+            // capacity. Only its update callbacks can enter the overflow total.
+            actual.update += usize::try_from(profile.other.calls)?;
+        }
+        let summed = actual.update + actual.listener + actual.coroutine;
+        if actual != *expected
+            || u64::try_from(summed)? != profile.totals.calls
+            || profile.totals.failed != 0
+        {
+            return Err(format!("expected callbacks {expected:?}, got {actual:?}").into());
+        }
+        Ok(actual)
     }
 }
 
@@ -193,17 +367,26 @@ struct Measurement {
     attachments_per_object: usize,
     sampled_commit_count: u32,
     profiled_update_calls: usize,
+    callback_oracle: Vec<CallbackCounts>,
     final_tick: u64,
     final_commit_revision: u64,
     setup_ns: Option<u64>,
     reset_ns: Option<u64>,
     warmup_ns: Vec<u64>,
     sample_ns: Vec<u64>,
+    vm_bytes_after_setup: usize,
     vm_bytes_after_reset: usize,
     vm_bytes_after_warmup: usize,
     vm_bytes_after_samples: usize,
     vm_sampled_peak_bytes: usize,
+    process_rss_before_setup_bytes: Option<u64>,
+    process_rss_after_samples_bytes: Option<u64>,
+    process_peak_rss_bytes: Option<u64>,
+    cpu_ns: Option<u64>,
+    wall_ns: Option<u64>,
+    budget_p50_ns: Option<u64>,
     digest: String,
+    independent_expected_digest: String,
 }
 
 fn elapsed(start: Option<Instant>) -> Option<u64> {
@@ -218,9 +401,15 @@ fn measure(
     verify_only: bool,
 ) -> Result<Measurement> {
     let scene = scene(fixture, count);
+    let process_rss_before_setup_bytes = proc_status_bytes("VmRSS:");
+    let limits = Limits::default();
+    let fixed_dt = limits.fixed_dt;
+    let cpu_start = process_main_thread_cpu_ns();
+    let wall_start = (!verify_only).then(Instant::now);
     let start = (!verify_only).then(Instant::now);
-    let mut engine = Engine::new(Limits::default())?;
+    let mut engine = Engine::new(limits)?;
     let setup_ns = elapsed(start);
+    let vm_bytes_after_setup = engine.vm_memory_bytes();
     let start = (!verify_only).then(Instant::now);
     let mut runtime = engine.reset_component(&scene, 0)?;
     let reset_ns = elapsed(start);
@@ -251,6 +440,16 @@ fn measure(
             sample_ns.extend(ns);
         }
     }
+    let wall_ns = elapsed(wall_start);
+    let cpu_ns = if verify_only {
+        None
+    } else {
+        cpu_start
+            .zip(process_main_thread_cpu_ns())
+            .and_then(|(start, end)| end.checked_sub(start))
+    };
+    let process_rss_after_samples_bytes = proc_status_bytes("VmRSS:");
+    let process_peak_rss_bytes = proc_status_bytes("VmHWM:");
     let vm_bytes_after_samples = engine.vm_memory_bytes();
     vm_sampled_peak_bytes = vm_sampled_peak_bytes
         .max(vm_bytes_after_warmup)
@@ -270,64 +469,90 @@ fn measure(
         return Err("incorrect runtime object count".into());
     }
     let expected_y = fixture.expected_y(total);
-    let expected_x_delta = match fixture {
-        Fixture::PackedPose | Fixture::PerObjectPose => total as f32 / 64.0,
-        _ => 0.0,
-    };
+    // This fixture uses packed dispatch, which retains the script's double
+    // precision pose across ticks before publishing f32 committed coordinates.
+    let shipping_x = (f64::from(total) * fixed_dt) as f32;
     let mut digest = Sha256::new();
+    let mut independent_expected_digest = Sha256::new();
     for (index, pose) in poses.iter().enumerate() {
         let expected = Transform {
-            translation: [seed_x(index) + expected_x_delta, expected_y, 0.0],
+            translation: fixture.expected_translation(index, total, shipping_x, expected_y),
             ..Transform::default()
         };
         if pose != &expected {
             return Err(format!("object {index}: expected {expected:?}, got {pose:?}").into());
         }
-        for value in pose
-            .translation
-            .into_iter()
-            .chain(pose.rotation)
-            .chain(pose.scale)
-        {
-            digest.update(value.to_le_bytes());
-        }
+        hash_pose(&mut digest, pose);
+        hash_pose(&mut independent_expected_digest, &expected);
     }
 
-    // Use one extra frame outside the measurement to verify actual callback
-    // counts. Profiling changes packed dispatch, so keep it off during timing.
-    engine.begin_script_profile();
-    let step = engine.step(&mut runtime);
-    let profile = engine.finish_script_profile();
-    step?;
-    let profiled_update_calls = usize::try_from(profile.totals.calls)?;
-    if profiled_update_calls != count * fixture.attachments() {
-        return Err(format!("unexpected profiled update count {profiled_update_calls}").into());
+    // Profile only after measuring. Four mixed ticks cover all coroutine and
+    // listener phases, including when a short smoke run had no due work.
+    let profile_frames = if matches!(fixture, Fixture::Mixed) {
+        4
+    } else {
+        1
+    };
+    let mut callback_oracle = Vec::with_capacity(profile_frames as usize);
+    for frame in total + 1..=total + profile_frames {
+        engine.begin_script_profile();
+        let step = engine.step(&mut runtime);
+        let profile = engine.finish_script_profile();
+        step?;
+        callback_oracle.push(CallbackCounts::verify(
+            &profile,
+            &fixture.expected_callbacks(count, frame),
+        )?);
     }
+    let profiled_update_calls = callback_oracle[0].update;
+    let budget_p50_ns = (count == 10_000
+        && matches!(fixture, Fixture::ShippingLogic | Fixture::ShippingTransform))
+    .then_some(2_000_000);
     Ok(Measurement {
         workload: fixture,
         objects: count,
         attachments_per_object: fixture.attachments(),
         sampled_commit_count: frames,
         profiled_update_calls,
+        callback_oracle,
         final_tick,
         final_commit_revision,
         setup_ns,
         reset_ns,
         warmup_ns,
         sample_ns,
+        vm_bytes_after_setup,
         vm_bytes_after_reset,
         vm_bytes_after_warmup,
         vm_bytes_after_samples,
         vm_sampled_peak_bytes,
+        process_rss_before_setup_bytes,
+        process_rss_after_samples_bytes,
+        process_peak_rss_bytes,
+        cpu_ns,
+        wall_ns,
+        budget_p50_ns,
         digest: format!("{:x}", digest.finalize()),
+        independent_expected_digest: format!("{:x}", independent_expected_digest.finalize()),
     })
 }
 
-fn process_peak_rss_bytes() -> Option<u64> {
+fn hash_pose(digest: &mut Sha256, pose: &Transform) {
+    for value in pose
+        .translation
+        .into_iter()
+        .chain(pose.rotation)
+        .chain(pose.scale)
+    {
+        digest.update(value.to_le_bytes());
+    }
+}
+
+fn proc_status_bytes(field: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let kib: u64 = status
         .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))?
+        .find_map(|line| line.strip_prefix(field))?
         .split_whitespace()
         .next()?
         .parse()
@@ -335,30 +560,49 @@ fn process_peak_rss_bytes() -> Option<u64> {
     kib.checked_mul(1024)
 }
 
+fn process_main_thread_cpu_ns() -> Option<u64> {
+    // Linux exposes elapsed on-CPU time, excluding time waiting to run.
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let mut warmup: u32 = 30;
     let mut frames: u32 = 300;
-    let mut counts = vec![100, 1000, 10_000];
-    let mut fixtures = Fixture::ALL.to_vec();
+    let mut count = None;
+    let mut explicit_fixture = None;
+    let mut qualification = false;
     let mut verify_only = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--warmup" => warmup = args.next().ok_or("missing warmup count")?.parse()?,
             "--frames" => frames = args.next().ok_or("missing frame count")?.parse()?,
-            "--objects" => counts = vec![args.next().ok_or("missing object count")?.parse()?],
+            "--objects" => count = Some(args.next().ok_or("missing object count")?.parse()?),
+            "--qualification" => qualification = true,
             "--case" => {
                 let key = args.next().ok_or("missing case name")?;
-                fixtures = vec![Fixture::ALL
-                    .into_iter()
-                    .find(|fixture| fixture.key() == key)
-                    .ok_or("invalid case name")?];
+                explicit_fixture = Some(
+                    Fixture::CONTROLS
+                        .into_iter()
+                        .chain(Fixture::QUALIFICATION)
+                        .find(|fixture| fixture.key() == key)
+                        .ok_or("invalid case name")?,
+                );
             }
             "--verify-only" => verify_only = true,
             "--help" => {
                 println!(
                     "compare_step [--warmup 30] [--frames 300] [--objects N] \
-                    [--case math|packed_pose|per_object_pose|host_calls|allocations] [--verify-only]"
+                    [--qualification] [--case NAME] [--verify-only]"
+                );
+                println!(
+                    "Controls: math, packed_pose, per_object_pose, host_calls, allocations.\n\
+                     Qualification: empty, shipping_logic, shipping_transform, mixed, script_array."
                 );
                 return Ok(());
             }
@@ -368,12 +612,31 @@ fn main() -> Result<()> {
     if frames == 0 || warmup.saturating_add(frames) > 10_000 {
         return Err("expected positive measured frames and at most 10000 total frames".into());
     }
-    if counts.iter().any(|count| !(1..=10_000).contains(count)) {
-        return Err("expected object count in 1..=10000".into());
+    if count.is_some_and(|count| count > 10_000) {
+        return Err("expected object count at most 10000".into());
     }
+    let fixtures = explicit_fixture.map_or_else(
+        || {
+            if qualification {
+                Fixture::QUALIFICATION.to_vec()
+            } else {
+                Fixture::CONTROLS.to_vec()
+            }
+        },
+        |fixture| vec![fixture],
+    );
     let mut cases = Vec::new();
     for fixture in fixtures {
-        for &count in &counts {
+        let sizes = match (count, fixture) {
+            (Some(count), _) => vec![count],
+            (None, Fixture::Empty) => vec![0],
+            (None, Fixture::ShippingLogic | Fixture::ShippingTransform) => vec![10_000],
+            (None, _) => vec![100, 1000, 10_000],
+        };
+        for count in sizes {
+            if count == 0 && !matches!(fixture, Fixture::Empty) {
+                return Err("expected a positive object count for scripted fixtures".into());
+            }
             cases.push(
                 measure(fixture, count, warmup, frames, verify_only)
                     .map_err(|error| format!("{} ({count} objects): {error}", fixture.key()))?,
@@ -385,11 +648,19 @@ fn main() -> Result<()> {
             "luau_native"
         } else if cfg!(feature = "luau-experiment") {
             "luau"
+        } else if cfg!(feature = "lua55-experiment") {
+            "lua55"
         } else {
             "lua54"
         },
         "native_requested": cfg!(feature = "luau-native-experiment"),
-        "vm_source": if cfg!(feature = "luau-experiment") { "luau0-src 0.22.0+luau740" } else { "lua-src 551.0.2 (Lua 5.4.9)" },
+        "vm_source": if cfg!(feature = "luau-experiment") {
+            "luau0-src 0.24.1+luau748 (Luau 0.748)"
+        } else if cfg!(feature = "lua55-experiment") {
+            "lua-src 551.1.1 (Lua 5.5.1)"
+        } else {
+            "lua-src 551.1.1 (Lua 5.4.9)"
+        },
         "generic_pose": cfg!(all(feature = "generic-pose", not(feature = "fast-pose-experiment"))),
         "pose_accessor": if cfg!(feature = "fast-pose-experiment") {
             "fast"
@@ -401,7 +672,7 @@ fn main() -> Result<()> {
         "watchdog_hooks": cfg!(feature = "watchdog-experiment"),
         "watchdog_armed": false,
         "verify_only": verify_only,
-        "process_peak_rss_bytes": process_peak_rss_bytes(),
+        "process_peak_rss_bytes": proc_status_bytes("VmHWM:"),
         "warmup_frames": warmup,
         "measured_frames": frames,
         "cases": cases,
