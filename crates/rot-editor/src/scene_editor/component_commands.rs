@@ -4,6 +4,22 @@ use super::ComponentWorkspace;
 use crate::strings::Text;
 use crate::workspace::Action;
 use rot_render::ViewPreset;
+use rot_scene::component_scene::ObjectClip;
+
+#[path = "component_clip_dependencies.rs"]
+mod clip_dependencies;
+
+pub(super) struct ObjectClipboard {
+    clip: ObjectClip,
+    inherited: bool,
+}
+
+impl ObjectClipboard {
+    pub(super) fn inherit(mut self) -> Self {
+        self.inherited = true;
+        self
+    }
+}
 
 /// Where the documentation lives. Opened with the platform's URL opener.
 pub(super) const DOCUMENTATION_URL: &str = concat!(
@@ -102,7 +118,10 @@ impl ComponentWorkspace {
         let ids: Vec<_> = targets.iter().map(String::as_str).collect();
         match self.session.copy_objects(&ids) {
             Ok(clip) => {
-                self.object_clip = Some(clip);
+                self.object_clip = Some(ObjectClipboard {
+                    clip,
+                    inherited: false,
+                });
                 self.error = None;
             }
             Err(error) => self.error = Some(error.to_string()),
@@ -121,27 +140,39 @@ impl ComponentWorkspace {
         if !self.apply() {
             return;
         }
-        let before = self.object_clip.clone();
+        let before = self.object_clip.take();
         self.copy_selection();
-        if self.error.is_some() {
-            self.object_clip = before;
-            return;
+        if self.object_clip.is_some() {
+            self.delete(None);
         }
-        self.delete(None);
+        if self.object_clip.is_none() || self.error.is_some() {
+            self.object_clip = before;
+        }
     }
 
     /// Insert the buffer beside the selection with new ids, as one Undo step.
     pub(super) fn paste_clip(&mut self) {
-        let Some(clip) = self.object_clip.clone() else {
+        let Some(clipboard) = &self.object_clip else {
             return;
         };
         if self.runtime.in_play_mode() {
             self.error = Some(Text::ObjectsStopPlay.plain().into());
             return;
         }
+        if clipboard.inherited {
+            if let Err(error) = clip_dependencies::validate(&clipboard.clip) {
+                self.error = Some(error);
+                return;
+            }
+        }
         if !self.apply() {
             return;
         }
+        let clip = &self
+            .object_clip
+            .as_ref()
+            .expect("clipboard still present")
+            .clip;
         let objects = &self.session.scene().objects;
         let anchor = self
             .target_ids(None)
@@ -152,7 +183,7 @@ impl ComponentWorkspace {
         let parent = anchor.and_then(|index| objects[index].parent.clone());
         match self.session.paste_objects(
             self.session.revision(),
-            &clip,
+            clip,
             parent.as_deref(),
             after.as_deref(),
         ) {
@@ -247,6 +278,7 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene_editor::component_workspace::component_inspector::AddComponent;
     use crate::workspace::Workspace;
     use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
     use rot_scene::{Scene, Session};
@@ -319,6 +351,180 @@ mod tests {
             &original,
             "one Undo removes the paste"
         );
+    }
+
+    fn attach_joint(scene: &mut ComponentScene, owner: usize, target: usize) {
+        let mut joint = AddComponent::Joint.instance("clip-test-joint".into());
+        let Component::Joint { connected_body, .. } = &mut joint.kind else {
+            unreachable!()
+        };
+        *connected_body = Some(scene.objects[target].id.clone());
+        scene.objects[owner].components.push(joint);
+    }
+
+    fn switch_to(
+        path: std::path::PathBuf,
+        scene: &ComponentScene,
+        prior: &mut ComponentWorkspace,
+    ) -> ComponentWorkspace {
+        scene.save_new(&path).unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        ComponentWorkspace::open_in_project(path, session, Some(prior))
+    }
+
+    #[test]
+    fn sibling_paste_keeps_hierarchy_remaps_joint_and_survives_undo_and_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut source = editor(&folder);
+        let original = source.session.scene().clone();
+        let mut authored = original.clone();
+        attach_joint(&mut authored, 1, 0);
+        let child = &authored.objects[1];
+        source.session.put_object(0, child.clone()).unwrap();
+        source.select(Some(ids(&source)[0].clone()));
+        source.command(Action::Copy);
+
+        // The destination shares the scene ID and both original object IDs.
+        let sibling = folder.path().join("sibling.scene.json");
+        let mut destination = switch_to(sibling.clone(), &original, &mut source);
+        let existing = ids(&destination);
+        let mut roots = Vec::new();
+        for pass in 1..=2 {
+            destination.command(Action::Paste);
+            assert_eq!(destination.error, None);
+            assert_eq!(destination.session.history_position(), (pass, pass));
+            let root = destination.selection_anchor.clone().unwrap();
+            assert_eq!(destination.selection, HashSet::from([root.clone()]));
+            assert!(!existing.contains(&root) && !roots.contains(&root));
+            let objects = &destination.session.scene().objects;
+            let pasted_child = objects
+                .iter()
+                .find(|object| object.parent.as_deref() == Some(root.as_str()))
+                .unwrap();
+            assert!(!existing.contains(&pasted_child.id));
+            assert_eq!(pasted_child.transform, child.transform);
+            assert!(pasted_child.components.iter().any(|component| {
+                matches!(&component.kind, Component::Joint { connected_body: Some(id), .. } if id == &root)
+            }));
+            roots.push(root);
+        }
+
+        destination.command(Action::Undo);
+        assert_eq!(
+            destination.session.scene().objects.len(),
+            existing.len() + 2
+        );
+        destination.command(Action::Undo);
+        assert_eq!(destination.session.scene(), &original);
+        destination.command(Action::Redo);
+        let saved = destination.session.scene().clone();
+        destination.session.save(&sibling).unwrap();
+        assert_eq!(ComponentSession::open(&sibling).unwrap().scene(), &saved);
+    }
+
+    #[test]
+    fn sibling_paste_refuses_entire_copy_before_applying_pending_edits() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut source = editor(&folder);
+        let original = source.session.scene().clone();
+        let mut authored = original.clone();
+        attach_joint(&mut authored, 1, 2);
+        source
+            .session
+            .put_object(0, authored.objects[1].clone())
+            .unwrap();
+        source.select(Some(ids(&source)[0].clone()));
+        source.command(Action::Copy);
+
+        let sibling = folder.path().join("sibling.scene.json");
+        // The referenced object exists here under the same ID.
+        let mut destination = switch_to(sibling, &original, &mut source);
+        destination.select(Some(original.objects[2].id.clone()));
+        destination.draft.as_mut().unwrap().name = "Pending Inspector Edit".into();
+        let selection = destination.selection.clone();
+        let anchor = destination.selection_anchor.clone();
+        for _ in 0..2 {
+            destination.command(Action::Paste);
+            let error = destination.error.as_ref().unwrap();
+            assert!(error.contains(&original.objects[1].name), "{error}");
+            assert!(error.contains("Joint Connected Body"), "{error}");
+            assert!(error.contains(&original.objects[2].id), "{error}");
+            assert_eq!(destination.session.scene(), &original);
+            assert_eq!(destination.session.history_position(), (0, 0));
+            assert_eq!(destination.selection, selection);
+            assert_eq!(destination.selection_anchor, anchor);
+            assert!(destination.inspector_changed());
+        }
+    }
+
+    #[test]
+    fn failed_cut_preserves_inherited_clip_and_fresh_copy_allows_live_references() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut source = editor(&folder);
+        let original = source.session.scene().clone();
+        let mut authored = original.clone();
+        attach_joint(&mut authored, 1, 2);
+        source
+            .session
+            .put_object(0, authored.objects[1].clone())
+            .unwrap();
+        source.select(Some(ids(&source)[0].clone()));
+        source.command(Action::Copy);
+
+        let sibling = folder.path().join("sibling.scene.json");
+        let mut destination = switch_to(sibling, &authored, &mut source);
+        destination.select(Some(authored.objects[2].id.clone()));
+        destination.command(Action::Cut);
+        assert!(
+            destination.error.is_some(),
+            "the joint still needs its target"
+        );
+        assert_eq!(destination.session.scene(), &authored);
+        destination.command(Action::Paste);
+        assert!(destination
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("Joint Connected Body"));
+        assert_eq!(destination.session.scene(), &authored);
+
+        destination.select(Some(authored.objects[0].id.clone()));
+        destination.command(Action::Copy);
+        destination.command(Action::Paste);
+        assert_eq!(destination.error, None);
+        let root = destination.selection_anchor.as_deref();
+        let pasted_child = destination
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.parent.as_deref() == root)
+            .unwrap();
+        assert!(pasted_child.components.iter().any(|component| {
+            matches!(&component.kind, Component::Joint { connected_body: Some(id), .. } if id == &authored.objects[2].id)
+        }));
+    }
+
+    #[test]
+    fn replacement_project_does_not_receive_a_clip() {
+        let test_root = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir_in(test_root.path()).unwrap();
+        let mut source = editor(&folder);
+        let original = source.session.scene().clone();
+        source.select(Some(ids(&source)[0].clone()));
+        source.command(Action::Copy);
+
+        // The replacement looks identical by name and path, but its project
+        // directory is a different on-disk identity.
+        std::fs::rename(folder.path(), test_root.path().join("retired")).unwrap();
+        std::fs::create_dir(folder.path()).unwrap();
+        let path = folder.path().join("scene.scene.json");
+        let mut destination = switch_to(path, &original, &mut source);
+        assert!(source.object_clip.is_some());
+        assert!(destination.object_clip.is_none());
+        destination.command(Action::Paste);
+        assert_eq!(destination.session.scene(), &original);
+        assert_eq!(destination.session.history_position(), (0, 0));
     }
 
     #[test]

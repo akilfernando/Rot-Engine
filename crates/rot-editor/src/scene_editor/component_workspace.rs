@@ -99,7 +99,7 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
-use component_commands::Handled;
+use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
 pub(super) mod component_material;
@@ -534,7 +534,7 @@ pub(super) struct ComponentWorkspace {
     close_to_hub: bool,
     pub(super) hub_requested: bool,
     /// Objects copied by Copy or Cut. The operating system clipboard is not used.
-    object_clip: Option<rot_scene::component_scene::ObjectClip>,
+    object_clip: Option<ObjectClipboard>,
     focus_game_requested: bool,
     game_view: component_game::GameView,
     about_requested: bool,
@@ -576,6 +576,10 @@ impl ComponentWorkspace {
                 .as_ref()
                 .is_ok_and(|project| project.direct_sibling(&path))
         });
+        let object_clip = prior
+            .as_deref_mut()
+            .and_then(|prior| prior.object_clip.take())
+            .map(ObjectClipboard::inherit);
         let (assets, asset_error) = match prior.as_deref_mut() {
             Some(prior) => (prior.assets.take(), prior.asset_error.take()),
             None => {
@@ -816,7 +820,7 @@ impl ComponentWorkspace {
             close_approved: false,
             close_to_hub: false,
             hub_requested: false,
-            object_clip: None,
+            object_clip,
             focus_game_requested: false,
             game_view: Default::default(),
             about_requested: false,
