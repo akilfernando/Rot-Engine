@@ -94,10 +94,11 @@ impl ResourceRoot {
         let relative = relative.as_ref();
         let (bytes, packed) = self.read_mesh_source(relative)?;
         if packed {
-            rot_assets::decode_packaged_mesh(&bytes, policy)
-                .map_err(|e| format!("mesh resource {}: {e}", relative.display()))?;
+            rot_assets::packaged_mesh_pin(&bytes, policy)
+                .map_err(|e| format!("mesh resource {}: {e}", relative.display()))
+        } else {
+            Ok(rot_assets::ResourcePin::mesh(&bytes, policy))
         }
-        Ok(rot_assets::ResourcePin::mesh(&bytes, policy))
     }
 
     fn read_mesh_source(&self, relative: &Path) -> Result<(Vec<u8>, bool), String> {

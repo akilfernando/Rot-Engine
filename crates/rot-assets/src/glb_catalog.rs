@@ -165,6 +165,10 @@ fn old_single_sided_warning(info: &ModelInfo, name: &str) -> bool {
 }
 
 pub(super) fn read_accepted(root: &Path, info: &ModelInfo) -> Result<DecodedModel, AssetError> {
+    decode_generation(info, &verified_generation(root, info)?)
+}
+
+pub(super) fn verified_generation(root: &Path, info: &ModelInfo) -> Result<Vec<u8>, AssetError> {
     let directory = accepted_directory(root)?;
     let bytes = read_bounded(
         &generation_path(&directory, &info.hash),
@@ -182,6 +186,13 @@ pub(super) fn read_accepted(root: &Path, info: &ModelInfo) -> Result<DecodedMode
             info.id
         )));
     }
+    Ok(bytes)
+}
+
+pub(super) fn decode_generation(
+    info: &ModelInfo,
+    bytes: &[u8],
+) -> Result<DecodedModel, AssetError> {
     // Old accepted catalogs recorded exact scalar-only warnings. Recreate
     // their original interpretation until a Refresh publishes the new one.
     let omitted = info
@@ -265,7 +276,7 @@ pub(super) fn read_accepted(root: &Path, info: &ModelInfo) -> Result<DecodedMode
     let decoded = glb::decode_accepted(
         &info.id,
         &info.source,
-        &bytes,
+        bytes,
         glb::ImportFeatures {
             packed_roughness,
             pbr_maps,

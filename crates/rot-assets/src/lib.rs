@@ -23,6 +23,7 @@ const MAX_MODEL_ITEMS: usize = 1024;
 pub const MAX_SKIN_JOINTS: usize = 256;
 pub const MAX_RESOLVED_BYTES: usize = 256 * 1024 * 1024;
 mod audio;
+pub mod cook_cache;
 use audio::SOUND_CACHE_VERSION;
 mod glb;
 mod glb_catalog;
@@ -670,6 +671,10 @@ impl ResourcePin {
         })
     }
 
+    pub fn source_sha256(self) -> [u8; 32] {
+        self.source_sha256
+    }
+
     fn source_hash(self) -> String {
         hex_hash(self.source_sha256)
     }
@@ -682,12 +687,16 @@ impl ResourcePin {
     }
 
     pub fn mesh(bytes: &[u8], policy: MeshNormalPolicy) -> Self {
+        Self::mesh_from_hash(Sha256::digest(bytes).into(), policy)
+    }
+
+    fn mesh_from_hash(source_sha256: [u8; 32], policy: MeshNormalPolicy) -> Self {
         let interpretation = match policy {
             MeshNormalPolicy::Flat => 1,
             MeshNormalPolicy::AuthoredWhenComplete => 2,
         };
         Self {
-            source_sha256: Sha256::digest(bytes).into(),
+            source_sha256,
             interpretation,
         }
     }
@@ -878,8 +887,27 @@ impl ExportSnapshot {
 
     pub fn read_verified_payloads(
         &self,
+        visit: impl FnMut(&str, ExportPayload) -> Result<(), AssetError>,
+    ) -> Result<(), AssetError> {
+        self.read_verified_payloads_inner(None, visit)
+    }
+
+    /// Build traverses the same pinned closure but emits resolved mesh buffers.
+    /// Cache lookups occur only after verification of the selected source bytes.
+    pub fn read_verified_build_payloads(
+        &self,
+        cache: &cook_cache::CookCache<'_>,
+        visit: impl FnMut(&str, ExportPayload) -> Result<(), AssetError>,
+    ) -> Result<(), AssetError> {
+        self.read_verified_payloads_inner(Some(cache), visit)
+    }
+
+    fn read_verified_payloads_inner(
+        &self,
+        cook: Option<&cook_cache::CookCache<'_>>,
         mut visit: impl FnMut(&str, ExportPayload) -> Result<(), AssetError>,
     ) -> Result<(), AssetError> {
+        use cook_cache::Artifact::Mesh as MeshArtifact;
         self.check_baseline()?;
         for (id, source) in &self.sources {
             if source.model_id.is_some() {
@@ -902,21 +930,81 @@ impl ExportSnapshot {
                 if digest(&bytes) != source.hash {
                     return Err(changed());
                 }
+                let bytes = if let (Some(cache), Some(policy)) = (cook, source.mesh_normal_policy) {
+                    let mut digest = Sha256::new();
+                    digest.update(b"rot-cooked-obj-v1");
+                    cook_cache::field(&mut digest, source.hash.as_bytes());
+                    digest.update(policy.cache_version().to_le_bytes());
+                    let key = digest.finalize().into();
+                    match cache.read(MeshArtifact, key, MAX_PACKAGED_MESH_BYTES) {
+                        Some(cooked) => cooked,
+                        None => {
+                            let mesh = parse_obj_with_normal_policy(&bytes, policy)?;
+                            let cooked = encode_binary_mesh(
+                                PACKAGE_MESH_MAGIC,
+                                &source.hash,
+                                policy.cache_version(),
+                                &mesh,
+                            )?;
+                            cache.write(MeshArtifact, key, &cooked);
+                            cooked
+                        }
+                    }
+                } else {
+                    bytes
+                };
                 ExportPayload::Bytes(bytes)
             };
             visit(id, payload)?;
         }
         for (model_id, info) in &self.models {
-            let decoded = glb_catalog::read_accepted(&self.root, info)?;
-            for (id, resource) in decoded.resources {
-                if self
-                    .sources
-                    .get(&id)
-                    .and_then(|source| source.model_id.as_ref())
-                    == Some(model_id)
-                {
-                    visit(&id, ExportPayload::Bytes(resource.export_bytes()?))?;
+            let bytes = glb_catalog::verified_generation(&self.root, info)?;
+            let model_identity = if cook.is_some() {
+                Some(Sha256::digest(serde_json::to_vec(info)?))
+            } else {
+                None
+            };
+            let mut pending = BTreeMap::new();
+            for (id, source) in &self.sources {
+                if source.model_id.as_ref() != Some(model_id) {
+                    continue;
                 }
+                let key = model_identity.as_ref().zip(source.mesh_normal_policy).map(
+                    |(model, policy)| {
+                        let mut digest = Sha256::new();
+                        digest.update(b"rot-cooked-glb-mesh-v1");
+                        digest.update(model);
+                        cook_cache::field(&mut digest, id.as_bytes());
+                        digest.update(policy.cache_version().to_le_bytes());
+                        digest.finalize().into()
+                    },
+                );
+                if let Some(payload) = cook
+                    .zip(key)
+                    .and_then(|(cache, key)| cache.read(MeshArtifact, key, MAX_PACKAGED_MESH_BYTES))
+                {
+                    visit(id, ExportPayload::Bytes(payload))?;
+                } else {
+                    pending.insert(id, key);
+                }
+            }
+            if pending.is_empty() {
+                continue;
+            }
+            let decoded = glb_catalog::decode_generation(info, &bytes)?;
+            for (id, resource) in decoded.resources {
+                if let Some(key) = pending.remove(&id) {
+                    let bytes = resource.export_bytes()?;
+                    if let Some((cache, key)) = cook.zip(key) {
+                        cache.write(MeshArtifact, key, &bytes);
+                    }
+                    visit(&id, ExportPayload::Bytes(bytes))?;
+                }
+            }
+            if !pending.is_empty() {
+                return Err(error(format!(
+                    "accepted model {model_id:?} is missing export resources"
+                )));
             }
         }
         self.check_baseline()?;
@@ -1789,12 +1877,38 @@ fn decode_cache(bytes: &[u8], hash: &str, version: u32) -> Result<Mesh, AssetErr
 
 /// Decodes resolved portable mesh geometry and verifies the recorded import policy.
 pub fn decode_packaged_mesh(bytes: &[u8], policy: MeshNormalPolicy) -> Result<Mesh, AssetError> {
-    decode_binary_mesh(
-        bytes,
-        PACKAGE_MESH_MAGIC,
-        PACKAGE_SOURCE_HASH,
-        policy.cache_version(),
-    )
+    let hash = packaged_mesh_source_hash(bytes)?;
+    decode_binary_mesh(bytes, PACKAGE_MESH_MAGIC, hash, policy.cache_version())
+}
+
+pub fn packaged_mesh_pin(
+    bytes: &[u8],
+    policy: MeshNormalPolicy,
+) -> Result<ResourcePin, AssetError> {
+    let hash = packaged_mesh_source_hash(bytes)?;
+    decode_binary_mesh(bytes, PACKAGE_MESH_MAGIC, hash, policy.cache_version())?;
+    if hash == PACKAGE_SOURCE_HASH {
+        return Ok(ResourcePin::mesh(bytes, policy));
+    }
+    let mut source_sha256 = [0; 32];
+    for (index, byte) in source_sha256.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hash[index * 2..][..2], 16)
+            .map_err(|_| error("invalid packaged mesh source hash"))?;
+    }
+    Ok(ResourcePin::mesh_from_hash(source_sha256, policy))
+}
+
+fn packaged_mesh_source_hash(bytes: &[u8]) -> Result<&str, AssetError> {
+    let field = bytes
+        .get(20..CACHE_SEMANTIC_BYTES)
+        .ok_or_else(|| error("truncated packaged mesh source hash"))?;
+    if !field
+        .iter()
+        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        return Err(error("invalid packaged mesh source hash"));
+    }
+    Ok(std::str::from_utf8(field).expect("checked ASCII"))
 }
 
 fn decode_binary_mesh(
