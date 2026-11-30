@@ -1,10 +1,10 @@
 //! Stage a runnable v23 creation and publish a folder or archive atomically.
-use super::{
-    build_archive,
-    project_picker::{self, BrowseKind, BrowseResult},
-};
+#[cfg(target_os = "linux")]
+use super::build_archive;
+use super::project_picker::{self, BrowseKind, BrowseResult};
 use crate::{
     editor_theme,
+    platform::build as host_build,
     strings::Text,
     ui_kit::{
         self,
@@ -21,33 +21,46 @@ use rot_assets::{AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
 
-pub(super) const PLAYER: &str = "rot-player";
-const APPLICATION: &str = "application";
+use host_build::APPLICATION;
+pub(super) use host_build::PLAYER;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum OutputFormat {
     #[default]
     Folder,
+    #[cfg(target_os = "linux")]
     LinuxArchive,
 }
 
 impl OutputFormat {
+    const AVAILABLE: &'static [Self] = &[
+        Self::Folder,
+        #[cfg(target_os = "linux")]
+        Self::LinuxArchive,
+    ];
+
+    fn is_archive(self) -> bool {
+        self != Self::Folder
+    }
+
     fn label(self) -> Text {
         match self {
             Self::Folder => Text::BuildFolderFormat,
+            #[cfg(target_os = "linux")]
             Self::LinuxArchive => Text::BuildArchiveFormat,
         }
     }
     fn wire(self) -> &'static str {
         match self {
             Self::Folder => "folder",
+            #[cfg(target_os = "linux")]
             Self::LinuxArchive => "linux_archive",
         }
     }
@@ -58,7 +71,9 @@ impl OutputFormat {
                     path.truncate(base.len());
                 }
             }
+            #[cfg(target_os = "linux")]
             Self::LinuxArchive if !path.ends_with(".tar.gz") => path.push_str(".tar.gz"),
+            #[cfg(target_os = "linux")]
             Self::LinuxArchive => {}
         }
     }
@@ -66,6 +81,7 @@ impl OutputFormat {
 
 enum BuildArtifact {
     Folder(FolderArtifact),
+    #[cfg(target_os = "linux")]
     Archive(ArchiveArtifact),
 }
 
@@ -76,17 +92,7 @@ struct FolderArtifact {
 
 impl FolderArtifact {
     fn path_to_open(&self) -> Result<&Path, Text> {
-        let expected = self
-            .directory
-            .metadata()
-            .map_err(|_| Text::BuildFolderUnavailable)?;
-        if self.path.symlink_metadata().is_ok_and(|now| {
-            now.is_dir() && now.dev() == expected.dev() && now.ino() == expected.ino()
-        }) && self
-            .path
-            .canonicalize()
-            .is_ok_and(|resolved| resolved == self.path)
-        {
+        if host_build::directory_matches(&self.path, &self.directory) {
             Ok(&self.path)
         } else {
             Err(Text::BuildFolderUnavailable)
@@ -94,6 +100,7 @@ impl FolderArtifact {
     }
 }
 
+#[cfg(target_os = "linux")]
 struct ArchiveArtifact {
     path: PathBuf,
     bytes: u64,
@@ -332,6 +339,7 @@ impl BuildRequest {
     ) -> Result<PathBuf, PublishError> {
         match self.publish_output(destination, player, cancel, OutputFormat::Folder, || {})? {
             BuildArtifact::Folder(folder) => Ok(folder.path.join(APPLICATION)),
+            #[cfg(target_os = "linux")]
             BuildArtifact::Archive(_) => unreachable!("folder request"),
         }
     }
@@ -344,10 +352,6 @@ impl BuildRequest {
         format: OutputFormat,
         compressing: impl FnOnce(),
     ) -> Result<BuildArtifact, PublishError> {
-        use rustix::{
-            fs::{renameat_with, RenameFlags, CWD},
-            io::Errno,
-        };
         let cancelled = || {
             if cancel.load(Ordering::Relaxed) {
                 Err(PublishError::Cancelled)
@@ -363,7 +367,10 @@ impl BuildRequest {
                 BuildFailureKind::InvalidDestination
                     .detail(format!("Invalid build path: {}", destination.display()))
             })?;
-        let archive_root = if format == OutputFormat::LinuxArchive {
+        #[cfg(windows)]
+        let _ = (format, compressing);
+        #[cfg(target_os = "linux")]
+        let archive_root = if format.is_archive() {
             Some(build_archive::game_name(name).ok_or_else(|| {
                 BuildFailureKind::InvalidDestination
                     .detail("Choose an absolute path ending in .tar.gz.")
@@ -391,18 +398,10 @@ impl BuildRequest {
                     .into())
             }
         }
-        let player_meta = player.symlink_metadata().map_err(|error| {
-            BuildFailureKind::PlayerUnavailable.detail(format!("{}: {error}", player.display()))
+        let parent_dir = host_build::open_directory(&parent).map_err(|error| {
+            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
         })?;
-        if !player_meta.is_file() || player_meta.permissions().mode() & 0o111 == 0 {
-            return Err(BuildFailureKind::PlayerUnavailable
-                .detail(format!(
-                    "Expected an executable file at {}",
-                    player.display()
-                ))
-                .into());
-        }
-        fs::File::open(player).map_err(|error| {
+        let mut player_file = host_build::open_player(player).map_err(|error| {
             BuildFailureKind::PlayerUnavailable.detail(format!("{}: {error}", player.display()))
         })?;
         let staging = tempfile::Builder::new()
@@ -410,6 +409,9 @@ impl BuildRequest {
             .tempdir_in(&parent)
             .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
         let stage = staging.path();
+        let directory = host_build::open_directory(stage).map_err(|error| {
+            BuildFailureKind::BuildFailed.detail(format!("Reading staged build folder: {error}"))
+        })?;
         let transition = self.transition.take();
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
@@ -445,71 +447,78 @@ impl BuildRequest {
             .map_err(|error| error.to_string())?;
         }
         cancelled()?;
-        fs::copy(player, stage.join(APPLICATION)).map_err(|error| error.to_string())?;
-        cancelled()?;
-        let publish_error = |error: Errno| {
-            let kind = match error {
-                Errno::EXIST | Errno::NOTEMPTY => BuildFailureKind::DestinationOccupied,
-                Errno::NOENT | Errno::NOTDIR | Errno::ACCESS | Errno::PERM | Errno::ROFS => {
-                    BuildFailureKind::ParentUnavailable
+        host_build::copy_player(player, &mut player_file, stage)
+            .map_err(|error| error.to_string())?;
+        let publish_error = |error: io::Error| {
+            let kind = match error.kind() {
+                io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
+                    BuildFailureKind::DestinationOccupied
                 }
+                // Windows can report access denied when a competing folder exists.
+                io::ErrorKind::PermissionDenied if destination.symlink_metadata().is_ok() => {
+                    BuildFailureKind::DestinationOccupied
+                }
+                io::ErrorKind::NotFound
+                | io::ErrorKind::NotADirectory
+                | io::ErrorKind::PermissionDenied
+                | io::ErrorKind::ReadOnlyFilesystem => BuildFailureKind::ParentUnavailable,
                 _ => BuildFailureKind::BuildFailed,
             };
             kind.detail(format!("Publishing {}: {error}", destination.display()))
         };
+        let verify_identity = || {
+            if !host_build::directory_matches(&parent, &parent_dir) {
+                return Err(BuildFailureKind::ParentUnavailable
+                    .detail("The build destination parent changed while building."));
+            }
+            if !host_build::directory_matches(stage, &directory) {
+                return Err(BuildFailureKind::BuildFailed
+                    .detail("The staged build folder changed while building."));
+            }
+            Ok(())
+        };
+        cancelled()?;
+        verify_identity()?;
+        #[cfg(target_os = "linux")]
         if let Some(top) = archive_root {
-            use rustix::fs::{linkat, open, AtFlags, Mode, OFlags};
+            use rustix::fs::{linkat, AtFlags, CWD};
             use std::os::fd::AsRawFd;
-            let dir = open(
-                &parent,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )
-            .map(fs::File::from)
-            .map_err(publish_error)?;
-            let meta = dir
-                .metadata()
-                .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
             let mut archive = tempfile::Builder::new()
                 .prefix(".rot-archive-")
-                .tempfile_in(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+                .tempfile_in(format!("/proc/self/fd/{}", parent_dir.as_raw_fd()))
                 .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
             compressing();
             let bytes = build_archive::write(archive.as_file_mut(), stage, top, cancel);
             cancelled()?;
             let bytes = bytes.map_err(|error| BuildFailureKind::BuildFailed.detail(error))?;
-            if !parent
-                .symlink_metadata()
-                .is_ok_and(|now| now.is_dir() && now.ino() == meta.ino() && now.dev() == meta.dev())
-            {
-                return Err(BuildFailureKind::ParentUnavailable
-                    .detail("The archive destination folder changed while building.")
-                    .into());
-            }
+            verify_identity()?;
             cancelled()?;
             // Publish the verified open file by its held descriptor, without
             // replacing an output that appeared during compression.
             linkat(
                 CWD,
                 format!("/proc/self/fd/{}", archive.as_file().as_raw_fd()),
-                &dir,
+                &parent_dir,
                 name,
                 AtFlags::SYMLINK_FOLLOW,
             )
+            .map_err(io::Error::from)
             .map_err(publish_error)?;
             return Ok(BuildArtifact::Archive(ArchiveArtifact {
                 path: destination,
                 bytes,
             }));
         }
-        // Keep the staged directory identity through rename, even if a later
-        // deletion and replacement would otherwise permit inode reuse.
-        let directory = fs::File::open(stage).map_err(|error| {
-            BuildFailureKind::BuildFailed.detail(format!("Reading staged build folder: {error}"))
-        })?;
-        renameat_with(CWD, stage, CWD, &destination, RenameFlags::NOREPLACE)
-            .map_err(publish_error)?;
+        cancelled()?;
+        host_build::publish_folder(&parent_dir, stage, &destination).map_err(publish_error)?;
         let _ = staging.keep();
+        if !host_build::directory_matches(&parent, &parent_dir)
+            || !host_build::directory_matches(&destination, &directory)
+        {
+            return Err(BuildFailureKind::BuildFailed
+                .detail("The published build folder could not be verified.")
+                .into());
+        }
         Ok(BuildArtifact::Folder(FolderArtifact {
             path: destination,
             directory,
@@ -713,6 +722,7 @@ pub(super) struct BuildUi {
     browse_result: Option<mpsc::Receiver<BrowseResult>>,
     browse_error: Option<Text>,
     format: OutputFormat,
+    #[cfg(target_os = "linux")]
     archive: Option<ArchiveArtifact>,
     folder: Option<FolderArtifact>,
     folder_open_error: Option<Text>,
@@ -886,6 +896,7 @@ impl BuildUi {
             .to_owned();
         match self.format {
             OutputFormat::Folder => BrowseKind::BuildParent { directory },
+            #[cfg(target_os = "linux")]
             OutputFormat::LinuxArchive => {
                 let mut filename = typed
                     .file_name()
@@ -924,11 +935,12 @@ impl BuildUi {
                             .or_else(|| self.default_path.file_name())
                             .unwrap_or_default(),
                     ),
+                    #[cfg(target_os = "linux")]
                     OutputFormat::LinuxArchive => picked,
                 };
                 if let Some(text) = picked.to_str().filter(|_| picked.file_name().is_some()) {
                     text.clone_into(path);
-                    if self.format == OutputFormat::LinuxArchive {
+                    if self.format.is_archive() {
                         self.format.update_path(path);
                     }
                 } else {
@@ -984,10 +996,16 @@ impl BuildUi {
             let (code, message, recovery) = failure.kind.feedback();
             json!({"code":code, "message":message.plain(), "recovery":recovery.plain()})
         });
+        #[cfg(target_os = "linux")]
+        let archive_bytes = self
+            .archive
+            .as_ref()
+            .map(|archive| archive.bytes.to_string());
+        #[cfg(windows)]
+        let archive_bytes = None::<String>;
         let mut result = json!({
             "state":state, "published":published, "failure":failure,
-            "output_format":self.format.wire(),
-            "archive_bytes":self.archive.as_ref().map(|archive| archive.bytes.to_string()),
+            "output_format":self.format.wire(), "archive_bytes":archive_bytes,
         });
         if let Some((player, scene_id)) = &self.player_window {
             result["player_window"] = super::project_startup::player_context(player, scene_id);
@@ -1022,13 +1040,19 @@ impl BuildUi {
         let outcome = match result {
             Ok(BuildArtifact::Folder(folder)) => {
                 let outcome = if run {
-                    Self::launch(&folder.path.join(APPLICATION))
+                    match folder.path_to_open() {
+                        Ok(path) => Self::launch(&path.join(APPLICATION)),
+                        Err(error) => BuildOutcome::LaunchFailed(
+                            BuildFailureKind::LaunchFailed.detail(error.plain()),
+                        ),
+                    }
                 } else {
                     BuildOutcome::Built
                 };
                 self.folder = Some(folder);
                 outcome
             }
+            #[cfg(target_os = "linux")]
             Ok(BuildArtifact::Archive(artifact)) => {
                 self.archive = Some(artifact);
                 BuildOutcome::Built
@@ -1049,11 +1073,11 @@ impl BuildUi {
     }
 
     pub(super) fn show_artifact(&self, ui: &mut egui::Ui) -> Option<String> {
-        if self.folder.is_some() {
-            self.show_folder(ui).map(|error| error.plain().into())
-        } else {
-            self.show_archive(ui)
+        #[cfg(target_os = "linux")]
+        if self.folder.is_none() && self.archive.is_some() {
+            return self.show_archive(ui);
         }
+        self.show_folder(ui).map(|error| error.plain().into())
     }
 
     fn show_folder(&self, ui: &mut egui::Ui) -> Option<Text> {
@@ -1067,6 +1091,7 @@ impl BuildUi {
             .err()
     }
 
+    #[cfg(target_os = "linux")]
     fn show_archive(&self, ui: &mut egui::Ui) -> Option<String> {
         let archive = self.archive.as_ref()?;
         if !ui
@@ -1093,22 +1118,12 @@ impl BuildUi {
     }
 
     fn open_in_file_manager(path: &Path) -> Result<(), Text> {
-        crate::platform::shell::open_in_file_manager(path)
-            .map_err(|_| Text::AssetOpenFileManagerError)
+        host_build::open_folder(path).map_err(|_| Text::AssetOpenFileManagerError)
     }
 
     fn launch(application: &Path) -> BuildOutcome {
-        let folder = application.parent().expect("published player directory");
-        match std::process::Command::new(application)
-            .current_dir(folder)
-            .spawn()
-        {
-            Ok(mut child) => {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-                BuildOutcome::Launched
-            }
+        match host_build::launch(application) {
+            Ok(()) => BuildOutcome::Launched,
             Err(error) => BuildOutcome::LaunchFailed(
                 BuildFailureKind::LaunchFailed
                     .detail(format!("{}: {error}", application.display())),
@@ -1182,7 +1197,7 @@ impl BuildUi {
                         let response = egui::ComboBox::from_id_salt("build_output_format")
                             .selected_text(self.format.label().plain())
                             .show_ui(ui, |ui| {
-                                for format in [OutputFormat::Folder, OutputFormat::LinuxArchive] {
+                                for &format in OutputFormat::AVAILABLE {
                                     if ui
                                         .selectable_value(
                                             &mut self.format,
@@ -1206,7 +1221,7 @@ impl BuildUi {
                 } else {
                     self.poll_destination(&mut path)
                 };
-                let archive = self.format == OutputFormat::LinuxArchive;
+                let archive = self.format.is_archive();
                 let label = ui.label(if archive {
                     Text::BuildArchiveFile.plain()
                 } else {
@@ -1420,7 +1435,10 @@ impl BuildUi {
             self.details_open = false;
             self.show_failure = false;
             self.outcome = None;
-            self.archive = None;
+            #[cfg(target_os = "linux")]
+            {
+                self.archive = None;
+            }
             self.folder = None;
             self.folder_open_error = None;
             let path = self.path.as_deref().expect("open build dialog").trim();
@@ -1610,6 +1628,103 @@ mod tests {
     };
     use serde_json::json;
 
+    fn executable_fixture(path: &Path, mode: u32) {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(windows)]
+        let _ = (path, mode);
+    }
+
+    #[test]
+    fn portable_folder_build_preserves_existing_destinations() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let source = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&source).unwrap();
+        let session = ComponentSession::open(&source).unwrap();
+        let player = root.join(PLAYER);
+        fs::write(&player, b"fixture player").unwrap();
+        executable_fixture(&player, 0o755);
+
+        let export = |destination: &Path, cancelled: bool| {
+            BuildRequest::capture(&session, None)
+                .unwrap()
+                .publish_output(
+                    destination,
+                    &player,
+                    &AtomicBool::new(cancelled),
+                    OutputFormat::Folder,
+                    || {},
+                )
+        };
+        let empty = root.join("Existing Empty");
+        let file = root.join("Existing File");
+        let folder = root.join("Game Release");
+        fs::create_dir(&empty).unwrap();
+        fs::write(&file, b"existing file").unwrap();
+        assert!(matches!(
+            export(&folder, true),
+            Err(PublishError::Cancelled)
+        ));
+        assert!(!folder.exists());
+
+        let artifact = export(&folder, false).expect("publish a complete folder");
+        let artifact = match artifact {
+            BuildArtifact::Folder(folder) => folder,
+            #[cfg(target_os = "linux")]
+            BuildArtifact::Archive(_) => unreachable!("folder request"),
+        };
+        let published = artifact.path_to_open().unwrap();
+        assert_eq!(
+            fs::read(published.join(APPLICATION)).unwrap(),
+            b"fixture player"
+        );
+        #[cfg(windows)]
+        assert_eq!(APPLICATION, "application.exe");
+        let resources = rot_app::ResourceRoot::new(published).unwrap();
+        let loaded = CreationManifest::load(&resources)
+            .unwrap()
+            .load_runtime_scene(&resources)
+            .unwrap();
+        assert_eq!(loaded.scene(), &scene);
+        fs::write(folder.join("sentinel"), b"previous release").unwrap();
+
+        for occupied in [&empty, &file, &folder] {
+            assert!(matches!(
+                export(occupied, false),
+                Err(PublishError::Failed(BuildFailure {
+                    kind: BuildFailureKind::DestinationOccupied,
+                    ..
+                })),
+            ));
+        }
+        assert_eq!(fs::read_dir(empty).unwrap().count(), 0);
+        assert_eq!(fs::read(file).unwrap(), b"existing file");
+        assert_eq!(
+            fs::read(folder.join("sentinel")).unwrap(),
+            b"previous release"
+        );
+        let moved = root.join("Relocated Game");
+        fs::rename(&folder, &moved).unwrap();
+        fs::create_dir(folder).unwrap();
+        assert_eq!(artifact.path_to_open(), Err(Text::BuildFolderUnavailable));
+        assert_eq!(
+            fs::read(moved.join("sentinel")).unwrap(),
+            b"previous release"
+        );
+        assert!(fs::read_dir(root).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".rot-build-")
+        }));
+    }
+
     #[test]
     fn build_loads_streamed_music_from_relocated_package() {
         use rot_scene::{
@@ -1644,7 +1759,7 @@ mod tests {
         let build = directory.path().join("build");
         let player = directory.path().join(PLAYER);
         fs::write(&player, b"test player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         BuildRequest::capture(&session, Some(&assets))
             .unwrap()
             .publish(&build, &player, &AtomicBool::new(false))
@@ -1671,6 +1786,7 @@ mod tests {
         assert!(audible);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn destination_browse_seeds_and_updates_draft_without_accepting_late_results() {
         let root = tempfile::tempdir().unwrap();
@@ -1776,9 +1892,11 @@ mod tests {
         assert!(build.worker.is_none());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn linux_archive_matches_the_folder_and_never_overwrites_a_competing_output() {
         use std::io::Read;
+        use std::os::unix::fs::PermissionsExt;
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
         let source = root.join("source.scene.json");
@@ -1787,7 +1905,7 @@ mod tests {
         let session = ComponentSession::open(&source).unwrap();
         let player = root.join("player");
         fs::write(&player, b"#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o751)).unwrap();
+        executable_fixture(&player, 0o751);
         let capture = || BuildRequest::capture(&session, None).unwrap();
         let cancel = AtomicBool::new(false);
         let folder = root.join("folder");
@@ -1868,6 +1986,7 @@ mod tests {
         }));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn archive_progress_and_receipt_report_the_selected_format() {
         let mut ui = BuildUi::default();
@@ -1984,7 +2103,7 @@ mod tests {
         let request = ui.capture_project_request(&first, Some(&assets)).unwrap();
         let player = dir.path().join(PLAYER);
         fs::write(&player, b"test player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         let output = dir.path().join("built");
         request
             .publish(&output, &player, &AtomicBool::new(false))
@@ -2062,7 +2181,7 @@ mod tests {
 
         let player = directory.path().join(PLAYER);
         fs::write(&player, b"test player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         let cancel = AtomicBool::new(false);
         let legacy = directory.path().join("single");
         BuildRequest::capture(&title, Some(&assets))
@@ -2357,7 +2476,7 @@ f 1 2 3
         let source = root.join("Assets/spin.lua");
         fs::create_dir(source.parent().unwrap()).unwrap();
         fs::write(&player, b"dummy player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         let original = r#"return {update=function(o,p,dt,h)
             if h.move_and_slide then
                 if dt > 0 then
@@ -2734,7 +2853,7 @@ f 1 2 3
 
         let executable = root.join("player");
         fs::write(&executable, b"test player").unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&executable, 0o755);
         let destination = root.join("game");
         BuildRequest::capture(&session, Some(&store))
             .unwrap()
@@ -2760,7 +2879,7 @@ f 1 2 3
         let input = root.join("large.scene.json");
         let player = root.join("player");
         fs::write(&player, b"test player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         let scene = rot_render::benchmark::scene(5_000).unwrap();
         scene.save_new(&input).unwrap();
         let original = fs::read(&input).unwrap();
@@ -2823,7 +2942,7 @@ f 1 2 3
         fs::create_dir(&root).unwrap();
         let player = root.join("player");
         fs::write(&player, b"test player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         fs::write(
             root.join("hidden.obj"),
             b"v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n",
@@ -2974,7 +3093,7 @@ f 1 2 3
         let input = root.join("scene.json");
         let player = root.join("player");
         fs::write(&player, b"test player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         let mut authored =
             ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let lamp = |id: &str| ComponentInstance {
@@ -3071,7 +3190,7 @@ f 1 2 3
         let path = root.join("project.json");
         let player = root.join(PLAYER);
         fs::write(&player, b"test player bytes").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         fs::write(
             root.join("rig.glb"),
             rot_assets::fixtures::animated_glb(Default::default()),
@@ -3155,7 +3274,7 @@ f 1 2 3
         fs::write(&lua_path, "return {value = 2}").unwrap();
         let player = root.join(PLAYER);
         fs::write(&player, b"dummy player").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
         let cancel = AtomicBool::new(false);
         let destination = root.join("built");
         assert!(matches!(stale.publish(&destination, &player, &cancel),
@@ -3184,7 +3303,7 @@ f 1 2 3
         let destination = root.join("built");
         let player = root.join(PLAYER);
         fs::write(&player, b"test player bytes").unwrap();
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&player, 0o755);
 
         fs::write(
             root.join("triangle.obj"),
@@ -3266,12 +3385,15 @@ f 1 2 3
             capture().publish(&destination, &root.join("missing-player"), &not_cancelled),
             BuildFailureKind::PlayerUnavailable,
         );
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o644)).unwrap();
-        assert_issue(
-            capture().publish(&destination, &player, &not_cancelled),
-            BuildFailureKind::PlayerUnavailable,
-        );
-        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            executable_fixture(&player, 0o644);
+            assert_issue(
+                capture().publish(&destination, &player, &not_cancelled),
+                BuildFailureKind::PlayerUnavailable,
+            );
+            executable_fixture(&player, 0o755);
+        }
         let executable = capture()
             .publish(&destination, &player, &not_cancelled)
             .unwrap();
@@ -3355,12 +3477,12 @@ f 1 2 3
         fs::create_dir_all(&output).unwrap();
         let application = output.join(APPLICATION);
         fs::write(&application, b"#!/no-such-rot-build-interpreter\n").unwrap();
-        fs::set_permissions(&application, fs::Permissions::from_mode(0o755)).unwrap();
+        executable_fixture(&application, 0o755);
         deliver(
             &mut ui,
             Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: fs::File::open(&output).unwrap(),
+                directory: host_build::open_directory(&output).unwrap(),
             })),
             false,
         );
@@ -3389,22 +3511,29 @@ f 1 2 3
         let moved_folder = output_parent.join("Moved Folder");
         fs::rename(&output, &moved_folder).unwrap();
         assert_eq!(folder.path_to_open(), Err(Text::BuildFolderUnavailable));
-        std::os::unix::fs::symlink(&moved_folder, &output).unwrap();
-        assert_eq!(folder.path_to_open(), Err(Text::BuildFolderUnavailable));
-        fs::remove_file(&output).unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            std::os::unix::fs::symlink(&moved_folder, &output).unwrap();
+            assert_eq!(folder.path_to_open(), Err(Text::BuildFolderUnavailable));
+            fs::remove_file(&output).unwrap();
+        }
         fs::create_dir(&output).unwrap();
         assert_eq!(folder.path_to_open(), Err(Text::BuildFolderUnavailable));
 
         fs::remove_dir(&output).unwrap();
         fs::rename(&moved_folder, &output).unwrap();
-        let moved_parent = root.path().join("Redirected Parent");
-        fs::rename(&output_parent, &moved_parent).unwrap();
-        std::os::unix::fs::symlink(&moved_parent, &output_parent).unwrap();
-        assert_eq!(folder.path_to_open(), Err(Text::BuildFolderUnavailable));
+        #[cfg(target_os = "linux")]
+        {
+            let moved_parent = root.path().join("Redirected Parent");
+            fs::rename(&output_parent, &moved_parent).unwrap();
+            std::os::unix::fs::symlink(&moved_parent, &output_parent).unwrap();
+            assert_eq!(folder.path_to_open(), Err(Text::BuildFolderUnavailable));
+        }
         deliver(&mut ui, Err(PublishError::Cancelled), true);
         assert!(ui.folder.is_none());
     }
 
+    #[cfg(target_os = "linux")]
     #[ignore]
     #[test]
     fn measure_release_small_project_build() {

@@ -800,7 +800,7 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
 pub(super) enum BrowseKind {
     Directory,
     OpenScene,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     BuildParent {
         directory: PathBuf,
     },
@@ -873,7 +873,7 @@ pub(super) fn browse(
                 "Rot scene",
                 &["json"],
             ),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             BrowseKind::BuildParent { directory } => crate::platform::dialogs::pick_folder(
                 Text::BuildChooseParentFolder.plain(),
                 Some(&directory),
