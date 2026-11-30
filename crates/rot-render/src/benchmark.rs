@@ -1,5 +1,7 @@
 //! Repeatable v23 scenes and the production viewport on an offscreen target.
-use super::{component_preview, configure_setup, install, maintain_assets, NavigationOptions};
+use super::{
+    component_preview, configure_setup, install, maintain_assets, CameraState, NavigationOptions,
+};
 use eframe::{egui, egui_wgpu};
 use rot_scene::component_scene::{
     Component, ComponentInstance, ComponentScene, Geometry, ObjectNode,
@@ -63,7 +65,87 @@ pub fn scene(objects: usize) -> Result<ComponentScene, String> {
     Ok(scene)
 }
 
+const INDOOR_CAMERA: CameraState = CameraState {
+    target: [0.0; 3],
+    yaw: 0.0,
+    pitch: 0.0,
+    distance: 12.0,
+    orthographic: false,
+};
+const INDOOR_MESH: &str = "benchmark-octahedron";
+const OCTAHEDRON: &[u8] = b"v 0 .5 0\nv .5 0 0\nv 0 0 .5\nv -.5 0 0\nv 0 0 -.5\nv 0 -.5 0\nf 1 3 2\nf 1 4 3\nf 1 5 4\nf 1 2 5\nf 6 2 3\nf 6 3 4\nf 6 4 5\nf 6 5 2\n";
+
+fn indoor_scene(objects: usize) -> Result<ComponentScene, String> {
+    let mut scene = scene(objects)?;
+    scene.id = format!("benchmark-indoor-{objects}");
+    for (index, node) in scene.objects.iter_mut().enumerate() {
+        let Component::MeshRenderer { geometry, tint, .. } = &mut node.components[0].kind else {
+            unreachable!("benchmark objects are mesh renderers");
+        };
+        if index < 3 {
+            let (position, size) = match index {
+                0 => ([0., 0., 2.], [6.8, 4.8, 0.4]),
+                1 => ([-5.1, 0., 1.8], [2., 3.2, 0.4]),
+                _ => ([5.1, 0., 1.8], [2., 3.2, 0.4]),
+            };
+            *geometry = Geometry::Cube;
+            *tint = [0.53, 0.59, 0.65, 1.];
+            node.transform.translation = position;
+            node.transform.scale = size;
+            continue;
+        }
+
+        let prop = index - 3;
+        let x = (prop % 100) as f32 * 0.077 - 3.81;
+        let y = (prop / 100 % 50) as f32 * 0.11 - 2.695;
+        let z = -4.0 - (prop / 5_000) as f32 * 1.4;
+        let in_front = prop % 10 == 0;
+        node.transform.translation = if prop == 1 {
+            [0., 3.1, 0.]
+        } else if in_front {
+            [x * 0.77, y * 0.62, 3.0 + (prop / 5_000) as f32 * 0.06]
+        } else {
+            [x, y, z]
+        };
+        node.transform.scale = [0.075; 3];
+        *geometry = if prop % 17 == 0 {
+            Geometry::Primitive {
+                shape: Primitive::Sphere,
+            }
+        } else if prop % 11 == 0 {
+            Geometry::Primitive {
+                shape: Primitive::Cylinder,
+            }
+        } else {
+            Geometry::Imported {
+                asset: INDOOR_MESH.into(),
+            }
+        };
+        *tint = if in_front {
+            [0.96, 0.66, 0.25, 1.]
+        } else {
+            [0.24, 0.59, 0.85, 1.]
+        };
+    }
+    // Fixed content and independent authoring order on every invocation.
+    let mut random = 0xba9e_4025_60c2_8ea7_u64;
+    for i in (1..scene.objects.len()).rev() {
+        random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let other = ((random >> 32) as usize) % (i + 1);
+        scene.objects.swap(i, other);
+    }
+    Ok(scene)
+}
+
 pub fn run(counts: &[usize], frames: u64) -> Result<(), String> {
+    run_selected(counts, frames, false)
+}
+
+pub fn run_indoor(counts: &[usize], frames: u64) -> Result<(), String> {
+    run_selected(counts, frames, true)
+}
+
+fn run_selected(counts: &[usize], frames: u64, indoor: bool) -> Result<(), String> {
     if !(1..=super::MAX_SAMPLES as u64).contains(&frames) {
         return Err(format!(
             "Benchmark --frames must be 1..={}.",
@@ -118,7 +200,7 @@ pub fn run(counts: &[usize], frames: u64) -> Result<(), String> {
         })
         .create_view(&Default::default());
     for &objects in counts {
-        measure_scene(&render, &target, objects, frames)?;
+        measure_scene(&render, &target, objects, frames, indoor)?;
     }
     Ok(())
 }
@@ -128,17 +210,27 @@ fn measure_scene(
     target: &wgpu::TextureView,
     objects: usize,
     frames: u64,
+    indoor: bool,
 ) -> Result<(), String> {
-    let preview =
-        component_preview::project(&scene(objects)?).map_err(|error| error.to_string())?;
-    let sphere_triangles = super::builtin_mesh(Primitive::Sphere).indices.len() / 3;
+    let (scene, meshes) = if indoor {
+        let mesh = rot_assets::parse_obj(OCTAHEDRON).map_err(|error| error.to_string())?;
+        (
+            indoor_scene(objects)?,
+            BTreeMap::from([(INDOOR_MESH.into(), Arc::new(mesh))]),
+        )
+    } else {
+        (scene(objects)?, BTreeMap::new())
+    };
+    let preview = component_preview::project(&scene).map_err(|error| error.to_string())?;
     let triangles: usize = preview
         .scene()
         .objects
         .iter()
         .map(|object| {
-            if object.primitive == Some(Primitive::Sphere) {
-                sphere_triangles
+            if let Some(mesh) = object.mesh.as_ref().and_then(|id| meshes.get(id)) {
+                mesh.indices.len() / 3
+            } else if let Some(primitive) = object.primitive {
+                super::builtin_mesh(primitive).indices.len() / 3
             } else {
                 12
             }
@@ -152,9 +244,9 @@ fn measure_scene(
     );
     let mut navigation = NavigationOptions {
         show_controls: false,
+        camera: indoor.then_some(INDOOR_CAMERA),
         ..Default::default()
     };
-    let meshes = BTreeMap::new();
     let textures = BTreeMap::new();
     let mut elapsed = Vec::with_capacity(frames as usize);
     for index in 0..frames + WARMUP {
@@ -227,7 +319,10 @@ fn measure_scene(
         || metrics.frames < frames + WARMUP
         || metrics.target_size != SCREEN
     {
-        return Err(format!("Incomplete workload: expected {objects} objects at {SCREEN:?}, drew {} at {:?} over {} frames.", metrics.objects, metrics.target_size, metrics.frames));
+        return Err(format!(
+            "Incomplete workload: expected {objects} objects at {SCREEN:?}, drew {} at {:?} over {} frames.",
+            metrics.objects, metrics.target_size, metrics.frames
+        ));
     }
     println!(
         "{objects} objects ({} culled) · {triangles} triangles · {} scene draws · {}× MSAA · steady instance upload {} B",
@@ -235,6 +330,13 @@ fn measure_scene(
         metrics.draw_calls,
         metrics.sample_count,
         metrics.last_frame_instance_upload_bytes
+    );
+    println!(
+        "  {} fixture · {} occlusion candidates · {} occluded objects · {} submitted color indices",
+        if indoor { "Indoor" } else { "Open" },
+        metrics.occlusion_candidates,
+        metrics.occlusion_culled,
+        metrics.color_submitted_indices,
     );
     summarize("CPU prepare", &metrics.cpu_prepare_us);
     summarize("GPU scene", &metrics.gpu_scene_us);

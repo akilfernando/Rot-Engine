@@ -168,3 +168,11 @@ Each active target stays within256MiB logical attachment payload. SDR uses8bytes
 `display_observation(RenderState)` reports bounded requested/applied profile, exposure, samples, target dimensions, availability/status and requested/active/retiring payload/allocations. Requested physical dimensions/bytes are kept separate from cap-scaled dimensions, with explicit resolution-limited feedback. `Metrics` exposes the same scalars; these describe prepared state and may be stale, never GPU completion. Existing `gpu_scene_us` remains shadow-through-color and excludes composite/UI; the feasibility comparison must separately measure whole-scene GPU including the display composite.
 
 The existing CPU owning ABI/lighting and target-cap/sample tables now cover surface/display WGSL validation, additive camera/instance offsets, perspective/orthographic vectors and HDR byte accounting. The existing ignored `shader_rejection_preserves_renderable_pipeline` GPU probe adds production dielectric/HDR/exposure, scalar mesh/texture/target reuse, custom restore and both sRGB/gamma output conventions. It remains a bounded numerical/boundary probe, not curved-surface motion, Sun-highlight occlusion, creator usability or performance evidence. No execution results are claimed here; root owns serialized Cargo/GPU checks and the baseline/candidate gate.
+
+### Indoor occlusion benchmark
+
+Use `rot-render --benchmark-indoor --frames 120` for the fixed-camera
+5,000- and 50,000-object divider scenes. The output reports actual scene draws,
+occlusion candidates, omissions, submitted color indices and steady upload size.
+Use `ROT_DISABLE_OCCLUSION=1` for the reference rendering. The original
+`--benchmark` retains the open 5,000- and 50,000-object workloads.

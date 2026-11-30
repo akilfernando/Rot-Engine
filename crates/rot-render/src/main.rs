@@ -33,6 +33,7 @@ struct Options {
     ticks: u64,
     objects: Option<usize>,
     benchmark: bool,
+    benchmark_indoor: bool,
     write_scene: Option<PathBuf>,
 }
 fn arguments() -> Result<Option<Options>, String> {
@@ -43,16 +44,20 @@ fn arguments() -> Result<Option<Options>, String> {
         ticks: 0,
         objects: None,
         benchmark: false,
+        benchmark_indoor: false,
         write_scene: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--help" {
-            println!("Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--frames N] [--ticks N]\n       rot-render --benchmark [--objects 5000|50000] [--frames N]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select.");
+            println!(
+                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor [--objects 5000|50000] [--frames N]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
+            );
             return Ok(None);
         }
-        if arg == "--benchmark" {
+        if matches!(arg.as_str(), "--benchmark" | "--benchmark-indoor") {
             options.benchmark = true;
+            options.benchmark_indoor = arg == "--benchmark-indoor";
             continue;
         }
         let value = args
@@ -230,11 +235,31 @@ fn percentile(samples: &[f64], fraction: f64) -> Option<f64> {
 impl Drop for Runtime {
     fn drop(&mut self) {
         let metrics = self.metrics.lock().expect("metrics lock");
-        eprintln!("Rot Engine shared 3D summary: scene={} fingerprint={} revision={} tick={} frames={} objects={} warmup=10 samples_cpu={} cpu_prepare_us_p50={:?} cpu_prepare_us_p95={:?} samples_gpu={} gpu_scene_us_p50={:?} gpu_scene_us_p95={:?} timestamps_enabled={} mesh_bytes={} mesh_uploads={} mesh_upload_bytes={} scene_draw_calls={} instance_capacity_bytes={} color_depth_bytes={} target_width={} target_height={} msaa_effective={}",
-            self.preview.scene().id, self.preview.scene().fingerprint(), self.preview.scene().revision, self.tick, metrics.frames, metrics.objects,
-            metrics.cpu_prepare_us.len(), percentile(&metrics.cpu_prepare_us, 0.5), percentile(&metrics.cpu_prepare_us, 0.95),
-            metrics.gpu_scene_us.len(), percentile(&metrics.gpu_scene_us, 0.5), percentile(&metrics.gpu_scene_us, 0.95),
-            metrics.timestamp_enabled, metrics.mesh_bytes, metrics.mesh_uploads, metrics.mesh_upload_bytes, metrics.draw_calls, metrics.instance_capacity_bytes, metrics.target_bytes, metrics.target_size[0], metrics.target_size[1], metrics.sample_count);
+        eprintln!(
+            "Rot Engine shared 3D summary: scene={} fingerprint={} revision={} tick={} frames={} objects={} warmup=10 samples_cpu={} cpu_prepare_us_p50={:?} cpu_prepare_us_p95={:?} samples_gpu={} gpu_scene_us_p50={:?} gpu_scene_us_p95={:?} timestamps_enabled={} mesh_bytes={} mesh_uploads={} mesh_upload_bytes={} scene_draw_calls={} instance_capacity_bytes={} color_depth_bytes={} target_width={} target_height={} msaa_effective={}",
+            self.preview.scene().id,
+            self.preview.scene().fingerprint(),
+            self.preview.scene().revision,
+            self.tick,
+            metrics.frames,
+            metrics.objects,
+            metrics.cpu_prepare_us.len(),
+            percentile(&metrics.cpu_prepare_us, 0.5),
+            percentile(&metrics.cpu_prepare_us, 0.95),
+            metrics.gpu_scene_us.len(),
+            percentile(&metrics.gpu_scene_us, 0.5),
+            percentile(&metrics.gpu_scene_us, 0.95),
+            metrics.timestamp_enabled,
+            metrics.mesh_bytes,
+            metrics.mesh_uploads,
+            metrics.mesh_upload_bytes,
+            metrics.draw_calls,
+            metrics.instance_capacity_bytes,
+            metrics.target_bytes,
+            metrics.target_size[0],
+            metrics.target_size[1],
+            metrics.sample_count
+        );
     }
 }
 fn read_shader(path: &std::path::Path) -> Result<String, String> {
@@ -258,7 +283,12 @@ fn run() -> Result<(), String> {
         } else {
             counts
         };
-        return rot_render::benchmark::run(counts, options.frames.unwrap_or(120));
+        let frames = options.frames.unwrap_or(120);
+        return if options.benchmark_indoor {
+            rot_render::benchmark::run_indoor(counts, frames)
+        } else {
+            rot_render::benchmark::run(counts, frames)
+        };
     }
     let shader_path = options.shader.clone().or_else(|| {
         options.path.as_ref().map(|path| {
