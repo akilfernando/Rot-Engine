@@ -111,13 +111,13 @@ production tools can proceed.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5B-02](briefs/P5B-02.md) | Preview a custom WGSL screen color shader | Look | in progress — Sol, 2026-11-30 |
+| [P5B-03](briefs/P5B-03.md) | Author and ship a scene screen color shader | Look | open |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing.
+- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

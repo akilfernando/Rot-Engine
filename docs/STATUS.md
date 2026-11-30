@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -35,12 +35,12 @@ Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keyboard and gamepad. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
-Audio supports streaming, mixer buses and FLAC cooking. Preview and script
-particle effects. Assets previews models and materials, and Profiler records
-frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
+Stream audio, mix buses and cook FLAC. Preview and script particles.
+Preview WGSL screen color in the renderer CLI. Assets previews models
+and materials. Profiler records frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
 contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
 Mesh Renderers support LODs and occlusion by opaque cube walls.
-Dock Scene, Game and Camera Preview. Split Game or show live camera textures on materials.
+Dock Scene, Game and Camera Preview. Split Game or show camera feeds on materials.
 Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), jump with South
 or Space, rebind with F4 and collect 30 coins across three courses.
@@ -49,9 +49,9 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- The stock 50,000-object editor scene ran at 90–99 fps with 15.1 ms work p95.
-- 1,004 Rust and 28 Python checks. Split cameras passed in the Linux editor,
-  relocated builds and hosted Windows. The Vulkan gate passed 17 probes.
+- The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
+- 1,006 Rust and 28 Python checks. Split cameras passed in the Linux editor,
+  relocated builds and hosted Windows. The Vulkan gate passed 18 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
 - Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
