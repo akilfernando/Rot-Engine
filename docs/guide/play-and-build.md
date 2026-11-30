@@ -82,24 +82,29 @@ game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
-## Package the game on Linux
+## Package the game on Linux or Windows
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add
    scenes to **Scenes in Build**. Put the opening scene first.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
-3. In **Build Application**, choose **Folder** as the **Output Format**.
-   Check **Build Folder** and use a new path in a folder you can write to.
+3. In **Build Application**, choose **Folder** if the **Output Format**
+   control is shown. Use a new **Build Folder** path in a folder you can
+   write to.
 4. Click **Build** to package the game. After **Build finished**, use
    **Open Build Folder** to find the output. Keep the whole folder
-   together, and run its `application` file to start the game.
-5. To package and immediately launch it, use **Build and Run** and a new
-   output folder.
+   together. Start it with `application.exe` on Windows or `application`
+   on Linux.
+5. To package and immediately launch it, use **File → Build and Run**
+   (**Ctrl+B**) and a new output folder. Windows builds use the Windows
+   editor and the matching `rot-player.exe` beside it.
 
 A script can load a listed scene by its name or filename with
 `host.load_scene("level-2.scene.json")`. Use `host.reload_scene()` to
 restart the current scene. Keep session values such as the score in
 `host.globals`. Stopping Play returns to the original editing scene.
 
-The built game runs independently of the editor. Next, [connect an AI app](ai.md)
+You can move the whole build folder to another machine with the same OS
+and a Vulkan-capable graphics driver. The built game runs independently
+of the editor. Next, [connect an AI app](ai.md)
 if you want to edit the same project alongside it.

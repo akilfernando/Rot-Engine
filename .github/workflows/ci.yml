@@ -137,6 +137,25 @@ jobs:
           cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
           cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact
 
+      - name: Check portable folder publication on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          cargo test -p rot-editor --locked portable_folder_build_preserves_existing_destinations
+          cargo test -p rot-editor --locked folder_publication_refuses_late_competitors
+
+      - name: Play a relocated Canopy build on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+          cargo build --release --locked --target x86_64-pc-windows-msvc -p rot-player
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
+          $env:ROT_CANOPY_PLAYER = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/rot-player.exe').Path
+          cargo test -p rot-editor --locked relocated_canopy_build_persists_unlock -- --ignored
+          exit $LASTEXITCODE
+
       - name: Run private local MCP transport on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash

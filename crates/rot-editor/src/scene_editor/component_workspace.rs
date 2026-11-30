@@ -858,8 +858,7 @@ impl ComponentWorkspace {
             || self.asset_import.is_some()
             || self.ai_asset_write.is_some();
         #[cfg(any(target_os = "linux", windows))]
-        let blocked = blocked || self.build.is_open()
-            || self.build_after_save.is_some();
+        let blocked = blocked || self.build.is_open() || self.build_after_save.is_some();
         blocked
     }
 

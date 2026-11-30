@@ -3670,3 +3670,7 @@ f 1 2 3
         );
     }
 }
+
+#[cfg(test)]
+#[path = "component_build/canopy_test.rs"]
+mod canopy_test;

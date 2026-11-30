@@ -51,9 +51,11 @@ unlocked courses and best times. Editor Play has its own save for the project
 under **Edit → Clear Play Save Data…**. **Quit** stops editor Play or closes
 the standalone game.
 
-Choose **File → Build…** for a Linux build. Run `application` from the output
-folder and choose **Play** or **Continue**. The folder can be moved as a unit.
-[Getting started guide](../../docs/guide/getting-started.md)
+Choose **File → Build and Run** on Windows or Linux. Select a new output
+folder to package the title and all three courses. Move the whole folder
+to relocate the build, then run `application.exe` on Windows or
+`application` on Linux and choose **Play** or **Continue**.
+[Play and build guide](../../docs/guide/play-and-build.md)
 
 ## How the sample is built
 
