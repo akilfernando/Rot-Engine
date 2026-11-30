@@ -128,3 +128,4 @@ jobs:
           cargo test -p rot-editor --locked completed_component_checkpoint_roundtrips_more_than_the_legacy_limit
           cargo test -p rot-editor --locked canopy_project_switch_cancel_preserves_workspace_and_saved_transform
           cargo test -p rot-editor --locked save_as_keeps_current_edits_in_a_clean_independent_sibling
+          cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
