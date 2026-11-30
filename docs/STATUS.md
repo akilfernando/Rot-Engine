@@ -10,8 +10,8 @@ Updated 2026-11-30. Plan reviewed against code on 2026-11-27.
 - **Trunk:** `main`, on `origin`. Branch from it and merge back to it.
 - **Push policy (user, 2026-11-17):** fully autonomous. Push, open pull
   requests, review, merge and keep branches tidy without asking.
-- **Leftovers:** cleaned on 2026-11-27. Run `python3 scripts/tidy.py` at the
-  end of a package and remove what is yours. Keep worktrees under
+- **Leftovers:** use `python3 scripts/tidy.py` and remove your leftovers.
+  Keep worktrees under
   `~/Projects/Ruster-Audits` and `~/Projects/Ruster-Creations`.
 
 ## Now
@@ -37,7 +37,7 @@ Audio supports streaming, mixer buses and FLAC cooking. Preview and script
 particle effects. Assets previews models and materials, and Profiler records
 frame and Lua timings. Frame Debugger shows passes and draws. Scene shows
 contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
-Mesh Renderers support screen-relative LODs.
+Mesh Renderers support screen-relative LODs. Opaque cube walls can hide covered draws.
 Build Settings set the export name, version, icon, window and anti-aliasing. Games open directly into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit with
 a controller or keyboard and mouse. Jump with South or Space and rebind with
@@ -50,7 +50,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - 962 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
-- All 13 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
+- All 14 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
   Game view and a relocated Linux player.
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
   Physics timings stayed within 1% of baseline.
