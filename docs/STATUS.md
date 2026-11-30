@@ -26,7 +26,8 @@ fog and post-processing. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animation, test live in Play and export a Windows or Linux game.
-Undo History shows editor and AI edits. AI Connection lists recent edits.
+Undo History shows editor and AI edits. AI Connection lists independently
+approved apps and attributes each app's edits.
 Use `rot_tools` to discover
 the [Lua API](LUA-API.md) and component fields. Help → Documentation opens the
 [creator guide](guide/README.md).
@@ -48,9 +49,9 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 962 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
-  refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
-  Windows reached Level 1’s flag and retained the saved unlock after restart.
+- Linux and hosted Windows passed two-adapter approval, shared Undo and
+  revocation. Linux edits measured 14.3 ms p95. The gate passed 988 Rust and
+  28 Python tests. Relocated Canopy retained its unlock on Linux and Windows.
 - All 15 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
   Game view and a relocated Linux player.
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
@@ -93,10 +94,6 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   AI Connection keeps Inspector and Assets controls accessible at 960 px.
   Assets identifies imported nodes, filenames and types.
   Skin and Scene Display support wheel and keyboard scrolling.
-
-## Known problems
-
-- An editor serves one AI adapter at a time.
 
 ## Not verified
 
