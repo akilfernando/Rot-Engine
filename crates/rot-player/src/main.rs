@@ -21,6 +21,7 @@ Usage: rot-player [OPTIONS]
   --commands PATH       At most 16 typed paused commands after Reset, before ordinary ticks
   --hud-activations PATH At most 32 authored button activations after sorted tick boundaries
   --frames N            Close native window after 1–10000 frames
+  --development         Show native development controls and diagnostics
   -h, --help            Show help
 
 Creation mode reads app.json and resources relative to its directory, uses the
@@ -32,6 +33,7 @@ error. --help and --creation-info do not read application content.";
 #[derive(Default)]
 struct Options {
     headless: bool,
+    development: bool,
     play_check: bool,
     ticks: Option<u64>,
     frames: Option<u64>,
@@ -52,6 +54,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
         match arg.as_str() {
             "--help" | "-h" => return Ok(None),
             "--headless" => options.headless = true,
+            "--development" => options.development = true,
             "--play-check" => options.play_check = true,
             "--ticks" | "--frames" | "--creation" | "--input-frames" | "--commands"
             | "--hud-activations" => {
@@ -97,6 +100,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
     }
     if options.play_check
         && (options.headless
+            || options.development
             || options.frames.is_some()
             || options.ticks.is_some()
             || options.input_frames.is_some()
@@ -107,6 +111,9 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             "--play-check uses only the packaged case, fixed tick and content; supply only --creation app.json if needed"
                 .into(),
         );
+    }
+    if options.headless && options.development {
+        return Err("--development requires a native window.".into());
     }
     if options.ticks.is_some_and(|n| n > 10_000)
         || options.frames.is_some_and(|n| !(1..=10_000).contains(&n))
@@ -378,6 +385,14 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         .unwrap_or(Path::new("."));
     let root = ResourceRoot::new(parent)?;
     let manifest = CreationManifest::load(&root)?;
+    let player_icon = if options.headless {
+        None
+    } else {
+        manifest
+            .player
+            .read_icon(&root)?
+            .map(|(_, icon)| std::sync::Arc::new(icon))
+    };
     let tick_duration = manifest.tick_duration();
     let scene = manifest.load_runtime_scene(&root)?;
     use rot_app::creation::SceneCatalog;
@@ -495,6 +510,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 "initial_size": manifest.player.effective_size(),
                 "mode": manifest.player.effective_mode(),
                 "mode_source": if manifest.player.mode.is_some() { "project_settings" } else { "default" },
+                "product_version": manifest.player.product_version,
+                "icon": manifest.player.icon,
+                "quality": manifest.player.effective_quality(),
             });
         }
         println!(
@@ -510,6 +528,8 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 title: manifest.title,
                 player_window: manifest.player,
                 player_window_controls: true,
+                development: options.development,
+                player_icon,
                 app_id: "rot-creation".into(),
                 tick_duration,
                 max_frames: options.frames,
@@ -683,6 +703,10 @@ mod tests {
             .unwrap()
             .is_some());
         assert!(options(&["--play-check"]).unwrap().unwrap().play_check);
+        assert!(!options(&[]).unwrap().unwrap().development);
+        assert!(options(&["--development"]).unwrap().unwrap().development);
+        assert!(options(&["--development", "--headless"]).is_err());
+        assert!(options(&["--development", "--play-check"]).is_err());
         assert!(options(&["--play-check", "--creation", "app.json"]).is_ok());
         assert!(options(&["--creation", "missing/app.json", "--help"])
             .unwrap()

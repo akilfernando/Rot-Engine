@@ -62,15 +62,18 @@ fn relocated_canopy_build_persists_unlock() {
     let replay = cwd.join("Recorded Input.json");
     fs::write(&replay, serde_json::to_vec(frames).unwrap()).unwrap();
 
-    let output = scratch.path().join("Original Build");
-    {
+    let authoring = super::super::project_startup::ProjectDirectory::capture(&project).unwrap();
+    authoring
+        .observe()
+        .unwrap()
+        .set_player_window(PlayerWindow::default())
+        .unwrap();
+    let build = |output: &Path| {
         let title = project.join("title.scene.json");
         let session = ComponentSession::open(&title).unwrap();
         let (assets, issues) = AssetStore::open_project(&project).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
-        let observation = super::super::project_startup::ProjectDirectory::capture(&project)
-            .unwrap()
-            .observe();
+        let observation = authoring.observe();
         let mut ui = BuildUi::default();
         ui.open(&title, &session.scene().id, observation);
         if let Some(StartupSelection::Preparing { result, .. }) = &ui.startup {
@@ -80,34 +83,22 @@ fn relocated_canopy_build_persists_unlock() {
         }
         ui.capture_project_request(&session, Some(&assets))
             .unwrap()
-            .publish(&output, &player, &AtomicBool::new(false))
+            .publish(output, &player, &AtomicBool::new(false))
             .unwrap();
-    }
+    };
 
-    fs::remove_dir_all(&project).unwrap();
-    let package = scratch.path().join("Relocated Canopy");
-    fs::rename(output, &package).unwrap();
-    let executable = package.join(APPLICATION);
-    let title = play(
-        &executable,
-        &cwd,
-        &profile,
-        &["--ticks".as_ref(), "1".as_ref()],
-    );
-    assert_eq!(title["scene_id"], "canopy-title");
-
-    let root = rot_app::ResourceRoot::new(&package).unwrap();
-    let catalog = SceneCatalog::load(&root, "canopy-title").unwrap().unwrap();
-    assert_eq!(catalog.scenes.len(), 4);
-    let level = catalog
-        .scenes
-        .iter()
-        .find(|entry| entry.file == "level-1.scene.json")
-        .unwrap();
-    let descriptor = package.join(&level.manifest);
-    let finish_course = |ticks: usize| {
+    let finish_course = |package: &Path, ticks: usize| {
+        let root = rot_app::ResourceRoot::new(package).unwrap();
+        let catalog = SceneCatalog::load(&root, "canopy-title").unwrap().unwrap();
+        assert_eq!(catalog.scenes.len(), 4);
+        let level = catalog
+            .scenes
+            .iter()
+            .find(|entry| entry.file == "level-1.scene.json")
+            .unwrap();
+        let descriptor = package.join(&level.manifest);
         let result = play(
-            &executable,
+            &package.join(APPLICATION),
             &cwd,
             &profile,
             &[
@@ -128,7 +119,9 @@ fn relocated_canopy_build_persists_unlock() {
             .unwrap();
         assert_eq!(complete["enabled"], true);
     };
-    finish_course(frames.len());
+    let old = scratch.path().join("Original Build");
+    build(&old);
+    finish_course(&old, frames.len());
 
     let save = profile.join("Canopy Crossing").join("saves/default.json");
     let read_save = || -> Value { serde_json::from_slice(&fs::read(&save).unwrap()).unwrap() };
@@ -141,19 +134,61 @@ fn relocated_canopy_build_persists_unlock() {
             > 0.0
     );
 
+    let configured = PlayerWindow {
+        title: Some("Canopy At Dusk".into()),
+        product_version: Some("2.3.0".into()),
+        icon: Some("Assets/Heart Strip.png".into()),
+        initial_size: Some(rot_app::creation::PlayerWindowSize {
+            width: 800,
+            height: 620,
+        }),
+        mode: Some(rot_app::creation::PlayerWindowMode::Windowed),
+        quality: Some(rot_app::creation::PlayerQuality::Medium),
+    };
+    authoring
+        .observe()
+        .unwrap()
+        .set_player_window(configured.clone())
+        .unwrap();
+    let icon = fs::read(project.join(configured.icon.as_ref().unwrap())).unwrap();
+    let output = scratch.path().join("Configured Build");
+    build(&output);
+    fs::remove_dir_all(&project).unwrap();
+    let package = scratch.path().join("Relocated Canopy");
+    fs::rename(output, &package).unwrap();
+    let root = rot_app::ResourceRoot::new(&package).unwrap();
+    let catalog = SceneCatalog::load(&root, "canopy-title").unwrap().unwrap();
+    let packaged = PlayerWindow {
+        icon: Some(rot_app::creation::PACKAGED_PLAYER_ICON.into()),
+        ..configured
+    };
+    for entry in &catalog.scenes {
+        let directory = package.join(&entry.manifest);
+        let resources = rot_app::ResourceRoot::new(directory.parent().unwrap()).unwrap();
+        let descriptor = CreationManifest::load(&resources).unwrap();
+        assert_eq!(descriptor.player, packaged);
+        assert_eq!(
+            descriptor.player.read_icon(&resources).unwrap().unwrap().0,
+            icon
+        );
+        assert_eq!(descriptor.save_game_name(), "Canopy Crossing");
+    }
     let title = play(
-        &executable,
+        &package.join(APPLICATION),
         &cwd,
         &profile,
         &["--ticks".as_ref(), "1".as_ref()],
     );
     assert_eq!(title["scene_id"], "canopy-title");
+    assert_eq!(title["player_window"]["title"], "Canopy At Dusk");
+    assert_eq!(title["player_window"]["product_version"], "2.3.0");
+    assert_eq!(title["player_window"]["quality"], "medium");
     assert_eq!(read_save(), state);
 
     // A slower finish in a new process must keep the record loaded from disk.
     let mut slower = vec![json!({}); 60];
     slower.extend_from_slice(frames);
     fs::write(&replay, serde_json::to_vec(&slower).unwrap()).unwrap();
-    finish_course(slower.len());
+    finish_course(&package, slower.len());
     assert_eq!(read_save(), state);
 }

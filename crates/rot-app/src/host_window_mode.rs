@@ -1,4 +1,4 @@
-//! Compositor-confirmed window mode for the packaged Linux player.
+//! Desktop-confirmed window mode for the packaged player.
 use crate::creation::{PlayerWindow, PlayerWindowMode};
 use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -32,7 +32,7 @@ pub(super) struct WindowMode {
 impl WindowMode {
     pub(super) fn new(owner: &impl HasWindowHandle, player: &PlayerWindow) -> Self {
         let probe = match owner.window_handle().map(|handle| handle.as_raw()) {
-            Ok(RawWindowHandle::Wayland(_)) => Probe::Wayland,
+            Ok(RawWindowHandle::Wayland(_) | RawWindowHandle::Win32(_)) => Probe::Viewport,
             #[cfg(target_os = "linux")]
             Ok(RawWindowHandle::Xlib(handle)) => u32::try_from(handle.window)
                 .ok()
@@ -79,7 +79,7 @@ impl WindowMode {
         #[cfg(target_os = "linux")]
         let previous_size = std::mem::replace(&mut self.last_size, size);
         match &self.probe {
-            Probe::Wayland => self.observed = info.fullscreen,
+            Probe::Viewport => self.observed = info.fullscreen,
             #[cfg(target_os = "linux")]
             Probe::X11(x11) => {
                 if toggle
@@ -219,7 +219,7 @@ impl WindowMode {
 }
 
 enum Probe {
-    Wayland,
+    Viewport,
     #[cfg(target_os = "linux")]
     X11(Box<X11Probe>),
     Unavailable,
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn f11_is_host_owned_and_restore_waits_for_the_compositor() {
-        let mut mode = WindowMode::start(Probe::Wayland, &PlayerWindow::default());
+        let mut mode = WindowMode::start(Probe::Viewport, &PlayerWindow::default());
         let cx = egui::Context::default();
         let resized = egui::vec2(1030.0, 741.0);
         let desktop = egui::vec2(1920.0, 1080.0);
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn mode_timeout_and_focus_loss_do_not_claim_fullscreen() {
         let mut mode = WindowMode::start(
-            Probe::Wayland,
+            Probe::Viewport,
             &PlayerWindow {
                 mode: Some(PlayerWindowMode::BorderlessFullscreen),
                 ..Default::default()

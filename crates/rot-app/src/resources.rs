@@ -200,6 +200,11 @@ impl ResourceRoot {
             .map_err(|error| format!("resource {}: {error}", path.display()))
     }
 
+    pub(crate) fn read_unlinked(&self, relative: &str, limit: usize) -> Result<Vec<u8>, String> {
+        rot_assets::read_confined_file(&self.0, relative, limit)
+            .map_err(|error| format!("resource {relative}: {error}"))
+    }
+
     pub(crate) fn read_optional(
         &self,
         relative: &str,

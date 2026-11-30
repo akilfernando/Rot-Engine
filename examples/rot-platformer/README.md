@@ -55,6 +55,8 @@ Choose **File → Build and Run** on Windows or Linux. Select a new output
 folder to package the title and all three courses. Move the whole folder
 to relocate the build, then run `application.exe` on Windows or
 `application` on Linux and choose **Play** or **Continue**.
+The window opens as **Canopy Crossing** and fills with the authored game.
+The display name and product version are in **Project Settings → Build**.
 [Play and build guide](../../docs/guide/play-and-build.md)
 
 ## How the sample is built

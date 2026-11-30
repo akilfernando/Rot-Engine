@@ -380,18 +380,28 @@ pub fn maintain_assets(
 /// Install once on the eframe device; resources are dropped with that device/renderer.
 /// The current bounded integration supports one scene viewport per eframe renderer.
 pub fn install(render: &egui_wgpu::RenderState) -> MetricsHandle {
-    let requested = match std::env::var("ROT_MSAA_SAMPLES") {
-        Ok(value) => match value.as_str() {
-            "1" => 1,
-            "2" => 2,
-            "4" => 4,
-            _ => {
-                eprintln!("ROT_MSAA_SAMPLES must be 1, 2 or 4; using provisional default 4");
-                4
-            }
-        },
-        Err(_) => 4,
-    };
+    install_with_sample_limit(render, None)
+}
+
+/// An authored sample count takes precedence over the developer environment.
+pub fn install_with_sample_limit(
+    render: &egui_wgpu::RenderState,
+    samples: Option<u32>,
+) -> MetricsHandle {
+    let requested = samples
+        .filter(|samples| matches!(samples, 1 | 2 | 4))
+        .unwrap_or_else(|| match std::env::var("ROT_MSAA_SAMPLES") {
+            Ok(value) => match value.as_str() {
+                "1" => 1,
+                "2" => 2,
+                "4" => 4,
+                _ => {
+                    eprintln!("ROT_MSAA_SAMPLES must be 1, 2 or 4; using provisional default 4");
+                    4
+                }
+            },
+            Err(_) => 4,
+        });
     let sample_count = supported_samples(&render.adapter, &render.device, requested);
     let mut resources = Resources::new(
         &render.device,

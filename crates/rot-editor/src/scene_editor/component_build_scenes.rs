@@ -184,6 +184,7 @@ impl ComponentWorkspace {
             match result {
                 Ok(()) => {
                     self.build_scenes_settings = None;
+                    self.player_settings = None;
                     self.startup_settings = None;
                     self.error = None;
                     self.observe_runtime();

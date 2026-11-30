@@ -739,6 +739,40 @@ fn player_field_undo_and_redo_publish_guarded_project_settings() {
 }
 
 #[test]
+fn build_player_field_escape_and_tab_use_the_same_profile_history() {
+    let mut rig = Rig::new(|_| {});
+    rig.editor.project_settings = Some(ProjectPage::Build);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let project = rig.editor.startup_project.as_ref().unwrap().clone();
+    let version = || {
+        project
+            .observe()
+            .unwrap()
+            .player_window()
+            .unwrap()
+            .product_version
+            .clone()
+    };
+    rig.type_in(Text::PlayerProductVersion, "draft");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.project_settings, Some(ProjectPage::Build));
+    assert_eq!(version(), None);
+    assert_eq!(rig.editor.session.revision(), 0);
+    rig.type_in(Text::PlayerProductVersion, "1.2.0");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    assert_eq!(version().as_deref(), Some("1.2.0"));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::PlayerProductVersion.plain())
+    );
+    assert!(rig.editor.history_step(1, true).is_ok());
+    assert_eq!(version(), None);
+}
+
+#[test]
 fn object_name_commits_when_hierarchy_selection_takes_focus() {
     let mut rig = Rig::new(|_| {});
     let before = rig.editor.session.scene().clone();

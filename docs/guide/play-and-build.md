@@ -154,7 +154,10 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
 ## Package the game on Linux or Windows
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add
-   scenes to **Scenes in Build**. Put the opening scene first.
+   scenes to **Scenes in Build**. Put the opening scene first. Set the
+   **Display Name**, **Product Version**, **Icon**, initial window size and
+   mode, and **Quality** on the same page. These settings are also available
+   under **Player** and share **Edit → Undo**.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, choose **Folder** if the **Output Format**
@@ -167,6 +170,21 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
 5. To package and immediately launch it, use **File → Build and Run**
    (**Ctrl+B**) and a new output folder. Windows builds use the Windows
    editor and the matching `rot-player.exe` beside it.
+
+The icon is a project-relative PNG under `Assets/`, up to 512 × 512
+pixels. Build copies it into the game folder. Windows and X11 use it for
+the native window. On Wayland, the desktop shell chooses the window icon
+from its application launcher. The game's display name and product version
+can change without affecting its save folder.
+
+The exported game opens with its authored view across the window. Run
+`./application --development` on Linux or `application.exe --development`
+on Windows to show the development toolbar, Step, Reset and input
+diagnostics. **F11** toggles borderless fullscreen in either mode. If
+Escape releases gameplay controls, click the game to resume input.
+Your game's authored Escape menu can also manage focus and cursor capture.
+**Quality** sets the ceiling for scene anti-aliasing. Low uses one sample,
+Medium two, and High up to four where supported.
 
 Build cooks the scenes and meshes into the output folder. Later builds can
 reuse matching results from the project's `.rot-cache/cook/` folder. You can

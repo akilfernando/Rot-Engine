@@ -721,7 +721,7 @@ impl Observation {
         if let Some(file) = &observed.settings {
             match serde_json::from_slice::<Settings>(&file.bytes) {
                 Ok(settings) => {
-                    observed.player = settings.player.validate().map(|()| settings.player);
+                    observed.player = settings.player.validate_project().map(|()| settings.player);
                     let effective_startup = settings
                         .scenes_in_build
                         .as_ref()
@@ -1703,8 +1703,12 @@ impl Observation {
     }
 
     pub(super) fn set_player_window(&self, player: PlayerWindow) -> Result<(), String> {
-        player.validate()?;
-        self.replace_player_window(&self.raw_player_window()?, player)
+        player.validate_project()?;
+        let before = self.raw_player_window()?;
+        if before.icon != player.icon && player.icon.is_some() {
+            player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
+        }
+        self.replace_player_window(&before, player)
     }
 
     /// Replay a previously observed profile with the current unrelated
@@ -1849,6 +1853,9 @@ pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_jso
         "size_source": if player.initial_size.is_some() { "project_settings" } else { "default" },
         "mode": player.effective_mode(),
         "mode_source": if player.mode.is_some() { "project_settings" } else { "default" },
+        "product_version": player.product_version,
+        "icon": player.icon,
+        "quality": player.effective_quality(),
     })
 }
 
@@ -2232,6 +2239,7 @@ mod tests {
                 width: 1280,
                 height: 800,
             }),
+            ..Default::default()
         };
         before.set_player_window(profile.clone()).unwrap();
         assert!(before.reset().is_err());

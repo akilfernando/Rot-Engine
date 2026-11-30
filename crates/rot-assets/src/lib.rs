@@ -2340,6 +2340,11 @@ pub fn read_regular_file(path: &Path, limit: usize) -> Result<Vec<u8>, AssetErro
     read_bounded(path, limit)
 }
 
+/// Read a bounded file in a canonical directory without following source links.
+pub fn read_confined_file(root: &Path, source: &str, limit: usize) -> Result<Vec<u8>, AssetError> {
+    read_bounded(&confined_path(root, source, false)?, limit)
+}
+
 /// Open one checked regular-file handle for consumers that decode from a stream.
 pub fn open_regular_file(path: &Path) -> Result<File, AssetError> {
     // Preflight before open: opening a FIFO for reading can block indefinitely.

@@ -1,14 +1,20 @@
 //! Native project Player settings, published one field at a time.
 use super::super::project_startup::{Observation, ProjectDirectory};
 use super::ComponentWorkspace;
+use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_app::creation::{
-    PlayerWindow, PlayerWindowMode, DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE,
+    PlayerQuality, PlayerWindow, PlayerWindowMode, DEFAULT_WINDOW_SIZE, MAX_WINDOW_SIZE,
+    MIN_WINDOW_SIZE,
 };
+use sha2::{Digest, Sha256};
 use std::ops::RangeInclusive;
 
-use rot_scene::{component_scene::ProjectPlayerEdit, SceneError};
+use rot_scene::{
+    component_scene::{ComponentSession, ProjectPlayerEdit},
+    SceneError,
+};
 
 #[derive(Default)]
 pub(super) enum HistoryChange {
@@ -87,6 +93,76 @@ pub(super) struct PlayerSettings {
     error: Option<String>,
 }
 
+fn publish(
+    session: &mut ComponentSession,
+    observed: &Observation,
+    player: PlayerWindow,
+    label: Text,
+) -> Result<bool, SceneError> {
+    let before = observed.raw_player_window().map_err(SceneError::Invalid)?;
+    if before == player {
+        return Ok(false);
+    }
+    let encode = |profile: &PlayerWindow| {
+        serde_json::to_vec(profile)
+            .map(Into::into)
+            .map_err(|error| SceneError::Invalid(error.to_string()))
+    };
+    let edit = ProjectPlayerEdit {
+        before: encode(&before)?,
+        after: encode(&player)?,
+    };
+    session.edit_project_player(session.revision(), label.plain(), edit, || {
+        observed
+            .set_player_window(player)
+            .map_err(SceneError::Invalid)
+    })?;
+    Ok(true)
+}
+
+fn fingerprint(profile: &PlayerWindow) -> String {
+    let bytes = serde_json::to_vec(profile).expect("player settings serialize");
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn profile_context(profile: &PlayerWindow) -> serde_json::Value {
+    serde_json::json!({"profile": profile, "fingerprint": fingerprint(profile)})
+}
+
+fn quality_label(quality: PlayerQuality) -> Text {
+    match quality {
+        PlayerQuality::Default => Text::PlayerDefault,
+        PlayerQuality::Low => Text::PlayerQualityLow,
+        PlayerQuality::Medium => Text::PlayerQualityMedium,
+        PlayerQuality::High => Text::PlayerQualityHigh,
+    }
+}
+
+fn text_field(
+    ui: &mut egui::Ui,
+    value: &mut Option<String>,
+    label: Text,
+    hint: Text,
+    max_chars: usize,
+) {
+    let mut text = value.clone().unwrap_or_default();
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+        let width = ui.available_width();
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, ui.next_auto_id());
+        let response = component_field::text(ui, &mut text, |edit| {
+            edit.hint_text(hint.plain())
+                .char_limit(max_chars)
+                .desired_width(width)
+        })
+        .labelled_by(label_id);
+        if label == Text::PlayerIcon {
+            response.on_hover_text(Text::PlayerIconHint.plain());
+        }
+    });
+    *value = (!text.is_empty()).then_some(text);
+}
+
 fn dimension(
     ui: &mut egui::Ui,
     value: &mut u32,
@@ -128,18 +204,75 @@ fn dimension(
 }
 
 impl ComponentWorkspace {
+    fn observe_player_settings(&self) -> Result<Observation, String> {
+        self.startup_project
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(ProjectDirectory::observe)
+    }
+
+    pub(super) fn inspect_project_player(&self) -> serde_json::Value {
+        match self
+            .observe_player_settings()
+            .and_then(|observation| observation.raw_player_window())
+        {
+            Ok(profile) => profile_context(&profile),
+            Err(error) => serde_json::json!({"error": error}),
+        }
+    }
+
+    pub(super) fn edit_project_player(
+        &mut self,
+        expected: &str,
+        profile: PlayerWindow,
+    ) -> Result<serde_json::Value, (&'static str, String)> {
+        if !self.input_action_editable() {
+            return Err(("play_active", Text::InputActionsStopPlay.plain().into()));
+        }
+        let observed = self
+            .observe_player_settings()
+            .map_err(|error| ("player_settings_unavailable", error))?;
+        let before = observed
+            .raw_player_window()
+            .map_err(|error| ("player_settings_unavailable", error))?;
+        if fingerprint(&before) != expected {
+            return Err((
+                "stale_player_profile",
+                "Inspect the current project Player settings again.".into(),
+            ));
+        }
+        if publish(
+            &mut self.session,
+            &observed,
+            profile.clone(),
+            Text::PlayerPage,
+        )
+        .map_err(|error| ("player_edit_failed", error.to_string()))?
+        {
+            self.player_settings_changed();
+        }
+        Ok(profile_context(&profile))
+    }
+
+    fn player_settings_changed(&mut self) {
+        self.player_settings = None;
+        self.build_scenes_settings = None;
+        self.game_view.project_size = None;
+        self.startup_settings = None;
+        self.error = None;
+        self.observe_runtime();
+    }
+
     pub(super) fn show_player_settings(&mut self, ui: &mut egui::Ui) {
         if self.player_settings.is_none() {
-            self.player_settings = Some(
-                self.startup_project
-                    .as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(ProjectDirectory::observe)
-                    .map(|observed| PlayerSettings {
-                        observed,
-                        error: None,
-                    }),
-            );
+            self.player_settings =
+                Some(
+                    self.observe_player_settings()
+                        .map(|observed| PlayerSettings {
+                            observed,
+                            error: None,
+                        }),
+                );
         }
         let Some(Ok(settings)) = &mut self.player_settings else {
             if let Some(Err(error)) = &self.player_settings {
@@ -156,19 +289,27 @@ impl ComponentWorkspace {
             .as_ref()
             .map_or_else(|_| PlayerWindow::default(), |value| (*value).clone());
         let initial = player.clone();
-        let mut title = player.title.clone().unwrap_or_default();
-        ui_kit::property_row_with_label(ui, Text::PlayerWindowTitle.plain(), |ui, label| {
-            let width = ui.available_width();
-            #[cfg(test)]
-            component_field::remember_test_field(ui, Text::PlayerWindowTitle, ui.next_auto_id());
-            component_field::text(ui, &mut title, |edit| {
-                edit.hint_text(Text::PlayerDefault.plain())
-                    .char_limit(129)
-                    .desired_width(width)
-            })
-            .labelled_by(label);
-        });
-        player.title = (!title.is_empty()).then_some(title);
+        text_field(
+            ui,
+            &mut player.title,
+            Text::PlayerWindowTitle,
+            Text::PlayerDefault,
+            129,
+        );
+        text_field(
+            ui,
+            &mut player.product_version,
+            Text::PlayerProductVersion,
+            Text::PlayerDefault,
+            65,
+        );
+        text_field(
+            ui,
+            &mut player.icon,
+            Text::PlayerIcon,
+            Text::PlayerIconPath,
+            257,
+        );
         let mut size = player.effective_size();
         dimension(
             ui,
@@ -188,7 +329,10 @@ impl ComponentWorkspace {
             player.initial_size = (size != DEFAULT_WINDOW_SIZE).then_some(size);
         }
         ui_kit::property_row_with_label(ui, Text::PlayerWindowMode.plain(), |ui, label| {
-            egui::ComboBox::from_id_salt("player-window-mode")
+            let id = "player-window-mode";
+            let focus = ComboFocus::capture(ui, id);
+            let mut selected = false;
+            let combo = egui::ComboBox::from_id_salt(id)
                 .selected_text(player.effective_mode().label())
                 .show_ui(ui, |ui| {
                     for mode in [
@@ -199,15 +343,51 @@ impl ComponentWorkspace {
                             .selectable_label(player.effective_mode() == mode, mode.label())
                             .clicked()
                         {
+                            selected = true;
                             if player.effective_mode() != mode {
                                 player.mode = (mode != PlayerWindowMode::default()).then_some(mode);
                             }
                             ui.close();
                         }
                     }
-                })
+                });
+            focus.restore(ui, &combo.response, selected);
+            combo.response.labelled_by(label);
+        });
+        ui_kit::property_row_with_label(ui, Text::PlayerQuality.plain(), |ui, label| {
+            let id = "player-quality";
+            let focus = ComboFocus::capture(ui, id);
+            let mut selected = false;
+            let combo = egui::ComboBox::from_id_salt(id)
+                .selected_text(quality_label(player.effective_quality()).plain())
+                .show_ui(ui, |ui| {
+                    for quality in [
+                        PlayerQuality::Default,
+                        PlayerQuality::Low,
+                        PlayerQuality::Medium,
+                        PlayerQuality::High,
+                    ] {
+                        if ui
+                            .selectable_label(
+                                player.effective_quality() == quality,
+                                quality_label(quality).plain(),
+                            )
+                            .clicked()
+                        {
+                            selected = true;
+                            if player.effective_quality() != quality {
+                                player.quality =
+                                    (quality != PlayerQuality::Default).then_some(quality);
+                            }
+                            ui.close();
+                        }
+                    }
+                });
+            focus.restore(ui, &combo.response, selected);
+            combo
                 .response
-                .labelled_by(label);
+                .labelled_by(label)
+                .on_hover_text(Text::PlayerQualityHint.plain());
         });
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);
@@ -217,6 +397,12 @@ impl ComponentWorkspace {
         }
         let label = if player.title != initial.title {
             Text::PlayerWindowTitle
+        } else if player.product_version != initial.product_version {
+            Text::PlayerProductVersion
+        } else if player.icon != initial.icon {
+            Text::PlayerIcon
+        } else if player.quality != initial.quality {
+            Text::PlayerQuality
         } else if player.effective_size().width != initial.effective_size().width {
             Text::PlayerInitialWidth
         } else if player.effective_size().height != initial.effective_size().height {
@@ -224,41 +410,8 @@ impl ComponentWorkspace {
         } else {
             Text::PlayerWindowMode
         };
-        let publish = || -> Result<(), SceneError> {
-            let before = settings
-                .observed
-                .raw_player_window()
-                .map_err(SceneError::Invalid)?;
-            let encode = |profile| {
-                serde_json::to_vec(profile)
-                    .map(Into::into)
-                    .map_err(|error| SceneError::Invalid(error.to_string()))
-            };
-            let edit = ProjectPlayerEdit {
-                before: encode(&before)?,
-                after: encode(&player)?,
-            };
-            self.session.edit_project_player(
-                self.session.revision(),
-                label.plain(),
-                edit,
-                || {
-                    settings
-                        .observed
-                        .set_player_window(player)
-                        .map_err(SceneError::Invalid)
-                },
-            )?;
-            Ok(())
-        };
-        match publish() {
-            Ok(()) => {
-                self.player_settings = None;
-                self.game_view.project_size = None;
-                self.startup_settings = None;
-                self.error = None;
-                self.observe_runtime();
-            }
+        match publish(&mut self.session, &settings.observed, player, label) {
+            Ok(_) => self.player_settings_changed(),
             Err(error) => {
                 settings.error = Some(match error {
                     SceneError::Invalid(message)
@@ -271,5 +424,100 @@ impl ComponentWorkspace {
             }
         }
         ui.ctx().request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::{component_scene::ComponentScene, Scene, Session};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn project_player_edit_is_guarded_and_shares_undo() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("canopy")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let observe = |editor: &mut ComponentWorkspace| {
+            editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone()
+        };
+        let request = |observation: &Value, profile: Value| {
+            json!({
+                "expected_session_token": "session",
+                "expected_revision": observation["revision"],
+                "expected_player_fingerprint": observation["project_player"]["fingerprint"],
+                "profile": profile,
+            })
+        };
+        let before = observe(&mut editor);
+        let configured = json!({
+            "title":"Canopy Shipping",
+            "product_version":"1.3.0",
+            "initial_size":{"width":800,"height":620},
+            "quality":"medium",
+        });
+        let invalid = request(&before, json!({"icon":"Assets/Missing.png"}));
+        assert_eq!(
+            editor.ai_command("session", "project_player_edit", &invalid)["error"]["code"],
+            "player_edit_failed"
+        );
+        assert_eq!(editor.session.revision(), 0);
+        let edit = request(&before, configured.clone());
+        assert_eq!(
+            editor.ai_command("session", "project_player_edit", &edit)["result"]["profile"],
+            configured
+        );
+        assert_eq!(editor.session.revision(), 1);
+        assert!(!editor.session.is_dirty());
+        let same = request(&observe(&mut editor), configured.clone());
+        assert_eq!(
+            editor.ai_command("session", "project_player_edit", &same)["ok"],
+            true
+        );
+        assert_eq!(editor.session.revision(), 1);
+        let undo = json!({"expected_session_token":"session","expected_revision":"1"});
+        assert_eq!(
+            editor.ai_command("session", "scene_undo", &undo)["ok"],
+            true
+        );
+        assert_eq!(observe(&mut editor)["project_player"]["profile"], json!({}));
+        let redo = json!({"expected_session_token":"session","expected_revision":"2"});
+        assert_eq!(
+            editor.ai_command("session", "scene_redo", &redo)["ok"],
+            true
+        );
+        let current = observe(&mut editor);
+        assert_eq!(current["project_player"]["profile"], configured);
+        editor
+            .startup_project
+            .as_ref()
+            .unwrap()
+            .observe()
+            .unwrap()
+            .set_player_window(rot_app::creation::PlayerWindow {
+                product_version: Some("external".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            editor.ai_command(
+                "session",
+                "project_player_edit",
+                &request(&current, json!({}))
+            )["error"]["code"],
+            "stale_player_profile"
+        );
+        assert_eq!(editor.session.revision(), 3);
+        let mut reopened =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        assert_eq!(
+            observe(&mut reopened)["project_player"]["profile"]["product_version"],
+            "external"
+        );
     }
 }

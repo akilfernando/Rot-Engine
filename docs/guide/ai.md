@@ -38,6 +38,12 @@ Enter on **Close** to dismiss the panel.
    requests.
 3. Use **File → Save** when you want to keep the current scene.
 
+To edit shipping settings, read `project_player` from the first
+`scene_inspect` page. Discover `project_player_edit` through `rot_tools`.
+Send the inspected session token, revision and Player fingerprint with
+the complete `profile` you want to keep. Omitted fields use defaults.
+The edit writes to the project settings file and shares **Edit → Undo**.
+
 ## Debug a script with an AI app
 
 Ask the connected app to set a breakpoint in a project Lua asset, start

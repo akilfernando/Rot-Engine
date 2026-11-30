@@ -28,6 +28,10 @@
       "scene_id": "amber-summit"
     }
   ],
+  "player": {
+    "title": "Canopy Crossing",
+    "product_version": "1.0.0"
+  },
   "physics": {
     "layer_names": [
       "Default",

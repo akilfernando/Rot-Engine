@@ -574,6 +574,31 @@ impl PlayerWindowMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayerQuality {
+    #[default]
+    Default,
+    Low,
+    Medium,
+    High,
+}
+
+impl PlayerQuality {
+    pub fn samples(self) -> Option<u32> {
+        match self {
+            Self::Default => None,
+            Self::Low => Some(1),
+            Self::Medium => Some(2),
+            Self::High => Some(4),
+        }
+    }
+}
+
+pub const PACKAGED_PLAYER_ICON: &str = "player-icon.png";
+const MAX_ICON_BYTES: usize = 2 * 1024 * 1024;
+const MAX_ICON_EDGE: u32 = 512;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerWindow {
@@ -595,6 +620,24 @@ pub struct PlayerWindow {
         deserialize_with = "present_player_value"
     )]
     pub mode: Option<PlayerWindowMode>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub product_version: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub icon: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub quality: Option<PlayerQuality>,
 }
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -618,12 +661,24 @@ fn validate_title(title: &str) -> Result<(), String> {
 
 impl PlayerWindow {
     pub fn is_default(&self) -> bool {
-        self.title.is_none() && self.initial_size.is_none() && self.mode.is_none()
+        *self == Self::default()
     }
 
     pub fn validate(&self) -> Result<(), String> {
         if let Some(title) = &self.title {
             validate_title(title)?;
+        }
+        if let Some(version) = &self.product_version {
+            if version.is_empty()
+                || version.trim() != version
+                || version.len() > 64
+                || version.chars().any(char::is_control)
+            {
+                return Err("Product version must be 1–64 UTF-8 bytes without controls or surrounding whitespace".into());
+            }
+        }
+        if let Some(path) = &self.icon {
+            validate_icon_path(path)?;
         }
         if let Some(size) = self.initial_size {
             if !(MIN_WINDOW_SIZE.width..=MAX_WINDOW_SIZE.width).contains(&size.width)
@@ -654,6 +709,77 @@ impl PlayerWindow {
     pub fn effective_size(&self) -> PlayerWindowSize {
         self.initial_size.unwrap_or(DEFAULT_WINDOW_SIZE)
     }
+
+    pub fn effective_quality(&self) -> PlayerQuality {
+        self.quality.unwrap_or_default()
+    }
+
+    pub fn validate_project(&self) -> Result<(), String> {
+        self.validate()?;
+        if self
+            .icon
+            .as_ref()
+            .is_some_and(|path| !path.starts_with("Assets/"))
+        {
+            return Err("Player icon must be a PNG inside the project's Assets folder".into());
+        }
+        Ok(())
+    }
+
+    /// Read a validated icon relative to the project or the owning app.json.
+    pub fn read_icon(
+        &self,
+        root: &ResourceRoot,
+    ) -> Result<Option<(Vec<u8>, crate::egui::IconData)>, String> {
+        let Some(path) = &self.icon else {
+            return Ok(None);
+        };
+        validate_icon_path(path)?;
+        let bytes = root.read_unlinked(path, MAX_ICON_BYTES)?;
+        let dimensions = bytes
+            .strip_prefix(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+            .and_then(|header| header.get(..8))
+            .map(|size| {
+                let width = u32::from_be_bytes(size[..4].try_into().unwrap());
+                let height = u32::from_be_bytes(size[4..].try_into().unwrap());
+                (width, height)
+            });
+        let Some((width, height)) = dimensions.filter(|&(width, height)| {
+            (1..=MAX_ICON_EDGE).contains(&width) && (1..=MAX_ICON_EDGE).contains(&height)
+        }) else {
+            return Err(format!("Player icon {path:?} must be a PNG of at most {MAX_ICON_EDGE} × {MAX_ICON_EDGE} pixels"));
+        };
+        let texture = rot_assets::decode_png(&bytes)
+            .map_err(|error| format!("Player icon {path:?}: {error}"))?;
+        let rgba = texture
+            .mips
+            .into_iter()
+            .next()
+            .ok_or("Player icon has no pixels")?
+            .bytes;
+        Ok(Some((
+            bytes,
+            crate::egui::IconData {
+                rgba,
+                width,
+                height,
+            },
+        )))
+    }
+}
+
+fn validate_icon_path(path: &str) -> Result<(), String> {
+    if resource_path(path).is_err()
+        || path.contains([':', '*', '?', '<', '>', '|', '"'])
+        || path.split('/').any(|part| part.ends_with([' ', '.']))
+        || !Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+    {
+        return Err("Player icon must be a portable project-relative PNG path".into());
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2033,11 +2159,45 @@ mod tests {
     // Protect descriptor interpretation/resource confinement, not the existing
     // scene, OBJ parser or Lua evaluation matrices.
     #[test]
+    fn player_icon_rejects_oversize_and_linked_sources() {
+        let temp = tempfile::tempdir().unwrap();
+        let real = temp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let source = real.join("icon.png");
+        std::fs::write(
+            &source,
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x02\x01\x00\x00\x00\x01",
+        )
+        .unwrap();
+        let root = ResourceRoot::new(temp.path()).unwrap();
+        let profile = PlayerWindow {
+            icon: Some("real/icon.png".into()),
+            ..Default::default()
+        };
+        assert!(profile.validate().is_ok());
+        assert!(profile.validate_project().is_err());
+        assert!(profile.read_icon(&root).unwrap_err().contains("512"));
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&real, temp.path().join("Assets")).unwrap();
+            let profile = PlayerWindow {
+                icon: Some("Assets/icon.png".into()),
+                ..profile
+            };
+            assert!(profile.validate_project().is_ok());
+            assert!(profile.read_icon(&root).unwrap_err().contains("symlink"));
+        }
+    }
+
+    #[test]
     fn player_window_keeps_default_and_strict_optional_values() {
         let default = PlayerWindow::default();
         assert_eq!(default.effective_title("rail"), "Rot Engine | rail");
         assert_eq!(default.effective_size(), DEFAULT_WINDOW_SIZE);
         assert_eq!(default.effective_mode(), PlayerWindowMode::Windowed);
+        assert_eq!(default.effective_quality(), PlayerQuality::Default);
+        assert_eq!(default.effective_quality().samples(), None);
         assert_eq!(
             serde_json::to_value(&default).unwrap(),
             serde_json::json!({})
@@ -2057,6 +2217,10 @@ mod tests {
             r#"{"initial_size":null}"#,
             r#"{"initial_size":{"width":800,"height":540,"scale":2}}"#,
             r#"{"initial_size":{"width":800.5,"height":540}}"#,
+            r#"{"product_version":null}"#,
+            r#"{"icon":null}"#,
+            r#"{"quality":null}"#,
+            r#"{"quality":"ultra"}"#,
         ] {
             assert!(
                 serde_json::from_str::<PlayerWindow>(invalid).is_err(),
@@ -2066,6 +2230,12 @@ mod tests {
         for invalid in [
             r#"{"title":" title"}"#,
             r#"{"title":"a\nb"}"#,
+            r#"{"product_version":" "}"#,
+            r#"{"product_version":"1\n2"}"#,
+            r#"{"icon":"./icon.png"}"#,
+            r#"{"icon":"Assets/../icon.png"}"#,
+            r#"{"icon":"C:/icon.png"}"#,
+            r#"{"icon":"Assets/Icon.jpg"}"#,
             r#"{"initial_size":{"width":3841,"height":540}}"#,
             r#"{"initial_size":{"width":800,"height":539}}"#,
         ] {

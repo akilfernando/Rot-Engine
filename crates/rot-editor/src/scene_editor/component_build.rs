@@ -414,16 +414,27 @@ impl BuildRequest {
         let directory = host_build::open_directory(stage).map_err(|error| {
             BuildFailureKind::BuildFailed.detail(format!("Reading staged build folder: {error}"))
         })?;
+        let icon = if self.player.icon.is_some() {
+            self.player.validate_project()?;
+            self.player
+                .read_icon(&rot_app::ResourceRoot::new(&self.project_root)?)?
+                .map(|(bytes, _)| bytes)
+        } else {
+            None
+        };
+        let icon = icon.as_deref();
+        let profile = self.player.clone();
         let transition = self.transition.take();
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
-        self.stage_scene(stage, game_name.as_deref(), cancel, cancelled)?;
-        if let Some((route, target)) = transition {
+        self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
+        if let Some((route, mut target)) = transition {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
             fs::create_dir(&child).map_err(|error| error.to_string())?;
+            target.player.clone_from(&profile);
             target
-                .stage_scene(&child, game_name.as_deref(), cancel, cancelled)
+                .stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)
                 .map_err(|error| match error {
                     PublishError::Failed(failure) => {
                         failure.at_transition_target(&route.target_scene_id).into()
@@ -436,11 +447,12 @@ impl BuildRequest {
                 .map_err(|error| error.to_string())?;
         }
         if let Some((catalog, scenes)) = catalog {
-            for (directory, request) in scenes {
+            for (directory, mut request) in scenes {
                 cancelled()?;
                 let child = stage.join(directory);
                 fs::create_dir_all(&child).map_err(|error| error.to_string())?;
-                request.stage_scene(&child, game_name.as_deref(), cancel, cancelled)?;
+                request.player.clone_from(&profile);
+                request.stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)?;
             }
             fs::write(
                 stage.join(SCENE_CATALOG_NAME),
@@ -530,6 +542,7 @@ impl BuildRequest {
         self,
         stage: &Path,
         game_name: Option<&str>,
+        icon: Option<&[u8]>,
         cancel: &AtomicBool,
         cancelled: impl Fn() -> Result<(), PublishError>,
     ) -> Result<(), PublishError> {
@@ -576,6 +589,11 @@ impl BuildRequest {
             tick_nanos: Some(rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64),
             initial_camera: None,
         };
+        if let Some(bytes) = icon {
+            let name = rot_app::creation::PACKAGED_PLAYER_ICON;
+            fs::write(stage.join(name), bytes).map_err(|error| error.to_string())?;
+            manifest.player.icon = Some(name.into());
+        }
         let mut lua_sources = BTreeMap::new();
         let resource_dir = stage.join("assets");
         if let Some(assets) = self.assets {
@@ -2321,6 +2339,10 @@ mod tests {
             .unwrap()
             .set_transition("start", "Rail.scene.json")
             .unwrap();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let icon = include_bytes!("../../../rot-render/assets/rot-dark-128.png");
+        let icon_source = root.join("Assets/launcher.png");
+        fs::write(&icon_source, icon).unwrap();
         let window = PlayerWindow {
             title: Some("Night Rail — 夕方".into()),
             mode: Some(rot_app::creation::PlayerWindowMode::BorderlessFullscreen),
@@ -2328,6 +2350,9 @@ mod tests {
                 width: 1280,
                 height: 800,
             }),
+            product_version: Some("1.2.0".into()),
+            icon: Some("Assets/launcher.png".into()),
+            quality: Some(rot_app::creation::PlayerQuality::Medium),
         };
         project
             .observe()
@@ -2365,18 +2390,30 @@ mod tests {
 
         let output = directory.path().join("build");
         capture().publish(&output, &player, &cancel).unwrap();
+        let packaged = PlayerWindow {
+            icon: Some(rot_app::creation::PACKAGED_PLAYER_ICON.into()),
+            ..window.clone()
+        };
         let mut configured = serde_json::to_value(
             CreationManifest::load(&rot_app::ResourceRoot::new(&output).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(
             configured.as_object_mut().unwrap().remove("player"),
-            Some(json!(window))
+            Some(json!(packaged))
         );
         let mut expected = serde_json::to_value(&manifest).unwrap();
         assert!(expected.get("game_name").is_none());
         expected["game_name"] = json!("project");
         assert_eq!(configured, expected);
+        fs::write(&icon_source, b"invalid replacement").unwrap();
+        let bad_icon = directory.path().join("bad-icon");
+        assert!(capture().publish(&bad_icon, &player, &cancel).is_err());
+        assert!(!bad_icon.exists());
+        assert_eq!(
+            fs::read(output.join(rot_app::creation::PACKAGED_PLAYER_ICON)).unwrap(),
+            icon
+        );
         assert!(!output
             .join(STARTUP_TARGET_DIRECTORY)
             .join(APPLICATION)
@@ -2397,7 +2434,10 @@ mod tests {
         fs::rename(root, directory.path().join("offline-source")).unwrap();
         let package = rot_app::ResourceRoot::new(&relocated).unwrap();
         let startup = CreationManifest::load(&package).unwrap();
-        assert_eq!(startup.player, window);
+        assert_eq!(startup.player, packaged);
+        let (bundled, pixels) = startup.player.read_icon(&package).unwrap().unwrap();
+        assert_eq!(bundled, icon);
+        assert_eq!((pixels.width, pixels.height), (128, 128));
         let runtime = startup.load_runtime_scene(&package).unwrap();
         let route = StartupTransition::load(&package, &runtime)
             .unwrap()
@@ -2416,7 +2456,11 @@ mod tests {
         assert_eq!(startup.save_game_name(), "project");
         assert_eq!(target.save_game_name(), startup.save_game_name());
         assert_eq!(scene.scene().id, "rail");
-        assert!(target.player.is_default());
+        assert_eq!(target.player, packaged);
+        assert_eq!(
+            target.player.read_icon(&resources).unwrap().unwrap().0,
+            icon
+        );
         assert_eq!(
             target
                 .load_meshes(&resources)

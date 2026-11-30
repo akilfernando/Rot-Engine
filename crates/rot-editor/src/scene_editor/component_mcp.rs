@@ -284,6 +284,7 @@ impl ComponentWorkspace {
             if offset == 0 {
                 result["project_startup"] = self.startup_context();
                 result["project_audio"] = self.inspect_project_audio();
+                result["project_player"] = self.inspect_project_player();
                 result["project_physics"] = match physics {
                     Ok(settings) => {
                         let layer_names: [_; LAYER_COUNT] =
@@ -414,7 +415,7 @@ impl ComponentWorkspace {
                 .count()
             }
             "scene_undo" | "scene_redo" => 2,
-            "project_audio_edit" => 4,
+            "project_audio_edit" | "project_player_edit" => 4,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
             _ => {
@@ -465,6 +466,13 @@ impl ComponentWorkspace {
                 .ok_or_else(invalid)?;
             let edit = serde_json::from_value(args["edit"].clone()).map_err(|_| invalid())?;
             return self.edit_project_audio(expected, edit);
+        }
+        if op == "project_player_edit" {
+            let expected = args["expected_player_fingerprint"]
+                .as_str()
+                .ok_or_else(invalid)?;
+            let profile = serde_json::from_value(args["profile"].clone()).map_err(|_| invalid())?;
+            return self.edit_project_player(expected, profile);
         }
 
         if matches!(op, "behavior_action_set" | "behavior_action_remove") {

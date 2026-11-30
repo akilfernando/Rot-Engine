@@ -120,7 +120,7 @@ pub(super) fn handle(
     match args["action"].as_str() {
         Some("describe") if exact_keys(map, &["action", "name"], &[]) => {
             let mut schema = tool["inputSchema"].clone();
-            if name != "project_audio_edit" {
+            if !matches!(name, "project_audio_edit" | "project_player_edit") {
                 if let Some(required) = schema["required"].as_array_mut() {
                     required.retain(|key| !SCENE_GUARDS.iter().any(|(guard, _)| key == *guard));
                 }
@@ -143,6 +143,53 @@ pub(super) fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_player_profile_discovery_rejects_missing_guards_and_invalid_values() {
+        let mut server = super::super::tests::ready();
+        let mut calls = 0;
+        let mut bridge = |_: &str, _: &Value| {
+            calls += 1;
+            json!({"ok":true,"result":{}})
+        };
+        let describe = handle(
+            &mut server,
+            &json!({"action":"describe","name":"project_player_edit"}),
+            &mut bridge,
+        );
+        assert_eq!(
+            describe["result"]["inputSchema"]["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_player_fingerprint",
+                "profile"
+            ])
+        );
+        let call = |arguments: Value| json!({"action":"call","name":"project_player_edit","arguments":arguments});
+        let valid = json!({
+            "expected_session_token":"session",
+            "expected_revision":"1",
+            "expected_player_fingerprint":"a".repeat(64),
+            "profile":{"initial_size":{"width":800,"height":620},"quality":"medium"}
+        });
+        for (key, malformed) in [
+            ("expected_session_token", Value::Null),
+            ("expected_player_fingerprint", Value::Null),
+            ("profile", json!({"title":null})),
+            ("profile", json!({"unknown":true})),
+            ("profile", json!({"quality":"ultra"})),
+        ] {
+            let mut invalid = valid.clone();
+            invalid[key] = malformed;
+            assert_eq!(
+                handle(&mut server, &call(invalid), &mut bridge)["error"]["code"],
+                "invalid_arguments"
+            );
+        }
+        assert_eq!(handle(&mut server, &call(valid), &mut bridge)["ok"], true);
+        assert_eq!(calls, 1);
+    }
 
     #[test]
     fn project_audio_is_discoverable_and_requires_explicit_guards() {

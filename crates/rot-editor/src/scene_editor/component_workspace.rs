@@ -3545,7 +3545,7 @@ impl ComponentWorkspace {
         let pending = self.input_actions.pending();
         if !matches!(
             page,
-            ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
+            ProjectPage::Build | ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
         ) && !pending
             && self.scene_picker.is_none()
             && !self.input_actions.capturing()
@@ -3560,7 +3560,10 @@ impl ComponentWorkspace {
         }
         let editable = self.input_action_editable();
         let physics_editable = self.physics_settings_editable();
-        if (matches!(page, ProjectPage::Build | ProjectPage::Audio) && editable)
+        if (matches!(
+            page,
+            ProjectPage::Build | ProjectPage::Player | ProjectPage::Audio
+        ) && editable)
             || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
         {
             if let Some(action) = self.workspace.project_history_shortcut(ctx) {
@@ -3579,7 +3582,9 @@ impl ComponentWorkspace {
             true,
             |ui, page| match page {
                 ProjectPage::Project => self.show_startup_settings(ui),
-                ProjectPage::Player => self.show_player_settings(ui),
+                ProjectPage::Player => {
+                    ui.add_enabled_ui(editable, |ui| self.show_player_settings(ui));
+                }
                 ProjectPage::InputActions => {
                     self.show_input_settings(ui, editable && !self.input_actions.pending());
                     if !editable {
@@ -3607,6 +3612,8 @@ impl ComponentWorkspace {
                 }
                 ProjectPage::Build => {
                     self.show_build_scenes(ui, editable);
+                    ui.separator();
+                    ui.add_enabled_ui(editable, |ui| self.show_player_settings(ui));
                     if let Some(error) = &self.error {
                         ui.colored_label(editor_theme::colors(ui).error, error);
                     }
@@ -3650,7 +3657,7 @@ impl ComponentWorkspace {
         }
         if matches!(
             page,
-            ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
+            ProjectPage::Build | ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
         ) && !removing_layer
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -3658,7 +3665,10 @@ impl ComponentWorkspace {
             open = false;
         }
         self.project_settings = (open || self.input_actions.pending()).then_some(page);
-        if self.project_settings != Some(ProjectPage::Player) {
+        if !matches!(
+            self.project_settings,
+            Some(ProjectPage::Player | ProjectPage::Build)
+        ) {
             self.player_settings = None;
         }
         if self.project_settings != Some(ProjectPage::Build) {

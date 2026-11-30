@@ -197,6 +197,73 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 .as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 1024);
     }
+    if name == "project_player_edit" {
+        let Some(map) = arguments.as_object() else {
+            return false;
+        };
+        let Some(profile) = arguments["profile"].as_object() else {
+            return false;
+        };
+        let bounded_string = |field: &str, max| {
+            profile.get(field).is_none_or(|value| {
+                value
+                    .as_str()
+                    .is_some_and(|text| !text.is_empty() && text.len() <= max)
+            })
+        };
+        return exact_keys(
+            map,
+            &[
+                "expected_session_token",
+                "expected_revision",
+                "expected_player_fingerprint",
+                "profile",
+            ],
+            &[],
+        ) && arguments["expected_session_token"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty() && value.len() <= 256)
+            && canonical_u64(&arguments["expected_revision"])
+            && arguments["expected_player_fingerprint"]
+                .as_str()
+                .is_some_and(|value| {
+                    value.len() == 64
+                        && value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+                })
+            && exact_keys(
+                profile,
+                &[],
+                &[
+                    "title",
+                    "product_version",
+                    "icon",
+                    "mode",
+                    "initial_size",
+                    "quality",
+                ],
+            )
+            && bounded_string("title", 128)
+            && bounded_string("product_version", 64)
+            && bounded_string("icon", 256)
+            && profile.get("mode").is_none_or(|value| {
+                matches!(value.as_str(), Some("windowed" | "borderless_fullscreen"))
+            })
+            && profile.get("quality").is_none_or(|value| {
+                matches!(value.as_str(), Some("default" | "low" | "medium" | "high"))
+            })
+            && profile.get("initial_size").is_none_or(|size| {
+                size.as_object()
+                    .is_some_and(|shape| exact_keys(shape, &["width", "height"], &[]))
+                    && size["width"]
+                        .as_u64()
+                        .is_some_and(|width| (800..=3840).contains(&width))
+                    && size["height"]
+                        .as_u64()
+                        .is_some_and(|height| (540..=2160).contains(&height))
+            });
+    }
     if name == "project_audio_edit" {
         let Some(map) = arguments.as_object() else {
             return false;
@@ -721,6 +788,7 @@ fn tools() -> Value {
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("project_audio_edit", "Add, rename, remove or change an audio bus volume in shared Undo. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Inspect one page of at most 16 authored scene objects, session/revision and mutation guards. Start without offset; use next_offset for subsequent pages."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
         ("scene_primitive", "Set one object's built-in shape: sphere, capsule, triangular_prism, cylinder, plane or null for cube. Clears a mesh asset in the same Undo entry. Session/revision and pending-human-draft guards apply; preview unchanged."),
@@ -739,6 +807,21 @@ fn tools() -> Value {
             properties.insert("expected_session_token".into(), json!({"type":"string","minLength":1,"maxLength":256}));
             properties.insert("expected_revision".into(), decimal.clone());
             required.extend(["expected_session_token", "expected_revision"]);
+        }
+        if name == "project_player_edit" {
+            properties.insert("expected_player_fingerprint".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$"}));
+            properties.insert("profile".into(), object_schema(json!({
+                "title":{"type":"string","minLength":1,"maxLength":128},
+                "product_version":{"type":"string","minLength":1,"maxLength":64},
+                "icon":{"type":"string","minLength":1,"maxLength":256,"description":"Project-relative PNG under Assets, up to 512 × 512."},
+                "mode":{"enum":["windowed","borderless_fullscreen"]},
+                "quality":{"enum":["default","low","medium","high"]},
+                "initial_size":object_schema(json!({
+                    "width":{"type":"integer","minimum":800,"maximum":3840},
+                    "height":{"type":"integer","minimum":540,"maximum":2160}
+                }), vec!["width","height"])
+            }), vec![]));
+            required.extend(["expected_player_fingerprint", "profile"]);
         }
         if name == "project_audio_edit" {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
@@ -1084,7 +1167,7 @@ impl Server {
         let Some(map) = arguments.as_object() else {
             return false;
         };
-        if name == "project_audio_edit"
+        if matches!(name, "project_audio_edit" | "project_player_edit")
             || !guarded(name)
             || SCENE_GUARDS
                 .iter()

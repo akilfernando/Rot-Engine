@@ -20,6 +20,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_duplicate", "Duplicate selected subtrees as siblings in one Undo. Pass object_ids; returns old-to-new IDs."),
     ("scene_components_inspect", "Inspect components and the object layer. Pass component_id for fields."),
     ("project_audio_edit", "Edit one project mixer bus in shared Undo. Read project_audio from scene_inspect first."),
+    ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),
     ("scene_components_edit", "Edit components, tags or layers in one Undo. See rot_tools describe."),
     ("scene_delete", "Delete an object and its descendants."),
     ("scene_transform_many", "Set transforms in one Undo. For ground placement use scene_place_on_ground."),
