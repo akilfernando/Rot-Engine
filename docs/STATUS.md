@@ -36,7 +36,7 @@ Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
 Canvas menus accept mouse, keys and gamepads. Scenes in Build sets startup and order. Lua loads and restarts levels, sets time scale and carries session globals.
 Audio can stream from disk, use mixer buses and cook as FLAC. Particle Systems have an edit preview and Lua controls.
-Window → Profiler records editor frames.
+Profiler records frames and Lua calls.
 In [Canopy Crossing](../examples/rot-platformer/README.md), move and orbit
 with controller or keyboard and mouse. Jump with South or Space and rebind
 with F4. Collect 30 coins across three courses. Lua exposes Inspector fields,
@@ -46,7 +46,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 935 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 941 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
 - All 12 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
