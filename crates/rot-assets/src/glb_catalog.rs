@@ -608,8 +608,13 @@ impl AssetStore {
             .is_ok_and(|current| digest(&current) == info.hash);
         if !retained {
             atomic_write(&directory, &generation, &bytes)?;
-            File::open(&directory)?.sync_all()?;
-            File::open(&self.root)?.sync_all()?;
+            // The generation file was flushed before replacement. Windows
+            // cannot fsync directory entries through std::fs::File.
+            #[cfg(unix)]
+            {
+                File::open(&directory)?.sync_all()?;
+                File::open(&self.root)?.sync_all()?;
+            }
         }
         if let Some(registry) = registry {
             if let Err(failure) =
@@ -626,6 +631,7 @@ impl AssetStore {
                 }
                 return Err(failure);
             }
+            #[cfg(unix)]
             let old_hash = self
                 .registry
                 .models
@@ -633,6 +639,9 @@ impl AssetStore {
                 .map(|model| model.hash.clone());
             self.install_registry(registry);
             *catalog_published = true;
+            // Keep previous generations where the registry directory entry
+            // cannot be flushed before discarding the old reference.
+            #[cfg(unix)]
             if let Some(old_hash) = old_hash {
                 let durable = File::open(&self.root)
                     .and_then(|dir| dir.sync_all())
@@ -1615,6 +1624,40 @@ mod tests {
             AssetStore::open(root.path()).unwrap().model("lantern"),
             Some(&refreshed)
         );
+    }
+
+    #[test]
+    fn portable_canopy_model_import() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = folder.path().join("Canopy Étage");
+        let assets = project.join("Assets").join("Kenney");
+        let textures = assets.join("Textures");
+        fs::create_dir_all(&textures).unwrap();
+        fs::write(
+            assets.join("cloud.glb"),
+            include_bytes!("../../../examples/rot-platformer/Assets/Kenney/cloud.glb"),
+        )
+        .unwrap();
+        fs::write(
+            assets.join("cloud.glb.rotmeta"),
+            include_bytes!("../../../examples/rot-platformer/Assets/Kenney/cloud.glb.rotmeta"),
+        )
+        .unwrap();
+        fs::write(
+            textures.join("colormap.png"),
+            include_bytes!("../../../examples/rot-platformer/Assets/Kenney/Textures/colormap.png"),
+        )
+        .unwrap();
+
+        let (imported, diagnostics) = AssetStore::open_project(&project).unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let model = imported.model("kenney-cloud").unwrap().clone();
+        assert!(!imported.mesh_snapshots().is_empty());
+        drop(imported);
+
+        let reopened = AssetStore::open(&project).unwrap();
+        assert_eq!(reopened.model("kenney-cloud"), Some(&model));
+        assert!(!reopened.mesh_snapshots().is_empty());
     }
 
     #[test]
