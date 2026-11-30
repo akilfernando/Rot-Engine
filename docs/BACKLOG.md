@@ -100,7 +100,7 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-01](briefs/P5A-01.md) | Open and edit a project on Windows | Ship | open |
+| [P5A-01](briefs/P5A-01.md) | Open and edit a project on Windows | Ship | in progress — Codex, 2026-11-30 |
 | [P5A-02](briefs/P5A-02.md) | Watch project assets on Windows | Ship | open |
 | [P5A-03](briefs/P5A-03.md) | Connect an approved AI app on Windows | Ship | open |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
