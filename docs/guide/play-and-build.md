@@ -122,7 +122,9 @@ restart the current scene. Keep session values such as the score in
 
 You can move the whole build folder to another machine with the same OS
 and a Vulkan-capable graphics driver. The built game runs independently
-of the editor.
+of the editor. Builds contain binary scene and mesh files. The project keeps
+its editable scenes and assets, and uses `.rot-cache/cook/` to reuse unchanged
+build data. Rot rebuilds missing or damaged entries when you build again.
 
 The Windows CI replay checks the moved folder and its saves without a display.
 The hosted Windows window check uses software Vulkan. The runner has no

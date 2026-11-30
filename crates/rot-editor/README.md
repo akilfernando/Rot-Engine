@@ -622,11 +622,13 @@ See the [adapter's save workflow](../rot-mcp/README.md#working-with-the-scene) f
 
 ## Export your creation
 
-**File → Build…** packages a saved v23 scene and its runtime assets. It finds
-`rot-player` next to `rot-editor` and ships it as `application`. Choose a
-Linux folder or `.tar.gz` archive. Folder builds also offer **Build and Run**.
-See the [creator guide](../../docs/guide/README.md) for setup and
-running a relocated build.
+**File → Build…** packages the saved startup scene, its configured destinations,
+and their runtime assets. Scene and mesh files are cooked into binary files.
+The project cook cache reuses unchanged data and rebuilds missing or damaged
+entries. The build ships the matching player beside the editor as
+`application` on Linux or `application.exe` on Windows. Linux also supports
+a `.tar.gz` archive. Folder builds offer **Build and Run**.
+See the [creator guide](../../docs/guide/play-and-build.md) for the full workflow.
 
 ## Color and native MCP viewport workflow
 

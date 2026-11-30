@@ -770,8 +770,8 @@ impl ExportSnapshot {
             .and_then(|source| source.mesh_normal_policy)
     }
 
-    /// Packaged model meshes contain resolved indexed geometry. Source OBJ
-    /// meshes keep their original bytes and import interpretation in Build.
+    /// Mesh extension for `read_verified_payloads`. Builds instead use
+    /// `read_verified_build_payloads` to cook all mesh resources.
     pub fn mesh_package_extension(&self, id: &str) -> Option<&'static str> {
         let source = self.sources.get(id)?;
         source.mesh_normal_policy?;
