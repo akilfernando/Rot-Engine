@@ -60,9 +60,10 @@ Capture raw samples and per-candidate failed runs as well as the results.
 
 Tune against development runs. Freeze the finalists before the balanced
 ranking. Judge eligibility by behavior and Rot's published budgets,
-including the 2 ms p50 fixture budget. For eligible candidates compare
-end-to-end p95 across workload families, report each family separately
-and check the extent of any single-family regressions. Use memory, tail
-latency, platform coverage and authoring capability to resolve a close
-performance result. Report meaningful tradeoffs and uncertainty when they
-affect the decision.
+including the 2 ms p50 fixture budget. For eligible candidates, rank the
+held-out mixed workload p95 at medium and large sizes and show the numbers
+for each workload family. Treat differences inside the larger of 5 percent,
+0.1 ms or repeated same-binary timing jitter as equivalent. Use p99, peak
+memory, platform coverage and authoring outcomes to resolve a close timing
+result. Attribute any common pre-existing memory overage with the script-free
+control. Report material regressions and uncertainty alongside the ranking.

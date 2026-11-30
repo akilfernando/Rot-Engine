@@ -60,7 +60,7 @@ def run_candidate(config, flags, target):
         samples = case["sample_ns"]
         assert samples and len(samples) == report["measured_frames"], (key, len(samples))
         proof = {field:case[field] for field in ORACLE_FIELDS}
-        for field in ("verified_callback_count", "independent_expected_digest"):
+        for field in ("callback_oracle", "verified_callback_count", "independent_expected_digest"):
             if field in case:
                 proof[field] = case[field]
         trials[key] = {"oracle": proof,
