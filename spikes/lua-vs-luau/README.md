@@ -205,3 +205,24 @@ timeout 180s cargo +1.99.1 test --locked -p rot-behavior \
     --target-dir target/lua-vs-luau/step-luau-fast --lib experiment_step
 timeout 90s target/lua-vs-luau/step-luau-fast/release/examples/compare_step --verify-only
 ```
+
+## Repeat the paired timing
+
+Both timing drivers use Linux CPU affinity and collect the SMT sibling’s
+occupancy. Supply immutable paths to the already-built executables. The
+drivers check the executable hashes, count the work in each case and
+verify that every case has the same output digest across builds. Each
+process writes raw JSON, and the runner summarizes the per-run p50, p95
+and p99 values in the selected output directory.
+
+- `compare-release.py --commit SHA OUTPUT LUA LUAU LUAU_NATIVE`
+  runs all scales in six balanced embedding trials.
+- `compare-engine-release.py --commit SHA OUTPUT A B C D E`
+  runs all scales in ten balanced whole-step rounds.
+- `compare-engine-release.py --commit SHA --optimized --single-balance
+  --objects 10000 OUTPUT A F H G G_NATIVE` runs five balanced optimized
+  rounds at 10,000 objects. Verify all three scales before timing.
+
+These drivers default to CPU 6 and its SMT sibling, CPU 7. Confirm the pair
+matches the test hardware. Keep builds, UI automation and other heavy
+processes out of the timing window.
