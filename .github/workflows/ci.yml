@@ -136,6 +136,7 @@ jobs:
         run: |
           cargo test -p rot-editor --locked profile_reads_current_process_resident_bytes
           cargo test -p rot-editor --locked script_profile_keeps_aborted_command_separate_from_accepted_frame
+          cargo test -p rot-behavior --locked --test debugger
 
       - name: Run external asset refresh on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -163,7 +164,7 @@ jobs:
         shell: bash
         run: cargo test -p rot-scene --locked gamepad_dead_zone_clamps_with_keys_and_reconnects_without_stale_input
 
-      - name: Play a relocated Canopy build on Windows
+      - name: Replay relocated game builds on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: pwsh
         run: |
@@ -173,6 +174,9 @@ jobs:
           Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
           $env:ROT_CANOPY_PLAYER = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/rot-player.exe').Path
           cargo test -p rot-editor --locked relocated_canopy_build_persists_unlock -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ROT_SCRIPT_REPLAY_PLAYER = $env:ROT_CANOPY_PLAYER
+          cargo test -p rot-editor --locked relocated_build_preserves_seeded_script_replay -- --ignored
           exit $LASTEXITCODE
 
       - name: Run private local MCP transport on Windows
