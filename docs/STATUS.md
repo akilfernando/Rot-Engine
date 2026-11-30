@@ -17,7 +17,7 @@ Earlier pages: [2026-11-27](archive/STATUS-2026-11-27.md),
 
 ## Now
 
-Phase 5A adds Windows support, texture formats and cooked builds.
+Phase 5A adds Windows support and binary builds.
 
 ## What a creator can do today
 
@@ -45,10 +45,10 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-11-30
 
-- 925 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
+- 927 Rust tests and 28 Python tests passed. Hosted Windows checked MCP approval,
   refusal, shared Undo, restart and revocation. Relocated Canopy runs on Linux and
   Windows reached Level 1’s flag and retained the saved unlock after restart.
-- All 11 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
+- All 12 Vulkan probes passed. Canopy rendered JPEG, TGA, HDR and 8K PNG in
   Game view and a relocated Linux player.
 
 - Physics keyboard, Undo, layer deletion and MCP checks passed. Relocated Canopy

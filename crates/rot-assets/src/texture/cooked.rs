@@ -1,4 +1,4 @@
-//! Portable texture blocks with an authenticated layout and the original source pin.
+//! Portable texture blocks with a checksummed layout and the original source pin.
 use super::{
     chain_bytes, image_bytes, validate_texture, Texture, TextureFormat, TextureMip, TextureRole,
 };

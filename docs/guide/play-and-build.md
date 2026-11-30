@@ -125,6 +125,8 @@ and a Vulkan-capable graphics driver. The built game runs independently
 of the editor. Builds contain binary scene and mesh files. The project keeps
 its editable scenes and assets, and uses `.rot-cache/cook/` to reuse unchanged
 build data. Rot rebuilds missing or damaged entries when you build again.
+Eligible textures use GPU-compressed blocks in the build. The player chooses
+direct upload or compatible expansion for the current graphics device.
 
 The Windows CI replay checks the moved folder and its saves without a display.
 The hosted Windows window check uses software Vulkan. The runner has no

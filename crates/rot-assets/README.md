@@ -76,6 +76,44 @@ with the 8K texture and 352.1–352.2 MiB with the control. These are process
 RSS readings, which include the application and driver. GPU texture memory
 is accounted separately.
 
+## GPU texture blocks in builds
+
+Build writes eligible textures as `.rottex` and preserves the original
+source pin. Opaque color and emissive maps use sRGB BC1. Color maps with
+alpha use sRGB BC3. Scalar maps use linear BC4, and normals that can be
+represented by positive-hemisphere XY use linear BC5. Rot preserves the
+original encoded resource for HDR and normals that need full XYZ.
+
+The file records the role, format, dimensions, mip count and source
+digest. Its checksum covers the header fields and payload. A lossless
+zlib wrapper is used when it reduces the stored size. The loader verifies
+the exact decoded block length and all mip extents. Supported,
+block-aligned textures upload the tight blocks. The player expands the
+same blocks per mip on other devices or for odd base dimensions, keeping
+the original logical size. Set `ROT_DISABLE_BC=1` to exercise the
+fallback in a native test.
+
+The Vulkan readback probe checks every texel across aligned and odd
+base images, including odd lower mips. Its fixtures allow 0.07 absolute
+error in linear RGB, 8/255 in continuous alpha and scalar values, and
+five degrees for normals. Alpha endpoints must match exactly. The
+direct and fallback readbacks may differ by up to 0.017 per channel.
+
+In a release Canopy sample on the RTX 4060 Laptop GPU, a 2,048 × 2,048
+cliff texture went from 4,773,017 encoded source bytes to 2,008,529
+packaged bytes. Its logical GPU mip allocation dropped from 22,369,620
+RGBA8 bytes to 2,796,216 BC1 bytes. The entire folder dropped from
+59,810,979 to 57,277,939 bytes. The cropped near and distant cliff
+views each exceeded 46 dB peak signal-to-noise ratio against the
+original with direct uploads. The same relocated game loaded and
+rendered with BC disabled.
+
+Ten fresh release processes per build with warm filesystem caches
+reached the Level 1 zero-tick report in 253.9 ms median before and
+41.5 ms after. Headless peak RSS medians were 60.5 and 31.4 MiB. The
+sample's first cooked build took 6.69 seconds and a repeat took 0.30
+seconds with its project cook cache.
+
 ## Short WAV sound sources
 
 `decode_wav` accepts RIFF WAV with signed 16-bit PCM, mono or stereo,
