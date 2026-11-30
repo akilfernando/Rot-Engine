@@ -99,7 +99,7 @@ the reviewer's proposed implementation sequence.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-03](briefs/P5A-03.md) | Connect an approved AI app on Windows | Ship | open |
+| [P5A-03](briefs/P5A-03.md) | Connect an approved AI app on Windows | Ship | in progress — Codex, 2026-11-30 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
 | [P5A-05](briefs/P5A-05.md) | Ship a clean game window with build settings | Ship | open |
 | [P5A-06](briefs/P5A-06.md) | Import JPEG, TGA and HDR texture files | Assets | open |
