@@ -258,6 +258,14 @@ def exercise(editor, first, second, rejected, timing, out):
     menu(editor, "Edit", "Undo")
     for client in ports:
         assert current_object(client, ids[loser])["transform"] == original[ids[loser]]
+    connection_panel(editor)
+    editor.click("Recent Activity")
+    editor.wait_for("Connection Settings")
+    editor.wait_for(NORTH)
+    editor.wait_for(SOUTH)
+    editor.wait_for("Undone")
+    editor.shot("attributed-edits")
+    editor.click("Connection Settings")
     print("Two approved adapters, refusal, stale guards, and shared manual history passed.", flush=True)
 
     if timing:
