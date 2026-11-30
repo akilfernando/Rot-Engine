@@ -186,6 +186,7 @@ impl ComponentWorkspace {
     /// Exit the editor, or return to the project hub, after asking about
     /// unsaved changes. The window's own close button takes the same path.
     pub(super) fn request_exit(&mut self, to_hub: bool) {
+        self.project_switch = None;
         self.open_path = None;
         self.scene_picker = None;
         self.close_to_hub = to_hub;
@@ -388,25 +389,23 @@ mod tests {
     }
 
     #[test]
-    fn project_commands_return_to_the_hub_after_the_same_prompt() {
-        for action in [Action::NewProject, Action::OpenProject] {
-            let folder = tempfile::tempdir().unwrap();
-            let mut editor = editor(&folder);
-            editor.command(action);
-            assert!(editor.take_hub_request(), "{action:?} on a clean scene");
-            assert!(!editor.close_approved, "the window stays open");
+    fn new_project_returns_to_the_hub_after_the_close_prompt() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        editor.command(Action::NewProject);
+        assert!(
+            editor.take_hub_request(),
+            "a clean scene returns to the hub"
+        );
+        assert!(!editor.close_approved, "the window stays open");
 
-            editor.command(Action::CreateCube);
-            editor.command(action);
-            assert!(
-                editor.close_pending && editor.close_to_hub,
-                "{action:?} asks first"
-            );
-            assert!(!editor.take_hub_request());
-            editor.close_pending = false;
-            editor.approve_exit();
-            assert!(editor.take_hub_request() && !editor.close_approved);
-        }
+        editor.command(Action::CreateCube);
+        editor.command(Action::NewProject);
+        assert!(editor.close_pending && editor.close_to_hub);
+        assert!(!editor.take_hub_request());
+        editor.close_pending = false;
+        editor.approve_exit();
+        assert!(editor.take_hub_request() && !editor.close_approved);
     }
 
     #[test]

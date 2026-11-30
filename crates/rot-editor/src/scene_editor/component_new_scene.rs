@@ -329,7 +329,14 @@ mod tests {
         let Some(OpenedScene::Components(path, mut session)) = opened else {
             panic!("Enter creates a component sibling");
         };
-        assert_eq!(path, folder.path().join("Title Card – 夜.scene.json"));
+        assert_eq!(
+            path,
+            folder
+                .path()
+                .canonicalize()
+                .unwrap()
+                .join("Title Card – 夜.scene.json")
+        );
         assert!(session.scene().objects.is_empty());
         assert_ne!(session.scene().id, editor.session.scene().id);
         assert_eq!(session.revision(), 0);
@@ -400,11 +407,11 @@ mod tests {
 
         let mut expected = editor.session.scene().clone();
         let revision = editor.session.revision();
-        let Ok(OpenedScene::Components(path, mut saved)) = editor.save_variant("Copy.scene.json")
-        else {
+        let filename = "Scene Copy – 夜.scene.json";
+        let Ok(OpenedScene::Components(path, mut saved)) = editor.save_variant(filename) else {
             panic!("Save As should open the saved sibling");
         };
-        assert_eq!(path, folder.path().join("Copy.scene.json"));
+        assert_eq!(path, folder.path().canonicalize().unwrap().join(filename));
         assert_ne!(saved.scene().id, expected.id);
         expected.id.clone_from(&saved.scene().id);
         expected.objects[0].name = "Changed name".into();

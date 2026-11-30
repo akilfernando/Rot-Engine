@@ -2,7 +2,6 @@
 //! a disposable projection and cannot change the authored document.
 #[path = "component_debugger.rs"]
 mod component_debugger;
-#[cfg(target_os = "linux")]
 use super::project_picker;
 use super::project_scenes::{
     Outcome as SceneChoice, Picker as ScenesPicker, Purpose as ScenePickerPurpose,
@@ -78,6 +77,10 @@ use component_dock::{LayoutKind, Pane};
 
 #[path = "component_chrome.rs"]
 mod component_chrome;
+
+#[path = "component_project_switch.rs"]
+mod component_project_switch;
+use component_project_switch::ProjectSwitch;
 
 #[path = "component_commands.rs"]
 mod component_commands;
@@ -486,9 +489,9 @@ pub(super) struct ComponentWorkspace {
     pane_focus: Option<(Pane, Option<u64>)>,
     painted_viewport: Option<PaintedViewport>,
     open_path: Option<String>,
+    project_switch: Option<ProjectSwitch>,
     new_scene: Option<component_new_scene::NewScene>,
     open_focused: bool,
-    #[cfg(target_os = "linux")]
     browser: project_picker::FileBrowser,
     #[cfg(target_os = "linux")]
     build: super::component_build::BuildUi,
@@ -756,9 +759,9 @@ impl ComponentWorkspace {
             pane_focus: None,
             painted_viewport: None,
             open_path: None,
+            project_switch: None,
             new_scene: None,
             open_focused: false,
-            #[cfg(target_os = "linux")]
             browser: Default::default(),
             #[cfg(target_os = "linux")]
             build: Default::default(),
@@ -845,6 +848,7 @@ impl ComponentWorkspace {
         let blocked = self.clear_play_save_data_pending
             || self.close_pending
             || self.close_approved
+            || self.project_switch.is_some()
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some();
@@ -1071,6 +1075,7 @@ impl ComponentWorkspace {
         }
         self.close_pending
             || self.close_approved
+            || self.project_switch.is_some()
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
@@ -2392,6 +2397,10 @@ impl ComponentWorkspace {
             return;
         }
         self.command(action);
+        if action == Action::OpenProject && self.project_switch.is_some() {
+            self.runtime.release_input(ctx);
+            ctx.request_repaint();
+        }
     }
 
     fn command(&mut self, action: Action) -> Handled {
@@ -2687,8 +2696,13 @@ impl ComponentWorkspace {
                 self.request_exit(false);
                 return Handled::Done;
             }
-            Action::NewProject | Action::OpenProject => {
+            Action::NewProject => {
                 self.request_exit(true);
+                return Handled::Done;
+            }
+            Action::OpenProject => {
+                self.project_switch = Some(ProjectSwitch::new());
+                self.error = None;
                 return Handled::Done;
             }
             Action::FocusRuntime => {
@@ -3648,6 +3662,14 @@ impl ComponentWorkspace {
         let ctx = ui.ctx().clone();
         self.runtime.input_escape(&ctx);
         crate::focus::track_focus(&ctx);
+        if self
+            .project_switch
+            .as_ref()
+            .is_some_and(ProjectSwitch::choosing)
+            && !ctx.input(|input| input.viewport().close_requested())
+        {
+            return self.show_project_switch(ui);
+        }
         let popup_was_open = egui::Popup::is_any_open(&ctx);
         if self.hierarchy_rename.as_ref().is_some_and(|draft| {
             draft.focus
@@ -3704,6 +3726,7 @@ impl ComponentWorkspace {
             && !self.ai_transition_pending()
             && self.project_settings.is_none()
             && self.palette.is_none()
+            && self.project_switch.is_none()
             && !self.clear_play_save_data_pending
             && !egui::Popup::is_any_open(&ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -3712,6 +3735,7 @@ impl ComponentWorkspace {
         }
         let blocked = self.clear_play_save_data_pending
             || self.close_pending
+            || self.project_switch.is_some()
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
@@ -3949,6 +3973,9 @@ impl ComponentWorkspace {
         self.show_unpack_prefab(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);
+        if let Some(document) = self.confirm_project_switch(&ctx) {
+            return Some(document);
+        }
         if let Some(document) = self.show_new_scene(&ctx) {
             return Some(document);
         }
@@ -4008,17 +4035,14 @@ impl ComponentWorkspace {
                         edit.request_focus();
                         self.open_focused = true;
                     }
-                    #[cfg(target_os = "linux")]
-                    {
-                        let mut error = self.error.take().unwrap_or_default();
-                        self.browser.show(
-                            ui,
-                            &mut path,
-                            &mut error,
-                            project_picker::BrowseKind::OpenScene,
-                        );
-                        self.error = (!error.is_empty()).then_some(error);
-                    }
+                    let mut error = self.error.take().unwrap_or_default();
+                    self.browser.show(
+                        ui,
+                        &mut path,
+                        &mut error,
+                        project_picker::BrowseKind::OpenScene,
+                    );
+                    self.error = (!error.is_empty()).then_some(error);
                     cancel = ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                     });
@@ -4063,10 +4087,7 @@ impl ComponentWorkspace {
             if !cancel && opened.is_none() {
                 self.open_path = Some(path);
             } else {
-                #[cfg(target_os = "linux")]
-                {
-                    self.browser = Default::default();
-                }
+                self.browser = Default::default();
                 self.error = None;
             }
             #[cfg(unix)]

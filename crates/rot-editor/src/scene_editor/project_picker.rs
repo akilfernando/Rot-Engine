@@ -29,6 +29,22 @@ const PROJECT_ROW: f32 = 44.0;
 const MODIFIED_COLUMN: f32 = 140.0;
 
 impl ProjectPicker {
+    pub(super) fn switching() -> Self {
+        Self {
+            switching: true,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn apply_remove(&mut self, workspace: &mut Workspace) {
+        if let Some(path) = self.remove.take() {
+            workspace.prefs.projects.retain(|p| p != &path);
+            workspace.prefs.recent.retain(|p| p != &path);
+            workspace.changed();
+            workspace.flush();
+        }
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -41,8 +57,10 @@ impl ProjectPicker {
             && ui.memory(|memory| memory.focused().is_none())
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let palette = kit::colors(ui);
-        let ai_step =
-            workspace.first_launch && workspace.prefs.style.is_some() && !self.ai_step_done;
+        let ai_step = !self.switching
+            && workspace.first_launch
+            && workspace.prefs.style.is_some()
+            && !self.ai_step_done;
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -271,12 +289,7 @@ impl SceneEditor {
         }
         #[cfg(not(unix))]
         let _ = ctx;
-        if let Some(path) = picker.remove.take() {
-            self.workspace.prefs.projects.retain(|p| p != &path);
-            self.workspace.prefs.recent.retain(|p| p != &path);
-            self.workspace.changed();
-            self.workspace.flush();
-        }
+        picker.apply_remove(&mut self.workspace);
     }
 }
 
@@ -431,15 +444,12 @@ pub(super) struct ProjectForm {
     path: String,
     error: String,
     focus: bool,
-    #[cfg(target_os = "linux")]
     browse: FileBrowser,
 }
 
 impl ProjectForm {
     pub(super) fn new_project() -> Self {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let home = rot_support::platform::dirs::home_dir().unwrap_or_default();
         let projects = home.join("Projects");
         let location = if projects.is_dir() { projects } else { home };
         Self::new(Some(String::new()), location.display().to_string())
@@ -456,7 +466,6 @@ impl ProjectForm {
             path,
             error: String::new(),
             focus: true,
-            #[cfg(target_os = "linux")]
             browse: FileBrowser::default(),
         }
     }
@@ -521,8 +530,6 @@ impl ProjectForm {
                                         )
                                         .char_limit(4096),
                                 );
-                                // S-12 replaces this with the native dialog.
-                                #[cfg(target_os = "linux")]
                                 self.browse.show(
                                     ui,
                                     &mut self.path,
@@ -790,29 +797,27 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
     OpenedScene::open(&scene).map_err(|error| error.to_string())
 }
 
-#[cfg(target_os = "linux")]
 pub(super) enum BrowseKind {
     Directory,
     OpenScene,
+    #[cfg(target_os = "linux")]
     BuildParent {
         directory: PathBuf,
     },
+    #[cfg(target_os = "linux")]
     BuildArchive {
         directory: PathBuf,
         filename: String,
     },
 }
 
-#[cfg(target_os = "linux")]
 pub(super) type BrowseResult = Result<Option<PathBuf>, String>;
 
-#[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(super) struct FileBrowser {
     pending: Option<std::sync::mpsc::Receiver<BrowseResult>>,
 }
 
-#[cfg(target_os = "linux")]
 impl FileBrowser {
     pub(super) fn show(
         &mut self,
@@ -853,7 +858,6 @@ impl FileBrowser {
 
 /// The system's file dialog (through the desktop portal on Linux), on a
 /// worker thread so the editor keeps drawing while it is open.
-#[cfg(target_os = "linux")]
 pub(super) fn browse(
     ctx: egui::Context,
     kind: BrowseKind,
@@ -869,10 +873,12 @@ pub(super) fn browse(
                 "Rot scene",
                 &["json"],
             ),
+            #[cfg(target_os = "linux")]
             BrowseKind::BuildParent { directory } => crate::platform::dialogs::pick_folder(
                 Text::BuildChooseParentFolder.plain(),
                 Some(&directory),
             ),
+            #[cfg(target_os = "linux")]
             BrowseKind::BuildArchive {
                 directory,
                 filename,
@@ -896,16 +902,16 @@ mod tests {
     fn creates_reopenable_project_without_reusing_existing_folder() {
         let parent = tempfile::tempdir().unwrap();
         let OpenedScene::Components(path, created) =
-            create_project(parent.path(), "My Project", Template::Empty).unwrap()
+            create_project(parent.path(), "My Project – 夜", Template::Empty).unwrap()
         else {
             panic!("component project")
         };
-        let root = parent.path().join("My Project");
+        let root = parent.path().join("My Project – 夜");
         assert_eq!(path, root.join("scene.json"));
         assert!(root.join("Assets").is_dir());
         assert!(!created.is_dirty());
         let bytes = fs::read(&path).unwrap();
-        assert!(create_project(parent.path(), "My Project", Template::Empty).is_err());
+        assert!(create_project(parent.path(), "My Project – 夜", Template::Empty).is_err());
         assert!(create_project(parent.path(), "../escape", Template::Empty).is_err());
         let OpenedScene::Components(reopened_path, reopened) = open_project(&root).unwrap() else {
             panic!("component project")

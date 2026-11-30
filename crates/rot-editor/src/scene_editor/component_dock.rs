@@ -1737,6 +1737,7 @@ impl ComponentWorkspace {
             && !asset_dialog
             && !self.play_checks.open
             && !self.close_pending
+            && self.project_switch.is_none()
             && self.open_path.is_none()
             && self.scene_picker.is_none()
             && self.new_scene.is_none()

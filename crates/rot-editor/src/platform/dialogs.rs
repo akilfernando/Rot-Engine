@@ -11,7 +11,6 @@ pub fn pick_files(title: &str, filter_name: &str, extensions: &[&str]) -> Vec<Pa
 }
 
 /// Pick a single file matching `filter_name` / `extensions`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn pick_file(title: &str, filter_name: &str, extensions: &[&str]) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(title)
@@ -20,7 +19,6 @@ pub fn pick_file(title: &str, filter_name: &str, extensions: &[&str]) -> Option<
 }
 
 /// Pick a folder, optionally seeded at `directory`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn pick_folder(title: &str, directory: Option<&Path>) -> Option<PathBuf> {
     let mut dialog = rfd::FileDialog::new().set_title(title);
     if let Some(directory) = directory {
@@ -30,7 +28,7 @@ pub fn pick_folder(title: &str, directory: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// Choose a destination save path starting in `directory` with `filename`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "linux")]
 pub fn save_file(title: &str, directory: &Path, filename: &str) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(title)
