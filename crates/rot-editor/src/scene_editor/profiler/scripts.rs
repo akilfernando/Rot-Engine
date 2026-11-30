@@ -199,6 +199,14 @@ fn callback(row: &Row) -> String {
     }
 }
 
+fn call_label(count: u64) -> &'static str {
+    if count == 1 {
+        Text::ProfileCall.plain()
+    } else {
+        Text::ProfileCalls.plain()
+    }
+}
+
 fn owner_name<'a>(
     scene: &'a ComponentScene,
     profile: &PlayProfile,
@@ -440,7 +448,7 @@ impl View {
                             Text::ProfileOther.plain(),
                             profile.report.other.time.as_secs_f64() * 1000.0,
                             profile.report.other.calls,
-                            Text::ProfileCalls.plain()
+                            call_label(profile.report.other.calls)
                         ));
                     }
                     if profile.report.detail_limited {
@@ -501,7 +509,7 @@ impl View {
                             "{name} · {:.3} ms · {} {}",
                             entry.totals.time.as_secs_f64() * 1000.0,
                             entry.totals.calls,
-                            Text::ProfileCalls.plain()
+                            call_label(entry.totals.calls)
                         );
                         if ui
                             .selectable_label(index == self.owner, label)
@@ -523,7 +531,7 @@ impl View {
                             Text::ProfileOtherOwners.plain(),
                             row.other_owners.time.as_secs_f64() * 1000.0,
                             row.other_owners.calls,
-                            Text::ProfileCalls.plain()
+                            call_label(row.other_owners.calls)
                         ));
                     }
                 });

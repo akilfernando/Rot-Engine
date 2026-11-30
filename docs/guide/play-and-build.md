@@ -92,7 +92,7 @@ profiled nested callbacks removed. Calls counts executions, including
 failed calls and each scheduled coroutine resume. The list starts with
 the most expensive callback. Sort by **Script**, **Callback**, **Self Time
 (ms)** or **Calls**. Pick a row to see its most expensive owners. Choose
-**Open Source** to open the captured source revision, or **Select Owner**
+**Open Source** to open the captured source revision, or **Select Object**
 to reveal an object from the open scene in the Hierarchy. The source
 action checks its revision before opening it. An unavailable or changed
 source can require a new capture.
