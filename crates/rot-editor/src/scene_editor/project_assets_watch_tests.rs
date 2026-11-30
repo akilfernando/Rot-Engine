@@ -8,7 +8,6 @@ const MENUS: &str = "Assets/menus.lua";
 const TRAIL: &str = "Assets/Trail Music.flac";
 const MENUS_ID: &str = "menus-lua";
 const TRAIL_ID: &str = "canopy-trail-music";
-const SAMPLE: &str = "../../../../examples/rot-platformer/Assets";
 
 #[test]
 fn portable_canopy_external_asset_refresh() {
@@ -16,9 +15,7 @@ fn portable_canopy_external_asset_refresh() {
     let root = temp.path().join("Canopy Étage");
     let assets = root.join("Assets");
     fs::create_dir_all(&assets).unwrap();
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/scene_editor")
-        .join(SAMPLE);
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer/Assets");
     for name in [
         "menus.lua",
         "menus.lua.rotmeta",
@@ -120,10 +117,42 @@ fn portable_canopy_external_asset_refresh() {
         })
     });
 
+    let renamed = assets.join("Renamed");
+    fs::rename(assets.join("New"), &renamed).unwrap();
+    let moved_again = "Assets/Renamed/Deeper/menus-renamed.lua";
+    let tone_moved = "Assets/Renamed/Deeper/tone.ogg";
+    wait_for(
+        &worker,
+        "directory rename preserves asset IDs",
+        |snapshot| {
+            snapshot
+                .folders
+                .iter()
+                .any(|folder| folder == Path::new("Assets/Renamed/Deeper"))
+                && !snapshot
+                    .folders
+                    .iter()
+                    .any(|folder| folder == Path::new("Assets/New"))
+                && snapshot
+                    .store
+                    .asset_info(MENUS_ID)
+                    .is_some_and(|info| info.source == moved_again && info.hash == recovered_hash)
+                && snapshot
+                    .store
+                    .asset_info(&tone.id)
+                    .is_some_and(|info| info.source == tone_moved && info.hash == tone.hash)
+        },
+    );
+    edited.push_str("-- Still watched after moving the directory.\n");
+    replace(&root.join(moved_again), edited.as_bytes());
+    wait_for(&worker, "Lua edit inside renamed directory", |snapshot| {
+        snapshot.store.script(MENUS_ID) == Some(edited.as_str())
+    });
+
     let mut ogg_edited = ogg.to_vec();
     // A trailing pad byte changes the source hash without changing the decoded samples.
     ogg_edited.push(0);
-    replace(&nested.join("tone.ogg"), &ogg_edited);
+    replace(&root.join(tone_moved), &ogg_edited);
     wait_for(&worker, "changed OGG bytes", |snapshot| {
         snapshot
             .store
@@ -141,6 +170,29 @@ fn portable_canopy_external_asset_refresh() {
         final_snapshot.store.sound(TRAIL_ID),
         Some(ResolvedSound::Streaming(_))
     ));
+
+    let previous_assets = root.join("Previous Assets");
+    fs::rename(&assets, &previous_assets).unwrap();
+    wait_for(&worker, "Assets directory absent", |snapshot| {
+        snapshot.folders.is_empty()
+    });
+    fs::create_dir(&assets).unwrap();
+    fs::rename(previous_assets.join("Renamed"), assets.join("Renamed")).unwrap();
+    wait_for(&worker, "Assets directory recreated", |snapshot| {
+        snapshot
+            .folders
+            .iter()
+            .any(|folder| folder == Path::new("Assets/Renamed/Deeper"))
+            && snapshot
+                .store
+                .asset_info(MENUS_ID)
+                .is_some_and(|info| info.source == moved_again && info.status == AssetStatus::Ready)
+    });
+    edited.push_str("-- Recreated Assets stays watched.\n");
+    replace(&root.join(moved_again), edited.as_bytes());
+    wait_for(&worker, "Lua edit after replacing Assets", |snapshot| {
+        snapshot.store.script(MENUS_ID) == Some(edited.as_str())
+    });
 
     let stopped = Instant::now();
     drop(worker);

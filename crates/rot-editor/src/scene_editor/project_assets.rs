@@ -286,7 +286,7 @@ fn run(
     wake: &WakeReceiver,
     active: &AtomicBool,
     queued: &Receiver<Job>,
-    #[cfg_attr(windows, allow(unused_variables))] context: &Context,
+    _context: &Context,
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
     let root = fs::canonicalize(root).map_err(|err| err.to_string())?;
@@ -444,7 +444,7 @@ fn run(
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
                     &mut store,
-                    context,
+                    _context,
                     active,
                     &job.prepared,
                     &job.publish,
@@ -591,7 +591,7 @@ fn run(
                 created_script,
                 created_material,
             });
-            context.request_repaint();
+            _context.request_repaint();
         }
         #[cfg(target_os = "linux")]
         if let Some((result, outcome)) = asset_write {
@@ -599,7 +599,7 @@ fn run(
                 outcome,
                 warning: write_warning,
             }));
-            context.request_repaint();
+            _context.request_repaint();
         }
         let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
             break;
@@ -1506,6 +1506,45 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     use std::time::Duration;
+
+    #[test]
+    fn dropping_worker_cancels_pending_asset_authorization() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let context = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &context).unwrap();
+        let startup_deadline = Instant::now() + Duration::from_secs(5);
+        let store = loop {
+            if let Some(update) = worker.take_update() {
+                break update.unwrap().store;
+            }
+            assert!(Instant::now() < startup_deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        fs::write(root.join("menu.lua"), "return {}").unwrap();
+        let request = store
+            .request_at(
+                store.revision(),
+                rot_assets::AssetMutation::Import {
+                    id: "menu".into(),
+                    source: "menu.lua".into(),
+                },
+            )
+            .unwrap();
+        let pending = worker
+            .write_asset(request, Instant::now() + Duration::from_secs(5))
+            .unwrap();
+        pending
+            .prepared
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+
+        let before_stop = Instant::now();
+        drop(worker);
+        assert!(before_stop.elapsed() < Duration::from_secs(1));
+        assert!(pending.result.try_recv().unwrap().is_err());
+        assert!(AssetStore::open(root).unwrap().asset_info("menu").is_none());
+    }
 
     #[test]
     fn reimport_recovers_spot_from_same_bytes_without_auto_upgrading_catalog() {

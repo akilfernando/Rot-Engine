@@ -133,4 +133,6 @@ jobs:
       - name: Run external asset refresh on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
-        run: cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
+        run: |
+          cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
+          cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact

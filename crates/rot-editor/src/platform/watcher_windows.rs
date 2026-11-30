@@ -20,16 +20,21 @@ enum Message {
     Wake,
 }
 
-pub struct WakeSender(SyncSender<Message>);
+pub struct WakeSender {
+    sender: SyncSender<Message>,
+    signalled: Arc<AtomicBool>,
+}
 
 pub struct WakeReceiver {
     events: Receiver<Message>,
     sender: SyncSender<Message>,
+    signalled: Arc<AtomicBool>,
 }
 
 impl WakeSender {
     pub fn signal(&self) -> io::Result<()> {
-        match self.0.try_send(Message::Wake) {
+        self.signalled.store(true, Ordering::Release);
+        match self.sender.try_send(Message::Wake) {
             Ok(()) | Err(TrySendError::Full(_)) => Ok(()),
             Err(TrySendError::Disconnected(_)) => Err(io::ErrorKind::BrokenPipe.into()),
         }
@@ -38,7 +43,18 @@ impl WakeSender {
 
 pub fn wake_channel() -> io::Result<(WakeSender, WakeReceiver)> {
     let (sender, events) = mpsc::sync_channel(1024);
-    Ok((WakeSender(sender.clone()), WakeReceiver { events, sender }))
+    let signalled = Arc::new(AtomicBool::new(false));
+    Ok((
+        WakeSender {
+            sender: sender.clone(),
+            signalled: signalled.clone(),
+        },
+        WakeReceiver {
+            events,
+            sender,
+            signalled,
+        },
+    ))
 }
 
 pub struct AssetWatcher {
@@ -61,8 +77,8 @@ impl AssetWatcher {
             move |event| {
                 // Notify releases its final handler when the server shuts down.
                 let _finished = &finished;
-                // Set the flag before sending, so a woken receiver can never miss an overflow.
-                // A full channel already contains an event or a job wake to drive the rescan.
+                // Record overflow before retrying the send. Either the retry wakes the
+                // consumer or the still-full queue gives it more messages to process.
                 if let Err(TrySendError::Full(message)) = sender.try_send(Message::Event(event)) {
                     dropped_event.store(true, Ordering::Release);
                     let _ = sender.try_send(message);
@@ -160,6 +176,10 @@ impl AssetWatcher {
         let mut root_failed = false;
         let mut deadline: Option<Instant> = None;
         loop {
+            // An already-full notification queue can still carry a job or shutdown wake.
+            if wake.signalled.swap(false, Ordering::AcqRel) {
+                break;
+            }
             if self.overflow.swap(false, Ordering::AcqRel) {
                 rescan = true;
             }
@@ -283,4 +303,35 @@ fn direct_metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
 
 fn notify_error(error: notify::Error) -> io::Error {
     io::Error::other(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::Flag;
+
+    #[test]
+    fn windows_rescan_notification_rebuilds_assets() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (_signal, wake) = wake_channel().unwrap();
+        let mut watcher = AssetWatcher::new(&root, &wake).unwrap();
+        assert!(watcher.folders().is_empty());
+
+        fs::create_dir_all(root.join("Assets/Added")).unwrap();
+        wake.sender
+            .send(Message::Event(Ok(
+                Event::new(EventKind::Other).set_flag(Flag::Rescan)
+            )))
+            .unwrap();
+
+        let changed = watcher.wait(&wake).unwrap().unwrap();
+        assert!(changed.contains(Path::new(ASSETS)));
+        assert!(changed.contains(Path::new(CATALOG)));
+        assert_eq!(
+            watcher.folders(),
+            [PathBuf::from(ASSETS), PathBuf::from("Assets/Added")]
+        );
+        assert!(watcher.assets_id.is_some());
+    }
 }
