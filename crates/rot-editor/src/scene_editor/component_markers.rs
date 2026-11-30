@@ -352,6 +352,7 @@ mod tests {
                     "lens",
                     true,
                     Component::Camera {
+                        output: None,
                         view: serde_json::from_value(serde_json::json!({
                             "type": "transform_perspective", "vertical_fov_degrees": 45.0
                         }))

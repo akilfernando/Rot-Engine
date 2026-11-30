@@ -2213,6 +2213,7 @@ struct CameraSlot {
     authored_enabled: bool,
     authored_fov: Option<f32>,
     authored_priority: i32,
+    primary: bool,
 }
 
 #[derive(Debug)]
@@ -2324,7 +2325,11 @@ impl ObjectLookup {
                             authored_tint: *tint,
                         });
                     }
-                    Component::Camera { view, priority } => {
+                    Component::Camera {
+                        view,
+                        priority,
+                        output,
+                    } => {
                         let fov = match view {
                             rot_scene::component_scene::CameraView::Transform(
                                 TransformLens::Perspective(lens),
@@ -2339,6 +2344,9 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_fov: fov,
                             authored_priority: *priority,
+                            primary: rot_scene::camera_output::CameraOutput::is_primary(
+                                output.as_ref(),
+                            ),
                         });
                     }
                     Component::RigidBody {
@@ -2625,6 +2633,11 @@ impl CallbackSnapshot {
 
     fn set_active_camera(&self, index: usize, seconds: f64) -> mlua::Result<()> {
         let camera = &self.lookup.cameras[index];
+        if !camera.primary {
+            return Err(mlua::Error::runtime(
+                "set_active_camera requires a gameplay Camera. Auxiliary cameras have independent outputs.",
+            ));
+        }
         let mut writes = self.writes.borrow_mut();
         let enabled = writes
             .cameras
@@ -2663,7 +2676,7 @@ impl CallbackSnapshot {
             .lookup
             .cameras
             .iter()
-            .filter(|other| other.id != camera.id)
+            .filter(|other| other.primary && other.id != camera.id)
             .map(current)
             .max();
         let raised = match other_max {
@@ -2675,7 +2688,7 @@ impl CallbackSnapshot {
                     .lookup
                     .cameras
                     .iter()
-                    .filter(|other| other.id != camera.id)
+                    .filter(|other| other.primary && other.id != camera.id)
                     .map(|other| (current(other), &other.id))
                     .collect::<Vec<_>>();
                 ranks.sort_unstable();

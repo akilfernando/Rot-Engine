@@ -1111,6 +1111,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
         enabled: true,
         kind: Component::Camera {
             priority: 0,
+            output: None,
             view: CameraView::transform_perspective(60.0),
         },
     });
@@ -2063,6 +2064,7 @@ fn lua_camera_switch_blends_moving_endpoints_and_commits_only_on_success() {
             id: format!("{id}-lens"),
             enabled: true,
             kind: Component::Camera {
+                output: None,
                 view: CameraView::transform_perspective(fov),
                 priority,
             },
@@ -3180,4 +3182,86 @@ fn script_profile_tracks_packed_nested_and_resumed_callbacks_across_aborted_tick
     assert_eq!(runtime.tick(), 2);
     assert_eq!(runtime.commit_revision(), revision);
     assert_eq!(runtime.object_translation("mover"), Some([2.0, 0.0, 0.0]));
+}
+
+#[test]
+fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() {
+    use rot_scene::{camera_output::CameraOutput, component_scene::CameraView};
+
+    let left = [0.0, 0.0, 0.5, 1.0];
+    let right = [0.5, 0.0, 0.5, 1.0];
+    let viewport = |rect, primary, order| {
+        Some(CameraOutput::Viewport {
+            rect,
+            primary,
+            order,
+        })
+    };
+    let mut scene = empty_component_scene("camera-output-switch");
+    for (owner, priority, output) in [
+        ("left", 0, viewport(left, true, 2)),
+        ("right", -1, viewport(right, true, -2)),
+        ("default", -2, None),
+        ("auxiliary", i32::MAX, viewport(right, false, 0)),
+    ] {
+        let mut object = simple_object(owner, None);
+        object.components.push(ComponentInstance {
+            id: format!("{owner}-lens"),
+            enabled: true,
+            kind: Component::Camera {
+                view: CameraView::transform_perspective(45.0),
+                priority,
+                output,
+            },
+        });
+        scene.objects.push(object);
+    }
+    attach_file_script(
+        &mut scene,
+        "left",
+        "director",
+        "director",
+        "Assets/director.lua",
+        r#"return {
+            on_update = function(_, _, _, h)
+                local camera = function(id) return h.find(id):component("Camera") end
+                if h.frame() == 1 then
+                    assert(h.active_camera() == camera("left"))
+                    assert(camera("auxiliary").priority == 2147483647)
+                    h.set_active_camera(camera("right"), { blend = 2 })
+                elseif h.frame() == 2 then
+                    assert(h.active_camera() == camera("right"))
+                    assert(camera("right").priority == 1)
+                    h.set_active_camera(camera("default"))
+                elseif h.frame() == 3 then
+                    camera("auxiliary"):set_fov(65)
+                elseif h.frame() == 4 then
+                    h.set_active_camera(camera("auxiliary"))
+                end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(runtime.draw_frame().primary_viewport(), Some((left, 2)));
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.draw_frame().primary_viewport(), Some((right, -2)));
+    assert!(runtime.draw_frame().camera_blend().is_some());
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.draw_frame().primary_viewport(), None);
+    assert_eq!(
+        runtime.draw_frame().active_camera().unwrap().component_id,
+        "default-lens"
+    );
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        runtime.draw_frame().camera_outputs()[0].pose.projection,
+        rot_scene::component_scene::TransformProjection::Perspective {
+            vertical_fov_degrees: 65.0
+        },
+    );
+    let rejected = engine.step(&mut runtime).unwrap_err();
+    assert!(rejected.message.contains("Auxiliary cameras"));
+    assert_eq!(runtime.tick(), 3);
 }

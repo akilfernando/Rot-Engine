@@ -413,7 +413,7 @@ pub(super) fn show(
                                     },
                                 );
                             }
-                            Component::Camera { view, priority } => {
+                            Component::Camera { view, priority, .. } => {
                                 component_inspector::camera_priority_field(ui, priority);
                                 if matches!(view, CameraView::Transform(_)) {
                                     component_inspector::transform_camera_fields(ui, view);

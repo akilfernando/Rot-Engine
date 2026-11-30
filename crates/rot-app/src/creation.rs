@@ -523,7 +523,8 @@ pub fn texture_roles<'a>(
 ) -> Result<BTreeMap<String, TextureRole>, String> {
     let mut roles = BTreeMap::new();
     for material in materials {
-        // Inactive slots are still authored launch dependencies.
+        // Inactive asset slots are still launch dependencies. Named render
+        // textures are produced by the scene and have no packaged payload.
         for (id, role) in [
             (&material.base_color_texture, TextureRole::BaseColor),
             (&material.roughness_texture, TextureRole::Roughness),
@@ -1925,6 +1926,7 @@ mod tests {
                 enabled: true,
                 kind: Component::Camera {
                     priority: 0,
+                    output: None,
                     view: CameraView::transform_perspective(45.),
                 },
             }],

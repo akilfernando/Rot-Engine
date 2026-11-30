@@ -230,12 +230,23 @@ impl Content {
 
     fn validate_references(&self) -> Result<(), String> {
         let scene = self.scene();
+        let ContentScene::Behavior(frame) = &self.scene;
         for object in &scene.objects {
             if let Some(material) = object
                 .material
                 .as_ref()
                 .and_then(|id| scene.materials.get(id))
             {
+                if let Some(name) = material
+                    .base_color_render_texture
+                    .as_ref()
+                    .filter(|_| !frame.is_component_frame())
+                {
+                    return Err(format!(
+                        "object {} render texture {} requires a component Camera output",
+                        object.id, name.0
+                    ));
+                }
                 for (texture, role) in [
                     (
                         &material.base_color_texture,

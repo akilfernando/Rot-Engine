@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use crate::camera_output::CameraOutput;
 use glam::{DMat4, DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
 
@@ -469,10 +470,15 @@ impl ComponentScene {
                 continue;
             }
             for component in &object.components {
-                let Component::Camera { view, priority } = &component.kind else {
+                let Component::Camera {
+                    view,
+                    priority,
+                    output,
+                } = &component.kind
+                else {
                     continue;
                 };
-                if !component.enabled {
+                if !component.enabled || !CameraOutput::is_primary(output.as_ref()) {
                     continue;
                 }
                 enabled += 1;
@@ -520,7 +526,9 @@ impl ComponentScene {
     pub fn validate(&self) -> Result<ObjectHierarchy, SceneError> {
         validate_id(&self.id)?;
         let hierarchy = ObjectHierarchy::build(&self.objects)?;
+        let mut has_camera_outputs = false;
         for (id, material) in &self.materials {
+            has_camera_outputs |= material.base_color_render_texture.is_some();
             validate_id(id)?;
             material.validate()?;
         }
@@ -701,7 +709,8 @@ impl ComponentScene {
                             )));
                         }
                     }
-                    Component::Camera { view, .. } => {
+                    Component::Camera { view, output, .. } => {
+                        has_camera_outputs |= output.is_some();
                         view.validate_settings()?;
                         if view
                             .followed_target()
@@ -712,8 +721,14 @@ impl ComponentScene {
                                 component.id
                             )));
                         }
-                        gameplay_camera_found |=
-                            self.gameplay_camera.as_deref() == Some(&component.id);
+                        if self.gameplay_camera.as_deref() == Some(&component.id) {
+                            if !CameraOutput::is_primary(output.as_ref()) {
+                                return Err(SceneError::Invalid(format!(
+                                    "Camera {} has an auxiliary output and cannot be the gameplay Camera.", component.id
+                                )));
+                            }
+                            gameplay_camera_found = true;
+                        }
                     }
                     Component::Animator {
                         binding,
@@ -933,6 +948,9 @@ impl ComponentScene {
                 "gameplay camera must reference a Camera component".into(),
             ));
         }
+        if has_camera_outputs {
+            crate::camera_output::ordered_outputs(self, &object_indices)?;
+        }
         Ok(hierarchy)
     }
 
@@ -1119,6 +1137,7 @@ impl ComponentScene {
                     enabled: true,
                     kind: Component::Camera {
                         priority: 0,
+                        output: None,
                         view: view.clone().into(),
                     },
                 }],
@@ -1957,6 +1976,8 @@ pub enum Component {
         view: CameraView,
         #[serde(default, skip_serializing_if = "camera_priority_is_default")]
         priority: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<CameraOutput>,
     },
     Animator {
         binding: AnimationBinding,
@@ -2705,7 +2726,8 @@ mod tests {
             camera.kind,
             Component::Camera {
                 view: view.into(),
-                priority: 0
+                priority: 0,
+                output: None,
             }
         );
         let mut json = Vec::new();

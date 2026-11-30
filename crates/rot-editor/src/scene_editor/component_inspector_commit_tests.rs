@@ -208,6 +208,7 @@ fn camera_fov_enter_saves_one_edit() {
         |kind| {
             kind == &Component::Camera {
                 priority: 0,
+                output: None,
                 view: rot_scene::component_scene::CameraView::transform_perspective(65.0),
             }
         },

@@ -225,6 +225,7 @@ fn transform_camera_pose_commits_with_animated_parent_owner_and_rejected_step() 
             id: "lens".into(),
             enabled: true,
             kind: Component::Camera {
+                output: None,
                 priority: 0,
                 view: CameraView::transform_perspective_with_lens(
                     49.,

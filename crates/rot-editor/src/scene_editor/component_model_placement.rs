@@ -280,7 +280,11 @@ impl ComponentWorkspace {
                 components.push(ComponentInstance {
                     id: format!("{id}-camera"),
                     enabled: true,
-                    kind: Component::Camera { view, priority: 0 },
+                    kind: Component::Camera {
+                        view,
+                        priority: 0,
+                        output: None,
+                    },
                 });
             }
             objects.push(ObjectNode {

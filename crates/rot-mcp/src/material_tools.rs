@@ -114,6 +114,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "normal_scale":{"type":"number","minimum":0,"maximum":2},
                 "occlusion_strength":{"type":"number","minimum":0,"maximum":1},
                 "base_color_texture":id_schema(true),
+                "base_color_render_texture":id_schema(true),
                 "roughness_texture":id_schema(true),
                 "metallic_texture":id_schema(true),
                 "normal_texture":id_schema(true),
@@ -181,6 +182,7 @@ fn valid_material(value: &Value) -> bool {
         &[
             "name",
             "response",
+            "base_color_render_texture",
             "roughness_texture",
             "metallic_texture",
             "normal_texture",
@@ -242,6 +244,11 @@ fn valid_material(value: &Value) -> bool {
             .into_iter()
             .all(|key| material.get(key).is_none_or(valid_uv_pair))
         && material.get("double_sided").is_none_or(Value::is_boolean)
+        && material
+            .get("base_color_render_texture")
+            .is_none_or(|target| {
+                target.is_null() || (valid_id(target) && material["base_color_texture"].is_null())
+            })
         && (material["base_color_texture"].is_null() || valid_id(&material["base_color_texture"]))
         && material["filter"]
             .as_str()

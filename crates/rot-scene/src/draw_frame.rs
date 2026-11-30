@@ -1,5 +1,6 @@
 //! Immutable runtime scene data shared by simulation and viewport consumers.
 mod camera;
+use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{
     CameraView, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
     TransformCameraPose, TransformLens, TransformProjection,
@@ -54,7 +55,9 @@ pub struct SceneDrawFrame {
     transform_camera: Option<TransformCameraPose>,
     component_backed: bool,
     active_camera: ActiveSelection,
+    primary_viewport: Option<([f32; 4], i32)>,
     camera_blend: Option<Arc<CameraBlend>>,
+    camera_outputs: Option<Arc<[CameraOutputView]>>,
     ui: Option<crate::game_ui::UiFrame>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
@@ -72,6 +75,8 @@ impl SceneDrawFrame {
             transform_camera: None,
             component_backed: false,
             active_camera: None,
+            primary_viewport: None,
+            camera_outputs: None,
             camera_blend: None,
             ui: None,
             audio: None,
@@ -91,6 +96,8 @@ impl SceneDrawFrame {
             transform_camera,
             component_backed: true,
             active_camera: None,
+            primary_viewport: None,
+            camera_outputs: None,
             camera_blend: None,
             ui: None,
             audio: None,
@@ -178,6 +185,14 @@ impl SceneDrawFrame {
 
     pub fn active_camera(&self) -> Option<&ActiveCamera> {
         self.active_camera.as_deref()
+    }
+
+    pub fn primary_viewport(&self) -> Option<([f32; 4], i32)> {
+        self.primary_viewport
+    }
+
+    pub fn camera_outputs(&self) -> &[CameraOutputView] {
+        self.camera_outputs.as_deref().unwrap_or_default()
     }
 
     pub fn camera_pose(&self) -> Option<TransformCameraPose> {
@@ -301,6 +316,34 @@ impl SceneDrawFrame {
             }
             next.transform_camera = Some(cam);
         }
+        if !overrides.camera_fovs.is_empty() {
+            if let Some(outputs) = &mut next.camera_outputs {
+                for (index, output) in self.camera_outputs().iter().enumerate() {
+                    let Some(&fov) = overrides.camera_fovs.get(output.component_id.as_ref()) else {
+                        continue;
+                    };
+                    let TransformProjection::Perspective {
+                        vertical_fov_degrees,
+                    } = output.pose.projection
+                    else {
+                        return Err(SceneError::Invalid(
+                            "set_fov requires a perspective Camera component".into(),
+                        ));
+                    };
+                    if !fov.is_finite() || !(10.0..=120.0).contains(&fov) {
+                        return Err(SceneError::Invalid(
+                            "Camera FOV must be finite and between 10 and 120 degrees.".into(),
+                        ));
+                    }
+                    if fov != vertical_fov_degrees {
+                        Arc::make_mut(outputs)[index].pose.projection =
+                            TransformProjection::Perspective {
+                                vertical_fov_degrees: fov,
+                            };
+                    }
+                }
+            }
+        }
         Ok(next.with_ui_overrides(&overrides.ui))
     }
 
@@ -348,6 +391,8 @@ impl SceneDrawFrame {
         self.transform_camera = None;
         self.active_camera = None;
         self.camera_blend = None;
+        self.primary_viewport = None;
+        self.camera_outputs = None;
         Arc::make_mut(&mut self.scene)
     }
 }
@@ -561,6 +606,14 @@ struct SkinBinding {
     inverse_bind_matrices: Vec<DMat4>,
 }
 
+#[derive(Clone, Debug)]
+struct PlannedCameraOutput {
+    owner: usize,
+    authored_enabled: bool,
+    component_id: Arc<str>,
+    output: Arc<CameraOutput>,
+}
+
 /// Precomputed draw topology for a component scene; per-tick updates rebuild only matrices, lights, and camera pose.
 #[derive(Clone, Debug)]
 pub struct ComponentDrawPlan {
@@ -573,6 +626,8 @@ pub struct ComponentDrawPlan {
     light_owners: Vec<LightOwner>,
     cameras: BTreeMap<String, RuntimeCamera>,
     active_camera: ActiveSelection,
+    primary_viewport: Option<([f32; 4], i32)>,
+    camera_outputs: Vec<PlannedCameraOutput>,
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
@@ -594,6 +649,7 @@ impl ComponentDrawPlan {
         base.fog = scene.fog;
         base.post_process = scene.post_process;
         let mut cameras = BTreeMap::new();
+        let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_component_ids = Vec::new();
         let mut draw_skins = Vec::new();
@@ -607,7 +663,8 @@ impl ComponentDrawPlan {
         let mut authored_lighting = scene.ambient.is_some();
         for (index, object) in scene.objects.iter().enumerate() {
             for component in &object.components {
-                if let Component::Camera { view, .. } = &component.kind {
+                if let Component::Camera { view, output, .. } = &component.kind {
+                    has_camera_outputs |= output.is_some();
                     let camera = match view {
                         CameraView::Transform(lens) => RuntimeCamera::Transform {
                             owner_index: index,
@@ -762,6 +819,40 @@ impl ComponentDrawPlan {
                 }
                 Arc::new(ActiveCamera::from_selection(scene, camera))
             });
+        let mut primary_viewport = None;
+        let mut camera_outputs = Vec::new();
+        let outputs = if has_camera_outputs
+            || scene
+                .materials
+                .values()
+                .any(|material| material.base_color_render_texture.is_some())
+        {
+            ordered_outputs(scene, indices)?
+        } else {
+            Vec::new()
+        };
+        for entry in outputs {
+            if let CameraOutput::Viewport {
+                rect,
+                primary: true,
+                order,
+            } = entry.output
+            {
+                if active_camera
+                    .as_ref()
+                    .is_some_and(|camera| camera.component_id == entry.component.id)
+                {
+                    primary_viewport = Some((*rect, *order));
+                }
+            } else if entry.component.enabled {
+                camera_outputs.push(PlannedCameraOutput {
+                    owner: entry.owner,
+                    authored_enabled: hierarchy.effectively_enabled[entry.owner],
+                    component_id: Arc::from(entry.component.id.as_str()),
+                    output: Arc::new(entry.output.clone()),
+                });
+            }
+        }
         base.lighting.validate_clustered()?;
         Ok(Self {
             base_scene: Arc::new(base),
@@ -773,6 +864,8 @@ impl ComponentDrawPlan {
             light_owners,
             cameras,
             active_camera,
+            primary_viewport,
+            camera_outputs,
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
@@ -833,6 +926,38 @@ impl ComponentDrawPlan {
         let (orbit, pose) =
             self.resolve_camera(id, world, rotations, overrides.camera_fovs.get(id).copied())?;
         Ok(pose.or_else(|| orbit.map(orbit_pose)))
+    }
+
+    fn frame_camera_outputs(
+        &self,
+        mut frame: SceneDrawFrame,
+        world: &[DMat4],
+        rotations: &[DQuat],
+        effective: Option<&[bool]>,
+        fov_for: impl Fn(&str) -> Option<f32>,
+    ) -> Result<SceneDrawFrame, SceneError> {
+        frame.primary_viewport = self.primary_viewport;
+        let mut outputs = Vec::new();
+        for camera in &self.camera_outputs {
+            if !effective.map_or(camera.authored_enabled, |effective| effective[camera.owner]) {
+                continue;
+            }
+            let (orbit, pose) = self.resolve_camera(
+                &camera.component_id,
+                world,
+                rotations,
+                fov_for(&camera.component_id),
+            )?;
+            if let Some(pose) = pose.or_else(|| orbit.map(orbit_pose)) {
+                outputs.push(CameraOutputView {
+                    pose,
+                    component_id: Arc::clone(&camera.component_id),
+                    output: Arc::clone(&camera.output),
+                });
+            }
+        }
+        frame.camera_outputs = (!outputs.is_empty()).then(|| outputs.into());
+        Ok(frame)
     }
 
     pub fn base_scene(&self) -> &Arc<Scene> {
@@ -1042,26 +1167,32 @@ impl ComponentDrawPlan {
             None => (None, None),
         };
 
-        Ok(SceneDrawFrame::component_frame(
-            draw_scene,
-            Arc::new(HierarchyDraw::from_component_frame_with_skins(
-                matrices,
-                skin_matrices,
-                skin_ranges,
-                Arc::new(lighting),
-                player_view,
-                lod_rows,
-            )),
-            transform_camera,
+        self.frame_camera_outputs(
+            SceneDrawFrame::component_frame(
+                draw_scene,
+                Arc::new(HierarchyDraw::from_component_frame_with_skins(
+                    matrices,
+                    skin_matrices,
+                    skin_ranges,
+                    Arc::new(lighting),
+                    player_view,
+                    lod_rows,
+                )),
+                transform_camera,
+            )
+            .with_active_camera(self.active_camera.clone())
+            .with_audio(
+                self.audio
+                    .as_ref()
+                    .map(|plan| plan.frame(world, rotations, Some(effective))),
+            )
+            .with_ui(self.ui.as_ref())
+            .with_ui_overrides(&overrides.ui),
+            world,
+            rotations,
+            Some(effective),
+            |id| overrides.camera_fovs.get(id).copied(),
         )
-        .with_active_camera(self.active_camera.clone())
-        .with_audio(
-            self.audio
-                .as_ref()
-                .map(|plan| plan.frame(world, rotations, Some(effective))),
-        )
-        .with_ui(self.ui.as_ref())
-        .with_ui_overrides(&overrides.ui))
     }
 
     /// Apply runtime intensity overrides when rebuilding from component poses.
@@ -1120,25 +1251,31 @@ impl ComponentDrawPlan {
             Some(camera) => self.resolve_camera(&camera.component_id, world, rotations, None)?,
             None => (None, None),
         };
-        Ok(SceneDrawFrame::component_frame(
-            Arc::clone(&self.base_scene),
-            Arc::new(HierarchyDraw::from_component_frame_with_skins(
-                matrices,
-                skin_matrices,
-                skin_ranges,
-                Arc::new(lighting),
-                player_view,
-                self.lod_rows.clone(),
-            )),
-            transform_camera,
+        self.frame_camera_outputs(
+            SceneDrawFrame::component_frame(
+                Arc::clone(&self.base_scene),
+                Arc::new(HierarchyDraw::from_component_frame_with_skins(
+                    matrices,
+                    skin_matrices,
+                    skin_ranges,
+                    Arc::new(lighting),
+                    player_view,
+                    self.lod_rows.clone(),
+                )),
+                transform_camera,
+            )
+            .with_active_camera(self.active_camera.clone())
+            .with_audio(
+                self.audio
+                    .as_ref()
+                    .map(|plan| plan.frame(world, rotations, None)),
+            )
+            .with_ui(self.ui.as_ref()),
+            world,
+            rotations,
+            None,
+            |_| None,
         )
-        .with_active_camera(self.active_camera.clone())
-        .with_audio(
-            self.audio
-                .as_ref()
-                .map(|plan| plan.frame(world, rotations, None)),
-        )
-        .with_ui(self.ui.as_ref()))
     }
 }
 

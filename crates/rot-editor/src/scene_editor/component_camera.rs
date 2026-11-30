@@ -569,7 +569,11 @@ impl ComponentWorkspace {
             components: vec![ComponentInstance {
                 id: id.clone(),
                 enabled: true,
-                kind: Component::Camera { view, priority: 0 },
+                kind: Component::Camera {
+                    view,
+                    priority: 0,
+                    output: None,
+                },
             }],
         };
         self.put_game_camera(revision, id, object)
@@ -901,6 +905,7 @@ mod tests {
             id: "prior-camera".into(),
             enabled: true,
             kind: Component::Camera {
+                output: None,
                 priority: 0,
                 view: PlayerView {
                     anchor: PlayerAnchor::Fixed { position: [0.0; 3] },

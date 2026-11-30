@@ -126,6 +126,7 @@ impl AddComponent {
                 },
                 Self::Camera => Component::Camera {
                     priority: 0,
+                    output: None,
                     view: CameraView::transform_perspective(45.0),
                 },
                 Self::Script { source, owner } => Component::Script {
@@ -789,7 +790,7 @@ pub(super) fn components(
                     light_aim = Some(component.id.clone());
                 }
             }
-            Component::Camera { view, priority } => {
+            Component::Camera { view, priority, .. } => {
                 submit |= camera_priority_field(ui, priority);
                 if matches!(view, CameraView::Transform(_)) {
                     submit |= transform_camera_fields(ui, view);

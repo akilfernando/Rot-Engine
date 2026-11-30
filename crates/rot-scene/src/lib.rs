@@ -33,6 +33,7 @@ pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformReques
 mod animation;
 pub mod audio_mixer;
 mod authoring;
+pub mod camera_output;
 mod collider;
 pub mod component_audio;
 pub mod component_catalog;
@@ -174,6 +175,8 @@ pub struct OpaqueMaterial {
     pub double_sided: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_color_texture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_color_render_texture: Option<camera_output::RenderTextureName>,
     /// Linear roughness-data asset; retained when its surface response is inactive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roughness_texture: Option<String>,
@@ -211,6 +214,7 @@ impl Default for OpaqueMaterial {
             occlusion_strength: 1.0,
             double_sided: false,
             base_color_texture: None,
+            base_color_render_texture: None,
             roughness_texture: None,
             metallic_texture: None,
             normal_texture: None,
@@ -310,6 +314,15 @@ impl OpaqueMaterial {
             return Err(SceneError::Invalid(
                 "material UV tiling and offset must be finite".into(),
             ));
+        }
+        if let Some(name) = &self.base_color_render_texture {
+            validate_id(&name.0)?;
+            if self.base_color_texture.is_some() {
+                return Err(SceneError::Invalid(
+                    "Material Base Color must use either a texture asset or a render texture."
+                        .into(),
+                ));
+            }
         }
         for id in [
             &self.base_color_texture,

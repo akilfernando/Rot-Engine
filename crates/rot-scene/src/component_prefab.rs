@@ -1,5 +1,6 @@
 //! Authoring source for a reusable v23 object hierarchy.
 use super::{Component, ComponentScene, ObjectHierarchy, ObjectNode};
+use crate::camera_output::{CameraOutput, RenderTextureName};
 use crate::{
     validate_id, BehaviorSource, BindingTarget, OpaqueMaterial, PlayerAnchor, PropertyValue,
     SceneError, Transform,
@@ -748,12 +749,22 @@ impl PrefabSource {
                             }
                         }
                     }
-                    Component::Camera {
-                        view: super::CameraView::Orbit(view),
-                        ..
-                    } => {
-                        if let PlayerAnchor::Follow { target_id, .. } = &mut view.anchor {
-                            *target_id = scene_id(target_id)?;
+                    Component::Camera { view, output, .. } => {
+                        if let super::CameraView::Orbit(view) = view {
+                            if let PlayerAnchor::Follow { target_id, .. } = &mut view.anchor {
+                                *target_id = scene_id(target_id)?;
+                            }
+                        }
+                        if let Some(CameraOutput::Texture {
+                            name,
+                            excluded_objects,
+                            ..
+                        }) = output
+                        {
+                            name.0 = instance_id(root, "render-texture", &name.0);
+                            for id in excluded_objects {
+                                *id = scene_id(id)?;
+                            }
                         }
                     }
                     Component::Animator { binding, .. } => {
@@ -781,7 +792,17 @@ impl PrefabSource {
             .scene
             .materials
             .iter()
-            .map(|(id, value)| (instance.materials[id].clone(), value.clone()))
+            .map(|(id, value)| {
+                let mut material = value.clone();
+                if let Some(name) = &material.base_color_render_texture {
+                    material.base_color_render_texture = Some(RenderTextureName(instance_id(
+                        root,
+                        "render-texture",
+                        &name.0,
+                    )));
+                }
+                (instance.materials[id].clone(), material)
+            })
             .collect();
         let sources = self
             .scene
@@ -1153,6 +1174,7 @@ mod tests {
         changed.objects[0].components[0].kind = Component::Camera {
             view: super::super::CameraView::transform_perspective(45.),
             priority: 0,
+            output: None,
         };
         let changed = PrefabSource::from_document(changed).unwrap();
         assert!(session

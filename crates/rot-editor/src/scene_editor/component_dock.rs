@@ -2159,6 +2159,7 @@ mod tests {
             kind: Component::Camera {
                 view: rot_scene::component_scene::CameraView::transform_perspective(40.0),
                 priority: 0,
+                output: None,
             },
         });
         let mut editor = rig.editor_with(scene);

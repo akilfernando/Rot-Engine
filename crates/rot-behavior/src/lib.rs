@@ -2356,6 +2356,7 @@ mod input_tests {
             enabled: true,
             kind: Component::Camera {
                 priority: 0,
+                output: None,
                 view: CameraView::transform_perspective(45.),
             },
         });
@@ -2451,6 +2452,7 @@ mod input_tests {
         // A valid world pose can still invalidate an offset Follow anchor.
         let camera = authored.objects[1].components.last_mut().unwrap();
         camera.kind = Component::Camera {
+            output: None,
             priority: 0,
             view: CameraView::Orbit(rot_scene::PlayerView {
                 anchor: rot_scene::PlayerAnchor::Follow {
