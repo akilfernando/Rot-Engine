@@ -11,6 +11,19 @@
 2. Start **Rot Engine** from your app launcher. On first launch, choose
    **Rot** or **Plain**, select a display **Mode**, and click **Continue**.
 
+## Open a project on Windows
+
+From a source checkout with the repository's Rust toolchain and a Vulkan driver,
+run `cargo run --release --locked -p rot-editor`. In **Projects**, choose
+**Open Project…**, then **Browse…** or enter the project folder path. To try
+Canopy Crossing, open a copy of `examples/rot-platformer`, then use
+**File → Open Scene…** to select `level-1.scene.json`.
+
+**File → Open Project…** lets you choose a destination while your current
+project is open. Use **Back to Editor** to return to it. If you select a
+destination while the current scene has edits, the editor asks whether to save
+before switching.
+
 ## Create a project
 
 1. In **Projects**, click **New Project…**.

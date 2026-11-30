@@ -125,3 +125,4 @@ jobs:
           cargo test -p rot-scene --locked portable_canopy_scene_persistence
           cargo test -p rot-editor --locked portable_project_scene_paths_reject_replaced_identities
           cargo test -p rot-editor --locked completed_component_checkpoint_roundtrips_more_than_the_legacy_limit
+          cargo test -p rot-editor --locked canopy_project_switch_cancel_preserves_workspace_and_saved_transform
