@@ -12,6 +12,14 @@ Use the **Basic 3D** project so you have a cube, ground and a sun to light.
 3. For a local light, use **Object → Light → Point Light** or **Spot
    Light** and position the new object with **Move**.
 
+In [Rot Yard’s Gallery](../../examples/rot-yard/README.md), select **Hero
+Spot Light** in the Hierarchy, then Ctrl-click **Alcove Spot Light** to
+add it to the selection (Command-click on macOS). In the shared **Spot
+Light** component, type `+=2` in **Range** and press Enter or Tab.
+The ranges go from 14 and 12 to 16 and 14. Each fixture keeps its own color,
+aim and cone angles. One **Edit → Undo** restores both ranges. You can also
+edit shared properties on a selection of **Point Lights**.
+
 ## Set the atmosphere and post-processing
 
 1. Choose **Edit → Scene Display**. Change **Profile** from **Legacy SDR**
