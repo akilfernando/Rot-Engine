@@ -75,6 +75,7 @@ def run_candidate(config, flags, target):
 def compare(args):
     config = json.loads(args.config.read_text())
     assert args.blocks >= 2 and len(config) >= 2
+    assert args.max_sibling_busy is None or 0 <= args.max_sibling_busy <= 1
     args.output.mkdir(parents=True, exist_ok=False)
     for name, candidate in config.items():
         assert name.isascii() and name.replace("-", "").isalnum(), name
@@ -87,20 +88,36 @@ def compare(args):
         flags.extend(("--case", args.case))
     series = defaultdict(lambda: defaultdict(list))
     condition = []
+    rejected = []
     oracle = None
+    attempt_limit = 12 if args.max_sibling_busy is not None else 1
     for number, order in enumerate(orders(list(config), args.blocks), 1):
-        round_info = {"order":order, "candidates":{}}
-        for name in order:
-            record, trials = run_candidate(config[name], flags, args.output/f"{number:02d}-{name}")
-            compared = {key:case["oracle"] for key,case in trials.items()}
-            if oracle is None:
-                oracle = compared
-            assert compared == oracle, (number, name, oracle.keys() ^ compared.keys())
+        for attempt in range(1, attempt_limit + 1):
+            round_info = {"order": order, "candidates": {}, "attempt": attempt}
+            round_results = {}
+            for name in order:
+                prefix = f"{number:02d}" if attempt_limit == 1 else f"{number:02d}-{attempt:02d}"
+                path = args.output / f"{prefix}-{name}"
+                record, trials = run_candidate(config[name], flags, path)
+                compared = {key: case["oracle"] for key, case in trials.items()}
+                if oracle is None:
+                    oracle = compared
+                assert compared == oracle, (number, name, oracle.keys() ^ compared.keys())
+                round_results[name] = trials
+                round_info["candidates"][name] = record
+                print(prefix, name, f"{record['wall_seconds']:.2f}s",
+                      f"SMT busy {record['sibling_busy']:.1%}", flush=True)
+            quiet = args.max_sibling_busy
+            if quiet is None or all(row["sibling_busy"] <= quiet
+                                    for row in round_info["candidates"].values()):
+                break
+            rejected.append({"round": number, **round_info})
+            (args.output / "rejected-rounds.json").write_text(json.dumps(rejected, indent=2)+"\n")
+        else:
+            raise RuntimeError(f"SMT sibling stayed busy for {attempt_limit} attempts at round {number}")
+        for name, trials in round_results.items():
             for key, row in trials.items():
                 series[key][name].append(row)
-            round_info["candidates"][name] = record
-            print(number, name, f"{record['wall_seconds']:.2f}s",
-                  f"SMT busy {record['sibling_busy']:.1%}", flush=True)
         condition.append(round_info)
     for candidate in config.values():
         assert candidate["sha256"] == hash_file(Path(candidate["binary"]))
@@ -119,7 +136,8 @@ def compare(args):
             }
         cases[case] = new
     result = {"source":args.source,"flags":flags,"cpu":CORE,"sibling":SIBLING,
-              "candidates":config,"conditions":condition,"oracle":oracle,"cases":cases}
+              "candidates":config,"conditions":condition,"oracle":oracle,"cases":cases,
+              "max_sibling_busy":args.max_sibling_busy,"rejected_rounds":rejected}
     (args.output/"summary.json").write_text(json.dumps(result,indent=2)+"\n")
 
 
@@ -133,4 +151,5 @@ if __name__ == "__main__":
     parser.add_argument("--blocks", type=int, default=4)
     parser.add_argument("--warmup", type=int, default=30)
     parser.add_argument("--frames", type=int, default=300)
+    parser.add_argument("--max-sibling-busy", type=float)
     compare(parser.parse_args())
