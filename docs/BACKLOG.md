@@ -101,7 +101,7 @@ the reviewer's proposed implementation sequence.
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | open |
-| [P5A-23](briefs/P5A-23.md) | Sustain 60 fps in a 50,000-object editor scene | Scale | open |
+| [P5A-23](briefs/P5A-23.md) | Sustain 60 fps in a 50,000-object editor scene | Scale | in progress — Sol, 2026-11-30 |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | open |
 
 - **Phase 5B — Production tools.** World, look, motion and tool depth.
