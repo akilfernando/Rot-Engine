@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Next: P5B-12, clean shadows. Windows checks wait.
+Phase 5B needs a brief. Windows checks wait.
 
 ## What a creator can do today
 
@@ -48,7 +48,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 - The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
 - 1,045 Rust and 28 Python checks. Split cameras passed in the Linux editor,
-  relocated builds and hosted Windows. Vulkan passed 19 probes.
+  relocated builds and hosted Windows. Vulkan passed 20 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
 - Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
