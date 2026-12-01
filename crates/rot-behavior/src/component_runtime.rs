@@ -33,6 +33,7 @@ use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
+use super::navigation::{NavRuntime, NavTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
@@ -117,6 +118,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
     pub(super) particles: ParticleRuntime,
+    pub(crate) nav: NavRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -1859,6 +1861,7 @@ impl Engine {
         world_mut.layer_overrides = layers;
         if let Some(next_physics) = rebuilt_physics {
             world_mut.physics = next_physics;
+            world_mut.nav.grids.clear();
         } else if let Some(physics) = world_mut.physics.as_ref() {
             let mut physics = physics.borrow_mut();
             if !patch.object_layers.is_empty() {
@@ -2192,6 +2195,7 @@ impl Engine {
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
+                nav: Arc::clone(&world.nav.states),
                 audio: audio_cues
                     .as_ref()
                     .map(|trial| trial.context(&runtime.authoring)),
@@ -2934,6 +2938,7 @@ impl Engine {
                             .expect("component callbacks can run queries"),
                         audio_sources: Arc::default(),
                         playing_particles: particles.playing(),
+                        nav: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
                         coroutines: coroutines_sched.as_ref().map(Rc::clone),
@@ -3224,6 +3229,13 @@ impl Engine {
                 layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,
                 particles,
+                nav: NavRuntime {
+                    pending: reset_writes
+                        .as_ref()
+                        .map(|writes| writes.nav_commands.clone())
+                        .unwrap_or_default(),
+                    ..NavRuntime::default()
+                },
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -3661,6 +3673,7 @@ impl Engine {
                         .expect("component callbacks can run queries"),
                     audio_sources: Arc::clone(&runtime.source_audio.states),
                     playing_particles: world.particles.playing(),
+                    nav: Arc::clone(&world.nav.states),
                     audio: audio_cues
                         .as_ref()
                         .map(|trial| trial.context(&runtime.authoring)),
@@ -4170,6 +4183,39 @@ impl Engine {
                 Default::default(),
             )
         };
+        // Nav Agents move after scripts have written and before the commit.
+        let staged_nav = modules.as_ref().and_then(|modules| {
+            let lookup = &modules.lookup;
+            if lookup.nav_agents.is_empty() {
+                return None;
+            }
+            let physics = world.physics.as_ref().map(|physics| physics.borrow());
+            world.nav.step(
+                &NavTick {
+                    agents: &lookup.nav_agents,
+                    parents: &world.hierarchy.parents,
+                    world_matrices: &world.world_matrices,
+                    committed: &world.local_transforms,
+                    physics: physics.as_deref(),
+                    dt: if simulate { dt } else { 0.0 },
+                },
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.nav_commands.as_slice()),
+                &mut staged_transforms,
+                |owner| {
+                    world
+                        .visual_overrides
+                        .object_enabled
+                        .get(&owner)
+                        .copied()
+                        .unwrap_or(world.hierarchy.effectively_enabled[owner])
+                },
+            )
+        });
+        // Scripts run in a batch keep their own copy of each pose; a pose
+        // moved here must be handed back to them.
+        force_resync |= staged_nav.is_some();
         let staged_globals = match globals
             .as_ref()
             .map(|transaction| transaction.stage())
@@ -4448,6 +4494,9 @@ impl Engine {
             .component_world
             .as_mut()
             .expect("component world checked above");
+        if let Some(nav) = staged_nav {
+            world_mut.nav = nav;
+        }
         let topology_changed = rebuilt.is_some();
         let had_pre_physics_transforms = staged_transforms.is_some();
         let layers_changed = layer_overrides.is_some();
@@ -4472,6 +4521,7 @@ impl Engine {
                 &mut runtime.animation_starts,
             );
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
+            world_mut.nav.grids.clear();
         } else if let Some((next_world, next_rot, next_draw)) = staged_frames {
             runtime.draw_frame = next_draw;
             let changed_owners = if had_pre_physics_transforms && world_mut.physics.is_some() {

@@ -1,4 +1,5 @@
 //! Persistent file-backed Lua instances for authored Script components.
+use super::navigation::{NavAgentSlot, NavCommand, NavStates, NavStatus};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::{Rc, Weak};
@@ -2187,6 +2188,9 @@ pub(super) struct ObjectLookup {
     animators: Vec<AnimatorSlotMeta>,
     animator_indices: HashMap<String, usize>,
     first_animator_indices: HashMap<usize, usize>,
+    pub(super) nav_agents: Vec<NavAgentSlot>,
+    nav_indices: HashMap<String, usize>,
+    first_nav_indices: HashMap<usize, usize>,
     pub(super) slots: Arc<Vec<SlotMeta>>,
 }
 
@@ -2290,6 +2294,9 @@ impl ObjectLookup {
         let mut animators = Vec::new();
         let mut animator_indices = HashMap::new();
         let mut first_animator_indices = HashMap::new();
+        let mut nav_agents = Vec::new();
+        let mut nav_indices = HashMap::new();
+        let mut first_nav_indices = HashMap::new();
         for (index, object) in objects.iter().enumerate() {
             names.entry(object.name.clone()).or_insert(index);
             for tag in &object.tags {
@@ -2397,6 +2404,16 @@ impl ObjectLookup {
                             step_height: *step_height,
                         });
                     }
+                    Component::NavAgent(agent) => {
+                        first_nav_indices.entry(index).or_insert(nav_agents.len());
+                        nav_indices.insert(component.id.clone(), nav_agents.len());
+                        nav_agents.push(NavAgentSlot {
+                            id: component.id.clone(),
+                            owner: index,
+                            enabled: component.enabled,
+                            agent: agent.clone(),
+                        });
+                    }
                     Component::Animator { .. } => {
                         first_animator_indices
                             .entry(index)
@@ -2453,6 +2470,9 @@ impl ObjectLookup {
             animators,
             animator_indices,
             first_animator_indices,
+            nav_agents,
+            nav_indices,
+            first_nav_indices,
             slots,
         }
     }
@@ -2507,6 +2527,7 @@ pub(super) struct CallbackWrites {
     pub(super) rigid_bodies: BTreeMap<String, RigidBodyWrite>,
     pub(super) character_moves: Vec<CharacterMoveWrite>,
     pub(super) cc_staged_transforms: HashMap<usize, Transform>,
+    pub(super) nav_commands: Vec<(String, NavCommand)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
     pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
     pub(super) particles: Vec<crate::particles::Command>,
@@ -2543,6 +2564,7 @@ pub(super) struct CallbackSnapshot {
     animations: Arc<Vec<ResolvedComponentAnimation>>,
     animator_states: Arc<Vec<RuntimeAnimatorState>>,
     physics: Option<Rc<RefCell<PhysicsState>>>,
+    nav: Arc<NavStates>,
     fixed_dt: f64,
     fixed_frame: u64,
     pub(super) scene: crate::scene_flow::SceneCallback,
@@ -2742,6 +2764,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) animations: &'a Arc<Vec<ResolvedComponentAnimation>>,
     pub(super) animator_states: Arc<Vec<RuntimeAnimatorState>>,
     pub(super) physics: Option<Rc<RefCell<PhysicsState>>>,
+    pub(super) nav: Arc<NavStates>,
     pub(super) fixed_dt: f64,
     pub(super) fixed_frame: u64,
     pub(super) scene: crate::scene_flow::SceneCallback,
@@ -2772,6 +2795,7 @@ impl CurrentCallback {
             animations: Arc::clone(ctx.animations),
             animator_states: ctx.animator_states,
             physics: ctx.physics,
+            nav: ctx.nav,
             fixed_dt: ctx.fixed_dt,
             fixed_frame: ctx.fixed_frame,
             scene: ctx.scene,
@@ -2943,6 +2967,7 @@ impl CurrentCallback {
             || !writes.cameras.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
+            || !writes.nav_commands.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
             || !writes.particles.is_empty();
@@ -3332,6 +3357,20 @@ impl UserData for ObjectHandle {
                         lua.create_userdata(CharacterControllerHandle {
                             session: Rc::downgrade(&lookup.session),
                             id: lookup.character_controllers[idx].id.clone(),
+                        })
+                    })
+                    .transpose(),
+                    b"NavAgent" => component_index_for_object(
+                        owner,
+                        id,
+                        &lookup.nav_indices,
+                        &lookup.first_nav_indices,
+                        |idx| lookup.nav_agents[idx].owner,
+                    )
+                    .map(|idx| {
+                        lua.create_userdata(NavAgentHandle {
+                            session: Rc::downgrade(&lookup.session),
+                            id: lookup.nav_agents[idx].id.clone(),
                         })
                     })
                     .transpose(),
@@ -3890,6 +3929,112 @@ fn read_physics_vec3(table: &Table, name: &str) -> mlua::Result<[f64; 3]> {
 struct CharacterControllerHandle {
     session: Weak<ObjectSession>,
     id: String,
+}
+
+pub(super) struct NavAgentHandle {
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) id: String,
+}
+
+impl NavAgentHandle {
+    fn slot<'a>(&self, snapshot: &'a CallbackSnapshot) -> Option<&'a NavAgentSlot> {
+        if !snapshot.owns(&self.session) {
+            return None;
+        }
+        let index = *snapshot.lookup.nav_indices.get(&self.id)?;
+        Some(&snapshot.lookup.nav_agents[index])
+    }
+
+    fn stage(&self, lua: &Lua, name: &str, command: NavCommand) -> mlua::Result<()> {
+        let snapshot = current_callback(lua)?;
+        let slot = self.slot(&snapshot).ok_or_else(|| {
+            mlua::Error::runtime(format!(
+                "{name} requires a NavAgent from the current Play session"
+            ))
+        })?;
+        if matches!(command, NavCommand::Destination(_)) {
+            if let Some(reason) = snapshot.lookup.protected.get(&slot.owner) {
+                return Err(mlua::Error::runtime(reason.clone()));
+            }
+        }
+        snapshot.writes_dirty.set(true);
+        snapshot
+            .writes
+            .borrow_mut()
+            .nav_commands
+            .push((self.id.clone(), command));
+        Ok(())
+    }
+}
+
+impl UserData for NavAgentHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("speed", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.slot(&snapshot).map(|slot| {
+                snapshot
+                    .nav
+                    .get(&handle.id)
+                    .and_then(|state| state.speed)
+                    .unwrap_or(slot.agent.speed)
+            }))
+        });
+        fields.add_field_method_get("stopping_distance", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle
+                .slot(&snapshot)
+                .map(|slot| slot.agent.stopping_distance))
+        });
+        fields.add_field_method_get("enabled", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.slot(&snapshot).map(|slot| slot.enabled))
+        });
+        fields.add_field_method_get("status", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.slot(&snapshot).map(|_| {
+                snapshot
+                    .nav
+                    .get(&handle.id)
+                    .map_or(NavStatus::Idle, |state| state.status)
+                    .name()
+            }))
+        });
+        fields.add_field_method_get("remaining_distance", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.slot(&snapshot).map(|slot| {
+                snapshot.nav.get(&handle.id).map_or(0.0, |state| {
+                    let at = snapshot.world_matrices[slot.owner].w_axis;
+                    state.remaining([at.x, at.y, at.z])
+                })
+            }))
+        });
+        fields.add_field_method_get("destination", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let goal = handle
+                .slot(&snapshot)
+                .and_then(|_| snapshot.nav.get(&handle.id)?.destination);
+            goal.map(|goal| lua.create_sequence_from(goal)).transpose()
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_destination", |lua, handle, position: Table| {
+            let goal = read_physics_vec3(&position, "set_destination")?;
+            handle.stage(lua, "set_destination", NavCommand::Destination(goal))
+        });
+        methods.add_method("stop", |lua, handle, ()| {
+            handle.stage(lua, "stop", NavCommand::Stop)
+        });
+        methods.add_method("set_speed", |lua, handle, speed: f64| {
+            if !(0.0..=f64::from(rot_scene::navigation::NavAgent::MAX_SPEED)).contains(&speed) {
+                return Err(mlua::Error::runtime(format!(
+                    "set_speed requires a number in 0..={}",
+                    rot_scene::navigation::NavAgent::MAX_SPEED
+                )));
+            }
+            handle.stage(lua, "set_speed", NavCommand::Speed(speed as f32))
+        });
+    }
 }
 
 impl CharacterControllerHandle {

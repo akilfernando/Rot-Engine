@@ -15,8 +15,6 @@ pub struct NavAgent {
     pub stopping_distance: f32,
     /// Clearance kept from obstacles.
     pub radius: f32,
-    /// Room the agent needs above the ground.
-    pub height: f32,
     /// Steepest ground the agent walks on.
     pub max_slope_degrees: f32,
 }
@@ -27,7 +25,6 @@ impl Default for NavAgent {
             speed: 3.5,
             stopping_distance: 0.1,
             radius: 0.4,
-            height: 1.8,
             max_slope_degrees: 45.0,
         }
     }
@@ -41,7 +38,6 @@ impl NavAgent {
             ("speed", self.speed, 0.0, Self::MAX_SPEED),
             ("stopping distance", self.stopping_distance, 0.0, 1000.0),
             ("radius", self.radius, 0.05, 100.0),
-            ("height", self.height, 0.1, 200.0),
             ("max slope", self.max_slope_degrees, 0.0, 89.0),
         ];
         for (name, value, low, high) in checks {

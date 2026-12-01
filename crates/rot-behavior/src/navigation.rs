@@ -1,0 +1,851 @@
+//! Walkable-ground grid, grid pathfinding and the state of Nav Agents.
+//!
+//! One walkable layer: the highest fixed surface under each cell. The grid is
+//! baked from physics when an agent first asks for a path and again after
+//! physics is rebuilt.
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap};
+use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
+
+use glam::{DMat4, DVec3};
+use rot_scene::navigation::NavAgent;
+use rot_scene::Transform;
+
+use super::physics::PhysicsState;
+
+/// Cell size wanted; a large level grows it to stay within [`MAX_CELLS`].
+pub(crate) const CELL: f64 = 0.2;
+/// Cells along one side at most.
+pub(crate) const MAX_CELLS: usize = 512;
+/// Height a walking agent steps up or down without a slope.
+const STEP: f64 = 0.3;
+/// How far from a requested point a walkable cell may be.
+const SNAP: f64 = 2.0;
+/// How fast an agent turns to face its motion, in radians per second.
+const TURN_RATE: f64 = TAU;
+
+/// The first fixed, solid surface straight below a point: its height and the
+/// Y of its normal. `None` when nothing is below.
+pub(crate) type Ground<'a> = dyn Fn(f64, f64, f64) -> Option<(f64, f64)> + 'a;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GridKey {
+    radius: u32,
+    slope: u32,
+}
+
+impl GridKey {
+    pub(crate) fn new(agent: &NavAgent) -> Self {
+        Self {
+            radius: agent.radius.to_bits(),
+            slope: agent.max_slope_degrees.to_bits(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct NavGrid {
+    pub(crate) key: GridKey,
+    min: [f64; 2],
+    cell: f64,
+    width: usize,
+    depth: usize,
+    /// Ground height per cell; NaN where an agent cannot stand.
+    heights: Vec<f32>,
+    /// Largest height change between connected neighbours, per unit of travel.
+    climb: f64,
+    /// Which connected stretch of ground a cell belongs to; 0 for none.
+    regions: Vec<u32>,
+}
+
+impl NavGrid {
+    /// Sample the highest ground over `min..max` (X and Z) once per cell, then
+    /// keep the cells with level ground all around them out to the radius.
+    /// Walls, ledges and the edge of the ground are all a height change.
+    pub(crate) fn bake(
+        key: GridKey,
+        radius: f64,
+        max_slope_degrees: f64,
+        (min, max): ([f64; 3], [f64; 3]),
+        ground: &Ground<'_>,
+    ) -> Self {
+        let extent = [(max[0] - min[0]).max(CELL), (max[2] - min[2]).max(CELL)];
+        let cell = CELL.max(extent[0].max(extent[1]) / MAX_CELLS as f64);
+        let width = ((extent[0] / cell).ceil() as usize).clamp(1, MAX_CELLS);
+        let depth = ((extent[1] / cell).ceil() as usize).clamp(1, MAX_CELLS);
+        let top = max[1] + 1.0;
+        let flat = max_slope_degrees.to_radians().cos() - 1e-6;
+        let slope = max_slope_degrees.to_radians().tan();
+        let mut raw = vec![f32::NAN; width * depth];
+        let mut steep = vec![false; width * depth];
+        for z in 0..depth {
+            for x in 0..width {
+                let px = min[0] + (x as f64 + 0.5) * cell;
+                let pz = min[2] + (z as f64 + 0.5) * cell;
+                if let Some((y, normal_y)) = ground(px, top, pz) {
+                    raw[z * width + x] = y as f32;
+                    steep[z * width + x] = normal_y < flat;
+                }
+            }
+        }
+        let reach = radius + cell * 0.5;
+        let span = (reach / cell).floor() as i64;
+        let disc: Vec<(i64, i64, f64)> = (-span..=span)
+            .flat_map(|dz| (-span..=span).map(move |dx| (dx, dz)))
+            .filter(|&offset| offset != (0, 0))
+            .map(|(dx, dz)| (dx, dz, (dx as f64).hypot(dz as f64) * cell))
+            .filter(|&(_, _, distance)| distance <= reach)
+            .collect();
+        let mut heights = vec![f32::NAN; width * depth];
+        for z in 0..depth {
+            for x in 0..width {
+                let here = raw[z * width + x];
+                if here.is_nan() || steep[z * width + x] {
+                    continue;
+                }
+                let clear = disc.iter().all(|&(dx, dz, distance)| {
+                    let (nx, nz) = (x as i64 + dx, z as i64 + dz);
+                    if nx < 0 || nz < 0 || nx as usize >= width || nz as usize >= depth {
+                        return false;
+                    }
+                    let there = raw[nz as usize * width + nx as usize];
+                    f64::from((there - here).abs()) <= STEP.max(slope * distance) + 1e-4
+                });
+                if clear {
+                    heights[z * width + x] = here;
+                }
+            }
+        }
+        let mut grid = Self {
+            key,
+            min: [min[0], min[2]],
+            cell,
+            width,
+            depth,
+            heights,
+            climb: (STEP / cell).max(slope),
+            regions: vec![0; width * depth],
+        };
+        grid.label_regions();
+        grid
+    }
+
+    /// Number every connected stretch of walkable ground, so a goal on
+    /// another stretch is known to be unreachable without a search.
+    fn label_regions(&mut self) {
+        let mut regions = vec![0; self.heights.len()];
+        let mut next = 0;
+        let mut stack = Vec::new();
+        for start in 0..regions.len() {
+            if regions[start] != 0 || self.heights[start].is_nan() {
+                continue;
+            }
+            next += 1;
+            regions[start] = next;
+            stack.push(start);
+            while let Some(index) = stack.pop() {
+                let cell = (index % self.width, index / self.width);
+                for (neighbour, _) in self.neighbours(cell) {
+                    let at = neighbour.1 * self.width + neighbour.0;
+                    if regions[at] == 0 {
+                        regions[at] = next;
+                        stack.push(at);
+                    }
+                }
+            }
+        }
+        self.regions = regions;
+    }
+
+    fn cell_of(&self, x: f64, z: f64) -> Option<(usize, usize)> {
+        let cx = ((x - self.min[0]) / self.cell).floor();
+        let cz = ((z - self.min[1]) / self.cell).floor();
+        (cx >= 0.0 && cz >= 0.0 && (cx as usize) < self.width && (cz as usize) < self.depth)
+            .then_some((cx as usize, cz as usize))
+    }
+
+    fn height_at(&self, (x, z): (usize, usize)) -> Option<f64> {
+        let height = self.heights[z * self.width + x];
+        (!height.is_nan()).then_some(f64::from(height))
+    }
+
+    fn center(&self, (x, z): (usize, usize)) -> [f64; 2] {
+        [
+            self.min[0] + (x as f64 + 0.5) * self.cell,
+            self.min[1] + (z as f64 + 0.5) * self.cell,
+        ]
+    }
+
+    /// Ground height under a point, when an agent can stand there.
+    pub(crate) fn ground(&self, x: f64, z: f64) -> Option<f64> {
+        self.height_at(self.cell_of(x, z)?)
+    }
+
+    /// The walkable cell at a point, or the closest accepted one within
+    /// [`SNAP`].
+    fn nearest(
+        &self,
+        x: f64,
+        z: f64,
+        accept: impl Fn((usize, usize), f64) -> bool,
+    ) -> Option<(usize, usize)> {
+        let walkable = |cell| self.height_at(cell).filter(|&height| accept(cell, height));
+        if let Some(cell) = self.cell_of(x, z).filter(|&cell| walkable(cell).is_some()) {
+            return Some(cell);
+        }
+        let reach = (SNAP / self.cell).ceil() as i64;
+        let cx = ((x - self.min[0]) / self.cell).floor() as i64;
+        let cz = ((z - self.min[1]) / self.cell).floor() as i64;
+        let mut best: Option<((usize, usize), f64)> = None;
+        for dz in -reach..=reach {
+            for dx in -reach..=reach {
+                let (nx, nz) = (cx + dx, cz + dz);
+                if nx < 0 || nz < 0 || nx as usize >= self.width || nz as usize >= self.depth {
+                    continue;
+                }
+                let cell = (nx as usize, nz as usize);
+                if walkable(cell).is_none() {
+                    continue;
+                }
+                let [px, pz] = self.center(cell);
+                let distance = (px - x).hypot(pz - z);
+                if distance <= SNAP && best.is_none_or(|(_, nearest)| distance < nearest) {
+                    best = Some((cell, distance));
+                }
+            }
+        }
+        best.map(|(cell, _)| cell)
+    }
+
+    /// Where an agent whose origin is at `position` stands: the cell under
+    /// it, or the closest one whose ground is not above the agent.
+    fn standing_cell(&self, position: [f64; 3]) -> Option<(usize, usize)> {
+        self.nearest(position[0], position[2], |_, height| {
+            height <= position[1] + STEP
+        })
+    }
+
+    /// Ground height where an agent at `position` stands.
+    pub(crate) fn standing(&self, position: [f64; 3]) -> Option<f64> {
+        self.height_at(self.standing_cell(position)?)
+    }
+
+    /// Whether an agent can step between two adjacent walkable cells.
+    fn connected(&self, a: (usize, usize), b: (usize, usize)) -> bool {
+        let (Some(from), Some(to)) = (self.height_at(a), self.height_at(b)) else {
+            return false;
+        };
+        let run = self.cell * ((a.0 != b.0) as u8 as f64 + (a.1 != b.1) as u8 as f64).sqrt();
+        (from - to).abs() <= self.climb * run + 1e-6
+    }
+
+    fn neighbours(
+        &self,
+        (x, z): (usize, usize),
+    ) -> impl Iterator<Item = ((usize, usize), f64)> + '_ {
+        const STEPS: [(i64, i64); 8] = [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+        ];
+        STEPS.into_iter().filter_map(move |(dx, dz)| {
+            let (nx, nz) = (x as i64 + dx, z as i64 + dz);
+            if nx < 0 || nz < 0 || nx as usize >= self.width || nz as usize >= self.depth {
+                return None;
+            }
+            let next = (nx as usize, nz as usize);
+            if !self.connected((x, z), next) {
+                return None;
+            }
+            // A diagonal may not cut the corner of a blocked cell.
+            if dx != 0
+                && dz != 0
+                && !(self.connected((x, z), (nx as usize, z))
+                    && self.connected((x, z), (x, nz as usize)))
+            {
+                return None;
+            }
+            Some((
+                next,
+                if dx != 0 && dz != 0 {
+                    std::f64::consts::SQRT_2
+                } else {
+                    1.0
+                },
+            ))
+        })
+    }
+
+    /// Whether the straight line between two cells stays on connected ground.
+    fn line_clear(&self, from: (usize, usize), to: (usize, usize)) -> bool {
+        let [ax, az] = self.center(from);
+        let [bx, bz] = self.center(to);
+        let steps = (((bx - ax).hypot(bz - az) / self.cell) * 4.0)
+            .ceil()
+            .max(1.0) as usize;
+        let mut previous = from;
+        for step in 1..=steps {
+            let t = step as f64 / steps as f64;
+            let Some(cell) = self.cell_of(ax + (bx - ax) * t, az + (bz - az) * t) else {
+                return false;
+            };
+            if cell == previous {
+                continue;
+            }
+            let adjacent = cell.0.abs_diff(previous.0) <= 1 && cell.1.abs_diff(previous.1) <= 1;
+            if !adjacent || !self.neighbours(previous).any(|(next, _)| next == cell) {
+                return false;
+            }
+            previous = cell;
+        }
+        true
+    }
+
+    /// World-space waypoints from `start` to `goal`, without the start itself.
+    /// `None` when either end is off the walkable ground or no route joins them.
+    pub(crate) fn path(&self, start: [f64; 3], goal: [f64; 3]) -> Option<Vec<[f64; 3]>> {
+        let from = self.standing_cell(start)?;
+        // Only ground joined to the agent's own counts, so a goal inside a
+        // wall takes the floor beside it, not the top of the wall.
+        let region = self.regions[from.1 * self.width + from.0];
+        let to = self.nearest(goal[0], goal[2], |(x, z), _| {
+            self.regions[z * self.width + x] == region
+        })?;
+        let index = |(x, z): (usize, usize)| z * self.width + x;
+        let estimate = |(x, z): (usize, usize)| {
+            let (dx, dz) = (x.abs_diff(to.0) as f64, z.abs_diff(to.1) as f64);
+            dx.max(dz) + (std::f64::consts::SQRT_2 - 1.0) * dx.min(dz)
+        };
+        let mut cost = vec![f64::INFINITY; self.heights.len()];
+        let mut parent = vec![usize::MAX; self.heights.len()];
+        let mut open = BinaryHeap::new();
+        cost[index(from)] = 0.0;
+        open.push(Open {
+            rank: estimate(from),
+            cell: from,
+        });
+        let mut found = false;
+        while let Some(Open { rank, cell }) = open.pop() {
+            if cell == to {
+                found = true;
+                break;
+            }
+            let here = cost[index(cell)];
+            if rank > here + estimate(cell) + 1e-9 {
+                continue;
+            }
+            for (next, length) in self.neighbours(cell) {
+                let through = here + length;
+                if through + 1e-9 < cost[index(next)] {
+                    cost[index(next)] = through;
+                    parent[index(next)] = index(cell);
+                    open.push(Open {
+                        rank: through + estimate(next),
+                        cell: next,
+                    });
+                }
+            }
+        }
+        if !found {
+            return None;
+        }
+        let mut cells = vec![to];
+        let mut at = index(to);
+        while parent[at] != usize::MAX {
+            at = parent[at];
+            cells.push((at % self.width, at / self.width));
+        }
+        cells.reverse();
+        // Keep only the corners: skip every cell the agent can walk straight past.
+        let mut corners = Vec::new();
+        let mut anchor = 0;
+        while anchor + 1 < cells.len() {
+            let mut reach = anchor + 1;
+            for candidate in (anchor + 2..cells.len()).rev() {
+                if self.line_clear(cells[anchor], cells[candidate]) {
+                    reach = candidate;
+                    break;
+                }
+            }
+            corners.push(cells[reach]);
+            anchor = reach;
+        }
+        let mut points: Vec<[f64; 3]> = corners
+            .into_iter()
+            .map(|cell| {
+                let [x, z] = self.center(cell);
+                [x, self.height_at(cell).unwrap_or(start[1]), z]
+            })
+            .collect();
+        // Finish on the exact point asked for when it is itself walkable.
+        if self.cell_of(goal[0], goal[2]) == Some(to) {
+            let end = [goal[0], self.height_at(to).unwrap_or(goal[1]), goal[2]];
+            match points.last_mut() {
+                Some(last) => *last = end,
+                None => points.push(end),
+            }
+        }
+        Some(points)
+    }
+}
+
+struct Open {
+    rank: f64,
+    cell: (usize, usize),
+}
+
+impl PartialEq for Open {
+    fn eq(&self, other: &Self) -> bool {
+        self.rank == other.rank
+    }
+}
+
+impl Eq for Open {}
+
+impl PartialOrd for Open {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Open {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.rank.total_cmp(&self.rank)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NavStatus {
+    #[default]
+    Idle,
+    Moving,
+    Arrived,
+    Unreachable,
+}
+
+impl NavStatus {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Moving => "moving",
+            Self::Arrived => "arrived",
+            Self::Unreachable => "unreachable",
+        }
+    }
+}
+
+/// What a script asked of an agent during a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum NavCommand {
+    Destination([f64; 3]),
+    Stop,
+    Speed(f32),
+}
+
+/// One agent's route and progress during Play.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct NavAgentState {
+    pub(crate) status: NavStatus,
+    pub(crate) destination: Option<[f64; 3]>,
+    /// Waypoints still ahead, nearest first.
+    pub(crate) path: Vec<[f64; 3]>,
+    /// Speed set from a script, replacing the authored one for this Play.
+    pub(crate) speed: Option<f32>,
+    /// How far above the ground the object's origin rides.
+    pub(crate) lift: f64,
+}
+
+impl NavAgentState {
+    /// Distance left along the path from `position`.
+    pub(crate) fn remaining(&self, position: [f64; 3]) -> f64 {
+        let mut from = position;
+        let mut total = 0.0;
+        for point in &self.path {
+            total += (point[0] - from[0]).hypot(point[2] - from[2]);
+            from = *point;
+        }
+        total
+    }
+
+    /// Move up to `speed × dt` along the path. Returns the new position and
+    /// the heading (X, Z) of the last move, when the agent moved.
+    pub(crate) fn advance(
+        &mut self,
+        position: [f64; 3],
+        speed: f64,
+        stopping_distance: f64,
+        dt: f64,
+    ) -> Option<([f64; 3], [f64; 2])> {
+        if self.status != NavStatus::Moving {
+            return None;
+        }
+        let mut at = position;
+        let mut budget = (speed * dt).max(0.0);
+        let mut heading = None;
+        // Stop short of the end by the stopping distance, never past it.
+        let allowed = (self.remaining(position) - stopping_distance).max(0.0);
+        budget = budget.min(allowed);
+        while budget > 1e-9 {
+            let Some(next) = self.path.first().copied() else {
+                break;
+            };
+            let (dx, dz) = (next[0] - at[0], next[2] - at[2]);
+            let distance = dx.hypot(dz);
+            if distance <= budget {
+                if distance > 1e-9 {
+                    heading = Some([dx / distance, dz / distance]);
+                }
+                at = [next[0], next[1] + self.lift, next[2]];
+                budget -= distance;
+                self.path.remove(0);
+            } else {
+                let t = budget / distance;
+                let ground = (at[1] - self.lift) + (next[1] - (at[1] - self.lift)) * t;
+                at = [at[0] + dx * t, ground + self.lift, at[2] + dz * t];
+                heading = Some([dx / distance, dz / distance]);
+                budget = 0.0;
+            }
+        }
+        if self.remaining(at) <= stopping_distance + 1e-6 {
+            self.status = NavStatus::Arrived;
+            self.path.clear();
+        }
+        heading.map(|heading| (at, heading))
+    }
+}
+
+/// A Nav Agent component as the runtime addresses it.
+#[derive(Clone, Debug)]
+pub(crate) struct NavAgentSlot {
+    pub(crate) id: String,
+    pub(crate) owner: usize,
+    pub(crate) enabled: bool,
+    pub(crate) agent: NavAgent,
+}
+
+pub(crate) type NavStates = HashMap<String, NavAgentState>;
+
+/// Navigation state of one Play session.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NavRuntime {
+    /// Per Nav Agent component ID.
+    pub(crate) states: Arc<NavStates>,
+    /// Baked grids, one per agent size. Cleared when physics is rebuilt.
+    pub(crate) grids: Vec<Arc<NavGrid>>,
+    /// Requests made before physics existed, resolved on the next tick.
+    pub(crate) pending: Vec<(String, NavCommand)>,
+    pub(crate) moving: usize,
+}
+
+/// What one tick of navigation reads.
+pub(crate) struct NavTick<'a> {
+    pub(crate) agents: &'a [NavAgentSlot],
+    pub(crate) parents: &'a [Option<usize>],
+    pub(crate) world_matrices: &'a [DMat4],
+    pub(crate) committed: &'a [Transform],
+    pub(crate) physics: Option<&'a PhysicsState>,
+    pub(crate) dt: f64,
+}
+
+impl NavTick<'_> {
+    fn local<'a>(&'a self, staged: &'a Option<Vec<Transform>>, owner: usize) -> &'a Transform {
+        &staged.as_deref().unwrap_or(self.committed)[owner]
+    }
+
+    fn position(&self, staged: &Option<Vec<Transform>>, owner: usize) -> [f64; 3] {
+        let local = DVec3::from_array(self.local(staged, owner).translation.map(f64::from));
+        match self.parents[owner] {
+            Some(parent) => self.world_matrices[parent].transform_point3(local),
+            None => local,
+        }
+        .to_array()
+    }
+
+    /// Objects whose colliders are not obstacles: agents and their children.
+    fn skipped(&self) -> Vec<bool> {
+        let mut skip = vec![false; self.parents.len()];
+        for slot in self.agents {
+            skip[slot.owner] = true;
+        }
+        for index in 0..skip.len() {
+            let mut at = self.parents[index];
+            while let Some(parent) = at {
+                if skip[parent] {
+                    skip[index] = true;
+                    break;
+                }
+                at = self.parents[parent];
+            }
+        }
+        skip
+    }
+}
+
+impl NavRuntime {
+    fn grid(&self, key: GridKey) -> Option<&Arc<NavGrid>> {
+        self.grids.iter().find(|grid| grid.key == key)
+    }
+
+    fn baked(&mut self, tick: &NavTick<'_>, agent: &NavAgent) -> Option<Arc<NavGrid>> {
+        let key = GridKey::new(agent);
+        if let Some(grid) = self.grid(key) {
+            return Some(Arc::clone(grid));
+        }
+        let physics = tick.physics?;
+        let skip = tick.skipped();
+        let bounds = physics.nav_bounds(&skip)?;
+        let grid = Arc::new(NavGrid::bake(
+            key,
+            f64::from(agent.radius),
+            f64::from(agent.max_slope_degrees),
+            bounds,
+            &|x, top, z| physics.nav_ground(&skip, x, top, z),
+        ));
+        self.grids.push(Arc::clone(&grid));
+        Some(grid)
+    }
+
+    /// Resolve this tick's requests and move every agent with a path, writing
+    /// poses into `staged`. Returns the state to install when the tick
+    /// commits, or `None` when nothing changed.
+    pub(crate) fn step(
+        &self,
+        tick: &NavTick<'_>,
+        commands: &[(String, NavCommand)],
+        staged: &mut Option<Vec<Transform>>,
+        object_enabled: impl Fn(usize) -> bool,
+    ) -> Option<Self> {
+        if self.moving == 0 && self.pending.is_empty() && commands.is_empty() {
+            return None;
+        }
+        let mut next = self.clone();
+        let pending = std::mem::take(&mut next.pending);
+        let mut states = (*next.states).clone();
+        if states.len() > tick.agents.len() {
+            states.retain(|id, _| tick.agents.iter().any(|slot| &slot.id == id));
+        }
+        for (id, command) in pending.iter().chain(commands) {
+            let Some(slot) = tick.agents.iter().find(|slot| &slot.id == id) else {
+                continue;
+            };
+            let state = states.entry(id.clone()).or_default();
+            match *command {
+                NavCommand::Speed(speed) => state.speed = Some(speed),
+                NavCommand::Stop => {
+                    state.status = NavStatus::Idle;
+                    state.destination = None;
+                    state.path.clear();
+                }
+                NavCommand::Destination(goal) => {
+                    let from = tick.position(staged, slot.owner);
+                    let route = next.baked(tick, &slot.agent).and_then(|grid| {
+                        let path = grid.path(from, goal)?;
+                        Some((path, from[1] - grid.standing(from)?))
+                    });
+                    state.destination = Some(goal);
+                    match route {
+                        Some((path, lift)) => {
+                            state.path = path;
+                            state.lift = lift;
+                            state.status = NavStatus::Moving;
+                        }
+                        None => {
+                            state.path.clear();
+                            state.status = NavStatus::Unreachable;
+                        }
+                    }
+                }
+            }
+        }
+        for slot in tick.agents {
+            let Some(state) = states.get_mut(&slot.id) else {
+                continue;
+            };
+            if state.status != NavStatus::Moving || !slot.enabled || !object_enabled(slot.owner) {
+                continue;
+            }
+            let from = tick.position(staged, slot.owner);
+            let speed = f64::from(state.speed.unwrap_or(slot.agent.speed));
+            let stopping = f64::from(slot.agent.stopping_distance);
+            let Some((mut at, heading)) = state.advance(from, speed, stopping, tick.dt) else {
+                continue;
+            };
+            let key = GridKey::new(&slot.agent);
+            if let Some(ground) = next.grid(key).and_then(|grid| grid.ground(at[0], at[2])) {
+                at[1] = ground + state.lift;
+            }
+            let mut pose = tick.local(staged, slot.owner).clone();
+            match tick.parents[slot.owner] {
+                Some(parent) => {
+                    let local = tick.world_matrices[parent]
+                        .inverse()
+                        .transform_point3(DVec3::from_array(at));
+                    pose.translation = local.as_vec3().to_array();
+                }
+                None => {
+                    pose.translation = at.map(|value| value as f32);
+                    pose.rotation[1] = turned(
+                        f64::from(pose.rotation[1]),
+                        heading[0].atan2(heading[1]),
+                        TURN_RATE * tick.dt,
+                    ) as f32;
+                }
+            }
+            if pose.validate().is_ok() {
+                staged.get_or_insert_with(|| tick.committed.to_vec())[slot.owner] = pose;
+            }
+        }
+        next.moving = states
+            .values()
+            .filter(|state| state.status == NavStatus::Moving)
+            .count();
+        next.states = Arc::new(states);
+        Some(next)
+    }
+}
+
+/// `from` turned toward `to` (radians) by at most `limit`, the short way.
+fn turned(from: f64, to: f64, limit: f64) -> f64 {
+    let delta = (to - from + PI).rem_euclid(TAU) - PI;
+    from + delta.clamp(-limit, limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 20 by 20 floor at height 0 with a wall across X from -6 to 6 at Z 0,
+    /// one unit thick and three high, and a sealed box around (7, 7).
+    fn level(x: f64, top: f64, z: f64) -> Option<(f64, f64)> {
+        if !(-10.0..=10.0).contains(&x) || !(-10.0..=10.0).contains(&z) {
+            return None;
+        }
+        let wall = (-6.0..=6.0).contains(&x) && (-0.5..=0.5).contains(&z);
+        let ring = (5.0..=9.0).contains(&x)
+            && (5.0..=9.0).contains(&z)
+            && !((5.5..=8.5).contains(&x) && (5.5..=8.5).contains(&z));
+        let surface = if wall || ring { 3.0 } else { 0.0 };
+        (top >= surface).then_some((surface, 1.0))
+    }
+
+    fn grid() -> NavGrid {
+        NavGrid::bake(
+            GridKey::new(&NavAgent::default()),
+            0.4,
+            45.0,
+            ([-10.0, 0.0, -10.0], [10.0, 3.0, 10.0]),
+            &level,
+        )
+    }
+
+    fn length(from: [f64; 3], path: &[[f64; 3]]) -> f64 {
+        let mut at = from;
+        let mut total = 0.0;
+        for point in path {
+            total += (point[0] - at[0]).hypot(point[2] - at[2]);
+            at = *point;
+        }
+        total
+    }
+
+    #[test]
+    fn bake_keeps_the_agent_radius_away_from_walls_and_edges() {
+        let grid = grid();
+        assert_eq!(grid.ground(0.0, -5.0), Some(0.0));
+        assert_eq!(grid.ground(0.0, 0.0), Some(3.0), "the top of the wall");
+        assert_eq!(grid.ground(0.0, 0.45), None, "the wall's edge");
+        assert_eq!(grid.ground(0.0, 0.85), None, "closer than the radius");
+        assert_eq!(grid.ground(0.0, 1.1), Some(0.0));
+        assert_eq!(grid.ground(9.7, 3.0), None, "the floor's edge");
+        assert_eq!(grid.ground(9.3, 3.0), Some(0.0));
+        // The corner of the wall at (6, 0.5) is rounded by the radius.
+        assert_eq!(grid.ground(6.3, 0.7), None);
+        assert_eq!(grid.ground(6.5, 0.9), Some(0.0));
+        assert_eq!(grid.ground(40.0, 0.0), None);
+    }
+
+    #[test]
+    fn path_goes_around_a_wall_and_straight_across_open_ground() {
+        let grid = grid();
+        let start = [0.0, 0.0, -5.0];
+        let straight = grid.path(start, [4.0, 0.0, -5.0]).unwrap();
+        assert_eq!(straight.len(), 1, "{straight:?}");
+        assert!((length(start, &straight) - 4.0).abs() < 0.01);
+
+        let goal = [0.0, 0.0, 5.0];
+        let around = grid.path(start, goal).unwrap();
+        assert_eq!(around.last(), Some(&goal));
+        let total = length(start, &around);
+        // Around either end of a 12-unit wall: well over the 10 units straight
+        // through it, and no more than a tidy detour.
+        assert!((16.0..20.0).contains(&total), "{total} via {around:?}");
+        // Every sampled point of the route keeps clear of the wall.
+        let mut at = start;
+        for point in &around {
+            for step in 0..=40 {
+                let t = f64::from(step) / 40.0;
+                let (x, z) = (
+                    at[0] + (point[0] - at[0]) * t,
+                    at[2] + (point[2] - at[2]) * t,
+                );
+                assert!(
+                    !((-6.3..=6.3).contains(&x) && (-0.8..=0.8).contains(&z)),
+                    "({x}, {z}) cuts the wall on {around:?}"
+                );
+            }
+            at = *point;
+        }
+    }
+
+    #[test]
+    fn sealed_or_distant_goals_have_no_path() {
+        let grid = grid();
+        let start = [0.0, 0.0, -5.0];
+        assert!(
+            grid.path(start, [7.0, 0.0, 7.0]).is_none(),
+            "inside the box"
+        );
+        assert!(
+            grid.path(start, [40.0, 0.0, 0.0]).is_none(),
+            "off the floor"
+        );
+        // A point inside the wall takes the nearest floor on the agent's side,
+        // not the top of the wall.
+        let snapped = grid.path(start, [0.0, 0.0, -0.4]).unwrap();
+        let end = snapped.last().unwrap();
+        assert!(end[2] < -0.9 && end[1] == 0.0, "{end:?}");
+        // The top of the wall is ground, but nothing joins it to the floor.
+        assert!(grid.path([0.0, 3.0, 0.0], [0.0, 0.0, 5.0]).is_none());
+    }
+
+    #[test]
+    fn an_agent_advances_at_its_speed_and_stops_at_its_stopping_distance() {
+        let mut agent = NavAgentState {
+            status: NavStatus::Moving,
+            destination: Some([4.0, 0.0, 3.0]),
+            path: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 3.0]],
+            speed: None,
+            lift: 0.5,
+        };
+        let start = [0.0, 0.5, 0.0];
+        assert_eq!(agent.remaining(start), 7.0);
+        let (at, heading) = agent.advance(start, 2.0, 0.5, 1.0).unwrap();
+        assert_eq!((at, heading), ([2.0, 0.5, 0.0], [1.0, 0.0]));
+        // Three more units: two to the corner, one up the next leg.
+        let (at, heading) = agent.advance(at, 3.0, 0.5, 1.0).unwrap();
+        assert_eq!((at, heading), ([4.0, 0.5, 1.0], [0.0, 1.0]));
+        assert_eq!(agent.status, NavStatus::Moving);
+        // Two units remain; the agent stops half a unit short.
+        let (at, _) = agent.advance(at, 10.0, 0.5, 1.0).unwrap();
+        assert_eq!(at, [4.0, 0.5, 2.5]);
+        assert_eq!(agent.status, NavStatus::Arrived);
+        assert!(agent.path.is_empty());
+        assert!(agent.advance(at, 10.0, 0.5, 1.0).is_none());
+    }
+}
