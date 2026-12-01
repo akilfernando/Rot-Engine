@@ -1,24 +1,39 @@
-//! Opt-in Vulkan readback: a sun's shadow with the stock settings must not
+//! Opt-in Vulkan readback: a light's shadow with the stock settings must not
 //! stripe flat ground and must stay attached to the object that casts it.
 use super::*;
 use crate::lighting_gpu::PackedLighting;
 use crate::material_gpu::BindingKey;
 use glam::Quat;
-use rot_scene::{AlphaMode, BackgroundColor, DisplayProfile, Lighting, ShadowQuality, SunShadow};
+use rot_scene::{
+    AlphaMode, Ambient, BackgroundColor, DisplayProfile, Light, LightKind, Lighting, LocalShadow,
+    ShadowQuality, SunShadow,
+};
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 
 const SIZE: [u32; 2] = [640, 400];
 
-/// Largest change on sunlit ground, and how much the ground beside the
-/// cube's base darkens, when the shadow is turned on.
+/// One light over a 20-unit slab and a unit cube at the origin.
+struct Case {
+    plain: PackedLighting,
+    shadowed: PackedLighting,
+    sun_shadow: Option<SunShadow>,
+    eye: Vec3,
+    /// Ground points the light reaches that the cube cannot shade.
+    lit: fn(Vec3) -> bool,
+    /// A ground point beside the cube's base, inside its shadow.
+    beside: Vec3,
+}
+
+/// Largest change on lit ground, and how much the ground beside the cube's
+/// base darkens, when the shadow is turned on.
 fn measure(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     resources: &mut egui_wgpu::CallbackResources,
     context: &egui::Context,
-    shadow: SunShadow,
+    case: &Case,
 ) -> (i32, i32) {
-    // The Basic 3D template: a 20-unit slab, a unit cube and the default sun.
     let instance = |scale: Vec3, position: Vec3| Instance {
         model: Mat4::from_scale_rotation_translation(scale, Quat::IDENTITY, position)
             .to_cols_array_2d(),
@@ -55,8 +70,7 @@ fn measure(
             ],
         }]
     };
-    let packed = PackedLighting::try_pack(&Lighting::authored_default("sun")).unwrap();
-    let eye = Vec3::new(0.0, 0.5 + 7.0 * 0.35_f32.sin(), 7.0 * 0.35_f32.cos());
+    let eye = case.eye;
     let view = Mat4::look_at_rh(eye, Vec3::new(0.0, 0.5, 0.0), Vec3::Y);
     let proj = Mat4::perspective_rh(
         60.0_f32.to_radians(),
@@ -64,7 +78,7 @@ fn measure(
         0.1,
         200.0,
     );
-    let mut render = |sun_shadow: Option<SunShadow>| {
+    let mut render = |lighting: &PackedLighting, sun_shadow: Option<SunShadow>| {
         context
             .run_pass(egui::RawInput::default(), |_| {})
             .drop_without_applying_deltas();
@@ -86,7 +100,7 @@ fn measure(
             show_editor_grid: false,
             camera_eye_mode: eye.extend(1.0).to_array(),
             display: DisplayProfile::SurfaceHdr { exposure_stops: 0. },
-            lighting: packed.clone(),
+            lighting: lighting.clone(),
             groups: groups(),
             size: egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
             cpu_us: 0.,
@@ -98,8 +112,8 @@ fn measure(
         };
         selection_probe::render_sized(device, queue, resources, &callback, COLOR, SIZE)
     };
-    let plain = render(None);
-    let shadowed = render(Some(shadow));
+    let plain = render(&case.plain, None);
+    let shadowed = render(&case.shadowed, case.sun_shadow);
     let pixel = |bytes: &[u8], world: Vec3| -> Option<i32> {
         let clip = (proj * view) * world.extend(1.0);
         let ndc = clip.truncate() / clip.w;
@@ -116,30 +130,93 @@ fn measure(
                 .sum(),
         )
     };
-    // Sunlit ground: a half-unit grid, clear of the cube and its shadow.
     let mut worst = 0;
     let mut sampled = 0;
-    for step_x in -18..=18 {
-        for step_z in -18..=10 {
-            let point = Vec3::new(step_x as f32 * 0.5, 0.0, step_z as f32 * 0.5);
-            if point.length() < 3.0 {
+    for step_x in -36..=36 {
+        for step_z in -36..=20 {
+            let point = Vec3::new(step_x as f32 * 0.25, 0.0, step_z as f32 * 0.25);
+            if !(case.lit)(point) {
                 continue;
             }
             if let (Some(before), Some(after)) = (pixel(&plain, point), pixel(&shadowed, point)) {
-                assert!(
-                    before > 150,
-                    "the ground must be lit: {before} at {point:?}"
-                );
+                // Skip the dim rim of a cone or range.
+                if before <= 90 {
+                    continue;
+                }
                 worst = worst.max((before - after).abs());
                 sampled += 1;
             }
         }
     }
-    assert!(sampled > 400, "only {sampled} ground points were in view");
-    // Just left of the cube's base, inside the shadow it casts toward -X and -Z.
-    let beside = Vec3::new(-0.62, 0.0, 0.0);
-    let attached = pixel(&plain, beside).unwrap() - pixel(&shadowed, beside).unwrap();
+    assert!(
+        sampled > 60,
+        "only {sampled} lit ground points were in view"
+    );
+    let attached = pixel(&plain, case.beside).unwrap() - pixel(&shadowed, case.beside).unwrap();
     (worst, attached)
+}
+
+fn sun_case(shadow: SunShadow) -> Case {
+    // The Basic 3D template's sun and Game camera.
+    let lighting = PackedLighting::try_pack(&Lighting::authored_default("sun")).unwrap();
+    Case {
+        plain: lighting.clone(),
+        shadowed: lighting,
+        sun_shadow: Some(shadow),
+        eye: Vec3::new(0.0, 0.5 + 7.0 * 0.35_f32.sin(), 7.0 * 0.35_f32.cos()),
+        lit: |point| point.length() >= 3.0,
+        // Left of the cube: the sun casts toward -X and -Z.
+        beside: Vec3::new(-0.62, 0.0, 0.0),
+    }
+}
+
+/// A lamp up and to the front right, lighting the ground at a slant.
+fn local_case(spot: bool, shadow: LocalShadow) -> Case {
+    let pack = |shadow: LocalShadow| {
+        let mut light = if spot {
+            Light::spot(None)
+        } else {
+            Light::point(None)
+        };
+        light.transform.translation = [2.5, 3.0, 2.5];
+        // Aim the spot at the origin: 40.3 degrees down, turned 45 degrees.
+        light.transform.rotation = [-0.7036, std::f32::consts::FRAC_PI_4, 0.0];
+        light.intensity = 6.0;
+        light.kind = if spot {
+            LightKind::Spot {
+                range: 14.0,
+                inner_degrees: 30.0,
+                outer_degrees: 50.0,
+                shadow,
+            }
+        } else {
+            LightKind::Point {
+                range: 14.0,
+                shadow,
+            }
+        };
+        PackedLighting::try_pack(&Lighting::Authored {
+            ambient: Ambient {
+                color: [1.0; 3],
+                intensity: 0.02,
+            },
+            lights: BTreeMap::from([("lamp".into(), light)]),
+        })
+        .unwrap()
+    };
+    Case {
+        plain: pack(LocalShadow {
+            enabled: false,
+            ..shadow
+        }),
+        shadowed: pack(shadow),
+        sun_shadow: None,
+        eye: Vec3::new(0.0, 5.0, 6.5),
+        // Between the cube and the lamp, where the cube's shadow cannot fall.
+        lit: |point| point.x + point.z > 1.6 && point.length() < 3.4,
+        // Left of the cube, behind it as seen from the lamp.
+        beside: Vec3::new(-0.65, 0.0, -0.2),
+    }
 }
 
 fn devices() -> (wgpu::Device, wgpu::Queue) {
@@ -165,7 +242,8 @@ fn sun_shadow_default_bias_gpu_probe() {
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let context = egui::Context::default();
-    let mut check = |shadow: SunShadow| measure(&device, &queue, &mut resources, &context, shadow);
+    let mut check =
+        |shadow: SunShadow| measure(&device, &queue, &mut resources, &context, &sun_case(shadow));
 
     for quality in [ShadowQuality::Standard, ShadowQuality::High] {
         let stock = SunShadow {
@@ -195,4 +273,42 @@ fn sun_shadow_default_bias_gpu_probe() {
         old_worst > 40,
         "the earlier 0.15 and 0 biases should stripe the ground: {old_worst}"
     );
+}
+
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn local_shadow_default_bias_gpu_probe() {
+    let (device, queue) = devices();
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, 1);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let mut check = |spot: bool, shadow: LocalShadow| {
+        measure(
+            &device,
+            &queue,
+            &mut resources,
+            &context,
+            &local_case(spot, shadow),
+        )
+    };
+    for (spot, name) in [(true, "Spot"), (false, "Point")] {
+        let stock = LocalShadow {
+            enabled: true,
+            ..LocalShadow::default()
+        };
+        let (worst, attached) = check(spot, stock);
+        assert!(
+            worst <= 6,
+            "{name}: stock biases changed lit ground by {worst}"
+        );
+        assert!(
+            attached >= 40,
+            "{name}: the shadow must reach the cube's base, darkening by {attached}"
+        );
+        eprintln!(
+            "GPU probe: {name} shadow stock bias: lit change {worst}, base darkening {attached}"
+        );
+    }
 }
