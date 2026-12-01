@@ -1,11 +1,14 @@
 //! Shared hit testing and focus for the editor Game view and packaged player.
-use crate::{egui, game_ui::resolve_rect};
+use crate::{
+    egui,
+    game_ui::{resolve_rect, scroll_view},
+};
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
     game_ui::{ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputField, UiSession, UiSlider},
     input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame},
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Whether an input field has the keyboard in this pass. True for the frame
 /// that recorded it and the next, so a reader that runs earlier in a pass
@@ -29,6 +32,21 @@ struct Hit {
     slider: Option<(UiSlider, f32, Rect)>,
     /// An input field's settings and the text the runtime shows for it.
     input: Option<(UiInputField, String)>,
+    /// The whole rect, before any clipping: where focus navigation aims.
+    full: Rect,
+    /// The scrolling group that clips this control, as an index into the views.
+    view: Option<usize>,
+}
+
+/// A scrolling group on screen this frame.
+struct View {
+    id: String,
+    viewport: Rect,
+    horizontal: bool,
+    /// The farthest it scrolls, in reference units.
+    limit: f32,
+    /// Pixels per reference unit.
+    scale: f32,
 }
 
 /// What a player is typing into the focused input field. The local text is
@@ -92,6 +110,13 @@ pub struct GameUiNavigation {
     direction: Option<Direction>,
     last_frame: Option<u64>,
     typing: Option<Typing>,
+    /// Scroll position per scrolling group, in reference units.
+    scroll: HashMap<String, f32>,
+    views: Vec<View>,
+    /// Per row: the index of the view its children scroll in.
+    row_views: Vec<Option<usize>>,
+    /// The focus the views were last scrolled to show.
+    shown_focus: Option<String>,
 }
 
 #[derive(Default)]
@@ -143,6 +168,57 @@ impl GameUiNavigation {
         self.hover = None;
         self.axes = [0.0; 2];
         self.direction = None;
+    }
+
+    /// How far a scrolling group has scrolled, in reference units.
+    pub(crate) fn scroll_position(&self, id: &str) -> f32 {
+        self.scroll.get(id).copied().unwrap_or(0.0)
+    }
+
+    /// Scroll a group by an amount in reference units, within its range.
+    fn scroll_by(&mut self, view: usize, amount: f32) {
+        let view = &self.views[view];
+        let position = (self.scroll_position(&view.id) + amount).clamp(0.0, view.limit);
+        self.scroll.insert(view.id.clone(), position);
+    }
+
+    /// When focus has moved to a control outside its viewport, scroll just
+    /// far enough to show it. The rects follow on the next frame.
+    fn show_focus(&mut self) {
+        if self.shown_focus == self.focus {
+            return;
+        }
+        self.shown_focus = self.focus.clone();
+        let Some((full, index)) = self.focus.as_deref().and_then(|owner| {
+            let hit = self.hits.iter().find(|hit| hit.owner == owner)?;
+            Some((hit.full, hit.view?))
+        }) else {
+            return;
+        };
+        let view = &self.views[index];
+        let (low, high, from, to) = if view.horizontal {
+            (
+                full.left(),
+                full.right(),
+                view.viewport.left(),
+                view.viewport.right(),
+            )
+        } else {
+            (
+                full.top(),
+                full.bottom(),
+                view.viewport.top(),
+                view.viewport.bottom(),
+            )
+        };
+        let amount = if low < from {
+            low - from
+        } else if high > to {
+            high - to
+        } else {
+            return;
+        };
+        self.scroll_by(index, amount / view.scale);
     }
 
     /// The text an input field shows now: what is being typed, when it has
@@ -242,26 +318,58 @@ impl GameUiNavigation {
 
     fn layout(&mut self, frame: Option<&UiFrame>, screen: Rect, clip: Rect, session: &UiSession) {
         self.hits.clear();
+        self.views.clear();
         let mut canvases = HashSet::new();
         let mut newly_enabled = None;
         if let Some(frame) = frame.filter(|frame| frame.plan.has_buttons) {
             for layer in &frame.plan.layers {
                 self.rows.clear();
+                self.row_views.clear();
                 let scale = screen.height() / layer.reference_height;
                 let mut first = None;
                 for row in &layer.rows {
                     let parent = row.parent.map_or(screen, |index| self.rows[index]);
-                    let rect = row
+                    let mut rect = row
                         .rect
                         .as_ref()
                         .map_or(parent, |rect| resolve_rect(parent, rect, scale));
+                    // A scrolling parent shifts this row.
+                    if let Some(scroll) = row
+                        .parent
+                        .and_then(|index| layer.rows[index].scroll.as_ref())
+                    {
+                        let position = self.scroll_position(&scroll.id);
+                        rect = rect.translate(scroll_view(scroll, parent, scale, position).1);
+                    }
                     self.rows.push(rect);
+                    // The nearest scrolling row above clips it.
+                    let view = row.clip.and_then(|index| self.row_views[index]);
+                    self.row_views.push(row.scroll.as_ref().map(|scroll| {
+                        let (viewport, _, limit) = scroll_view(scroll, rect, scale, 0.0);
+                        let viewport = view.map_or(viewport, |outer| {
+                            viewport.intersect(self.views[outer].viewport)
+                        });
+                        self.views.push(View {
+                            id: scroll.id.clone(),
+                            viewport: viewport.intersect(clip),
+                            horizontal: scroll.horizontal,
+                            limit,
+                            scale,
+                        });
+                        self.views.len() - 1
+                    }));
                     let Some(button) = &row.button else {
                         continue;
                     };
                     let track = rect;
-                    let rect = rect.intersect(clip);
-                    if !rect.is_positive() {
+                    let full = rect;
+                    let mut rect = rect.intersect(clip);
+                    if let Some(view) = view {
+                        rect = rect.intersect(self.views[view].viewport);
+                    }
+                    // A control scrolled out of view cannot be clicked, but
+                    // focus can still move to it and bring it into view.
+                    if !rect.is_positive() && view.is_none() {
                         continue;
                     }
                     let enabled = frame.interactable(button);
@@ -281,6 +389,8 @@ impl GameUiNavigation {
                             let text = frame.input_text(button).unwrap_or(&field.text);
                             (field.clone(), text.to_owned())
                         }),
+                        full,
+                        view,
                     });
                 }
                 canvases.insert(layer.canvas.clone());
@@ -321,6 +431,7 @@ impl GameUiNavigation {
             self.hover = None;
         }
         self.sync_typing();
+        self.show_focus();
     }
 
     fn valid(&self, owner: &str) -> bool {
@@ -370,17 +481,17 @@ impl GameUiNavigation {
         else {
             return;
         };
-        let center = current.rect.center();
+        let center = current.full.center();
         if let Some(next) = self
             .hits
             .iter()
             .filter(|other| {
-                other.enabled && (other.rect.center() - center).dot(direction.vector()) > 0.5
+                other.enabled && (other.full.center() - center).dot(direction.vector()) > 0.5
             })
             .min_by(|a, b| {
-                (a.rect.center() - center)
+                (a.full.center() - center)
                     .length_sq()
-                    .total_cmp(&(b.rect.center() - center).length_sq())
+                    .total_cmp(&(b.full.center() - center).length_sq())
             })
         {
             self.focus = Some(next.owner.clone());
@@ -461,8 +572,41 @@ impl GameUiNavigation {
             return result;
         }
         ctx.input_mut(|input| {
+            let hover = input.pointer.hover_pos();
             input.events.retain(|event| {
                 match *event {
+                    // The wheel scrolls the innermost list under the pointer.
+                    egui::Event::MouseWheel { unit, delta, .. } if pointer => {
+                        let target = hover.and_then(|pos| {
+                            self.views
+                                .iter()
+                                .rposition(|view| view.limit > 0.0 && view.viewport.contains(pos))
+                        });
+                        if let Some(index) = target {
+                            let view = &self.views[index];
+                            let along = if view.horizontal && delta.x != 0.0 {
+                                delta.x
+                            } else {
+                                delta.y
+                            };
+                            let pixels = match unit {
+                                egui::MouseWheelUnit::Point => along,
+                                egui::MouseWheelUnit::Line => along * 40.0,
+                                egui::MouseWheelUnit::Page => {
+                                    along
+                                        * if view.horizontal {
+                                            view.viewport.width()
+                                        } else {
+                                            view.viewport.height()
+                                        }
+                                }
+                            };
+                            // Wheel up shows what is above.
+                            self.scroll_by(index, -pixels / view.scale);
+                            result.pointer = true;
+                            return false;
+                        }
+                    }
                     egui::Event::PointerMoved(pos) if pointer => {
                         self.hover = self
                             .hit(pos)
@@ -718,6 +862,8 @@ mod tests {
         ]
         .into_iter()
         .map(|(owner, lower, interactable)| UiRow {
+            scroll: None,
+            clip: None,
             parent: None,
             rect: Some(UiRect {
                 offset_min: lower,
@@ -811,6 +957,8 @@ mod tests {
             ..UiLayout::default()
         };
         let mut rows = vec![UiRow {
+            scroll: None,
+            clip: None,
             parent: None,
             rect: Some(panel),
             elements: Vec::new(),
@@ -826,6 +974,8 @@ mod tests {
             let (rect, next) = layout.place(offset, &own);
             offset = next;
             rows.push(UiRow {
+                scroll: None,
+                clip: None,
                 parent: Some(0),
                 rect: Some(rect),
                 elements: Vec::new(),
@@ -971,6 +1121,8 @@ mod tests {
     /// A slider across the middle of a 200 by 200 screen with a Back button below.
     fn slider_frame(slider: UiSlider) -> UiFrame {
         let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], slider: Option<UiSlider>| UiRow {
+            scroll: None,
+            clip: None,
             parent: None,
             rect: Some(UiRect {
                 offset_min: lower,
@@ -1224,6 +1376,8 @@ mod tests {
     fn input_frame(field: UiInputField, shown: Option<&str>) -> UiFrame {
         let row =
             |owner: &str, lower: [f32; 2], upper: [f32; 2], input: Option<UiInputField>| UiRow {
+                scroll: None,
+                clip: None,
                 parent: None,
                 rect: Some(UiRect {
                     offset_min: lower,
@@ -1488,5 +1642,253 @@ mod tests {
         assert_eq!(nav.focus.as_deref(), Some("name"));
         let (input, _) = pass(&ctx, &mut nav, &frame, letter(egui::Key::H, "h"), None);
         assert_eq!(input.events, [typed("h")]);
+    }
+
+    /// A 160 by 100 list in the middle of a 200 by 200 screen holding six
+    /// 30-high buttons 10 apart (230 of content), and an OK button below it.
+    /// The list's viewport is y 50 to 150.
+    fn list_frame(scrolls: bool) -> UiFrame {
+        use rot_scene::game_ui::UiScroll;
+        let button = |owner: &str| {
+            Some(ButtonEntry {
+                id: format!("{owner}-control"),
+                owner: owner.into(),
+                style: UiButton::default(),
+                slider: None,
+                input: None,
+            })
+        };
+        let mut rows = vec![UiRow {
+            parent: None,
+            rect: Some(UiRect {
+                offset_min: [-80.0, -50.0],
+                offset_max: [80.0, 50.0],
+                ..UiRect::default()
+            }),
+            elements: Vec::new(),
+            button: None,
+            scroll: scrolls.then(|| UiScroll {
+                id: "list".into(),
+                horizontal: false,
+                padding: [0.0; 4],
+                content: 230.0,
+            }),
+            clip: None,
+        }];
+        for index in 0..6 {
+            let top = index as f32 * 40.0;
+            rows.push(UiRow {
+                parent: Some(0),
+                rect: Some(UiRect::anchored(
+                    [0.0, 1.0],
+                    [1.0, 1.0],
+                    [0.0, -top - 30.0],
+                    [0.0, -top],
+                )),
+                elements: Vec::new(),
+                button: button(&format!("item-{index}")),
+                scroll: None,
+                clip: scrolls.then_some(0),
+            });
+        }
+        rows.push(UiRow {
+            parent: None,
+            rect: Some(UiRect {
+                offset_min: [-40.0, -90.0],
+                offset_max: [40.0, -65.0],
+                ..UiRect::default()
+            }),
+            elements: Vec::new(),
+            button: button("ok"),
+            scroll: None,
+            clip: None,
+        });
+        UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "lists".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows,
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::default(),
+        }
+    }
+
+    fn wheel(lines: f32) -> egui::Event {
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, lines),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Where a control's whole rect is now.
+    fn top_of(nav: &GameUiNavigation, owner: &str) -> f32 {
+        nav.hits
+            .iter()
+            .find(|hit| hit.owner == owner)
+            .unwrap()
+            .full
+            .top()
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_list_under_the_pointer_within_its_range() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        let over_list = egui::Event::PointerMoved(egui::pos2(100.0, 100.0));
+        pass(&ctx, &mut nav, &frame, vec![over_list.clone()], None);
+        assert_eq!(
+            top_of(&nav, "item-0"),
+            50.0,
+            "the first item starts at the top"
+        );
+        assert_eq!(nav.scroll_position("list"), 0.0);
+
+        // One line down is 40 pixels: the items move up by 40.
+        let (turned, native) = pass(&ctx, &mut nav, &frame, vec![wheel(-1.0)], None);
+        assert!(turned.pointer && turned.events.is_empty());
+        assert_eq!(native.scroll, 0.0, "the wheel did not reach gameplay");
+        assert_eq!(nav.scroll_position("list"), 40.0);
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(top_of(&nav, "item-0"), 10.0);
+        assert_eq!(
+            top_of(&nav, "ok"),
+            165.0,
+            "controls outside the list stay put"
+        );
+
+        // It stops at the end, 230 of content in a 100-high viewport, and at the start.
+        pass(&ctx, &mut nav, &frame, vec![wheel(-10.0)], None);
+        assert_eq!(nav.scroll_position("list"), 130.0);
+        pass(&ctx, &mut nav, &frame, vec![wheel(10.0)], None);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+
+        // Away from the list the wheel is the game's.
+        let elsewhere = egui::Event::PointerMoved(egui::pos2(20.0, 20.0));
+        let (missed, native) = pass(&ctx, &mut nav, &frame, vec![elsewhere, wheel(-1.0)], None);
+        assert!(!missed.pointer);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+        assert_ne!(native.scroll, 0.0);
+
+        // A list that does not scroll leaves the wheel alone too.
+        let mut plain = GameUiNavigation::default();
+        let frame = list_frame(false);
+        let (missed, native) = pass(&ctx, &mut plain, &frame, vec![over_list, wheel(-1.0)], None);
+        assert!(!missed.pointer);
+        assert_ne!(native.scroll, 0.0);
+    }
+
+    #[test]
+    fn moving_focus_down_a_list_scrolls_the_focused_item_into_view() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.focus.as_deref(), Some("item-0"));
+        let viewport = 50.0..=150.0;
+        for index in 1..6 {
+            pass(
+                &ctx,
+                &mut nav,
+                &frame,
+                vec![key(egui::Key::ArrowDown)],
+                None,
+            );
+            let owner = format!("item-{index}");
+            assert_eq!(nav.focus.as_deref(), Some(owner.as_str()));
+            // The list catches up on the following frames.
+            pass(&ctx, &mut nav, &frame, Vec::new(), None);
+            pass(&ctx, &mut nav, &frame, Vec::new(), None);
+            let top = top_of(&nav, &owner);
+            assert!(
+                viewport.contains(&top) && viewport.contains(&(top + 30.0)),
+                "{owner} is at {top} with the list at {}",
+                nav.scroll_position("list")
+            );
+        }
+        assert_eq!(
+            nav.scroll_position("list"),
+            130.0,
+            "the last item sits at the bottom"
+        );
+        // And back up.
+        for _ in 0..5 {
+            pass(&ctx, &mut nav, &frame, vec![key(egui::Key::ArrowUp)], None);
+            pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        }
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.focus.as_deref(), Some("item-0"));
+        assert_eq!(nav.scroll_position("list"), 0.0);
+    }
+
+    #[test]
+    fn an_item_scrolled_out_of_view_takes_no_click() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        let mouse = |pos: Pos2, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |nav: &mut GameUiNavigation, pos: Pos2| {
+            pass(
+                &ctx,
+                nav,
+                &frame,
+                vec![egui::Event::PointerMoved(pos), mouse(pos, true)],
+                None,
+            );
+            pass(&ctx, nav, &frame, vec![mouse(pos, false)], None)
+                .0
+                .events
+        };
+        // Item 3 spans y 170 to 200 unscrolled: below the viewport, over the
+        // OK button's row. A click there is not the item's.
+        assert_eq!(
+            top_of(
+                &{
+                    let mut probe = GameUiNavigation::default();
+                    pass(&ctx, &mut probe, &frame, Vec::new(), None);
+                    probe
+                },
+                "item-3"
+            ),
+            170.0
+        );
+        assert_eq!(
+            click(&mut nav, egui::pos2(100.0, 175.0)),
+            [UiInput::Click("ok".into())],
+            "the visible OK button, not the hidden item under it"
+        );
+        // An item in view clicks as usual.
+        assert_eq!(
+            click(&mut nav, egui::pos2(100.0, 60.0)),
+            [UiInput::Click("item-0".into())]
+        );
+        // Scrolled to the end, the same place is item 3.
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(100.0, 100.0)),
+                wheel(-10.0),
+            ],
+            None,
+        );
+        assert_eq!(nav.scroll_position("list"), 130.0);
+        assert_eq!(
+            click(&mut nav, egui::pos2(100.0, 60.0)),
+            [UiInput::Click("item-3".into())]
+        );
     }
 }

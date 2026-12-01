@@ -101,6 +101,9 @@ pub struct UiLayout {
     pub columns: u32,
     /// Width and height of each cell in reference units, for a grid.
     pub cell_size: [f32; 2],
+    /// Clip the children to the group's padded rect and scroll them along
+    /// the direction when they do not fit.
+    pub scroll: bool,
 }
 
 impl Default for UiLayout {
@@ -112,6 +115,7 @@ impl Default for UiLayout {
             child_align: UiChildAlign::default(),
             columns: 3,
             cell_size: [100.0; 2],
+            scroll: false,
         }
     }
 }
@@ -132,6 +136,22 @@ impl UiLayout {
                 .cell_size
                 .iter()
                 .all(|side| *side > 0.0 && *side <= Self::LIMIT)
+    }
+
+    /// Whether the children run across, so a scrolling group scrolls sideways.
+    pub fn horizontal(&self) -> bool {
+        self.direction == UiLayoutDirection::Horizontal
+    }
+
+    /// How long the children run along the direction, without padding, given
+    /// the offset `place` returned after the last one.
+    pub fn content_length(&self, offset: f32) -> f32 {
+        if self.direction == UiLayoutDirection::Grid {
+            let rows = (offset.max(0.0) as u32).div_ceil(self.columns.max(1)) as f32;
+            (rows * (self.cell_size[1] + self.spacing) - self.spacing).max(0.0)
+        } else {
+            (offset - self.spacing).max(0.0)
+        }
     }
 
     /// The rect a child gets `offset` units along the direction, keeping its
@@ -639,12 +659,37 @@ pub struct ButtonEntry {
     pub input: Option<UiInputField>,
 }
 
+/// A Layout Group row whose children scroll inside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiScroll {
+    /// The group's object ID: the key of its scroll position.
+    pub id: String,
+    /// Sideways for a row; down for a column or a grid.
+    pub horizontal: bool,
+    /// Left, top, right, bottom: the viewport is the rect inside these.
+    pub padding: [f32; 4],
+    /// How long the children run along the direction, in reference units.
+    pub content: f32,
+}
+
+impl UiScroll {
+    /// The farthest the content can scroll in a viewport this long, both in
+    /// reference units.
+    pub fn limit(&self, viewport: f32) -> f32 {
+        (self.content - viewport).max(0.0)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct UiRow {
     pub parent: Option<usize>,
     pub rect: Option<UiRect>,
     pub elements: Vec<UiElement>,
     pub button: Option<ButtonEntry>,
+    /// Present when this row's children scroll inside it.
+    pub scroll: Option<UiScroll>,
+    /// The nearest row above this one whose viewport clips it.
+    pub clip: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -696,6 +741,8 @@ impl UiDrawPlan {
             let mut rows = Vec::new();
             // Per row: its Layout Group and how far its next child starts.
             let mut layouts: Vec<Option<(UiLayout, f32)>> = Vec::new();
+            // Per row: its object's index, to name a scrolling group.
+            let mut owners: Vec<usize> = Vec::new();
             let mut pending: Vec<_> = children[index]
                 .iter()
                 .rev()
@@ -764,6 +811,7 @@ impl UiDrawPlan {
                         (rect, *offset) = group.place(*offset, &rect);
                     }
                     layouts.push(layout.map(|group| (group, 0.0)));
+                    owners.push(child);
                     has_buttons |= button.is_some();
                     let row = rows.len();
                     rows.push(UiRow {
@@ -771,6 +819,8 @@ impl UiDrawPlan {
                         rect: Some(rect),
                         elements,
                         button,
+                        scroll: None,
+                        clip: None,
                     });
                     Some(row)
                 } else {
@@ -782,6 +832,27 @@ impl UiDrawPlan {
                         .rev()
                         .map(|&index| (index, next_parent)),
                 );
+            }
+            // Every child is placed: a scrolling group knows its content, and
+            // each row the nearest group that clips it. Parents come first.
+            for row in 0..rows.len() {
+                if let Some((group, offset)) =
+                    layouts[row].as_ref().filter(|(group, _)| group.scroll)
+                {
+                    rows[row].scroll = Some(UiScroll {
+                        id: scene.objects[owners[row]].id.clone(),
+                        horizontal: group.horizontal(),
+                        padding: group.padding,
+                        content: group.content_length(*offset),
+                    });
+                }
+                rows[row].clip = rows[row].parent.and_then(|parent| {
+                    if rows[parent].scroll.is_some() {
+                        Some(parent)
+                    } else {
+                        rows[parent].clip
+                    }
+                });
             }
             if !rows.is_empty() {
                 layers.push(UiLayer {

@@ -10,6 +10,9 @@ use std::sync::{Arc, Weak};
 pub struct GameUiPainter {
     rects: Vec<Rect>,
     tints: Vec<[f32; 4]>,
+    /// Per row: the viewport its children scroll in, and the one that clips it.
+    views: Vec<Option<Rect>>,
+    clips: Vec<Option<Rect>>,
     plan: Option<Weak<rot_scene::game_ui::UiDrawPlan>>,
     textures: HashMap<String, (Weak<rot_assets::Texture>, TextureHandle)>,
 }
@@ -43,13 +46,40 @@ impl GameUiPainter {
             }
             self.rects.clear();
             self.tints.clear();
+            self.views.clear();
+            self.clips.clear();
+            let position = |scroll: &rot_scene::game_ui::UiScroll| {
+                navigation.map_or(0.0, |navigation| navigation.scroll_position(&scroll.id))
+            };
             for row in &layer.rows {
                 let parent = row.parent.map_or(screen, |index| self.rects[index]);
-                let rect = row
+                let mut rect = row
                     .rect
                     .as_ref()
                     .map_or(parent, |rect| resolve_rect(parent, rect, scale));
+                // A scrolling parent shifts this row; the nearest scrolling
+                // row above clips it.
+                if let Some(scroll) = row
+                    .parent
+                    .and_then(|index| layer.rows[index].scroll.as_ref())
+                {
+                    rect = rect.translate(scroll_view(scroll, parent, scale, position(scroll)).1);
+                }
+                let clip = row.clip.and_then(|index| self.views[index]);
+                self.views.push(row.scroll.as_ref().map(|scroll| {
+                    let viewport = scroll_view(scroll, rect, scale, 0.0).0;
+                    clip.map_or(viewport, |clip| viewport.intersect(clip))
+                }));
+                self.clips.push(clip);
                 self.rects.push(rect);
+                let clipped;
+                let painter = match clip {
+                    Some(clip) => {
+                        clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
+                        &clipped
+                    }
+                    None => &painter,
+                };
                 let tint = if tint_buttons {
                     let mut inherited = row.parent.map_or([1.0; 4], |index| self.tints[index]);
                     if let Some(button) = &row.button {
@@ -133,7 +163,15 @@ impl GameUiPainter {
             }
             // An input field draws its text, or its placeholder while empty,
             // over its own background Image, with a caret while it is typed in.
-            for (row, rect) in layer.rows.iter().zip(&self.rects) {
+            for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
+                let clipped;
+                let painter = match clip {
+                    Some(clip) => {
+                        clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
+                        &clipped
+                    }
+                    None => &painter,
+                };
                 let Some((button, field)) = row
                     .button
                     .as_ref()
@@ -190,8 +228,49 @@ impl GameUiPainter {
                     );
                 }
             }
+            // A scrolling group shows where it is with a thin bar on its
+            // trailing edge, when there is something to scroll.
+            for ((row, rect), view) in layer.rows.iter().zip(&self.rects).zip(&self.views) {
+                let (Some(scroll), Some(view)) = (&row.scroll, view) else {
+                    continue;
+                };
+                let (viewport, shift, limit) = scroll_view(scroll, *rect, scale, position(scroll));
+                if limit <= 0.0 || !view.is_positive() {
+                    continue;
+                }
+                let thick = 4.0 * scale;
+                let (length, moved) = if scroll.horizontal {
+                    (viewport.width(), -shift.x)
+                } else {
+                    (viewport.height(), -shift.y)
+                };
+                let thumb = (length * length / (length + limit * scale)).max(thick * 2.0);
+                let start = (length - thumb) * moved / (limit * scale);
+                let bar = if scroll.horizontal {
+                    Rect::from_min_size(
+                        pos2(viewport.left() + start, viewport.bottom() - thick),
+                        vec2(thumb, thick),
+                    )
+                } else {
+                    Rect::from_min_size(
+                        pos2(viewport.right() - thick, viewport.top() + start),
+                        vec2(thick, thumb),
+                    )
+                };
+                painter
+                    .with_clip_rect(view.intersect(painter.clip_rect()))
+                    .rect_filled(bar, thick * 0.5, Color32::from_white_alpha(140));
+            }
             if let Some(navigation) = navigation {
-                for (row, rect) in layer.rows.iter().zip(&self.rects) {
+                for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
+                    let clipped;
+                    let painter = match clip {
+                        Some(clip) => {
+                            clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
+                            &clipped
+                        }
+                        None => &painter,
+                    };
                     if rect.is_positive()
                         && row.button.as_ref().is_some_and(|button| {
                             ui.interactable(button) && navigation.focused(button)
@@ -276,6 +355,34 @@ impl GameUiPainter {
 
 pub fn game_ui_viewport(rect: Rect, dpi: f32, aspect: f32) -> Rect {
     rot_render::transform_camera_viewport(rect, dpi, aspect).map_or(rect, |(content, _)| content)
+}
+
+/// A scrolling group's viewport, how far its children shift for a scroll
+/// position in reference units, and the farthest that position can go.
+pub(crate) fn scroll_view(
+    scroll: &rot_scene::game_ui::UiScroll,
+    rect: Rect,
+    scale: f32,
+    position: f32,
+) -> (Rect, egui::Vec2, f32) {
+    let [left, top, right, bottom] = scroll.padding.map(|side| side * scale);
+    let viewport = Rect::from_min_max(
+        pos2(rect.left() + left, rect.top() + top),
+        pos2(rect.right() - right, rect.bottom() - bottom),
+    );
+    let length = if scroll.horizontal {
+        viewport.width()
+    } else {
+        viewport.height()
+    };
+    let limit = scroll.limit(length.max(0.0) / scale);
+    let moved = position.clamp(0.0, limit) * scale;
+    let shift = if scroll.horizontal {
+        vec2(-moved, 0.0)
+    } else {
+        vec2(0.0, -moved)
+    };
+    (viewport, shift, limit)
 }
 
 pub(crate) fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
@@ -494,6 +601,8 @@ mod tests {
                     }
                 };
                 UiRow {
+                    scroll: None,
+                    clip: None,
                     parent: None,
                     rect: Some(UiRect::anchored(
                         [0.0, 1.0],
