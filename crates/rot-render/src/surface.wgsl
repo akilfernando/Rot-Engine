@@ -472,6 +472,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     if v.emission_color.w > 0.5 {
         emission *= textureSampleGrad(emissive_texture, base_color_sampler, v.uv, uv_dx, uv_dy).rgb;
     }
+    // Material emission hook
     var ao = 1.0;
     if v.pbr_maps.z > 0.5 {
         ao = mix(1.0, textureSampleGrad(occlusion_texture, base_color_sampler, v.uv, uv_dx, uv_dy).r, clamp(v.pbr_params.z, 0.0, 1.0));

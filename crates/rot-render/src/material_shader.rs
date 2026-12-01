@@ -7,60 +7,89 @@ use std::sync::{Arc, OnceLock};
 use wgpu::naga::VectorSize;
 
 use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines, WarmKey};
-use crate::screen_color::{on_compiler_stack, validated_with, Argument, Contract};
+use crate::screen_color::{on_compiler_stack, validated_set, Argument, Contract};
 use crate::{surface_shader, HDR_COLOR};
 
 pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
 
 /// Where the surface shader calls the function. `albedo` is in scope.
 const HOOK: &str = "// Material surface hook";
+/// Where it calls the emission function. `emission` is in scope.
+const EMISSION_HOOK: &str = "// Material emission hook";
+/// How messages refer to a material's source.
+const LABEL: &str = "surface shader";
 /// Distinct sources kept per sample count before the oldest are dropped.
 const MAX_BANKS: usize = 64;
 
-const SURFACE: Contract = Contract {
-    name: "surface",
-    emitted: "rot_material_surface",
-    label: "surface shader",
-    signature:
-        "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
-    arguments: &[
-        &[
-            Argument::Vector(VectorSize::Tri),
-            Argument::Vector(VectorSize::Bi),
-            Argument::Vector(VectorSize::Tri),
-        ],
-        // With the seconds of Play.
-        &[
-            Argument::Vector(VectorSize::Tri),
-            Argument::Vector(VectorSize::Bi),
-            Argument::Vector(VectorSize::Tri),
-            Argument::Scalar,
-        ],
+/// The argument lists both functions accept: without and with the seconds of Play.
+const ARGUMENTS: &[&[Argument]] = &[
+    &[
+        Argument::Vector(VectorSize::Tri),
+        Argument::Vector(VectorSize::Bi),
+        Argument::Vector(VectorSize::Tri),
     ],
-};
+    &[
+        Argument::Vector(VectorSize::Tri),
+        Argument::Vector(VectorSize::Bi),
+        Argument::Vector(VectorSize::Tri),
+        Argument::Scalar,
+    ],
+];
+
+/// What a material's source may declare: either function or both.
+const CONTRACTS: [Contract; 2] = [
+    // The base colour, from the texture colour times the tint.
+    Contract {
+        name: "surface",
+        emitted: "rot_material_surface",
+        label: LABEL,
+        signature:
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+        arguments: ARGUMENTS,
+    },
+    // The light given off, from the material's own emission.
+    Contract {
+        name: "emission",
+        emitted: "rot_material_emission",
+        label: LABEL,
+        signature:
+            "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+        arguments: ARGUMENTS,
+    },
+];
 
 /// Check a surface function without a renderer.
 pub fn validate_surface_shader(source: &str) -> Result<(), String> {
     composed(source).map(drop)
 }
 
-/// The surface shader with the checked function appended and called.
+/// The surface shader with the checked functions appended and called.
 fn composed(source: &str) -> Result<String, String> {
     rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
-    let (function, form) = on_compiler_stack(|| validated_with(source, &SURFACE))?;
-    // The renderer keeps the seconds of Play in the ambient colour's spare lane.
-    let time = if form == 1 {
-        ", lighting.ambient.w"
-    } else {
-        ""
+    let (functions, forms) = on_compiler_stack(|| validated_set(source, LABEL, &CONTRACTS))?;
+    // A call to a function the source declares, or nothing. The renderer
+    // keeps the seconds of Play in the ambient colour's spare lane.
+    let call = |index: usize, value: &str, limit: &str| {
+        forms[index].map_or_else(String::new, |form| {
+            let time = if form == 1 { ", lighting.ambient.w" } else { "" };
+            format!(
+                "{value} = clamp({}({value}, v.uv, v.world_position{time}), vec3<f32>(0.0), vec3<f32>({limit}));",
+                CONTRACTS[index].emitted
+            )
+        })
     };
     let base = surface_shader();
-    let (before, after) = base
+    let (before, rest) = base
         .split_once(HOOK)
         .expect("the surface shader has a material hook");
+    let (between, after) = rest
+        .split_once(EMISSION_HOOK)
+        .expect("the surface shader has an emission hook");
     Ok(format!(
-        "{before}albedo = clamp({}(albedo, v.uv, v.world_position{time}), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}",
-        SURFACE.emitted
+        "{before}{}{between}{}{after}\n{functions}",
+        call(0, "albedo", "1.0"),
+        // The same safety limit as Emission Intensity.
+        call(1, "emission", "1000.0"),
     ))
 }
 
@@ -230,6 +259,7 @@ mod tests {
             validate_surface_shader(&source).unwrap();
             let shader = composed(&source).unwrap();
             assert!(shader.contains("fn rot_material_surface("), "renamed");
+            assert!(!shader.contains(EMISSION_HOOK) && !shader.contains("rot_material_emission"));
             assert!(!shader.contains("fn surface("), "the authored name is gone");
             assert!(!shader.contains(HOOK), "the hook is replaced by the call");
             assert!(!shader.contains("tint by height"), "authored text is gone");
@@ -278,6 +308,68 @@ mod tests {
     }
 
     #[test]
+    fn a_source_may_declare_emission_alone_or_with_surface() {
+        let surface = format!("{SIGNATURE} {{ return base * 0.5; }}");
+        let glow = "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base + vec3(4.0, 0.0, 0.0); }";
+        let timed_glow = "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return vec3(fract(time)); }";
+        let surface_call = "albedo = clamp(rot_material_surface(albedo, v.uv, v.world_position)";
+        let glow_call = "emission = clamp(rot_material_emission(emission, v.uv, v.world_position)";
+        let timed_call =
+            "emission = clamp(rot_material_emission(emission, v.uv, v.world_position, lighting.ambient.w), vec3<f32>(0.0), vec3<f32>(1000.0))";
+        for (source, calls, absent) in [
+            (glow.to_owned(), vec![glow_call], vec![surface_call]),
+            (
+                format!("{surface}\n// then the glow\n{glow}"),
+                vec![surface_call, glow_call],
+                vec![],
+            ),
+            (
+                format!("{glow}\n{surface}"),
+                vec![surface_call, glow_call],
+                vec![],
+            ),
+            (
+                format!("{surface}\n{timed_glow}"),
+                vec![surface_call, timed_call],
+                vec![glow_call],
+            ),
+        ] {
+            validate_surface_shader(&source).unwrap();
+            let shader = composed(&source).unwrap();
+            for call in calls {
+                assert!(shader.contains(call), "{source}: missing {call}");
+            }
+            for call in absent {
+                assert!(!shader.contains(call), "{source}: unexpected {call}");
+            }
+            assert!(!shader.contains("fn emission(") && !shader.contains("then the glow"));
+            wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        }
+        for (source, expected) in [
+            (format!("{surface}\n{surface}"), "error"),
+            (
+                format!("{surface}\n{glow}\nfn extra() {{}}"),
+                "must declare only the surface and emission functions",
+            ),
+            (
+                format!("{surface}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return surface(base, uv, world); }}"),
+                "surface shader at 2:",
+            ),
+            (
+                format!("{surface}\nfn emission(base: vec3<f32>) -> vec3<f32> {{ return base; }}"),
+                "surface shader at 2:1: expected fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32])",
+            ),
+            (
+                format!("{surface}\nconst K = 1.0;\n{glow}"),
+                "no other declarations",
+            ),
+        ] {
+            let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(error.contains(expected), "expected {expected:?}: {error}");
+        }
+    }
+
+    #[test]
     fn surface_rejects_out_of_contract_source_with_a_located_message() {
         for (source, expected) in [
             ("fn surface(".to_owned(), "error"),
@@ -288,11 +380,11 @@ mod tests {
             (
                 "fn screen_color(a: vec3<f32>, b: vec2<f32>, c: vec3<f32>) -> vec3<f32> { return a; }"
                     .into(),
-                "expected fn surface",
+                "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> or fn emission(",
             ),
             (
                 format!("fn other() {{}}\n{SIGNATURE} {{ return base; }}"),
-                "must declare only the surface function",
+                "surface shader at 1:1: expected fn surface(",
             ),
             (
                 format!("{SIGNATURE} {{ loop {{ break; }} return base; }}"),
