@@ -199,6 +199,25 @@ mod tests {
     }
 
     #[test]
+    fn unlit_material_source_roundtrips_and_denies_roughness() {
+        let source = MaterialSource::new(OpaqueMaterial {
+            response: MaterialResponse::Unlit,
+            ..Default::default()
+        })
+        .unwrap();
+        let bytes = source.write_json().unwrap();
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            value["material"]["response"],
+            serde_json::json!({"type":"unlit"})
+        );
+        assert_eq!(MaterialSource::read_json(&bytes).unwrap(), source);
+
+        value["material"]["response"]["roughness"] = serde_json::json!(0.5);
+        assert!(MaterialSource::read_json(&serde_json::to_vec(&value).unwrap()).is_err());
+    }
+
+    #[test]
     fn minimal_hand_written_material_uses_expected_defaults() {
         let raw = br#"{
   "format": "rot-material",

@@ -935,17 +935,6 @@ impl ComponentWorkspace {
                                 component_field::note(ui, Text::ComponentTint);
                             }
                         });
-                        ui_kit::property_row_with_label(ui, Text::EmissionColor.plain(), |ui, label| {
-                            let mut color = draft.value.emission_color;
-                            if ui
-                                .color_edit_button_rgb(&mut color)
-                                .labelled_by(label)
-                                .changed()
-                            {
-                                draft.value.emission_color = color;
-                                component_field::note(ui, Text::EmissionColor);
-                            }
-                        });
                         ui_kit::property_row_with_label(ui, Text::DoubleSided.plain(), |ui, label| {
                             ui.checkbox(&mut draft.value.double_sided, "")
                                 .labelled_by(label)
@@ -1018,44 +1007,60 @@ impl ComponentWorkspace {
                             &draft.base_colors,
                             &draft.render_textures,
                         );
-                        texture_choice(
-                            ui,
-                            Text::MaterialEmissiveMap,
-                            &mut draft.value.emissive_texture,
-                            &draft.emissive_maps,
-                        );
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
                             |ui, label| {
-                                let mut legacy = draft.value.response.is_legacy();
+                                let dielectric = match draft.value.response {
+                                    response @ MaterialResponse::Dielectric { .. } => response,
+                                    _ => MaterialResponse::dielectric(),
+                                };
+                                let choices = [
+                                    (MaterialResponse::LegacyDiffuse, Text::Diffuse),
+                                    (dielectric, Text::Nonmetallic),
+                                    (MaterialResponse::Unlit, Text::ViewportShadingUnlit),
+                                ];
+                                let selected = match draft.value.response {
+                                    MaterialResponse::LegacyDiffuse => Text::Diffuse,
+                                    MaterialResponse::Dielectric { .. } => Text::Nonmetallic,
+                                    MaterialResponse::Unlit => Text::ViewportShadingUnlit,
+                                };
                                 egui::ComboBox::from_id_salt("surface_response")
-                                    .selected_text(if legacy {
-                                        Text::Diffuse.plain()
-                                    } else {
-                                        Text::Nonmetallic.plain()
-                                    })
+                                    .selected_text(selected.plain())
                                     .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut legacy, true, Text::Diffuse.plain());
-                                        ui.selectable_value(&mut legacy, false, Text::Nonmetallic.plain());
+                                        for (response, text) in choices {
+                                            ui.selectable_value(&mut draft.value.response, response, text.plain());
+                                        }
                                     })
                                     .response
                                     .labelled_by(label);
-                                if legacy != draft.value.response.is_legacy() {
-                                    draft.value.response = if legacy {
-                                        MaterialResponse::LegacyDiffuse
-                                    } else {
-                                        MaterialResponse::dielectric()
-                                    };
-                                }
                             },
                         );
-                        texture_choice(
-                            ui,
-                            Text::RoughnessMapLinear,
-                            &mut draft.value.roughness_texture,
-                            &draft.roughness_maps,
-                        );
+                        if draft.value.response != MaterialResponse::Unlit {
+                            ui_kit::property_row_with_label(ui, Text::EmissionColor.plain(), |ui, label| {
+                                let mut color = draft.value.emission_color;
+                                if ui
+                                    .color_edit_button_rgb(&mut color)
+                                    .labelled_by(label)
+                                    .changed()
+                                {
+                                    draft.value.emission_color = color;
+                                    component_field::note(ui, Text::EmissionColor);
+                                }
+                            });
+                            texture_choice(
+                                ui,
+                                Text::MaterialEmissiveMap,
+                                &mut draft.value.emissive_texture,
+                                &draft.emissive_maps,
+                            );
+                            texture_choice(
+                                ui,
+                                Text::RoughnessMapLinear,
+                                &mut draft.value.roughness_texture,
+                                &draft.roughness_maps,
+                            );
+                        }
                         let mapped = draft.value.roughness_texture.is_some();
                         if let MaterialResponse::Dielectric { roughness } = &mut draft.value.response {
                             let field_text = if mapped {
@@ -1857,6 +1862,56 @@ mod tests {
         );
         editor.session.undo(1).unwrap();
         assert_eq!(editor.session.scene(), &scene);
+        assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
+    }
+
+    #[test]
+    fn unlit_material_mcp_edit_roundtrips_in_inspect_and_shares_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let initial = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        let mut editor = ComponentWorkspace::new(
+            directory.path().join("compare.scene.json"),
+            ComponentSession::new(initial.clone()).unwrap(),
+        );
+        editor.assets = Some(AssetStore::open(directory.path()).unwrap());
+        let mut args = json!({
+            "expected_session_token": "scene",
+            "expected_revision": "0",
+            "expected_asset_revision": editor.material_asset_revision().to_string(),
+            "material_id": "lit",
+            "material": {
+                "name": "Lit",
+                "tint": initial.materials["lit"].tint,
+                "base_color_texture": null,
+                "filter": "linear",
+                "address": "repeat",
+                "response": {"type": "unlit", "roughness": 0.5}
+            }
+        });
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["error"]["code"], "invalid_arguments", "{reply}");
+        assert_eq!(editor.session.revision(), 0);
+
+        args["material"]["response"] = json!({"type": "unlit"});
+        args["expected_revision"] = json!("1");
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["error"]["code"], "stale_revision", "{reply}");
+        assert_eq!(editor.session.scene(), &initial);
+
+        args["expected_revision"] = json!("0");
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+        assert_eq!(inspect["result"]["materials"][0]["material_id"], "lit");
+        assert_eq!(
+            inspect["result"]["materials"][0]["material"]["response"],
+            args["material"]["response"]
+        );
+        editor.session.undo(1).unwrap();
+        assert_eq!(editor.session.scene(), &initial);
         assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
     }
 

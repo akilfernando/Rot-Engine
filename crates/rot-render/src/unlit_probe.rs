@@ -1,0 +1,200 @@
+//! Shared draw packing and opt-in Vulkan readback for per-material Unlit.
+use super::*;
+use rot_assets::{TextureRole, TextureSourceFormat};
+use rot_scene::{
+    AlphaMode, Ambient, AntiAliasing, BackgroundColor, ColorGradingSettings, DisplayProfile, Light,
+    Lighting, MaterialResponse, OpaqueMaterial, PostProcess, TextureAddress, TextureFilter,
+    Tonemapper, Transform,
+};
+
+const TEXELS: [[u8; 4]; 4] = [
+    [232, 80, 159, 255],
+    [70, 210, 196, 255],
+    [251, 163, 80, 0],
+    [125, 152, 70, 255],
+];
+const MATERIAL_TINT: [f32; 3] = [0.8, 0.55, 0.9];
+const OBJECT_TINT: [f32; 4] = [0.65, 0.9, 0.7, 1.];
+const HALF_WIDTH: f32 = 0.45;
+const RIGHT_CENTER: f32 = 0.54;
+const SIZE: [u32; 2] = [256, 192];
+
+fn draws() -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
+    let mesh = Arc::new(rot_assets::parse_obj(
+        b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n",
+    ).unwrap());
+    // Uncompressed 4 × 1, 32-bit TGA with straight alpha and a top-left origin.
+    let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0, 32, 0x28];
+    for [r, g, b, a] in TEXELS {
+        tga.extend([b, g, r, a]);
+    }
+    let texture = Arc::new(
+        rot_assets::decode_texture_source(TextureSourceFormat::Tga, &tga, TextureRole::BaseColor)
+            .expect("decode the probe texture with its full mip chain"),
+    );
+    rot_assets::validate_texture(&texture).expect("probe texture is valid for the renderer");
+    let mut scene = Scene::empty("unlit-comparison");
+    for (id, x, response) in [
+        ("lit", -RIGHT_CENTER, MaterialResponse::LegacyDiffuse),
+        ("unlit", RIGHT_CENTER, MaterialResponse::Unlit),
+    ] {
+        let mut object = Object::cube(id, None);
+        object.mesh = Some("plane".into());
+        object.material = Some(id.into());
+        object.color = OBJECT_TINT;
+        object.transform.translation = [x, 0., 0.];
+        object.transform.scale = [HALF_WIDTH, HALF_WIDTH, 1.];
+        scene.objects.push(object);
+        scene.materials.insert(
+            id.into(),
+            OpaqueMaterial {
+                response,
+                tint: MATERIAL_TINT,
+                base_color_texture: Some("colors".into()),
+                alpha_mode: AlphaMode::Mask,
+                filter: TextureFilter::Nearest,
+                address: TextureAddress::Clamp,
+                emission_color: [0.08, 0.04, 0.06],
+                ..Default::default()
+            },
+        );
+    }
+    let mut camera = Camera {
+        distance: 2.25,
+        ..Default::default()
+    };
+    camera.set_preset(ViewPreset::Front);
+    let (view, projection, _) = camera.matrices(SIZE[0] as f32 / SIZE[1] as f32);
+    let groups = build_draw_groups::<false>(
+        &DrawScene::from(&scene),
+        &scene,
+        &BTreeMap::from([("plane".into(), mesh)]),
+        &BTreeMap::from([("colors".into(), texture)]),
+        &[],
+        false,
+        projection * view,
+        camera.eye_mode(),
+        false,
+    )
+    .groups;
+    (groups, camera, view, projection)
+}
+
+#[test]
+fn unlit_packs_alongside_diffuse_with_shared_geometry_and_texture() {
+    let (groups, _, _, _) = draws();
+    assert_eq!(groups.len(), 1);
+    let group = &groups[0];
+    assert_eq!(group.visible_range, 0..2);
+    assert_eq!(group.alpha_mode, AlphaMode::Mask);
+    for (instance, response) in group.instances.iter().zip([0., 2.]) {
+        assert_eq!(instance.response, [response, 0., 0., 0.]);
+        assert_eq!(instance.pbr_maps[3], 0.5);
+        let expected = std::array::from_fn::<_, 3, _>(|i| MATERIAL_TINT[i] * OBJECT_TINT[i]);
+        assert_eq!(instance.base_color[..3], expected);
+    }
+}
+
+pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u32) {
+    let mut r = Resources::new(device, queue, COLOR, 1);
+    r.enable_hdr(device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let (groups, camera, view, projection) = draws();
+    assert_eq!(groups.len(), 1, "the lit and unlit surfaces must batch");
+    let mut render = |display, intensity| {
+        let mut sun = Light::directional(None);
+        sun.transform = Transform::default();
+        sun.intensity = intensity;
+        let lighting = Lighting::Authored {
+            ambient: Ambient {
+                color: [1.; 3],
+                intensity: 0.05,
+            },
+            lights: BTreeMap::from([("sun".into(), sun)]),
+        };
+        context
+            .run_pass(egui::RawInput::default(), |_| {})
+            .drop_without_applying_deltas();
+        material_probe::complete_submitted_assets(device, queue, &context, &mut resources);
+        let callback = SceneCallback {
+            particles: None,
+            background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
+            skin_matrices: Vec::new(),
+            sky: None,
+            fog: None,
+            post_process: Some(PostProcess {
+                grading: ColorGradingSettings {
+                    tonemapper: Tonemapper::None,
+                    ..Default::default()
+                },
+                anti_aliasing: AntiAliasing::Off,
+                ..Default::default()
+            }),
+            shading_mode: ShadingMode::Lit,
+            screen_color: None,
+            inv_camera: (projection * view).inverse().to_cols_array(),
+            show_editor_grid: false,
+            groups: groups.clone(),
+            camera: (projection * view).to_cols_array(),
+            cluster_camera: ClusterCamera::from_matrices(view, projection),
+            camera_view: view.to_cols_array(),
+            camera_projection: projection.to_cols_array(),
+            camera_eye_mode: camera.eye_mode(),
+            display,
+            lighting: PackedLighting::try_pack(&lighting).unwrap(),
+            size: egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
+            cpu_us: 0.,
+            culled_objects: 0,
+            shadow: None,
+            context: context.clone(),
+            receipt: FrameReceipt::default(),
+            prepared: std::sync::atomic::AtomicBool::new(false),
+        };
+        let pixels = selection_probe::render(device, queue, &mut resources, &callback, COLOR);
+        let pixel = |center: f32, u: f32| {
+            let world = Vec3::new(center + (2. * u - 1.) * HALF_WIDTH, 0., 0.5);
+            let ndc = (projection * view).project_point3(world);
+            let x = ((ndc.x * 0.5 + 0.5) * SIZE[0] as f32) as usize;
+            let offset = (SIZE[1] as usize / 2 * SIZE[0] as usize + x) * 4;
+            <[u8; 3]>::try_from(&pixels[offset..offset + 3]).unwrap()
+        };
+        (
+            pixel(-RIGHT_CENTER, 0.125),
+            [0.125, 0.375, 0.625].map(|u| pixel(RIGHT_CENTER, u)),
+        )
+    };
+
+    for display in [
+        DisplayProfile::LegacySdr,
+        DisplayProfile::SurfaceHdr { exposure_stops: 0. },
+    ] {
+        let (off, unlit_off) = render(display, 0.);
+        let (on, unlit_on) = render(display, 1.);
+        assert!(
+            i16::from(on[0]) - i16::from(off[0]) >= 60,
+            "{display:?}: lit red did not brighten: {off:?} -> {on:?}"
+        );
+        for pixels in [unlit_off, unlit_on] {
+            for (actual, texel) in pixels[..2].iter().zip(TEXELS) {
+                let expected = std::array::from_fn::<_, 3, _>(|i| {
+                    egui::ecolor::gamma_u8_from_linear_f32(
+                        egui::ecolor::linear_f32_from_gamma_u8(texel[i])
+                            * MATERIAL_TINT[i]
+                            * OBJECT_TINT[i],
+                    )
+                });
+                assert!(
+                    actual
+                        .iter()
+                        .zip(expected)
+                        .all(|(&a, e)| (i16::from(a) - i16::from(e)).abs() <= 3),
+                    "{display:?}: unlit texel expected {expected:?}, got {actual:?}"
+                );
+            }
+            assert_eq!(pixels[2], [0; 3], "{display:?}: masked hole");
+        }
+        eprintln!("GPU probe: {display:?} mixed Unlit and Diffuse passed {off:?} -> {on:?}, unlit={unlit_on:?}");
+    }
+}

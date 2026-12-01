@@ -536,7 +536,7 @@ impl PostProcess {
     }
 }
 
-/// Scalar opaque dielectric response; ambient/environment policy is not data.
+/// Built-in surface shading response.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MaterialResponse {
@@ -550,6 +550,8 @@ pub enum MaterialResponse {
         )]
         roughness: f32,
     },
+    #[serde(deserialize_with = "deserialize_empty_variant")]
+    Unlit,
 }
 
 impl MaterialResponse {
@@ -564,7 +566,7 @@ impl MaterialResponse {
 
     pub fn roughness(&self) -> Option<f32> {
         match *self {
-            Self::LegacyDiffuse => None,
+            Self::LegacyDiffuse | Self::Unlit => None,
             Self::Dielectric { roughness } => Some(roughness),
         }
     }
