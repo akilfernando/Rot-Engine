@@ -93,9 +93,12 @@ layers are not built yet.
    if agent.status == "arrived" then host.log("there") end
    ```
 
-The agent walks on the highest solid surface under it, so it cannot go
-under a roof or a bridge yet. It does not avoid other agents or obstacles
-that move. Open the
+Agents keep clear of each other: two that meet step round one another,
+and a group sent to one spot gathers round it, each reporting `arrived`
+when its place is taken. Untick **Avoid Other Agents** for one that should
+ignore the rest. The agent walks on the highest solid surface under it, so
+it cannot go under a roof or a bridge yet, and it does not avoid moving
+obstacles that are not agents. Open the
 [navigation sample](../../examples/content/navigation/patrol.scene.json)
 for a patrol around three walls, and see the
 [NavAgent API](../LUA-API.md#navagent) for every field.

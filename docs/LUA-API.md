@@ -538,7 +538,7 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 
 ### NavAgent
 
-A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is the highest fixed, solid surface under each point, sampled when an agent first asks for a path. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent.
+A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is the highest fixed, solid surface under each point, sampled when an agent first asks for a path. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
 
 | Signature | Behavior and limits |
 | --- | --- |
