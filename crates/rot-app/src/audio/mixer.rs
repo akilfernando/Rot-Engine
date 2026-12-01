@@ -12,7 +12,12 @@ use kira::{
     track::{MainTrackBuilder, SpatialTrackBuilder, SpatialTrackHandle, TrackBuilder, TrackHandle},
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
+use kira::{
+    effect::filter::{FilterBuilder, FilterHandle},
+    Mix,
+};
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
+use rot_scene::audio_mixer::LOW_PASS_RANGE;
 use rot_scene::{
     audio_mixer::{AudioMixerState, MASTER_BUS, UI_BUS},
     component_audio::{AudioFrame, AudioPose, AudioSource},
@@ -243,27 +248,73 @@ const IMMEDIATE: Tween = Tween {
 
 struct BusTrack {
     track: TrackHandle,
+    /// A low-pass filter that is always on the track and mixed in when the
+    /// bus has a cutoff.
+    filter: FilterHandle,
     spatial_pages: Vec<TrackHandle>,
     volume: f32,
+    low_pass: Option<f32>,
     paused: bool,
 }
 
+/// A bus track with its low-pass filter, silent until a cutoff is set.
+fn bus_track_builder(volume: f32, low_pass: Option<f32>) -> (TrackBuilder, FilterHandle) {
+    let mut builder = TrackBuilder::new()
+        .volume(db(volume))
+        .sound_capacity(MAX_ACTIVE_VOICES * 2)
+        .sub_track_capacity(MAX_ACTIVE_VOICES / 4);
+    let filter = builder.add_effect(
+        FilterBuilder::new()
+            .cutoff(f64::from(low_pass.unwrap_or(*LOW_PASS_RANGE.end())))
+            .mix(if low_pass.is_some() {
+                Mix::WET
+            } else {
+                Mix::DRY
+            }),
+    );
+    (builder, filter)
+}
+
 impl BusTrack {
-    fn new(track: TrackHandle, volume: f32, paused: bool) -> Self {
+    fn new(
+        track: TrackHandle,
+        filter: FilterHandle,
+        volume: f32,
+        low_pass: Option<f32>,
+        paused: bool,
+    ) -> Self {
         let mut bus = Self {
             track,
+            filter,
             spatial_pages: Vec::new(),
             volume,
+            low_pass,
             paused: false,
         };
-        bus.configure(volume, paused);
+        bus.configure(volume, low_pass, paused);
         bus
     }
 
-    fn configure(&mut self, volume: f32, paused: bool) {
+    fn configure(&mut self, volume: f32, low_pass: Option<f32>, paused: bool) {
         if self.volume != volume {
             self.volume = volume;
             self.track.set_volume(db(volume), VOLUME_TWEEN);
+        }
+        if self.low_pass != low_pass {
+            // Fade the filter in and out so a change does not click; a new
+            // cutoff on a filter that is already heard glides to it.
+            if let Some(cutoff) = low_pass {
+                let tween = if self.low_pass.is_some() {
+                    VOLUME_TWEEN
+                } else {
+                    IMMEDIATE
+                };
+                self.filter.set_cutoff(f64::from(cutoff), tween);
+                self.filter.set_mix(Mix::WET, VOLUME_TWEEN);
+            } else {
+                self.filter.set_mix(Mix::DRY, VOLUME_TWEEN);
+            }
+            self.low_pass = low_pass;
         }
         if self.paused != paused {
             self.paused = paused;
@@ -316,6 +367,15 @@ impl BusTrack {
         let handle = track.play(sound).ok()?;
         Some((track, handle))
     }
+}
+
+fn bus_low_pass(mixer: &AudioMixerState, id: &str) -> Option<f32> {
+    mixer
+        .settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == id)
+        .and_then(|bus| bus.low_pass_hz)
 }
 
 fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
@@ -430,7 +490,11 @@ impl<B: Backend> Device<B> {
             } else {
                 bus_volume(mixer, id)
             };
-            bus.configure(volume, bus_paused(hard_paused, game_paused, id));
+            bus.configure(
+                volume,
+                bus_low_pass(mixer, id),
+                bus_paused(hard_paused, game_paused, id),
+            );
         }
     }
 
@@ -443,17 +507,16 @@ impl<B: Backend> Device<B> {
         } else {
             bus_volume(&self.mixer, id)
         };
-        let Ok(track) = self.manager.add_sub_track(
-            TrackBuilder::new()
-                .volume(db(volume))
-                .sound_capacity(MAX_ACTIVE_VOICES * 2)
-                .sub_track_capacity(MAX_ACTIVE_VOICES / 4),
-        ) else {
+        let low_pass = bus_low_pass(&self.mixer, id);
+        let (builder, filter) = bus_track_builder(volume, low_pass);
+        let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
         let paused = bus_paused(self.hard_paused, self.game_paused, id);
-        self.buses
-            .insert(id.into(), BusTrack::new(track, volume, paused));
+        self.buses.insert(
+            id.into(),
+            BusTrack::new(track, filter, volume, low_pass, paused),
+        );
         true
     }
 
@@ -788,6 +851,78 @@ mod tests {
                 looping: managed.is_some(),
             },
         }
+    }
+
+    #[test]
+    fn a_bus_low_pass_muffles_high_tones_on_that_bus_only() {
+        // The recording runs at 8 kHz: a 3-sample period is 2,667 Hz and an
+        // 80-sample period is 100 Hz.
+        let energy_with = |period: usize, cutoff: Option<f32>| {
+            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut mixer = Arc::new(AudioMixerState::default());
+            let music = Arc::make_mut(&mut mixer)
+                .settings
+                .buses
+                .iter_mut()
+                .find(|bus| bus.id == MUSIC_BUS)
+                .unwrap();
+            music.low_pass_hz = cutoff;
+            device.set_mixer(&mixer, false, false);
+            for (id, channel, bus) in [("music", 0, MUSIC_BUS), ("ui", 1, UI_BUS)] {
+                assert_eq!(
+                    device.play(
+                        id,
+                        &channel_tone(channel, period),
+                        request(bus, Some(id), Route::Flat(None))
+                    ),
+                    OutputStatus::Ready
+                );
+            }
+            // Let the filter settle before measuring.
+            device.manager.backend_mut().stereo_energy();
+            (device.manager.backend_mut().stereo_energy(), device, mixer)
+        };
+        let (open, _, _) = energy_with(3, None);
+        let (muffled, mut device, mut mixer) = energy_with(3, Some(200.0));
+        assert!(open.iter().all(|energy| *energy > 1.0), "{open:?}");
+        assert!(
+            muffled[0] < open[0] * 0.05,
+            "the high tone on Music is cut: {muffled:?} of {open:?}"
+        );
+        assert!(
+            (muffled[1] / open[1] - 1.0).abs() < 0.02,
+            "UI is untouched: {muffled:?} of {open:?}"
+        );
+        // A tone below the cutoff passes.
+        let (low_open, _, _) = energy_with(80, None);
+        let (low_muffled, _, _) = energy_with(80, Some(200.0));
+        assert!(
+            low_muffled[0] > low_open[0] * 0.6,
+            "{low_muffled:?} of {low_open:?}"
+        );
+
+        // Clearing the cutoff while playing brings the high tone back, and
+        // setting one while playing takes it away again.
+        let set =
+            |device: &mut Device<RecordingBackend>, mixer: &mut Arc<AudioMixerState>, cutoff| {
+                Arc::make_mut(mixer)
+                    .settings
+                    .buses
+                    .iter_mut()
+                    .find(|bus| bus.id == MUSIC_BUS)
+                    .unwrap()
+                    .low_pass_hz = cutoff;
+                device.set_mixer(mixer, false, false);
+                device.manager.backend_mut().stereo_energy();
+                device.manager.backend_mut().stereo_energy()
+            };
+        let restored = set(&mut device, &mut mixer, None);
+        assert!(
+            (restored[0] / open[0] - 1.0).abs() < 0.1,
+            "{restored:?} of {open:?}"
+        );
+        let again = set(&mut device, &mut mixer, Some(200.0));
+        assert!(again[0] < open[0] * 0.05, "{again:?} of {open:?}");
     }
 
     #[test]

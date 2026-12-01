@@ -2845,6 +2845,95 @@ mod tests {
     }
 
     #[test]
+    fn a_bus_low_pass_is_set_and_cleared_through_mcp_with_undo() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("audio-filter")).unwrap())
+                .unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let edit = |editor: &mut ComponentWorkspace, edit: Value| {
+            let observed =
+                editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+            editor.ai_command(
+                "session",
+                "project_audio_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":observed["revision"],
+                    "expected_audio_fingerprint":observed["project_audio"]["fingerprint"],
+                    "edit":edit,
+                }),
+            )
+        };
+        let cutoff = |editor: &ComponentWorkspace| {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == "music")
+                .unwrap()
+                .low_pass_hz
+        };
+        let set = edit(
+            &mut editor,
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":800}),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        assert_eq!(cutoff(&editor), Some(800.0));
+        let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+        let music = observed["project_audio"]["buses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|bus| bus["id"] == "music")
+            .unwrap();
+        assert_eq!(
+            music["low_pass_hz"], 800.0,
+            "an AI app can read it back: {music}"
+        );
+        editor.command(Action::Undo);
+        assert_eq!(cutoff(&editor), None, "one Undo step");
+        editor.command(Action::Redo);
+        assert_eq!(cutoff(&editor), Some(800.0));
+
+        for (bad, why) in [
+            (
+                json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":10}),
+                "too low",
+            ),
+            (
+                json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":30000}),
+                "too high",
+            ),
+            (
+                json!({"action":"set_low_pass", "bus_id":"master", "cutoff_hz":800}),
+                "Master",
+            ),
+            (
+                json!({"action":"set_low_pass", "bus_id":"drums", "cutoff_hz":800}),
+                "missing bus",
+            ),
+            (
+                json!({"action":"set_low_pass", "bus_id":"music"}),
+                "no cutoff given",
+            ),
+        ] {
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(cutoff(&editor), Some(800.0), "{why}");
+        }
+        let cleared = edit(
+            &mut editor,
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":null}),
+        );
+        assert_eq!(cleared["ok"], true, "{cleared}");
+        assert_eq!(cutoff(&editor), None);
+    }
+
+    #[test]
     fn project_audio_edits_share_history_and_reject_crossed_profiles() {
         use rot_scene::component_audio::AudioSource;
         let project = tempfile::tempdir().unwrap();

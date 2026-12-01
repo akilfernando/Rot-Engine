@@ -245,12 +245,21 @@ impl SceneFlow {
                     .get(&bus.id)
                     .is_some_and(|volume| *volume != bus.volume)
             });
-        if changes_volume || paused != self.session.mixer.paused {
+        let changes_filter = self.session.mixer.settings.buses.iter().any(|bus| {
+            writes
+                .bus_low_pass
+                .get(&bus.id)
+                .is_some_and(|cutoff| *cutoff != bus.low_pass_hz)
+        });
+        if changes_volume || changes_filter || paused != self.session.mixer.paused {
             let mixer = Arc::make_mut(&mut self.session.mixer);
             mixer.paused = paused;
             for bus in &mut mixer.settings.buses {
                 if let Some(volume) = writes.bus_volume.get(&bus.id) {
                     bus.volume = *volume;
+                }
+                if let Some(cutoff) = writes.bus_low_pass.get(&bus.id) {
+                    bus.low_pass_hz = *cutoff;
                 }
             }
         }
@@ -267,6 +276,8 @@ pub(super) struct SceneWrites {
     scale: Option<f64>,
     request: Option<SceneRequest>,
     bus_volume: HashMap<String, f32>,
+    /// A bus's new low-pass cutoff, or `None` to clear it.
+    bus_low_pass: HashMap<String, Option<f32>>,
     mixer_paused: Option<bool>,
     saves: SaveUpdates,
 }
@@ -369,6 +380,33 @@ impl SceneCallback {
             .borrow_mut()
             .bus_volume
             .insert(id, volume as f32);
+        Ok(())
+    }
+
+    pub(super) fn bus_low_pass(&self, name: &str) -> mlua::Result<Option<f32>> {
+        Ok(self.bus(name)?.low_pass_hz)
+    }
+
+    pub(super) fn set_bus_low_pass(&self, name: &str, cutoff: Option<f64>) -> mlua::Result<()> {
+        let range = rot_scene::audio_mixer::LOW_PASS_RANGE;
+        if cutoff
+            .is_some_and(|hz| !(f64::from(*range.start())..=f64::from(*range.end())).contains(&hz))
+        {
+            return Err(mlua::Error::runtime(
+                "Audio bus low-pass cutoff must be between 20 and 20000 Hz, or nil",
+            ));
+        }
+        let bus = self.bus(name)?;
+        if bus.id == rot_scene::audio_mixer::MASTER_BUS {
+            return Err(mlua::Error::runtime(
+                "Master cannot have a low-pass filter; filter the other buses",
+            ));
+        }
+        let id = bus.id.clone();
+        self.writes
+            .borrow_mut()
+            .bus_low_pass
+            .insert(id, cutoff.map(|hz| hz as f32));
         Ok(())
     }
 

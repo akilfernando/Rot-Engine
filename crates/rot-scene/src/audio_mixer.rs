@@ -15,7 +15,13 @@ pub struct AudioBus {
     pub id: String,
     pub name: String,
     pub volume: f32,
+    /// Cutoff of a low-pass filter on the bus, in hertz. `None` is no filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low_pass_hz: Option<f32>,
 }
+
+/// The cutoffs a bus's low-pass filter accepts, in hertz.
+pub const LOW_PASS_RANGE: std::ops::RangeInclusive<f32> = 20.0..=20_000.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +49,7 @@ impl Default for AudioMixerSettings {
             id: id.into(),
             name: name.into(),
             volume: 1.0,
+            low_pass_hz: None,
         })
         .collect();
         Self { buses }
@@ -74,6 +81,19 @@ impl AudioMixerSettings {
             if bus.id == MASTER_BUS && name != MASTER_NAME {
                 return Err(SceneError::Invalid("Master cannot be renamed.".into()));
             }
+            if let Some(cutoff) = bus.low_pass_hz {
+                if bus.id == MASTER_BUS {
+                    return Err(SceneError::Invalid(
+                        "Master cannot have a low-pass filter; filter the other buses.".into(),
+                    ));
+                }
+                if !LOW_PASS_RANGE.contains(&cutoff) {
+                    return Err(SceneError::Invalid(format!(
+                        "Audio bus {:?} low-pass cutoff must be between 20 and 20000 Hz.",
+                        bus.name
+                    )));
+                }
+            }
             if !(0.0..=1.0).contains(&bus.volume) {
                 return Err(SceneError::Invalid(format!(
                     "Audio bus {:?} volume must be between 0 and 1.",
@@ -101,6 +121,40 @@ impl AudioMixerSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_pass_is_optional_ranged_and_not_for_master() {
+        let defaults = AudioMixerSettings::default();
+        let text = serde_json::to_string(&defaults).unwrap();
+        assert!(
+            !text.contains("low_pass_hz"),
+            "files without one are unchanged"
+        );
+        assert_eq!(
+            serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+            defaults
+        );
+
+        let with = |bus: usize, cutoff| {
+            let mut settings = defaults.clone();
+            settings.buses[bus].low_pass_hz = Some(cutoff);
+            settings
+        };
+        for cutoff in [20.0, 440.0, 20_000.0] {
+            let settings = with(1, cutoff);
+            settings.validate().unwrap();
+            let text = serde_json::to_string(&settings).unwrap();
+            assert_eq!(
+                serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+                settings
+            );
+        }
+        for cutoff in [19.9, 20_000.5, 0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(with(1, cutoff).validate().is_err(), "{cutoff}");
+        }
+        let error = with(0, 440.0).validate().unwrap_err().to_string();
+        assert!(error.contains("Master"), "{error}");
+    }
 
     #[test]
     fn validates_default_routes_and_rejects_invalid_buses() {

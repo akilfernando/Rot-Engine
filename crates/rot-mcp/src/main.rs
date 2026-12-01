@@ -277,6 +277,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             Some("add" | "rename") => &["action", "bus_id", "name"][..],
             Some("remove") => &["action", "bus_id"],
             Some("set_volume") => &["action", "bus_id", "volume"],
+            Some("set_low_pass") => &["action", "bus_id", "cutoff_hz"],
             _ => return false,
         };
         return exact_keys(
@@ -311,7 +312,12 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && (action != Some("set_volume")
                 || edit["volume"]
                     .as_f64()
-                    .is_some_and(|volume| (0.0..=1.0).contains(&volume)));
+                    .is_some_and(|volume| (0.0..=1.0).contains(&volume)))
+            && (action != Some("set_low_pass")
+                || edit["cutoff_hz"].is_null()
+                || edit["cutoff_hz"]
+                    .as_f64()
+                    .is_some_and(|hz| (20.0..=20_000.0).contains(&hz)));
     }
     if component_tools::supported(name) {
         return component_tools::valid(name, arguments);
@@ -826,7 +832,7 @@ fn tools() -> Value {
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("project_audio_edit", "Add, rename, remove or change an audio bus volume in shared Undo. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume or low-pass cutoff (hertz, or null for none; not on Master), in shared Undo. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
@@ -869,7 +875,8 @@ fn tools() -> Value {
             properties.insert("edit".into(), json!({"oneOf":[
                 object_schema(json!({"action":{"enum":["add","rename"]},"bus_id":id,"name":name_field}),vec!["action","bus_id","name"]),
                 object_schema(json!({"action":{"const":"remove"},"bus_id":id}),vec!["action","bus_id"]),
-                object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"])
+                object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"]),
+                object_schema(json!({"action":{"const":"set_low_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"])
             ]}));
             required.extend(["expected_audio_fingerprint","edit"]);
         }
@@ -1986,6 +1993,39 @@ mod tests {
             tool["inputSchema"]["properties"]["screen_color"]["const"],
             true
         );
+    }
+
+    #[test]
+    fn project_audio_edit_checks_the_low_pass_action() {
+        let request = |edit: Value| {
+            json!({
+                "expected_session_token":"token", "expected_revision":"3",
+                "expected_audio_fingerprint":"a".repeat(64), "edit":edit,
+            })
+        };
+        for good in [
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":20}),
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":20000}),
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":null}),
+        ] {
+            assert!(
+                valid_arguments("project_audio_edit", &request(good.clone())),
+                "{good}"
+            );
+        }
+        for bad in [
+            json!({"action":"set_low_pass", "bus_id":"music"}),
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":19}),
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":20001}),
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":"low"}),
+            json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":400, "volume":1}),
+            json!({"action":"set_filter", "bus_id":"music", "cutoff_hz":400}),
+        ] {
+            assert!(
+                !valid_arguments("project_audio_edit", &request(bad.clone())),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

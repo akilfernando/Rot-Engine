@@ -20,10 +20,33 @@ pub(super) struct AudioProfile {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum AudioEdit {
-    Add { bus_id: String, name: String },
-    Rename { bus_id: String, name: String },
-    Remove { bus_id: String },
-    SetVolume { bus_id: String, volume: f32 },
+    Add {
+        bus_id: String,
+        name: String,
+    },
+    Rename {
+        bus_id: String,
+        name: String,
+    },
+    Remove {
+        bus_id: String,
+    },
+    SetVolume {
+        bus_id: String,
+        volume: f32,
+    },
+    /// A cutoff in hertz, or null for no filter. The field must be given:
+    /// leaving it out is refused, not read as "clear".
+    SetLowPass {
+        bus_id: String,
+        #[serde(deserialize_with = "given")]
+        cutoff_hz: Option<f32>,
+    },
+}
+
+/// An optional value that must still appear in the request, as a value or null.
+fn given<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f32>, D::Error> {
+    Option::deserialize(deserializer)
 }
 
 impl AudioEdit {
@@ -32,7 +55,8 @@ impl AudioEdit {
             Self::Add { bus_id, .. }
             | Self::Rename { bus_id, .. }
             | Self::Remove { bus_id }
-            | Self::SetVolume { bus_id, .. } => bus_id,
+            | Self::SetVolume { bus_id, .. }
+            | Self::SetLowPass { bus_id, .. } => bus_id,
         };
         let index = settings.buses.iter().position(|bus| &bus.id == id);
         let missing = || SceneError::Invalid(format!("Audio bus {id:?} no longer exists."));
@@ -47,6 +71,7 @@ impl AudioEdit {
                     id: bus_id,
                     name: name.trim().into(),
                     volume: 1.0,
+                    low_pass_hz: None,
                 });
             }
             Self::Rename { ref name, .. } => {
@@ -57,6 +82,9 @@ impl AudioEdit {
             }
             Self::SetVolume { volume, .. } => {
                 settings.buses[index.ok_or_else(missing)?].volume = volume
+            }
+            Self::SetLowPass { cutoff_hz, .. } => {
+                settings.buses[index.ok_or_else(missing)?].low_pass_hz = cutoff_hz
             }
         }
         settings.validate()
@@ -195,6 +223,37 @@ impl ComponentWorkspace {
                                 bus_id: bus.id.clone(),
                                 volume,
                             });
+                        }
+                        if bus.id != MASTER_BUS {
+                            // A new filter starts at a cutoff that is clearly heard.
+                            let mut filtered = bus.low_pass_hz.is_some();
+                            if ui
+                                .checkbox(&mut filtered, Text::AudioLowPass.plain())
+                                .on_hover_text(Text::AudioLowPassHelp.plain())
+                                .changed()
+                            {
+                                edit = Some(AudioEdit::SetLowPass {
+                                    bus_id: bus.id.clone(),
+                                    cutoff_hz: filtered.then_some(1_000.0),
+                                });
+                            }
+                            if let Some(current) = bus.low_pass_hz {
+                                let mut cutoff = current;
+                                component_field::number_with_suffix(
+                                    ui,
+                                    &mut cutoff,
+                                    Text::AudioLowPass,
+                                    10.0,
+                                    rot_scene::audio_mixer::LOW_PASS_RANGE,
+                                    " Hz",
+                                );
+                                if cutoff != current {
+                                    edit = Some(AudioEdit::SetLowPass {
+                                        bus_id: bus.id.clone(),
+                                        cutoff_hz: Some(cutoff),
+                                    });
+                                }
+                            }
                         }
                         if bus.id != MASTER_BUS && ui.button(Text::AudioRemoveBus.plain()).clicked()
                         {

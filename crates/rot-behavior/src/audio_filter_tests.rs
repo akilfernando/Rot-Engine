@@ -1,0 +1,139 @@
+//! Scripts setting a low-pass filter on a mixer bus.
+use std::collections::BTreeMap;
+
+use rot_scene::component_scene::{
+    Component, ComponentInstance, ComponentScene, ScriptFile, ScriptMovement,
+};
+use rot_scene::{BehaviorBinding, BindingTarget};
+
+use crate::physics::tests::{base_scene, box_object};
+use crate::{Engine, Limits, Runtime};
+
+fn scene_with(text: &str) -> ComponentScene {
+    let mut scene = base_scene();
+    let mut object = box_object("dj", [0.0; 3], [0.5; 3], None);
+    object
+        .components
+        .retain(|component| !matches!(component.kind, Component::Collider { .. }));
+    scene.script_files.insert(
+        "dj-src".into(),
+        ScriptFile {
+            asset_id: "dj-src".into(),
+            path: "Scripts/dj.lua".into(),
+            text: text.into(),
+        },
+    );
+    object.components.push(ComponentInstance {
+        id: "dj-script".into(),
+        enabled: true,
+        kind: Component::Script {
+            binding: BehaviorBinding {
+                target: BindingTarget::Object("dj".into()),
+                source_id: "dj-src".into(),
+                enabled: true,
+                properties: BTreeMap::new(),
+                state_defaults: BTreeMap::new(),
+                commands: BTreeMap::new(),
+            },
+            source_kind: None,
+            movement: ScriptMovement::Ordinary,
+        },
+    });
+    scene.objects.push(object);
+    scene
+}
+
+fn cutoff(runtime: &Runtime, bus: &str) -> Option<f32> {
+    runtime
+        .audio_mixer()
+        .settings
+        .buses
+        .iter()
+        .find(|entry| entry.id == bus)
+        .unwrap()
+        .low_pass_hz
+}
+
+#[test]
+fn a_script_sets_reads_and_clears_a_bus_low_pass() {
+    let scene = scene_with(
+        r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        if ticks == 1 then
+            assert(host.audio.bus_low_pass("Music") == nil)
+            host.audio.set_bus_low_pass("Music", 400)
+            assert(host.audio.bus_low_pass("Music") == nil, "committed after the tick")
+        elseif ticks == 2 then
+            assert(host.audio.bus_low_pass("Music") == 400)
+            host.audio.set_bus_low_pass("SFX", 20000)
+        elseif ticks == 3 then
+            host.audio.set_bus_low_pass("Music", nil)
+        end
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(cutoff(&runtime, "music"), None);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(cutoff(&runtime, "music"), Some(400.0));
+    assert_eq!(cutoff(&runtime, "sfx"), None, "other buses are untouched");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(cutoff(&runtime, "sfx"), Some(20_000.0));
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(cutoff(&runtime, "music"), None);
+    assert_eq!(cutoff(&runtime, "sfx"), Some(20_000.0));
+    // Volume is untouched by any of it.
+    assert!(runtime
+        .audio_mixer()
+        .settings
+        .buses
+        .iter()
+        .all(|bus| bus.volume == 1.0));
+}
+
+#[test]
+fn bad_low_pass_requests_fail_and_a_failed_tick_changes_nothing() {
+    for (call, reason) in [
+        (
+            "host.audio.set_bus_low_pass('Music', 19)",
+            "between 20 and 20000",
+        ),
+        (
+            "host.audio.set_bus_low_pass('Music', 20001)",
+            "between 20 and 20000",
+        ),
+        (
+            "host.audio.set_bus_low_pass('Music', 0 / 0)",
+            "between 20 and 20000",
+        ),
+        (
+            "host.audio.set_bus_low_pass('Music', 'low')",
+            "a number or nil",
+        ),
+        (
+            "host.audio.set_bus_low_pass('music', 400)",
+            "Unknown audio bus",
+        ),
+        (
+            "host.audio.set_bus_low_pass('Master', 400)",
+            "Master cannot have",
+        ),
+        ("host.audio.bus_low_pass('Drums')", "Unknown audio bus"),
+        (
+            "host.audio.set_bus_low_pass('Music', 400) error('later')",
+            "later",
+        ),
+    ] {
+        let scene = scene_with(&format!(
+            "return {{ on_update = function(o, props, dt, host) {call} end }}"
+        ));
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(error.message.contains(reason), "{call}: {}", error.message);
+        assert_eq!(cutoff(&runtime, "music"), None, "{call}");
+    }
+}

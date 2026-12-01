@@ -63,7 +63,10 @@ projects when you copy both files.
 In **Edit → Project Settings → Audio**, set the volume of **Master**,
 **Music**, **SFX** and **UI**, or add your own buses. The **Bus** field on
 an **Audio Source** chooses where it plays. Renaming a bus preserves its
-assignments. Sources assigned to a removed bus route to Master.
+assignments. Sources assigned to a removed bus route to Master. Tick
+**Low Pass** on a bus to muffle it above a cutoff, or do it from a script
+with `host.audio.set_bus_low_pass("Music", 600)` when a menu opens and
+`host.audio.set_bus_low_pass("Music", nil)` when it closes.
 
 Choose **Add Component → Audio Source** on the emitting object and select
 the imported sound in **Audio Clip**. Use **Preview**
