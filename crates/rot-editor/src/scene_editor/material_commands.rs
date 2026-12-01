@@ -118,6 +118,7 @@ pub(super) fn material(
                     "alpha_cutoff",
                     "uv_tiling",
                     "uv_offset",
+                    "surface_shader",
                 ],
             )
         })
@@ -158,7 +159,25 @@ pub(super) fn material(
                 )
             })
     };
+    // Omitted keeps the present function, null clears it, and a string is
+    // checked against the surface contract before anything is stored.
+    let surface_shader = match map.get("surface_shader") {
+        None => prior.and_then(|prior| prior.surface_shader.clone()),
+        Some(Value::Null) => None,
+        Some(Value::String(source)) => {
+            rot_render::validate_surface_shader(source)
+                .map_err(|message| error("invalid_shader", message))?;
+            Some(source.as_str().into())
+        }
+        Some(_) => {
+            return Err(error(
+                "invalid_arguments",
+                "surface_shader must be WGSL source text or null",
+            ))
+        }
+    };
     let candidate = OpaqueMaterial {
+        surface_shader,
         uv_tiling: uv_pair("uv_tiling", prior.map_or([1.0; 2], |value| value.uv_tiling))?,
         uv_offset: uv_pair("uv_offset", prior.map_or([0.0; 2], |value| value.uv_offset))?,
         name: optional_name(map.get("name"))?,

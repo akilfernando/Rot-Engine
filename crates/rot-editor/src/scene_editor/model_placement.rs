@@ -68,5 +68,6 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
         response: MaterialResponse::Dielectric {
             roughness: source.roughness,
         },
+        surface_shader: None,
     }
 }

@@ -65,6 +65,8 @@ struct MaterialFields {
     address: TextureAddress,
     #[serde(default)]
     response: MaterialResponse,
+    #[serde(default)]
+    surface_shader: Option<std::sync::Arc<str>>,
 }
 
 fn default_tint() -> [f32; 3] {
@@ -105,6 +107,7 @@ impl From<MaterialFields> for OpaqueMaterial {
             filter: fields.filter,
             address: fields.address,
             response: fields.response,
+            surface_shader: fields.surface_shader,
         }
     }
 }
@@ -194,6 +197,10 @@ mod tests {
             filter: TextureFilter::Nearest,
             address: TextureAddress::Clamp,
             response: MaterialResponse::Dielectric { roughness: 0.35 },
+            surface_shader: Some(
+                "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }"
+                    .into(),
+            ),
         };
         let source = MaterialSource::new(material.clone()).unwrap();
         let bytes = source.write_json().unwrap();

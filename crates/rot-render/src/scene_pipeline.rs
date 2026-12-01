@@ -8,7 +8,9 @@ const VARIANT_COUNT: usize = 32;
 pub(super) struct ScenePipelines(Arc<PipelineBank>);
 
 struct PipelineBank {
-    eager: [wgpu::RenderPipeline; VARIANT_COUNT],
+    /// Filled up front, or on first use when `lazy` holds how to make them.
+    eager: [OnceLock<wgpu::RenderPipeline>; VARIANT_COUNT],
+    lazy: Option<(PipelineFactory, VertexAttributes)>,
     painted: Option<PaintedBank>,
 }
 
@@ -32,7 +34,24 @@ impl ScenePipelines {
                     .get_or_init(|| painted.factory.create(variant, "vs", &painted.attributes));
             }
         }
-        &self.0.eager[variant.0]
+        self.0.eager[variant.0].get_or_init(|| {
+            let (factory, attributes) = self.0.lazy.as_ref().expect("an eager bank is full");
+            factory.create(variant, "vs_white", attributes)
+        })
+    }
+
+    /// Whether two handles are the same bank.
+    pub(super) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    #[cfg(test)]
+    pub(super) fn built_variant_count(&self) -> usize {
+        self.0
+            .eager
+            .iter()
+            .filter(|slot| slot.get().is_some())
+            .count()
     }
 
     #[cfg(test)]
@@ -133,6 +152,7 @@ impl VertexAttributes {
     }
 }
 
+#[derive(Clone)]
 struct PipelineFactory {
     device: wgpu::Device,
     layout: wgpu::PipelineLayout,
@@ -252,7 +272,7 @@ pub(super) fn scene_pipeline_format_mode(
     let eager_entry = if builtin { "vs_white" } else { "vs" };
     let eager_attributes = VertexAttributes::for_entry(module.as_ref(), eager_entry);
     let eager = std::array::from_fn(|key| {
-        factory.create(PipelineVariant(key), eager_entry, &eager_attributes)
+        OnceLock::from(factory.create(PipelineVariant(key), eager_entry, &eager_attributes))
     });
     // Keep custom shaders fully eager so validation can reject a bad
     // candidate before publication. Built-in painted variants are compiled
@@ -262,5 +282,47 @@ pub(super) fn scene_pipeline_format_mode(
         attributes: VertexAttributes::for_entry(module.as_ref(), "vs"),
         variants: std::array::from_fn(|_| OnceLock::new()),
     });
-    ScenePipelines(Arc::new(PipelineBank { eager, painted }))
+    ScenePipelines(Arc::new(PipelineBank {
+        eager,
+        lazy: None,
+        painted,
+    }))
+}
+
+/// A bank for a variation of the built-in surface shader whose every
+/// variant compiles on first use: a material's surface function is drawn
+/// with one or two variants, not thirty-two.
+pub(super) fn scene_pipeline_lazy(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    source: &str,
+    sample_count: u32,
+    format: wgpu::TextureFormat,
+) -> ScenePipelines {
+    let factory = PipelineFactory {
+        device: device.clone(),
+        layout: layout.clone(),
+        shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Rot Engine material surface shader"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        }),
+        sample_count,
+        format,
+        polygon_mode: wgpu::PolygonMode::Fill,
+        force_no_cull: false,
+        builtin: true,
+    };
+    let module = wgpu::naga::front::wgsl::parse_str(source).ok();
+    ScenePipelines(Arc::new(PipelineBank {
+        eager: std::array::from_fn(|_| OnceLock::new()),
+        lazy: Some((
+            factory.clone(),
+            VertexAttributes::for_entry(module.as_ref(), "vs_white"),
+        )),
+        painted: Some(PaintedBank {
+            factory,
+            attributes: VertexAttributes::for_entry(module.as_ref(), "vs"),
+            variants: std::array::from_fn(|_| OnceLock::new()),
+        }),
+    }))
 }
