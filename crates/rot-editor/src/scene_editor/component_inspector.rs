@@ -32,6 +32,7 @@ pub(super) enum AddComponent {
     UiImage,
     UiButton,
     UiSlider,
+    UiLayout,
     NavAgent,
     Timeline,
     MeshRenderer,
@@ -58,6 +59,7 @@ impl AddComponent {
             Self::UiImage => Text::UiImage,
             Self::UiButton => Text::UiButton,
             Self::UiSlider => Text::UiSlider,
+            Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
             Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
@@ -87,6 +89,7 @@ impl AddComponent {
                 Self::UiImage => Component::UiImage(Default::default()),
                 Self::UiButton => Component::UiButton(Default::default()),
                 Self::UiSlider => Component::UiSlider(Default::default()),
+                Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
@@ -340,6 +343,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiImage(_) => Text::UiImage,
         Component::UiButton(_) => Text::UiButton,
         Component::UiSlider(_) => Text::UiSlider,
+        Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
         Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
@@ -480,6 +484,17 @@ pub(super) fn components(
         .iter()
         .any(|component| component.enabled && matches!(component.kind, Component::Skin { .. }));
     let collider_body_type = attached_body_type(draft, scene_objects);
+    // A parent's Layout Group places this object's Rect Transform.
+    let driven_by_layout = draft
+        .parent
+        .as_ref()
+        .and_then(|parent| scene_objects.iter().find(|object| &object.id == parent))
+        .is_some_and(|parent| {
+            parent
+                .components
+                .iter()
+                .any(|part| part.enabled && matches!(part.kind, Component::UiLayout(_)))
+        });
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
     for (index, component) in draft.components.iter_mut().enumerate() {
@@ -513,6 +528,7 @@ pub(super) fn components(
                 | Component::UiSlider(_)
                 | Component::NavAgent(_)
                 | Component::Timeline(_)
+                | Component::UiLayout(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1159,11 +1175,17 @@ pub(super) fn components(
             Component::AudioListener => {}
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
-            Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
+            Component::UiRect(value) => {
+                if driven_by_layout {
+                    ui.label(egui::RichText::new(Text::UiLayoutDriven.plain()).weak());
+                }
+                component_game_ui::rect_fields(ui, value)
+            }
             Component::UiText(value) => component_game_ui::text_fields(ui, value),
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),
             Component::UiButton(value) => component_game_ui::button_fields(ui, value),
             Component::UiSlider(value) => component_game_ui::slider_fields(ui, value),
+            Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
             Component::NavAgent(value) => {
                 crate::scene_editor::component_workspace::component_navigation::agent_fields(
                     ui, value,
@@ -3188,6 +3210,7 @@ impl ComponentPicker {
                 AddComponent::ParticleSystem,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
+                AddComponent::UiLayout,
                 AddComponent::Collider,
                 AddComponent::RigidBody,
                 AddComponent::Joint,
