@@ -121,13 +121,15 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-No package is ready. The next one needs a brief.
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-37](briefs/P5B-37.md) | Input Field: typing never drives the game | UI | in progress — Claude Fable 5.2, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean. P5B-13 adds the Game UI Slider. P5B-14 uses it in Canopy's options. P5B-15 adds the Nav Agent: an object walks to a destination around fixed colliders. P5B-16 makes a `.terrain` height file from an image and imports it as a mesh. P5B-17 gives AI apps the same through `terrain_create`. P5B-19 adds the Timeline: keyed transforms that play without a script. P5B-20 adds motors to Hinge and Slider joints. P5B-21 adds the UI Layout Group. P5B-22 adds a low-pass filter per audio bus. P5B-23 adds reverb per bus. P5B-24 scrubs a Timeline in the Scene view. P5B-25 keeps Nav Agents clear of each other. P5B-26 calls scripts from Timeline events. P5B-27 deletes tracked objects with their tracks. P5B-28 lets Delete, Duplicate and Frame act from a focused Hierarchy row. P5B-29 gives a material a WGSL surface function. P5B-30 gives it the seconds of Play. P5B-31 compiles it off the render thread. P5B-32 adds an emission function. P5B-33 lets the tool keys act from a focused Hierarchy row. P5B-34 adds roughness and metallic functions. P5B-35 animates materials in the Scene view while editing. P5B-36 adds a Game UI Input Field.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, Play time, background compile, Animate Materials): 29 to 32, 34, 35. Game UI (Slider, Layout Group, Input Field): 13, 14, 21, 36. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
