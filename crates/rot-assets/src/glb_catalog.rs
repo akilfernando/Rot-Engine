@@ -128,6 +128,7 @@ fn same_material_structure(old: &ModelInfo, new: &ModelInfo) -> bool {
                 upgraded.alpha_mode = next.alpha_mode;
                 upgraded.alpha_cutoff = next.alpha_cutoff;
                 upgraded.double_sided = next.double_sided;
+                upgraded.unlit = next.unlit;
                 upgraded.uv_tiling = next.uv_tiling;
                 upgraded.uv_offset = next.uv_offset;
                 if prior.roughness_texture.is_none()
@@ -288,6 +289,7 @@ pub(super) fn decode_generation(
             uv_transforms,
             skeletal_skinning,
             vertex_colors: !info.omitted_vertex_colors(),
+            unlit_materials: !info.ignored_unlit_materials(),
         },
     )?;
     if &decoded.info != info {
@@ -735,6 +737,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unlit_marker_upgrades_on_same_byte_reimport_and_keeps_resources() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = AssetStore::open(root.path()).unwrap();
+        let fixture = include_bytes!("../../../examples/vertex-colors/UnlitPaint.gltf");
+        let source = root.path().join("sign.gltf");
+        fs::write(&source, fixture).unwrap();
+        let bytes = glb::pack_gltf(fixture, |_| unreachable!(), |_| unreachable!()).unwrap();
+        let decoded = glb::decode_accepted(
+            "sign",
+            "sign.gltf",
+            &bytes,
+            glb::ImportFeatures {
+                unlit_materials: false,
+                ..glb::ImportFeatures::CURRENT
+            },
+        )
+        .unwrap();
+        let previous = decoded.info.clone();
+        assert!(previous.ignored_unlit_materials());
+        let mut registry = store.registry.clone();
+        registry.models.insert("sign".into(), previous.clone());
+        let registry = mutations::encode_registry(registry).unwrap();
+        let mut published = false;
+        store
+            .publish_model_if(
+                PreparedModel {
+                    bytes,
+                    decoded,
+                    registry: Some(registry),
+                },
+                &mut published,
+                || true,
+            )
+            .unwrap();
+        drop(store);
+
+        // A normal open replays the old Lit reading and rewrites nothing.
+        let catalog = fs::read(root.path().join(REGISTRY)).unwrap();
+        let mut reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.model("sign"), Some(&previous));
+        assert_eq!(fs::read(root.path().join(REGISTRY)).unwrap(), catalog);
+        let texture = previous.materials["Painted Sign"]
+            .base_color_texture
+            .clone()
+            .unwrap();
+        assert!(reopened.texture(&texture).is_some());
+
+        let upgraded = reopened
+            .refresh_glb_at(reopened.revision(), "sign")
+            .unwrap();
+        assert_eq!(upgraded.hash, previous.hash);
+        assert_eq!(upgraded.nodes, previous.nodes);
+        assert_eq!(upgraded.warnings, Vec::<String>::new());
+        assert!(upgraded.materials["Painted Sign"].unlit);
+        assert!(!upgraded.materials["Plaster"].unlit);
+        assert_eq!(
+            upgraded.materials["Painted Sign"].base_color_texture,
+            Some(texture.clone())
+        );
+        assert_eq!(
+            upgraded.resources().collect::<Vec<_>>(),
+            previous.resources().collect::<Vec<_>>()
+        );
+
+        // A refresh that fails keeps the last accepted generation.
+        let mut broken: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+        broken["materials"][0]["extensions"]["KHR_materials_unlit"] = serde_json::json!(null);
+        fs::write(&source, serde_json::to_vec(&broken).unwrap()).unwrap();
+        let failure = reopened
+            .refresh_glb_at(reopened.revision(), "sign")
+            .unwrap_err();
+        assert!(failure.to_string().contains("marker must be an object"));
+        assert_eq!(reopened.model("sign"), Some(&upgraded));
+        drop(reopened);
+        let reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.model("sign"), Some(&upgraded));
+        assert!(reopened.texture(&texture).is_some());
+    }
+
+    #[test]
     fn vertex_colors_upgrade_same_bytes_with_old_cooked_mesh_present() {
         use crate::cook_cache::CookCache;
         let root = tempfile::tempdir().unwrap();
@@ -988,6 +1070,7 @@ mod tests {
                 uv_transforms: false,
                 skeletal_skinning: false,
                 vertex_colors: true,
+                unlit_materials: true,
             },
         )
         .unwrap();
@@ -1494,6 +1577,7 @@ mod tests {
                 uv_transforms: true,
                 skeletal_skinning: false,
                 vertex_colors: true,
+                unlit_materials: true,
             },
         )
         .unwrap();
@@ -1605,6 +1689,7 @@ mod tests {
                 uv_transforms: false,
                 skeletal_skinning: false,
                 vertex_colors: true,
+                unlit_materials: true,
             },
         )
         .unwrap();

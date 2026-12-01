@@ -91,4 +91,15 @@ their scene edits and material assignments. To try it, import
 [`VertexPaint.gltf`](../../examples/vertex-colors/VertexPaint.gltf) and choose
 **Place in Scene**. You can Undo the placement in one step.
 
+A glTF material marked with `KHR_materials_unlit` becomes an
+[Unlit](look.md) material when you place the model. It keeps its base
+color, Base Color map, vertex paint, opacity and sidedness, and ignores
+the lights. Other materials on the same model stay lit. Try it with
+[`UnlitPaint.gltf`](../../examples/vertex-colors/UnlitPaint.gltf).
+
+If you imported the model before Unlit support, **Reimport** updates the
+model and its thumbnail. Copies already in the scene belong to the scene
+and stay lit, with any edits you made. Place the model again to get the
+Unlit material, or set **Shading** to **Unlit** on the existing copy.
+
 Next, [set the look](look.md).

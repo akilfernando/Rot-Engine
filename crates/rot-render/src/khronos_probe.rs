@@ -18,16 +18,53 @@ const WARMUP: u64 = 10;
 const SAMPLES: u64 = 60;
 
 fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
+    let alpha_mode = match source.alpha_mode {
+        ModelAlphaMode::Opaque => AlphaMode::Opaque,
+        ModelAlphaMode::Mask => AlphaMode::Mask,
+        ModelAlphaMode::Blend => AlphaMode::Blend,
+    };
+    let filter = if source.linear {
+        TextureFilter::Linear
+    } else {
+        TextureFilter::Nearest
+    };
+    let address = if source.repeat {
+        TextureAddress::Repeat
+    } else {
+        TextureAddress::Clamp
+    };
+    if source.unlit {
+        // Unlit shades with Base Color alone. The lit fallback maps stay in
+        // the model catalog and never become dependencies of this copy.
+        let sampled = OpaqueMaterial {
+            uv_tiling: source.uv_tiling,
+            uv_offset: source.uv_offset,
+            filter,
+            address,
+            ..Default::default()
+        };
+        return OpaqueMaterial {
+            name: Some(name.to_owned()),
+            tint: source.base_color_factor,
+            opacity: source.opacity,
+            alpha_mode,
+            alpha_cutoff: source.alpha_cutoff,
+            double_sided: source.double_sided,
+            base_color_texture: source.base_color_texture.clone(),
+            response: MaterialResponse::Unlit,
+            ..if source.base_color_texture.is_some() {
+                sampled
+            } else {
+                Default::default()
+            }
+        };
+    }
     OpaqueMaterial {
         name: Some(name.to_owned()),
         tint: source.base_color_factor,
         emission_color: source.emission_color,
         opacity: source.opacity,
-        alpha_mode: match source.alpha_mode {
-            ModelAlphaMode::Opaque => AlphaMode::Opaque,
-            ModelAlphaMode::Mask => AlphaMode::Mask,
-            ModelAlphaMode::Blend => AlphaMode::Blend,
-        },
+        alpha_mode,
         alpha_cutoff: source.alpha_cutoff,
         metallic: source.metallic,
         normal_scale: source.normal_scale,
@@ -42,16 +79,8 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
         normal_texture: source.normal_texture.clone(),
         emissive_texture: source.emissive_texture.clone(),
         occlusion_texture: source.occlusion_texture.clone(),
-        filter: if source.linear {
-            TextureFilter::Linear
-        } else {
-            TextureFilter::Nearest
-        },
-        address: if source.repeat {
-            TextureAddress::Repeat
-        } else {
-            TextureAddress::Clamp
-        },
+        filter,
+        address,
         response: MaterialResponse::Dielectric {
             roughness: source.roughness,
         },

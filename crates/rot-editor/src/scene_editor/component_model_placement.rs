@@ -326,6 +326,76 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn marked_gltf_material_places_as_unlit_through_mcp_with_one_undo_step() {
+        use rot_scene::{AlphaMode, MaterialResponse, OpaqueMaterial, TextureAddress};
+        use serde_json::json;
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        fs::write(
+            project.path().join("UnlitPaint.gltf"),
+            include_bytes!("../../../../examples/vertex-colors/UnlitPaint.gltf"),
+        )
+        .unwrap();
+        let mut assets = AssetStore::open(project.path()).unwrap();
+        let model = assets.import_glb_at(0, "sign", "UnlitPaint.gltf").unwrap();
+        let texture = model.materials["Painted Sign"].base_color_texture.clone();
+        assert!(texture.is_some());
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("stage")).unwrap()).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::new(scene).unwrap());
+        editor.meshes = assets.mesh_snapshots();
+        editor.textures = assets.texture_snapshots();
+        let asset_revision = assets.revision().to_string();
+        editor.assets = Some(assets);
+        let empty = editor.session.scene().clone();
+        let step = |editor: &mut ComponentWorkspace, op: &str, mut args: serde_json::Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            let reply = editor.ai_command("session", op, &args);
+            assert_eq!(reply["ok"], true, "{reply}");
+        };
+        step(
+            &mut editor,
+            "scene_model_place",
+            json!({"asset_id":"sign","expected_asset_revision":asset_revision}),
+        );
+        let placed = editor.session.scene().clone();
+        let material = |name: &str| {
+            placed
+                .materials
+                .values()
+                .find(|material| material.name.as_deref() == Some(name))
+                .unwrap()
+        };
+        let painted = material("Painted Sign");
+        assert_eq!(
+            painted,
+            &OpaqueMaterial {
+                name: Some("Painted Sign".into()),
+                tint: [1.0, 0.8, 0.6],
+                opacity: 0.75,
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                base_color_texture: texture,
+                address: TextureAddress::Clamp,
+                response: MaterialResponse::Unlit,
+                ..Default::default()
+            }
+        );
+        assert!(matches!(
+            material("Plaster").response,
+            MaterialResponse::Dielectric { roughness } if roughness == 0.8
+        ));
+        step(&mut editor, "scene_undo", json!({}));
+        assert_eq!(editor.session.scene(), &empty);
+        step(&mut editor, "scene_redo", json!({}));
+        assert_eq!(editor.session.scene(), &placed);
+        assert!(editor.save());
+        assert_eq!(ComponentSession::open(&path).unwrap().scene(), &placed);
+    }
+
+    #[test]
     fn v23_places_shared_orthographic_lens_once_per_original_node() {
         use rot_assets::fixtures::punctual_glb;
         use serde_json::json;
