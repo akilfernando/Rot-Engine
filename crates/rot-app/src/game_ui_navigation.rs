@@ -630,6 +630,94 @@ mod tests {
     }
 
     #[test]
+    fn a_layout_group_column_resolves_to_pixels_and_takes_focus_in_order() {
+        use rot_scene::game_ui::UiLayout;
+        // A 120 by 160 panel centred on a 200 by 200 screen, one reference
+        // unit per pixel, holding three 30-high buttons.
+        let panel = UiRect {
+            offset_min: [-60.0, -80.0],
+            offset_max: [60.0, 80.0],
+            ..UiRect::default()
+        };
+        let layout = UiLayout {
+            spacing: 10.0,
+            padding: [10.0, 20.0, 10.0, 0.0],
+            ..UiLayout::default()
+        };
+        let mut rows = vec![UiRow {
+            parent: None,
+            rect: Some(panel),
+            elements: Vec::new(),
+            button: None,
+        }];
+        let mut offset = 0.0;
+        for owner in ["resume", "options", "quit"] {
+            let own = UiRect {
+                offset_min: [0.0, 0.0],
+                offset_max: [50.0, 30.0],
+                ..UiRect::default()
+            };
+            let (rect, next) = layout.place(offset, &own);
+            offset = next;
+            rows.push(UiRow {
+                parent: Some(0),
+                rect: Some(rect),
+                elements: Vec::new(),
+                button: Some(ButtonEntry {
+                    id: format!("{owner}-button"),
+                    owner: owner.into(),
+                    style: UiButton::default(),
+                    slider: None,
+                }),
+            });
+        }
+        let frame = UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "menu".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows,
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::default(),
+        };
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        let rects: Vec<_> = nav
+            .hits
+            .iter()
+            .map(|hit| (hit.owner.as_str(), hit.rect))
+            .collect();
+        // The panel spans x 40..160 and y 20..180; buttons fill its padded
+        // width and stack down from 20 below its top.
+        let slot =
+            |top: f32| Rect::from_min_max(Pos2::new(50.0, top), Pos2::new(150.0, top + 30.0));
+        assert_eq!(
+            rects,
+            [
+                ("resume", slot(40.0)),
+                ("options", slot(80.0)),
+                ("quit", slot(120.0))
+            ]
+        );
+        for expected in ["options", "quit"] {
+            pass(
+                &ctx,
+                &mut nav,
+                &frame,
+                vec![key(egui::Key::ArrowDown)],
+                None,
+            );
+            assert_eq!(nav.focus.as_deref(), Some(expected));
+        }
+        pass(&ctx, &mut nav, &frame, vec![key(egui::Key::ArrowUp)], None);
+        assert_eq!(nav.focus.as_deref(), Some("options"));
+    }
+
+    #[test]
     fn focus_moves_in_all_directions_and_skips_a_disabled_button() {
         let ctx = egui::Context::default();
         let mut nav = GameUiNavigation::default();

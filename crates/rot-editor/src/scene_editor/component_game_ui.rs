@@ -614,6 +614,51 @@ pub(in crate::scene_editor) fn button_fields(ui: &mut egui::Ui, value: &mut UiBu
     }
 }
 
+pub(in crate::scene_editor) fn layout_fields(
+    ui: &mut egui::Ui,
+    value: &mut rot_scene::game_ui::UiLayout,
+) {
+    use rot_scene::game_ui::{UiChildAlign, UiLayout, UiLayoutDirection};
+    selection(
+        ui,
+        Text::UiLayoutDirection,
+        &mut value.direction,
+        &[
+            (UiLayoutDirection::Vertical, Text::UiLayoutVertical),
+            (UiLayoutDirection::Horizontal, Text::UiLayoutHorizontal),
+        ],
+    );
+    number(
+        ui,
+        Text::UiLayoutSpacing,
+        &mut value.spacing,
+        1.0,
+        -UiLayout::LIMIT..=UiLayout::LIMIT,
+    );
+    for (label, side) in [
+        Text::UiLayoutPaddingLeft,
+        Text::UiLayoutPaddingTop,
+        Text::UiLayoutPaddingRight,
+        Text::UiLayoutPaddingBottom,
+    ]
+    .into_iter()
+    .zip(&mut value.padding)
+    {
+        number(ui, label, side, 1.0, 0.0..=UiLayout::LIMIT);
+    }
+    selection(
+        ui,
+        Text::UiLayoutChildAlign,
+        &mut value.child_align,
+        &[
+            (UiChildAlign::Stretch, Text::UiLayoutStretch),
+            (UiChildAlign::Start, Text::UiLayoutStart),
+            (UiChildAlign::Center, Text::UiLayoutCenter),
+            (UiChildAlign::End, Text::UiLayoutEnd),
+        ],
+    );
+}
+
 pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSlider) {
     if ui
         .checkbox(&mut value.interactable, Text::UiInteractable.plain())

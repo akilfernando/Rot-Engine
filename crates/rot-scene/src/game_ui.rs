@@ -59,6 +59,103 @@ impl UiRect {
     }
 }
 
+/// Which way a Layout Group stacks its children.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiLayoutDirection {
+    /// From the top down.
+    #[default]
+    Vertical,
+    /// From the left.
+    Horizontal,
+}
+
+/// How a Layout Group places a child across its direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiChildAlign {
+    /// Fill the padded width (vertical) or height (horizontal).
+    #[default]
+    Stretch,
+    /// Left for a vertical group, top for a horizontal one.
+    Start,
+    Center,
+    /// Right for a vertical group, bottom for a horizontal one.
+    End,
+}
+
+/// Stacks the direct children that have a Rect Transform in a column or a row.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiLayout {
+    pub direction: UiLayoutDirection,
+    /// Gap between children, in reference units.
+    pub spacing: f32,
+    /// Left, top, right, bottom, in reference units.
+    pub padding: [f32; 4],
+    pub child_align: UiChildAlign,
+}
+
+impl UiLayout {
+    pub const LIMIT: f32 = 10_000.0;
+
+    pub fn is_valid(&self) -> bool {
+        (-Self::LIMIT..=Self::LIMIT).contains(&self.spacing)
+            && self
+                .padding
+                .iter()
+                .all(|side| (0.0..=Self::LIMIT).contains(side))
+    }
+
+    /// The rect a child gets `offset` units along the direction, keeping its
+    /// own size along it, and how far the next child starts.
+    pub fn place(&self, offset: f32, child: &UiRect) -> (UiRect, f32) {
+        let [left, top, right, bottom] = self.padding;
+        let width = (child.offset_max[0] - child.offset_min[0]).max(0.0);
+        let height = (child.offset_max[1] - child.offset_min[1]).max(0.0);
+        // Anchors and offsets along one axis: (anchor min, anchor max,
+        // offset min, offset max). Y runs up, so a top edge is anchor 1.
+        let across = |size: f32, near: f32, far: f32| match self.child_align {
+            UiChildAlign::Stretch => (0.0, 1.0, near, -far),
+            UiChildAlign::Start => (0.0, 0.0, near, near + size),
+            UiChildAlign::Center => {
+                let shift = (near - far) / 2.0;
+                (0.5, 0.5, shift - size / 2.0, shift + size / 2.0)
+            }
+            UiChildAlign::End => (1.0, 1.0, -far - size, -far),
+        };
+        match self.direction {
+            UiLayoutDirection::Vertical => {
+                let (min, max, low, high) = across(width, left, right);
+                let start = top + offset;
+                (
+                    UiRect::anchored(
+                        [min, 1.0],
+                        [max, 1.0],
+                        [low, -start - height],
+                        [high, -start],
+                    ),
+                    offset + height + self.spacing,
+                )
+            }
+            UiLayoutDirection::Horizontal => {
+                // Start is the top, so the near side across is the bottom
+                // only once the axis is flipped.
+                let (min, max, low, high) = match self.child_align {
+                    UiChildAlign::Start => (1.0, 1.0, -top - height, -top),
+                    UiChildAlign::End => (0.0, 0.0, bottom, bottom + height),
+                    _ => across(height, bottom, top),
+                };
+                let start = left + offset;
+                (
+                    UiRect::anchored([0.0, min], [0.0, max], [start, low], [start + width, high]),
+                    offset + width + self.spacing,
+                )
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UiAlignX {
@@ -291,7 +388,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 6];
+    let mut kinds = [0usize; 7];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -335,6 +432,7 @@ pub(crate) fn validate_ui(
                 .all(valid_color),
             ),
             Component::UiSlider(value) => (5, value.is_valid()),
+            Component::UiLayout(value) => (6, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -350,6 +448,11 @@ pub(crate) fn validate_ui(
     if kinds[5] > 0 && kinds[1] == 0 {
         return Err(SceneError::Invalid(
             "A Slider requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[6] > 0 && kinds[1] == 0 {
+        return Err(SceneError::Invalid(
+            "A Layout Group requires a Rect Transform on the same object.".into(),
         ));
     }
     if kinds[4] > 0 && kinds[5] > 0 {
@@ -446,6 +549,8 @@ impl UiDrawPlan {
         let mut has_buttons = false;
         for (index, canvas) in roots {
             let mut rows = Vec::new();
+            // Per row: its Layout Group and how far its next child starts.
+            let mut layouts: Vec<Option<(UiLayout, f32)>> = Vec::new();
             let mut pending: Vec<_> = children[index]
                 .iter()
                 .rev()
@@ -457,6 +562,7 @@ impl UiDrawPlan {
                     continue;
                 }
                 let mut rect = None;
+                let mut layout = None;
                 let mut elements = Vec::new();
                 let mut button = None;
                 for component in object
@@ -466,6 +572,7 @@ impl UiDrawPlan {
                 {
                     match &component.kind {
                         Component::UiRect(value) => rect = Some(value.clone()),
+                        Component::UiLayout(value) => layout = Some(value.clone()),
                         Component::UiText(value) => elements.push(UiElement::Text {
                             id: component.id.clone(),
                             value: value.clone(),
@@ -493,7 +600,14 @@ impl UiDrawPlan {
                         _ => {}
                     }
                 }
-                let next_parent = if let Some(rect) = rect {
+                let next_parent = if let Some(mut rect) = rect {
+                    // A Layout Group on the parent row decides where this goes.
+                    if let Some((group, offset)) =
+                        parent.and_then(|row: usize| layouts[row].as_mut())
+                    {
+                        (rect, *offset) = group.place(*offset, &rect);
+                    }
+                    layouts.push(layout.map(|group| (group, 0.0)));
                     has_buttons |= button.is_some();
                     let row = rows.len();
                     rows.push(UiRow {

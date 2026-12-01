@@ -228,6 +228,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::UiText(_), Component::UiText(_))
             | (Component::UiButton(_), Component::UiButton(_))
             | (Component::UiSlider(_), Component::UiSlider(_))
+            | (Component::UiLayout(_), Component::UiLayout(_))
             | (Component::NavAgent(_), Component::NavAgent(_))
             | (Component::Timeline(_), Component::Timeline(_))
             | (Component::UiImage(_), Component::UiImage(_)) => {
@@ -361,7 +362,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::NavAgent(_) | Component::Timeline(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::NavAgent(_) | Component::Timeline(_) | Component::UiLayout(_)
                 );
                 if !collapsible_open {
                     return;
@@ -382,7 +383,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::NavAgent(_) | Component::Timeline(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::NavAgent(_) | Component::Timeline(_) | Component::UiLayout(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -400,6 +401,7 @@ pub(super) fn show(
                             Component::UiImage(value) => component_game_ui::image_play_fields(ui, value),
                             Component::UiButton(value) => component_game_ui::button_fields(ui, value),
                             Component::UiSlider(value) => component_game_ui::slider_fields(ui, value),
+                            Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
                             Component::NavAgent(value) => crate::scene_editor::component_workspace::component_navigation::agent_fields(ui, value),
                             Component::Timeline(value) => crate::scene_editor::component_workspace::component_timeline::timeline_play_fields(ui, value),
 

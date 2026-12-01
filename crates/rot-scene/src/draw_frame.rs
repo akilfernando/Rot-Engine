@@ -875,6 +875,7 @@ impl ComponentDrawPlan {
                     | Component::UiSlider(_)
                     | Component::NavAgent(_)
                     | Component::Timeline(_)
+                    | Component::UiLayout(_)
                     | Component::UiImage(_)
                     | Component::Script { .. } => {}
                 }

@@ -634,6 +634,7 @@ impl ComponentScene {
                     | Component::UiText(_)
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
+                    | Component::UiLayout(_)
                     | Component::NavAgent(_)
                     | Component::UiImage(_) => {}
                     Component::Timeline(timeline) => {
@@ -2051,6 +2052,7 @@ pub enum Component {
     UiImage(crate::game_ui::UiImage),
     UiButton(crate::game_ui::UiButton),
     UiSlider(crate::game_ui::UiSlider),
+    UiLayout(crate::game_ui::UiLayout),
     NavAgent(crate::navigation::NavAgent),
     Timeline(crate::timeline::Timeline),
 
@@ -2458,6 +2460,209 @@ mod tests {
     use crate::{
         AnimatorCondition, AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition,
     };
+
+    #[test]
+    fn layout_group_places_its_children_and_validates() {
+        use crate::game_ui::{
+            UiCanvas, UiChildAlign, UiDrawPlan, UiLayout, UiLayoutDirection, UiRect,
+        };
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        // A rect of a given size; its anchors and position are deliberately odd.
+        let sized = |width: f32, height: f32| {
+            UiRect::anchored(
+                [0.2, 0.3],
+                [0.2, 0.3],
+                [7.0, 9.0],
+                [7.0 + width, 9.0 + height],
+            )
+        };
+        let scene_with = |layout: UiLayout, children: &[(&str, Option<UiRect>, bool)]| {
+            let session = crate::Session::new(crate::Scene::empty("ui")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut canvas = object("canvas".into(), None, true);
+            canvas
+                .components
+                .push(part("canvas-ui", Component::UiCanvas(UiCanvas::default())));
+            let mut panel = object("panel".into(), Some("canvas".into()), true);
+            panel.components = vec![
+                part("panel-rect", Component::UiRect(UiRect::default())),
+                part("panel-layout", Component::UiLayout(layout)),
+            ];
+            scene.objects.extend([canvas, panel]);
+            for (id, rect, enabled) in children {
+                let mut child = object((*id).into(), Some("panel".into()), *enabled);
+                child.components = rect
+                    .iter()
+                    .map(|rect| part(&format!("{id}-rect"), Component::UiRect(rect.clone())))
+                    .collect();
+                scene.objects.push(child);
+            }
+            scene
+        };
+        let rects = |scene: &ComponentScene| -> Vec<UiRect> {
+            let hierarchy = scene.validate().unwrap();
+            let plan = UiDrawPlan::new(scene, &hierarchy).unwrap();
+            plan.layers[0]
+                .rows
+                .iter()
+                .map(|row| row.rect.clone().unwrap())
+                .collect()
+        };
+        let three = [
+            ("a", Some(sized(100.0, 40.0)), true),
+            ("b", Some(sized(60.0, 20.0)), true),
+            ("c", Some(sized(80.0, 30.0)), true),
+        ];
+        let layout = UiLayout {
+            spacing: 10.0,
+            padding: [5.0, 6.0, 7.0, 8.0],
+            ..UiLayout::default()
+        };
+
+        // Vertical, stretched: full padded width, stacked from the top.
+        let placed = rects(&scene_with(layout.clone(), &three));
+        assert_eq!(
+            placed[0],
+            UiRect::default(),
+            "the group's own rect is untouched"
+        );
+        assert_eq!(
+            placed[1..],
+            [
+                UiRect::anchored([0.0, 1.0], [1.0, 1.0], [5.0, -46.0], [-7.0, -6.0]),
+                UiRect::anchored([0.0, 1.0], [1.0, 1.0], [5.0, -76.0], [-7.0, -56.0]),
+                UiRect::anchored([0.0, 1.0], [1.0, 1.0], [5.0, -116.0], [-7.0, -86.0]),
+            ]
+        );
+        // Start, center and end keep each child's width.
+        let across = |child_align| {
+            let scene = scene_with(
+                UiLayout {
+                    child_align,
+                    ..layout.clone()
+                },
+                &three,
+            );
+            let b = rects(&scene)[2].clone();
+            (
+                b.anchor_min[0],
+                b.anchor_max[0],
+                b.offset_min[0],
+                b.offset_max[0],
+            )
+        };
+        assert_eq!(across(UiChildAlign::Start), (0.0, 0.0, 5.0, 65.0));
+        assert_eq!(across(UiChildAlign::Center), (0.5, 0.5, -31.0, 29.0));
+        assert_eq!(across(UiChildAlign::End), (1.0, 1.0, -67.0, -7.0));
+
+        // Horizontal: stacked from the left, heights kept or stretched.
+        let row = |child_align| {
+            rects(&scene_with(
+                UiLayout {
+                    direction: UiLayoutDirection::Horizontal,
+                    child_align,
+                    ..layout.clone()
+                },
+                &three,
+            ))
+        };
+        assert_eq!(
+            row(UiChildAlign::Stretch)[1..],
+            [
+                UiRect::anchored([0.0, 0.0], [0.0, 1.0], [5.0, 8.0], [105.0, -6.0]),
+                UiRect::anchored([0.0, 0.0], [0.0, 1.0], [115.0, 8.0], [175.0, -6.0]),
+                UiRect::anchored([0.0, 0.0], [0.0, 1.0], [185.0, 8.0], [265.0, -6.0]),
+            ]
+        );
+        assert_eq!(
+            row(UiChildAlign::Start)[2],
+            UiRect::anchored([0.0, 1.0], [0.0, 1.0], [115.0, -26.0], [175.0, -6.0]),
+            "start is the top"
+        );
+        assert_eq!(
+            row(UiChildAlign::End)[2],
+            UiRect::anchored([0.0, 0.0], [0.0, 0.0], [115.0, 8.0], [175.0, 28.0])
+        );
+        assert_eq!(
+            row(UiChildAlign::Center)[2],
+            UiRect::anchored([0.0, 0.5], [0.0, 0.5], [115.0, -9.0], [175.0, 11.0])
+        );
+
+        // A disabled child and one without a rect take no room.
+        let gaps = rects(&scene_with(
+            layout.clone(),
+            &[
+                ("a", Some(sized(100.0, 40.0)), true),
+                ("hidden", Some(sized(60.0, 20.0)), false),
+                ("bare", None, true),
+                ("c", Some(sized(80.0, 30.0)), true),
+            ],
+        ));
+        assert_eq!(gaps.len(), 3);
+        assert_eq!(gaps[2].offset_max[1], -56.0, "c follows a directly");
+
+        // A nested group lays out inside the slot its parent gave it.
+        let mut nested = scene_with(layout.clone(), &three);
+        nested.objects[3]
+            .components
+            .push(part("b-layout", Component::UiLayout(UiLayout::default())));
+        let mut leaf = object("leaf".into(), Some("b".into()), true);
+        leaf.components = vec![part("leaf-rect", Component::UiRect(sized(10.0, 12.0)))];
+        nested.objects.push(leaf);
+        let placed = rects(&nested);
+        assert_eq!(
+            placed[2].offset_min,
+            [5.0, -76.0],
+            "b is still placed by the panel"
+        );
+        assert_eq!(
+            placed[3],
+            UiRect::anchored([0.0, 1.0], [1.0, 1.0], [0.0, -12.0], [0.0, 0.0])
+        );
+        assert_eq!(placed[4].offset_max[1], -86.0, "c is unaffected");
+
+        // Round trip, defaults and refusals.
+        let scene = scene_with(layout.clone(), &three);
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("\"type\": \"ui_layout\""));
+        assert_eq!(ComponentScene::read_json(text.as_bytes()).unwrap(), scene);
+        for bad in [
+            UiLayout {
+                spacing: f32::NAN,
+                ..UiLayout::default()
+            },
+            UiLayout {
+                spacing: 20_000.0,
+                ..UiLayout::default()
+            },
+            UiLayout {
+                padding: [0.0, -1.0, 0.0, 0.0],
+                ..UiLayout::default()
+            },
+        ] {
+            assert!(
+                scene_with(bad.clone(), &three).validate().is_err(),
+                "{bad:?}"
+            );
+        }
+        let mut no_rect = scene_with(layout.clone(), &three);
+        no_rect.objects[1].components.remove(0);
+        assert!(
+            no_rect.validate().is_err(),
+            "a group needs a Rect Transform"
+        );
+        let mut two = scene_with(layout, &three);
+        two.objects[1]
+            .components
+            .push(part("again", Component::UiLayout(UiLayout::default())));
+        assert!(two.validate().is_err(), "one group per object");
+    }
 
     #[test]
     fn joint_motor_roundtrips_and_is_left_out_of_files_without_one() {

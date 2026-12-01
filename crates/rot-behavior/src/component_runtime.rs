@@ -1584,6 +1584,7 @@ impl Engine {
                     }
                     Component::NavAgent(_)
                     | Component::Timeline(_)
+                    | Component::UiLayout(_)
                     | Component::Skin { .. }
                     | Component::UiRect(_)
                     | Component::UiCanvas(_)
