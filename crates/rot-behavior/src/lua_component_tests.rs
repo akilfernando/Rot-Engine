@@ -192,6 +192,211 @@ fn button_click_runs_owner_and_emits_object_once_without_stepping() {
 }
 
 #[test]
+fn input_field_typing_stores_the_text_runs_owner_and_submit_without_stepping() {
+    use rot_scene::game_ui::{UiCanvas, UiInput, UiInputField, UiRect};
+
+    let mut scene = empty_component_scene("input-test");
+    scene.objects.extend([
+        simple_object("canvas", None),
+        simple_object("name", Some("canvas")),
+        simple_object("observer", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    scene.objects[1].components.extend([
+        ComponentInstance {
+            id: "name-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "name-input".into(),
+            enabled: true,
+            kind: Component::UiInputField(UiInputField {
+                text: "A".into(),
+                max_length: 6,
+                ..UiInputField::default()
+            }),
+        },
+    ]);
+    attach_file_script(
+        &mut scene,
+        "name",
+        "typed",
+        "typed-file",
+        "Assets/Name.lua",
+        r#"return {
+            on_value_changed = function(_, _, host)
+                assert(host.frame() == 0)
+                local field = assert(host.self:component("UiInputField"))
+                assert(field.max_length == 6 and field.interactable)
+                host.log("typed " .. field.text)
+                if field.text == "Adam" then
+                    -- A script may correct the text; that does not call back again.
+                    field:set_text("ADAM")
+                    assert(field.text == "ADAM")
+                end
+            end,
+            on_submit = function(_, _, host)
+                host.log("submitted " .. host.self:component("UiInputField").text)
+            end,
+        }"#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut scene,
+        "observer",
+        "observed",
+        "observed-file",
+        "Assets/Observer.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                host.on("ui_value_changed", function(object, listener)
+                    listener.log("event " .. object:component("UiInputField").text)
+                end)
+                host.on("ui_submit", function(object, listener)
+                    listener.log("submit event " .. object.id)
+                end)
+                host.on("lock", function(_, listener)
+                    local field = listener.find("name"):component("UiInputField")
+                    field:set_text("Eve")
+                    listener.log("set " .. field.text)
+                    field:set_interactable(false)
+                end)
+            end,
+            on_update = function(_, _, _, host)
+                if host.frame() == 1 then host.emit("lock") end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let devices = rot_scene::input::InputDevices::default();
+    let shown = |runtime: &crate::Runtime| {
+        let ui = runtime.draw_frame().ui().unwrap();
+        let (entry, _) = ui.input_field("name").unwrap();
+        ui.input_text(entry).unwrap().to_owned()
+    };
+    assert_eq!(shown(&runtime), "A", "the authored text");
+    let mut send = |engine: &mut Engine, runtime: &mut crate::Runtime, event: UiInput| {
+        engine.dispatch_game_ui(runtime, &event, &devices).unwrap()
+    };
+    let typed = |text: &str| UiInput::TextChanged("name".into(), text.into());
+    let logs = |runtime: &crate::Runtime| -> Vec<String> {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect()
+    };
+    assert!(send(&mut engine, &mut runtime, typed("Ad")));
+    assert_eq!(runtime.tick(), 0, "typing does not advance the simulation");
+    assert_eq!(shown(&runtime), "Ad");
+    assert_eq!(logs(&runtime), ["typed Ad", "event Ad"]);
+    assert!(
+        !send(&mut engine, &mut runtime, typed("Ad")),
+        "the same text is not a change"
+    );
+    assert!(
+        !send(&mut engine, &mut runtime, typed("seven77")),
+        "over the limit"
+    );
+    assert!(!send(&mut engine, &mut runtime, typed("a\nb")), "two lines");
+    assert!(send(&mut engine, &mut runtime, typed("Adam")));
+    assert_eq!(
+        shown(&runtime),
+        "ADAM",
+        "the owner's correction is what is shown"
+    );
+    assert_eq!(logs(&runtime), ["typed Adam", "event ADAM"]);
+
+    assert!(send(
+        &mut engine,
+        &mut runtime,
+        UiInput::Submit("name".into())
+    ));
+    assert_eq!(logs(&runtime), ["submitted ADAM", "submit event name"]);
+    assert_eq!(runtime.tick(), 0);
+    // A click is not accepted for an Input Field, nor text for a missing object.
+    assert!(!send(
+        &mut engine,
+        &mut runtime,
+        UiInput::Click("name".into())
+    ));
+    assert!(!send(
+        &mut engine,
+        &mut runtime,
+        UiInput::TextChanged("missing".into(), "x".into())
+    ));
+    assert!(!send(
+        &mut engine,
+        &mut runtime,
+        UiInput::Submit("canvas".into())
+    ));
+
+    // A script's own set_text validates and raises no callback; disabling refuses input.
+    engine.step(&mut runtime).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let lines = logs(&runtime);
+    // The log holds only the last tick; the stored text shows what the script set.
+    assert_eq!(
+        runtime.draw_frame().ui().unwrap().overrides["name-input"]
+            .text
+            .as_deref(),
+        Some("Eve")
+    );
+    assert!(
+        lines.iter().all(|line| !line.starts_with("typed")),
+        "{lines:?}"
+    );
+    assert!(runtime
+        .draw_frame()
+        .ui()
+        .unwrap()
+        .input_field("name")
+        .is_none());
+    assert!(!send(&mut engine, &mut runtime, typed("Bob")));
+    assert!(!send(
+        &mut engine,
+        &mut runtime,
+        UiInput::Submit("name".into())
+    ));
+
+    // set_text refuses what the field may not hold, with a reason.
+    for bad in ["much too long", "a\\nb"] {
+        let mut scene = scene.clone();
+        attach_file_script(
+            &mut scene,
+            "canvas",
+            "bad",
+            "bad-file",
+            "Assets/Bad.lua",
+            &format!(
+                r#"return {{ on_start = function(_, _, host)
+                    host.find("name"):component("UiInputField"):set_text("{bad}")
+                end }}"#
+            ),
+            BTreeMap::new(),
+        );
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let error = match engine.reset_component(&scene, 0) {
+            Ok(mut runtime) => engine.step(&mut runtime).unwrap_err(),
+            Err(error) => error,
+        };
+        assert!(
+            error.message.contains("one line within max_length"),
+            "{bad}: {}",
+            error.message
+        );
+    }
+}
+
+#[test]
 fn slider_change_stores_the_value_runs_owner_and_emits_without_stepping() {
     use rot_scene::game_ui::{UiCanvas, UiInput, UiRect, UiSlider};
 
