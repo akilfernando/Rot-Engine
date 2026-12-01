@@ -109,6 +109,10 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-05](briefs/P5B-05.md) | Import and render glTF vertex colors | Look | in progress — Sol, 2026-12-01 |
+
 - **Phase 6 — High end and reach.**
 
 ## Done
