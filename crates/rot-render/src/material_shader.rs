@@ -110,6 +110,25 @@ mod tests {
     }
 
     #[test]
+    fn the_sample_scene_carries_a_function_that_passes_the_contract() {
+        let scene = rot_scene::component_scene::ComponentScene::read_json(
+            &include_bytes!("../../../examples/content/material-shader/crates.scene.json")[..],
+        )
+        .unwrap();
+        let sources: Vec<_> = scene
+            .materials
+            .values()
+            .filter_map(|material| material.surface_shader.as_deref())
+            .collect();
+        assert_eq!(sources.len(), 1, "one crate is striped, one is plain");
+        validate_surface_shader(sources[0]).unwrap();
+        assert!(matches!(
+            scene.display,
+            rot_scene::DisplayProfile::SurfaceHdr { .. }
+        ));
+    }
+
+    #[test]
     fn surface_rejects_out_of_contract_source_with_a_located_message() {
         for (source, expected) in [
             ("fn surface(".to_owned(), "error"),

@@ -202,8 +202,12 @@ fn valid_material(value: &Value) -> bool {
             "alpha_cutoff",
             "uv_tiling",
             "uv_offset",
+            "surface_shader",
         ],
     ) && material.get("name").is_none_or(valid_name)
+        && material
+            .get("surface_shader")
+            .is_none_or(|v| v.is_null() || v.as_str().is_some_and(|source| source.len() <= 8192))
         && material.get("response").is_none_or(valid_response)
         && material.get("opacity").is_none_or(|v| {
             v.as_f64()
@@ -337,6 +341,20 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn material_shape_accepts_a_surface_shader_or_null_and_bounds_it() {
+        let material = |shader: Value| {
+            json!({"tint":[1.0, 1.0, 1.0], "base_color_texture":null, "filter":"linear",
+                "address":"repeat", "surface_shader":shader})
+        };
+        assert!(valid_material(&material(json!(
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }"
+        ))));
+        assert!(valid_material(&material(Value::Null)));
+        assert!(!valid_material(&material(json!(7))));
+        assert!(!valid_material(&material(json!("x".repeat(8193)))));
+    }
 
     // Unique wire risk: the full material shape, nullable assignment, independent
     // catalog authority and pre-f32 numeric bounds must match discovery metadata.
