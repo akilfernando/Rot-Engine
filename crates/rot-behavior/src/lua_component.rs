@@ -1157,6 +1157,7 @@ pub(super) struct Module {
     update: Option<Function>,
     click: Option<Function>,
     value_changed: Option<Function>,
+    submit: Option<Function>,
     on_collision_enter: Option<Function>,
     on_collision_exit: Option<Function>,
     on_trigger_enter: Option<Function>,
@@ -2392,7 +2393,8 @@ impl ObjectLookup {
                     Component::UiText(_)
                     | Component::UiImage(_)
                     | Component::UiButton(_)
-                    | Component::UiSlider(_) => {
+                    | Component::UiSlider(_)
+                    | Component::UiInputField(_) => {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
@@ -2978,6 +2980,28 @@ impl CurrentCallback {
         true
     }
 
+    /// Stage a player's typing into an Input Field on `owner` before its
+    /// callbacks run. False when the object has no field that accepts it.
+    pub(super) fn stage_input_text(&self, owner: &str, text: &str) -> bool {
+        let snapshot = self.snapshot();
+        let Some(&index) = snapshot.lookup.ids.get(owner) else {
+            return false;
+        };
+        let Some(id) = snapshot.lookup.scene.objects[index]
+            .components
+            .iter()
+            .find_map(|component| match &component.kind {
+                Component::UiInputField(field) if field.accepts(text) => Some(component.id.clone()),
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        snapshot.writes.borrow_mut().ui.entry(id).or_default().text = Some(Arc::from(text));
+        snapshot.writes_dirty.set(true);
+        true
+    }
+
     pub(super) fn set_active_slot(&self, slot_index: usize) {
         self.0
             .app_data_ref::<CallbackSnapshot>()
@@ -3559,7 +3583,7 @@ impl UserData for ObjectHandle {
                             .transpose()
                     }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
-                    b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" => {
+                    b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiInputField" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),
@@ -5425,6 +5449,7 @@ impl Engine {
             let update: Option<Function> = module.raw_get("on_update")?;
             let click: Option<Function> = module.raw_get("on_click")?;
             let value_changed: Option<Function> = module.raw_get("on_value_changed")?;
+            let submit: Option<Function> = module.raw_get("on_submit")?;
             let on_collision_enter: Option<Function> = module.raw_get("on_collision_enter")?;
             let on_collision_exit: Option<Function> = module.raw_get("on_collision_exit")?;
             let on_trigger_enter: Option<Function> = module.raw_get("on_trigger_enter")?;
@@ -5437,6 +5462,7 @@ impl Engine {
                 && update.is_none()
                 && click.is_none()
                 && value_changed.is_none()
+                && submit.is_none()
                 && on_collision_enter.is_none()
                 && on_collision_exit.is_none()
                 && on_trigger_enter.is_none()
@@ -5467,6 +5493,7 @@ impl Engine {
                 update,
                 click,
                 value_changed,
+                submit,
                 on_collision_enter,
                 on_collision_exit,
                 on_trigger_enter,
@@ -5588,6 +5615,24 @@ impl Module {
             Profile::ValueChanged,
         )
         .map(Some)
+    }
+
+    pub(super) fn handles_submit(&self) -> bool {
+        self.submit.is_some()
+    }
+
+    pub(super) fn invoke_submit(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        attempt: u64,
+    ) -> Result<Option<Transform>, Diagnostic> {
+        let Some(callback) = &self.submit else {
+            return Ok(None);
+        };
+        self.last_attempt = attempt;
+        self.invoke_alloc(engine, callback, transform, Phase::Update, Profile::Submit)
+            .map(Some)
     }
 
     pub(super) fn invoke_click(

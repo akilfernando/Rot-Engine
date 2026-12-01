@@ -131,6 +131,59 @@ impl GameUiPainter {
                     );
                 }
             }
+            // An input field draws its text, or its placeholder while empty,
+            // over its own background Image, with a caret while it is typed in.
+            for (row, rect) in layer.rows.iter().zip(&self.rects) {
+                let Some((button, field)) = row
+                    .button
+                    .as_ref()
+                    .and_then(|button| Some((button, button.input.as_ref()?)))
+                else {
+                    continue;
+                };
+                if !rect.is_positive() || !painter.clip_rect().intersects(*rect) {
+                    continue;
+                }
+                let typing = ui.interactable(button)
+                    && navigation.is_some_and(|navigation| navigation.typing_into(button));
+                let text = navigation
+                    .and_then(|navigation| navigation.input_text(&button.owner))
+                    .or_else(|| ui.input_text(button))
+                    .unwrap_or("");
+                let (text, color) = if text.is_empty() && !typing {
+                    (field.placeholder.as_str(), field.placeholder_color)
+                } else {
+                    (text, field.text_color)
+                };
+                let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
+                let font = FontId::proportional(field.font_size * scale);
+                let galley = painter.layout_no_wrap(text.to_owned(), font, rgba(color));
+                let size = galley.size();
+                // Room for the caret; a text too long for the box shows its end.
+                let caret = 2.0 * scale;
+                let left = if size.x + caret > inner.width() {
+                    inner.right() - caret - size.x
+                } else {
+                    inner.left()
+                };
+                let clipped = painter.with_clip_rect(inner.intersect(painter.clip_rect()));
+                clipped.galley(
+                    egui::pos2(left, inner.center().y - size.y * 0.5),
+                    galley,
+                    rgba(color),
+                );
+                if typing {
+                    let height = field.font_size * scale;
+                    clipped.rect_filled(
+                        Rect::from_min_size(
+                            egui::pos2(left + size.x, inner.center().y - height * 0.5),
+                            vec2(caret, height),
+                        ),
+                        0.0,
+                        rgba(field.text_color),
+                    );
+                }
+            }
             if let Some(navigation) = navigation {
                 for (row, rect) in layer.rows.iter().zip(&self.rects) {
                     if rect.is_positive()

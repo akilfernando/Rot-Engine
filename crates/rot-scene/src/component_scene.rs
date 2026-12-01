@@ -634,6 +634,7 @@ impl ComponentScene {
                     | Component::UiText(_)
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
+                    | Component::UiInputField(_)
                     | Component::UiLayout(_)
                     | Component::NavAgent(_)
                     | Component::UiImage(_) => {}
@@ -2052,6 +2053,7 @@ pub enum Component {
     UiImage(crate::game_ui::UiImage),
     UiButton(crate::game_ui::UiButton),
     UiSlider(crate::game_ui::UiSlider),
+    UiInputField(crate::game_ui::UiInputField),
     UiLayout(crate::game_ui::UiLayout),
     NavAgent(crate::navigation::NavAgent),
     Timeline(crate::timeline::Timeline),

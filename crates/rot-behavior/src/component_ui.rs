@@ -21,6 +21,16 @@ impl Engine {
                         ui.slider_value(entry) != Some(slider.clamp(*value))
                     })
                 }),
+                // An input field accepts text it may hold that differs from what it shows.
+                UiInput::TextChanged(owner, text) => runtime.draw_frame.ui().is_some_and(|ui| {
+                    ui.input_field(owner).is_some_and(|(entry, field)| {
+                        field.accepts(text) && ui.input_text(entry) != Some(text.as_str())
+                    })
+                }),
+                UiInput::Submit(owner) => runtime
+                    .draw_frame
+                    .ui()
+                    .is_some_and(|ui| ui.input_field(owner).is_some()),
                 UiInput::Menu => runtime.ui_session.menu_enabled,
                 UiInput::BindingChange => devices.binding_change.is_some(),
                 UiInput::CancelCapture => true,
@@ -68,6 +78,13 @@ pub(super) fn invoke(
             }
             ("ui_value_changed", Some(owner.as_str()))
         }
+        UiInput::TextChanged(owner, text) => {
+            if !callback.stage_input_text(owner, text) {
+                return Ok(());
+            }
+            ("ui_value_changed", Some(owner.as_str()))
+        }
+        UiInput::Submit(owner) => ("ui_submit", Some(owner.as_str())),
         UiInput::Menu => ("ui_menu", None),
         UiInput::BindingChange => return Ok(()),
         UiInput::CancelCapture => ("binding_capture_cancelled", None),
@@ -80,10 +97,13 @@ pub(super) fn invoke(
             {
                 continue;
             }
-            let changed = matches!(event, UiInput::ValueChanged(..));
+            let changed = matches!(event, UiInput::ValueChanged(..) | UiInput::TextChanged(..));
+            let submitted = matches!(event, UiInput::Submit(_));
             let Some(module) = modules.instances[index].as_mut().filter(|module| {
                 if changed {
                     module.handles_value_changed()
+                } else if submitted {
+                    module.handles_submit()
                 } else {
                     module.handles_click()
                 }
@@ -97,6 +117,8 @@ pub(super) fn invoke(
                 transforms.as_deref().unwrap_or(&world.local_transforms)[slot.owner_index].clone();
             let output = if changed {
                 module.invoke_value_changed(engine, &before, attempt)
+            } else if submitted {
+                module.invoke_submit(engine, &before, attempt)
             } else {
                 module.invoke_click(engine, &before, attempt)
             }

@@ -22,6 +22,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_button",
     "ui_canvas",
     "ui_image",
+    "ui_input_field",
     "ui_layout",
     "ui_rect",
     "ui_slider",
@@ -43,6 +44,7 @@ pub fn catalog() -> Value {
     let flags = "X, Y, Z";
     let button = crate::game_ui::UiButton::default();
     let slider = crate::game_ui::UiSlider::default();
+    let field = crate::game_ui::UiInputField::default();
     let mut catalog = json!({
         "audio_listener": {},
         "audio_source": {
@@ -84,6 +86,19 @@ pub fn catalog() -> Value {
             "spacing": optional("number", 0, "Gap between children in reference units. -10000..10000."),
             "padding": optional("number[4]", [0; 4], "[left, top, right, bottom] inside the group's rect. 0..10000 each."),
             "child_align": optional("enum", "stretch", "Across the direction: stretch fills the padded width or height; start, center and end keep each child's own size. Needs ui_rect on the same object. A child keeps its size along the direction from its own offsets; its anchors and position are ignored. Disabled children leave no gap.")
+        },
+        "ui_input_field": {
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits."),
+            "text": optional("string", "", "Text at the start of Play. One line, at most max_length characters. Scripts read and set it; on_value_changed runs when a player changes it, on_submit on Enter."),
+            "placeholder": optional("string", field.placeholder, "Shown while the field is empty. At most 256 characters."),
+            "max_length": optional("integer", 32, "Most characters a player may enter. 1..256."),
+            "font_size": optional("number", 20, "Canvas units. 1..1024."),
+            "text_color": optional("RGBA", field.text_color, "Channels 0..1."),
+            "placeholder_color": optional("RGBA", field.placeholder_color, "Channels 0..1."),
+            "normal": optional("RGBA", field.normal, "Multiplies the field and its descendants. Channels 0..1."),
+            "highlighted": optional("RGBA", field.highlighted, "Tint when hovered or focused. Channels 0..1."),
+            "pressed": optional("RGBA", field.pressed, "Tint while held. Channels 0..1."),
+            "disabled": optional("RGBA", field.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
         "ui_slider": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
@@ -264,6 +279,7 @@ mod tests {
             Component::UiImage(_) => "ui_image",
             Component::UiButton(_) => "ui_button",
             Component::UiSlider(_) => "ui_slider",
+            Component::UiInputField(_) => "ui_input_field",
             Component::NavAgent(_) => "nav_agent",
             Component::Timeline(_) => "timeline",
             Component::UiLayout(_) => "ui_layout",
@@ -294,6 +310,7 @@ mod tests {
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
+            Component::UiInputField(Default::default()),
             Component::NavAgent(Default::default()),
             Component::Timeline(Default::default()),
             Component::UiLayout(Default::default()),

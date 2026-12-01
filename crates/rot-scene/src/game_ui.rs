@@ -353,6 +353,94 @@ impl UiSlider {
     }
 }
 
+/// A box a player types into, like Unity's Input Field. The same-object
+/// Image is its background; the field paints its own text and caret.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiInputField {
+    pub interactable: bool,
+    /// What the field holds when Play starts.
+    pub text: String,
+    /// Shown, in its own colour, while the field is empty.
+    pub placeholder: String,
+    /// Most characters a player may enter.
+    pub max_length: u32,
+    pub font_size: f32,
+    pub text_color: [f32; 4],
+    pub placeholder_color: [f32; 4],
+    pub normal: [f32; 4],
+    pub highlighted: [f32; 4],
+    pub pressed: [f32; 4],
+    pub disabled: [f32; 4],
+}
+
+impl Default for UiInputField {
+    fn default() -> Self {
+        let tints = UiButton::default();
+        Self {
+            interactable: true,
+            text: String::new(),
+            placeholder: "Enter text".into(),
+            max_length: 32,
+            font_size: 20.0,
+            text_color: [0.1, 0.1, 0.1, 1.0],
+            placeholder_color: [0.1, 0.1, 0.1, 0.5],
+            normal: tints.normal,
+            highlighted: tints.highlighted,
+            pressed: tints.pressed,
+            disabled: tints.disabled,
+        }
+    }
+}
+
+impl UiInputField {
+    /// Most characters any field may allow.
+    pub const MAX_LENGTH: u32 = 256;
+
+    pub fn is_valid(&self) -> bool {
+        (1..=Self::MAX_LENGTH).contains(&self.max_length)
+            && self.accepts(&self.text)
+            && self.placeholder.chars().count() <= Self::MAX_LENGTH as usize
+            && !self.placeholder.chars().any(char::is_control)
+            && (1.0..=1024.0).contains(&self.font_size)
+            && [
+                self.text_color,
+                self.placeholder_color,
+                self.normal,
+                self.highlighted,
+                self.pressed,
+                self.disabled,
+            ]
+            .into_iter()
+            .all(valid_color)
+    }
+
+    /// Whether the field may hold this text: within its length, one line,
+    /// no control characters.
+    pub fn accepts(&self, text: &str) -> bool {
+        text.chars().count() <= self.max_length as usize && !text.chars().any(char::is_control)
+    }
+
+    /// The text after a player types `typed`: control characters are
+    /// dropped and the rest is taken up to the length limit.
+    pub fn typed(&self, text: &str, typed: &str) -> String {
+        let room = (self.max_length as usize).saturating_sub(text.chars().count());
+        let mut next = text.to_owned();
+        next.extend(typed.chars().filter(|c| !c.is_control()).take(room));
+        next
+    }
+
+    fn tints(&self) -> UiButton {
+        UiButton {
+            interactable: self.interactable,
+            normal: self.normal,
+            highlighted: self.highlighted,
+            pressed: self.pressed,
+            disabled: self.disabled,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiSession {
     pub paused: bool,
@@ -371,6 +459,10 @@ pub enum UiInput {
     Click(String),
     /// A slider's owner object and its new value.
     ValueChanged(String, f32),
+    /// An input field's owner object and its new text.
+    TextChanged(String, String),
+    /// Enter in an input field: its owner object.
+    Submit(String),
     Menu,
     BindingChange,
     CancelCapture,
@@ -388,7 +480,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 7];
+    let mut kinds = [0usize; 8];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -433,6 +525,7 @@ pub(crate) fn validate_ui(
             ),
             Component::UiSlider(value) => (5, value.is_valid()),
             Component::UiLayout(value) => (6, value.is_valid()),
+            Component::UiInputField(value) => (7, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -455,9 +548,14 @@ pub(crate) fn validate_ui(
             "A Layout Group requires a Rect Transform on the same object.".into(),
         ));
     }
-    if kinds[4] > 0 && kinds[5] > 0 {
+    if kinds[7] > 0 && kinds[1] == 0 {
         return Err(SceneError::Invalid(
-            "An object accepts a Button or a Slider, not both.".into(),
+            "An Input Field requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[4] + kinds[5] + kinds[7] > 1 && kinds[4] <= 1 && kinds[5] <= 1 && kinds[7] <= 1 {
+        return Err(SceneError::Invalid(
+            "An object accepts one of a Button, a Slider and an Input Field.".into(),
         ));
     }
     if kinds.into_iter().any(|count| count > 1) {
@@ -492,6 +590,8 @@ pub struct ButtonEntry {
     pub style: UiButton,
     /// Present when this interactive row is a slider.
     pub slider: Option<UiSlider>,
+    /// Present when it is an input field.
+    pub input: Option<UiInputField>,
 }
 
 #[derive(Clone, Debug)]
@@ -587,6 +687,7 @@ impl UiDrawPlan {
                                 owner: object.id.clone(),
                                 style: style.clone(),
                                 slider: None,
+                                input: None,
                             });
                         }
                         Component::UiSlider(slider) => {
@@ -595,6 +696,16 @@ impl UiDrawPlan {
                                 owner: object.id.clone(),
                                 style: slider.tints(),
                                 slider: Some(slider.clone()),
+                                input: None,
+                            });
+                        }
+                        Component::UiInputField(field) => {
+                            button = Some(ButtonEntry {
+                                id: component.id.clone(),
+                                owner: object.id.clone(),
+                                style: field.tints(),
+                                slider: None,
+                                input: Some(field.clone()),
                             });
                         }
                         _ => {}
@@ -663,10 +774,27 @@ impl UiFrame {
         self.plan.has_buttons
     }
 
-    /// An interactable Button on this object. Sliders do not click.
+    /// An interactable Button on this object. Sliders and input fields do not click.
     pub fn button(&self, owner: &str) -> Option<&ButtonEntry> {
         self.interactive(owner)
-            .filter(|entry| entry.slider.is_none())
+            .filter(|entry| entry.slider.is_none() && entry.input.is_none())
+    }
+
+    /// An interactable Input Field on this object, with its settings.
+    pub fn input_field(&self, owner: &str) -> Option<(&ButtonEntry, &UiInputField)> {
+        let entry = self.interactive(owner)?;
+        Some((entry, entry.input.as_ref()?))
+    }
+
+    /// An input field's text now: the Play text, else the authored one.
+    pub fn input_text<'a>(&'a self, entry: &'a ButtonEntry) -> Option<&'a str> {
+        let field = entry.input.as_ref()?;
+        Some(
+            self.overrides
+                .get(&entry.id)
+                .and_then(|change| change.text.as_deref())
+                .unwrap_or(&field.text),
+        )
     }
 
     /// An interactable Slider on this object, with its settings.

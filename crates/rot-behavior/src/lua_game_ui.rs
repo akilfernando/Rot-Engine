@@ -77,6 +77,7 @@ pub(super) fn component(
                     | (b"UiImage", Component::UiImage(_))
                     | (b"UiButton", Component::UiButton(_))
                     | (b"UiSlider", Component::UiSlider(_))
+                    | (b"UiInputField", Component::UiInputField(_))
             )
     });
     component
@@ -90,6 +91,7 @@ pub(super) fn component(
                 b"UiText" => lua.create_userdata(UiTextHandle(handle)),
                 b"UiImage" => lua.create_userdata(UiImageHandle(handle)),
                 b"UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
+                b"UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
                 _ => lua.create_userdata(UiButtonHandle(handle)),
             }
         })
@@ -208,6 +210,83 @@ impl UserData for UiSliderHandle {
     }
 }
 
+pub(super) struct UiInputFieldHandle(UiHandle);
+
+impl UiInputFieldHandle {
+    fn field<'a>(
+        &self,
+        snapshot: &'a CallbackSnapshot,
+    ) -> mlua::Result<&'a rot_scene::game_ui::UiInputField> {
+        match self.0.kind(snapshot) {
+            Some(Component::UiInputField(field)) => Ok(field),
+            _ => Err(mlua::Error::runtime("Input Field is unavailable")),
+        }
+    }
+
+    /// A value staged in this callback, else the Play value.
+    fn current<T>(
+        &self,
+        snapshot: &CallbackSnapshot,
+        field: impl Fn(&UiOverride) -> Option<T>,
+    ) -> Option<T> {
+        let staged = snapshot.writes.borrow();
+        staged.ui.get(&self.0.id).and_then(&field).or_else(|| {
+            snapshot
+                .visual_overrides
+                .ui
+                .get(&self.0.id)
+                .and_then(&field)
+        })
+    }
+}
+
+impl UserData for UiInputFieldHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("text", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let field = handle.field(&snapshot)?;
+            let text = handle.current(&snapshot, |entry| entry.text.clone());
+            lua.create_string(text.as_deref().unwrap_or(&field.text))
+        });
+        fields.add_field_method_get("max_length", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.field(&snapshot)?.max_length)
+        });
+        fields.add_field_method_get("interactable", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let field = handle.field(&snapshot)?;
+            Ok(handle
+                .current(&snapshot, |entry| entry.interactable)
+                .unwrap_or(field.interactable))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_text", |lua, handle, text: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let field = handle.field(&snapshot)?;
+            let text = text.to_str()?;
+            if !field.accepts(text.as_ref()) {
+                return Err(mlua::Error::runtime(
+                    "Input Field text must be one line within max_length characters",
+                ));
+            }
+            handle.0.change(&snapshot, |entry| {
+                entry.text = Some(Arc::from(text.as_ref()))
+            });
+            Ok(())
+        });
+        methods.add_method("set_interactable", |lua, handle, interactable: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.field(&snapshot)?;
+            handle
+                .0
+                .change(&snapshot, |entry| entry.interactable = Some(interactable));
+            Ok(())
+        });
+    }
+}
+
 pub(super) struct UiTextHandle(UiHandle);
 
 impl UserData for UiTextHandle {
@@ -308,6 +387,7 @@ pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUse
         "UiImage" => lua.create_userdata(UiImageHandle(handle)),
         "UiButton" => lua.create_userdata(UiButtonHandle(handle)),
         "UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
+        "UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
         _ => unreachable!("unsupported UI documentation kind"),
     }
 }

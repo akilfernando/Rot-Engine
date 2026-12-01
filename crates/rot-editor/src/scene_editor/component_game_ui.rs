@@ -5,7 +5,8 @@ use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
 use rot_scene::game_ui::{
-    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiRect, UiSlider, UiText,
+    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiInputField, UiRect,
+    UiSlider, UiText,
 };
 use std::ops::RangeInclusive;
 
@@ -55,6 +56,8 @@ impl ComponentWorkspace {
                     color: [0.2, 0.24, 0.28, 1.0],
                     ..UiImage::default()
                 })),
+                // An input field's background: a light box the text sits on.
+                Action::CreateUiInputField => Some(Component::UiImage(UiImage::default())),
                 Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
                 _ => unreachable!("UI creation action"),
             };
@@ -93,6 +96,13 @@ impl ComponentWorkspace {
                         offset_max: [80.0, 10.0],
                         ..UiRect::default()
                     }
+                } else if action == Action::CreateUiInputField {
+                    // Unity's default input field is a 160 by 30 box.
+                    UiRect {
+                        offset_min: [-80.0, -15.0],
+                        offset_max: [80.0, 15.0],
+                        ..UiRect::default()
+                    }
                 } else {
                     UiRect::default()
                 };
@@ -105,6 +115,13 @@ impl ComponentWorkspace {
                         &id,
                         "slider",
                         Component::UiSlider(UiSlider::default()),
+                    ));
+                }
+                if action == Action::CreateUiInputField {
+                    components.push(component(
+                        &id,
+                        "input",
+                        Component::UiInputField(UiInputField::default()),
                     ));
                 }
                 if action == Action::CreateUiButton {
@@ -657,6 +674,61 @@ pub(in crate::scene_editor) fn layout_fields(
             (UiChildAlign::End, Text::UiLayoutEnd),
         ],
     );
+}
+
+pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInputField) {
+    if ui
+        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::UiInteractable);
+    }
+    let limit = value.max_length as usize;
+    for (label, text, limit) in [
+        (Text::UiInputText, &mut value.text, limit),
+        (
+            Text::UiPlaceholder,
+            &mut value.placeholder,
+            UiInputField::MAX_LENGTH as usize,
+        ),
+    ] {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+            let width = ui.available_width();
+            component_field::text(ui, text, |field| {
+                field.char_limit(limit).desired_width(width)
+            })
+            .labelled_by(id)
+            .on_hover_text(label.plain());
+        });
+    }
+    number(
+        ui,
+        Text::UiMaxLength,
+        &mut value.max_length,
+        1.0,
+        1..=UiInputField::MAX_LENGTH,
+    );
+    // A shorter limit trims the starting text, so the field stays valid.
+    if value.text.chars().count() > value.max_length as usize {
+        value.text = value.text.chars().take(value.max_length as usize).collect();
+    }
+    number(
+        ui,
+        Text::UiFontSize,
+        &mut value.font_size,
+        1.0,
+        1.0..=1024.0,
+    );
+    for (label, tint) in [
+        (Text::UiTextColor, &mut value.text_color),
+        (Text::UiPlaceholderColor, &mut value.placeholder_color),
+        (Text::UiNormalTint, &mut value.normal),
+        (Text::UiHighlightedTint, &mut value.highlighted),
+        (Text::UiPressedTint, &mut value.pressed),
+        (Text::UiDisabledTint, &mut value.disabled),
+    ] {
+        color(ui, label, tint);
+    }
 }
 
 pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSlider) {

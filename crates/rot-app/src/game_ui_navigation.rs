@@ -2,10 +2,10 @@
 use crate::{egui, game_ui::resolve_rect};
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
-    game_ui::{ButtonEntry, UiFillDirection, UiFrame, UiInput, UiSession, UiSlider},
+    game_ui::{ButtonEntry, UiFillDirection, UiFrame, UiInput, UiInputField, UiSession, UiSlider},
     input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame},
 };
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 #[derive(Clone)]
 struct Hit {
@@ -15,6 +15,19 @@ struct Hit {
     enabled: bool,
     /// A slider's settings, the value it shows and its whole track.
     slider: Option<(UiSlider, f32, Rect)>,
+    /// An input field's settings and the text the runtime shows for it.
+    input: Option<(UiInputField, String)>,
+}
+
+/// What a player is typing into the focused input field. The local text is
+/// shown at once; the runtime catches up a frame or more later.
+struct Typing {
+    owner: String,
+    text: String,
+    /// Texts sent to the runtime that it has not shown yet, oldest first.
+    sent: VecDeque<String>,
+    /// The runtime's text when last looked at.
+    seen: String,
 }
 
 impl Hit {
@@ -66,6 +79,7 @@ pub struct GameUiNavigation {
     axes: [f32; 2],
     direction: Option<Direction>,
     last_frame: Option<u64>,
+    typing: Option<Typing>,
 }
 
 #[derive(Default)]
@@ -73,6 +87,8 @@ pub struct GameUiInput {
     pub events: Vec<UiInput>,
     pub pointer: bool,
     pub keyboard: bool,
+    /// An input field has the keyboard: keys are text, not gameplay.
+    pub text_capture: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -115,6 +131,81 @@ impl GameUiNavigation {
         self.hover = None;
         self.axes = [0.0; 2];
         self.direction = None;
+    }
+
+    /// The text an input field shows now: what is being typed, when it has
+    /// the keyboard.
+    pub(crate) fn input_text(&self, owner: &str) -> Option<&str> {
+        self.typing
+            .as_ref()
+            .filter(|typing| typing.owner == owner)
+            .map(|typing| typing.text.as_str())
+    }
+
+    /// Whether this input field takes what is typed.
+    pub(crate) fn typing_into(&self, button: &ButtonEntry) -> bool {
+        self.typing
+            .as_ref()
+            .is_some_and(|typing| typing.owner == button.owner)
+    }
+
+    /// The focused, enabled input field.
+    fn field(&self) -> Option<(&str, &UiInputField)> {
+        let owner = self.focus.as_deref()?;
+        let hit = self
+            .hits
+            .iter()
+            .find(|hit| hit.enabled && hit.owner == owner)?;
+        Some((owner, &hit.input.as_ref()?.0))
+    }
+
+    /// Keep the typed text for the focused field in step with the runtime:
+    /// its echoes of what was sent are expected, any other change is a
+    /// script's and replaces the typed text.
+    fn sync_typing(&mut self) {
+        let shown = self.focus.as_deref().and_then(|owner| {
+            let hit = self
+                .hits
+                .iter()
+                .find(|hit| hit.enabled && hit.owner == owner)?;
+            Some((owner.to_owned(), hit.input.as_ref()?.1.clone()))
+        });
+        let Some((owner, shown)) = shown else {
+            self.typing = None;
+            return;
+        };
+        match &mut self.typing {
+            Some(typing) if typing.owner == owner => {
+                if shown != typing.seen {
+                    if let Some(index) = typing.sent.iter().position(|sent| *sent == shown) {
+                        typing.sent.drain(..=index);
+                    } else {
+                        typing.sent.clear();
+                        typing.text = shown.clone();
+                    }
+                    typing.seen = shown;
+                }
+            }
+            _ => {
+                self.typing = Some(Typing {
+                    owner,
+                    text: shown.clone(),
+                    sent: VecDeque::new(),
+                    seen: shown,
+                });
+            }
+        }
+    }
+
+    /// Replace the typed text, show it at once and tell the runtime.
+    fn set_text(&mut self, text: String, input: &mut GameUiInput) {
+        if let Some(typing) = self.typing.as_mut().filter(|typing| typing.text != text) {
+            typing.text = text.clone();
+            typing.sent.push_back(text.clone());
+            input
+                .events
+                .push(UiInput::TextChanged(typing.owner.clone(), text));
+        }
     }
 
     pub(crate) fn focused(&self, button: &ButtonEntry) -> bool {
@@ -174,6 +265,10 @@ impl GameUiNavigation {
                             let value = frame.slider_value(button).unwrap_or(slider.value);
                             (slider.clone(), value, track)
                         }),
+                        input: button.input.as_ref().map(|field| {
+                            let text = frame.input_text(button).unwrap_or(&field.text);
+                            (field.clone(), text.to_owned())
+                        }),
                     });
                 }
                 canvases.insert(layer.canvas.clone());
@@ -213,6 +308,7 @@ impl GameUiNavigation {
         if !self.hover.as_deref().is_some_and(|owner| self.valid(owner)) {
             self.hover = None;
         }
+        self.sync_typing();
     }
 
     fn valid(&self, owner: &str) -> bool {
@@ -301,11 +397,12 @@ impl GameUiNavigation {
     fn submit(&mut self, input: &mut GameUiInput) {
         self.pointer_mode = false;
         if let Some(owner) = self.focus.as_ref().filter(|owner| self.valid(owner)) {
-            // Enter, Space and South do nothing on a slider.
+            // Enter, Space and South do nothing on a slider; an input field
+            // handles its own keys.
             if !self
                 .hits
                 .iter()
-                .any(|hit| hit.owner == *owner && hit.slider.is_some())
+                .any(|hit| hit.owner == *owner && (hit.slider.is_some() || hit.input.is_some()))
             {
                 input.events.push(UiInput::Click(owner.clone()));
             }
@@ -398,7 +495,9 @@ impl GameUiNavigation {
                             let pressed = self.pressed.take();
                             if self
                                 .hit(pos)
-                                .filter(|hit| hit.enabled && hit.slider.is_none())
+                                .filter(|hit| {
+                                    hit.enabled && hit.slider.is_none() && hit.input.is_none()
+                                })
                                 .is_some_and(|hit| pressed.as_deref() == Some(&hit.owner))
                             {
                                 result
@@ -418,6 +517,52 @@ impl GameUiNavigation {
                     } if keyboard && session.menu_enabled && modifiers == egui::Modifiers::NONE => {
                         if pressed && !repeat {
                             result.events.push(UiInput::Menu);
+                        }
+                        result.keyboard = true;
+                        return false;
+                    }
+                    // An input field with the keyboard takes what is typed.
+                    egui::Event::Text(ref typed) if keyboard && self.field().is_some() => {
+                        let next = self
+                            .field()
+                            .zip(self.typing.as_ref())
+                            .map(|((_, field), typing)| field.typed(&typing.text, typed));
+                        if let Some(next) = next {
+                            self.set_text(next, &mut result);
+                        }
+                        result.keyboard = true;
+                        return false;
+                    }
+                    // Its keys are text, not gameplay: Backspace deletes, Enter
+                    // submits, Up, Down and Tab still move focus, and every
+                    // other key without Ctrl, Alt or Command stops here.
+                    egui::Event::Key {
+                        key,
+                        pressed,
+                        repeat,
+                        modifiers,
+                        ..
+                    } if keyboard
+                        && self.field().is_some()
+                        && !(modifiers.ctrl || modifiers.alt || modifiers.command)
+                        && !matches!(
+                            key,
+                            egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::Tab
+                        ) =>
+                    {
+                        if pressed && key == egui::Key::Backspace {
+                            let next = self.typing.as_ref().map(|typing| {
+                                let mut text = typing.text.clone();
+                                text.pop();
+                                text
+                            });
+                            if let Some(next) = next {
+                                self.set_text(next, &mut result);
+                            }
+                        } else if pressed && !repeat && key == egui::Key::Enter {
+                            if let Some((owner, _)) = self.field() {
+                                result.events.push(UiInput::Submit(owner.to_owned()));
+                            }
                         }
                         result.keyboard = true;
                         return false;
@@ -530,6 +675,9 @@ impl GameUiNavigation {
             });
         }
         result.pointer |= self.pointer_owned;
+        // Focus may have moved this frame: typing follows it at once.
+        self.sync_typing();
+        result.text_capture = keyboard && self.field().is_some();
         if result.keyboard {
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
@@ -568,6 +716,7 @@ mod tests {
                     ..UiButton::default()
                 },
                 slider: None,
+                input: None,
             }),
         })
         .collect();
@@ -668,6 +817,7 @@ mod tests {
                     owner: owner.into(),
                     style: UiButton::default(),
                     slider: None,
+                    input: None,
                 }),
             });
         }
@@ -816,6 +966,7 @@ mod tests {
                 owner: owner.into(),
                 style: UiButton::default(),
                 slider,
+                input: None,
             }),
         };
         UiFrame {
@@ -1049,5 +1200,250 @@ mod tests {
         let (pad_input, _) = pass(&ctx, &mut nav, &frame, Vec::new(), Some(&mut pad));
         assert_eq!(pad_input.events, [changed("volume", 0.1)]);
         assert!(pad.events.is_empty());
+    }
+
+    /// A name box across the middle of a 200 by 200 screen with an OK button
+    /// below. `shown` is the text the runtime reports for the box.
+    fn input_frame(field: UiInputField, shown: Option<&str>) -> UiFrame {
+        let row =
+            |owner: &str, lower: [f32; 2], upper: [f32; 2], input: Option<UiInputField>| UiRow {
+                parent: None,
+                rect: Some(UiRect {
+                    offset_min: lower,
+                    offset_max: upper,
+                    ..UiRect::default()
+                }),
+                elements: Vec::new(),
+                button: Some(ButtonEntry {
+                    id: format!("{owner}-control"),
+                    owner: owner.into(),
+                    style: UiButton {
+                        interactable: input.as_ref().is_none_or(|field| field.interactable),
+                        ..UiButton::default()
+                    },
+                    slider: None,
+                    input,
+                }),
+            };
+        UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "entry".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows: vec![
+                        row("name", [-80.0, -15.0], [80.0, 15.0], Some(field)),
+                        row("ok", [-40.0, -60.0], [40.0, -30.0], None),
+                    ],
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::new(
+                shown
+                    .map(|text| {
+                        (
+                            "name-control".to_owned(),
+                            rot_scene::game_ui::UiOverride {
+                                text: Some(text.into()),
+                                ..Default::default()
+                            },
+                        )
+                    })
+                    .into_iter()
+                    .collect(),
+            ),
+        }
+    }
+
+    fn typed(text: &str) -> UiInput {
+        UiInput::TextChanged("name".into(), text.into())
+    }
+
+    /// What a keyboard sends for a letter: the key, then its text.
+    fn letter(key_code: egui::Key, text: &str) -> Vec<egui::Event> {
+        vec![key(key_code), egui::Event::Text(text.into())]
+    }
+
+    #[test]
+    fn typing_appends_backspace_removes_and_enter_submits() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let field = UiInputField {
+            max_length: 4,
+            ..UiInputField::default()
+        };
+        let frame = input_frame(field.clone(), None);
+        let (first, native) = pass(&ctx, &mut nav, &frame, letter(egui::Key::A, "a"), None);
+        assert_eq!(
+            nav.focus.as_deref(),
+            Some("name"),
+            "the first control has focus"
+        );
+        assert_eq!(first.events, [typed("a")]);
+        assert!(first.keyboard && first.text_capture);
+        assert!(
+            native.transitions.is_empty(),
+            "the A key did not reach gameplay"
+        );
+        assert_eq!(nav.input_text("name"), Some("a"), "shown at once");
+
+        // Two letters in one frame, before the runtime has echoed the first.
+        let both = [letter(egui::Key::B, "b"), letter(egui::Key::C, "c")].concat();
+        let (second, native) = pass(&ctx, &mut nav, &frame, both, None);
+        assert_eq!(second.events, [typed("ab"), typed("abc")]);
+        assert!(native.transitions.is_empty());
+
+        // The runtime echoes an earlier text: the newer typing stays.
+        let echo = input_frame(field.clone(), Some("ab"));
+        let (idle, _) = pass(&ctx, &mut nav, &echo, Vec::new(), None);
+        assert!(idle.events.is_empty());
+        assert_eq!(nav.input_text("name"), Some("abc"));
+
+        // The limit holds, and control characters are dropped.
+        let echo = input_frame(field.clone(), Some("abc"));
+        let (limited, _) = pass(
+            &ctx,
+            &mut nav,
+            &echo,
+            vec![egui::Event::Text("d\u{7}\nef".into())],
+            None,
+        );
+        assert_eq!(
+            limited.events,
+            [typed("abcd")],
+            "one more fits; the bell and newline are dropped"
+        );
+        let (full, _) = pass(&ctx, &mut nav, &echo, letter(egui::Key::G, "g"), None);
+        assert!(
+            full.events.is_empty() && full.keyboard,
+            "full: consumed, unchanged"
+        );
+
+        let (erased, native) = pass(&ctx, &mut nav, &echo, vec![key(egui::Key::Backspace)], None);
+        assert_eq!(erased.events, [typed("abc")]);
+        assert!(native.transitions.is_empty());
+
+        // Space is text here, not a click; Enter submits and clicks nothing.
+        let (space, _) = pass(&ctx, &mut nav, &echo, letter(egui::Key::Space, " "), None);
+        assert_eq!(space.events, [typed("abc ")]);
+        let (enter, native) = pass(&ctx, &mut nav, &echo, vec![key(egui::Key::Enter)], None);
+        assert_eq!(enter.events, [UiInput::Submit("name".into())]);
+        assert!(native.transitions.is_empty());
+    }
+
+    #[test]
+    fn a_script_change_replaces_the_typed_text_and_leaving_the_field_stops_typing() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let field = UiInputField::default();
+        let frame = input_frame(field.clone(), None);
+        pass(&ctx, &mut nav, &frame, letter(egui::Key::A, "a"), None);
+        // The runtime shows something that was never sent: a script set it.
+        let scripted = input_frame(field.clone(), Some("Player"));
+        pass(&ctx, &mut nav, &scripted, Vec::new(), None);
+        assert_eq!(nav.input_text("name"), Some("Player"));
+        let (more, _) = pass(&ctx, &mut nav, &scripted, letter(egui::Key::S, "s"), None);
+        assert_eq!(more.events, [typed("Players")]);
+
+        // Down moves focus to the button: keys are no longer text.
+        let (moved, _) = pass(
+            &ctx,
+            &mut nav,
+            &scripted,
+            vec![key(egui::Key::ArrowDown)],
+            None,
+        );
+        assert_eq!(nav.focus.as_deref(), Some("ok"));
+        assert!(moved.events.is_empty() && !moved.text_capture);
+        assert_eq!(nav.input_text("name"), None);
+        let (ignored, native) = pass(&ctx, &mut nav, &scripted, letter(egui::Key::X, "x"), None);
+        assert!(ignored.events.is_empty());
+        assert_eq!(
+            native.transitions.len(),
+            1,
+            "the X key reaches gameplay again"
+        );
+        let (click, _) = pass(&ctx, &mut nav, &scripted, vec![key(egui::Key::Enter)], None);
+        assert_eq!(click.events, [UiInput::Click("ok".into())]);
+
+        // Tab returns to the field; Ctrl chords pass through it untouched.
+        pass(&ctx, &mut nav, &scripted, vec![key(egui::Key::Tab)], None);
+        assert_eq!(nav.focus.as_deref(), Some("name"));
+        let chord = egui::Event::Key {
+            key: egui::Key::S,
+            physical_key: Some(egui::Key::S),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        };
+        let (passed, _) = pass(&ctx, &mut nav, &scripted, vec![chord], None);
+        assert!(
+            passed.events.is_empty() && !passed.keyboard,
+            "Ctrl+S is not text"
+        );
+        assert_eq!(
+            nav.input_text("name"),
+            Some("Player"),
+            "back in the field, typing starts from what the runtime shows"
+        );
+    }
+
+    #[test]
+    fn a_disabled_field_takes_no_focus_and_no_text() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = input_frame(
+            UiInputField {
+                interactable: false,
+                ..UiInputField::default()
+            },
+            None,
+        );
+        let (input, native) = pass(&ctx, &mut nav, &frame, letter(egui::Key::A, "a"), None);
+        assert_eq!(
+            nav.focus.as_deref(),
+            Some("ok"),
+            "focus skips the disabled field"
+        );
+        assert!(input.events.is_empty() && !input.text_capture);
+        assert_eq!(native.transitions.len(), 1);
+        // A click on it changes nothing either.
+        let mouse = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(100.0, 100.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut nav, &frame, vec![mouse(true)], None);
+        let (up, _) = pass(&ctx, &mut nav, &frame, vec![mouse(false)], None);
+        assert!(up.events.is_empty());
+        assert_eq!(nav.focus.as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn clicking_a_field_focuses_it_for_typing_without_a_click_event() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = input_frame(UiInputField::default(), None);
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowDown)],
+            None,
+        );
+        assert_eq!(nav.focus.as_deref(), Some("ok"));
+        let mouse = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(100.0, 100.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut nav, &frame, vec![mouse(true)], None);
+        let (up, _) = pass(&ctx, &mut nav, &frame, vec![mouse(false)], None);
+        assert!(up.events.is_empty(), "a field does not click");
+        assert_eq!(nav.focus.as_deref(), Some("name"));
+        let (input, _) = pass(&ctx, &mut nav, &frame, letter(egui::Key::H, "h"), None);
+        assert_eq!(input.events, [typed("h")]);
     }
 }
