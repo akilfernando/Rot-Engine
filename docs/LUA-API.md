@@ -304,7 +304,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -507,6 +507,17 @@ restores the saved priorities.
 | `RigidBody:set_angular_velocity(vec3)` | Stages a world angular velocity. Use three finite numbers representable as `f32`. |
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
+
+### Joint
+
+A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity, up to its Max Force. A joint measures its angle or travel as the connected body relative to the object that owns the joint, for limits and for the motor alike. On a joint anchored to the world, a positive velocity therefore turns or moves the owning object the negative way.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Joint.kind` | `"fixed"`, `"hinge"`, `"slider"`, `"ball"` or `"spring"`. |
+| `Joint.enabled` | Authored component enabled flag. |
+| `Joint.motor_velocity` | The motor's target velocity, including a request made earlier in this tick: radians per second for a hinge, units per second for a slider. `nil` without a motor. |
+| `Joint:set_motor_velocity(velocity)` | Retargets the motor from this tick's physics step, for the rest of the Play session. Use a number in `[-10000, 10000]`; `0` holds the joint still against forces up to Max Force. Fails on a joint without a motor. |
 
 ### CharacterController
 

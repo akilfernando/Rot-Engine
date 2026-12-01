@@ -3328,6 +3328,7 @@ impl Engine {
                             .commit_character_moves(&writes.character_moves, self.limits.fixed_dt);
                     }
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
+                    phys_mut.apply_joint_motor_writes(&writes.joint_motors);
                 }
                 world.physics = Some(physics_rc);
             }
@@ -4654,6 +4655,7 @@ impl Engine {
                         physics.commit_character_moves(&writes.character_moves, dt);
                     }
                     physics.apply_lua_writes(&writes.rigid_bodies);
+                    physics.apply_joint_motor_writes(&writes.joint_motors);
                 }
                 if simulate && physics.has_simulation() {
                     physics.step(dt);

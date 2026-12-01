@@ -845,7 +845,7 @@ impl ComponentScene {
                         )?;
                     }
                     Component::Joint {
-                        kind: _,
+                        kind,
                         connected_body,
                         anchor,
                         connected_anchor,
@@ -855,7 +855,11 @@ impl ComponentScene {
                         stiffness,
                         damping,
                         collide_connected: _,
+                        motor,
                     } => {
+                        if let Some(motor) = motor {
+                            motor.validate(&component.id, *kind)?;
+                        }
                         if let Some(target) = connected_body {
                             validate_id(target)?;
                             if target == &object.id {
@@ -1833,6 +1837,50 @@ impl JointKind {
     }
 }
 
+/// A velocity drive on a Hinge or Slider joint.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JointMotor {
+    /// Radians per second about a Hinge's axis, or units per second along a
+    /// Slider's.
+    pub target_velocity: f32,
+    /// The most force (torque for a Hinge) the motor may apply.
+    pub max_force: f32,
+}
+
+impl Default for JointMotor {
+    fn default() -> Self {
+        Self {
+            target_velocity: 1.0,
+            max_force: 100.0,
+        }
+    }
+}
+
+impl JointMotor {
+    pub const MAX_VELOCITY: f32 = 10_000.0;
+    pub const MAX_FORCE: f32 = 1.0e9;
+
+    pub fn validate(&self, component_id: &str, kind: JointKind) -> Result<(), SceneError> {
+        if !matches!(kind, JointKind::Hinge | JointKind::Slider) {
+            return Err(SceneError::Invalid(format!(
+                "Joint {component_id} motor needs a hinge or slider joint"
+            )));
+        }
+        if !(-Self::MAX_VELOCITY..=Self::MAX_VELOCITY).contains(&self.target_velocity) {
+            return Err(SceneError::Invalid(format!(
+                "Joint {component_id} motor target velocity must be finite in -10000..=10000"
+            )));
+        }
+        if !(0.0..=Self::MAX_FORCE).contains(&self.max_force) {
+            return Err(SceneError::Invalid(format!(
+                "Joint {component_id} motor max force must be finite in 0..=1000000000"
+            )));
+        }
+        Ok(())
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn validate_joint_fields(
     component_id: &str,
@@ -2122,6 +2170,9 @@ pub enum Component {
         damping: f32,
         #[serde(default, skip_serializing_if = "is_false")]
         collide_connected: bool,
+        /// Drives a Hinge or Slider at a velocity.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        motor: Option<JointMotor>,
     },
     CharacterController {
         #[serde(
@@ -2407,6 +2458,93 @@ mod tests {
     use crate::{
         AnimatorCondition, AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition,
     };
+
+    #[test]
+    fn joint_motor_roundtrips_and_is_left_out_of_files_without_one() {
+        let scene_with = |kind, motor| {
+            let session = crate::Session::new(crate::Scene::empty("motor")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut wheel = object("wheel".into(), None, true);
+            wheel.components.push(ComponentInstance {
+                id: "wheel-body".into(),
+                enabled: true,
+                kind: Component::RigidBody {
+                    body_type: RigidBodyType::Dynamic,
+                    mass: 1.0,
+                    linear_damping: 0.0,
+                    angular_damping: 0.05,
+                    gravity_scale: 1.0,
+                    lock_translation: [false; 3],
+                    lock_rotation: [false; 3],
+                    ccd: false,
+                },
+            });
+            wheel.components.push(ComponentInstance {
+                id: "wheel-joint".into(),
+                enabled: true,
+                kind: Component::Joint {
+                    kind,
+                    connected_body: None,
+                    anchor: [0.0; 3],
+                    connected_anchor: [0.0; 3],
+                    axis: [0.0, 0.0, 1.0],
+                    limits: None,
+                    rest_length: 1.0,
+                    stiffness: 10.0,
+                    damping: 1.0,
+                    collide_connected: false,
+                    motor,
+                },
+            });
+            scene.objects.push(wheel);
+            scene
+        };
+        let write = |scene: &ComponentScene| {
+            let mut bytes = Vec::new();
+            scene.write_json(&mut bytes).unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        let plain = scene_with(JointKind::Hinge, None);
+        plain.validate().unwrap();
+        assert!(
+            !write(&plain).contains("\"motor\":"),
+            "old files stay as they were"
+        );
+
+        let motor = JointMotor {
+            target_velocity: -3.5,
+            max_force: 250.0,
+        };
+        let powered = scene_with(JointKind::Hinge, Some(motor));
+        powered.validate().unwrap();
+        let text = write(&powered);
+        assert!(
+            text.contains("\"target_velocity\": -3.5") && text.contains("\"max_force\": 250.0")
+        );
+        assert_eq!(ComponentScene::read_json(text.as_bytes()).unwrap(), powered);
+        assert!(ComponentScene::read_json(
+            text.replacen("\"max_force\"", "\"torque\"", 1).as_bytes()
+        )
+        .is_err());
+        scene_with(JointKind::Slider, Some(motor))
+            .validate()
+            .unwrap();
+        for kind in [JointKind::Fixed, JointKind::Ball, JointKind::Spring] {
+            assert!(
+                scene_with(kind, Some(motor)).validate().is_err(),
+                "{kind:?}"
+            );
+        }
+        assert!(scene_with(
+            JointKind::Hinge,
+            Some(JointMotor {
+                max_force: 2.0e9,
+                ..motor
+            })
+        )
+        .validate()
+        .is_err());
+    }
 
     #[test]
     fn timeline_roundtrips_and_validates_against_the_scene() {
@@ -3597,6 +3735,7 @@ mod tests {
                 stiffness: 10.0,
                 damping: 1.0,
                 collide_connected: false,
+                motor: None,
             }
         );
         let mut out = Vec::new();
@@ -3624,6 +3763,7 @@ mod tests {
                 stiffness: 50.0,
                 damping: 2.5,
                 collide_connected: true,
+                motor: None,
             };
             s.validate().unwrap();
             let mut buf = Vec::new();

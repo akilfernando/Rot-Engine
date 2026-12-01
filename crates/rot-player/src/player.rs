@@ -2582,6 +2582,7 @@ mod tests {
                         stiffness: 100.0,
                         damping: 5.0,
                         collide_connected: false,
+                        motor: None,
                     },
                 },
             ],

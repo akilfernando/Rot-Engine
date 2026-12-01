@@ -621,6 +621,7 @@ pub(super) fn show(
                                 stiffness,
                                 damping,
                                 collide_connected,
+                                motor,
                             } => {
                                 let scene_objects = frame
                                     .component_scene
@@ -641,6 +642,7 @@ pub(super) fn show(
                                     stiffness,
                                     damping,
                                     collide_connected,
+                                    motor,
                                 );
                             }
                             Component::CharacterController {
