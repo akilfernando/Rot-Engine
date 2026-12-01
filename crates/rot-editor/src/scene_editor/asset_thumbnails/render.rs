@@ -445,7 +445,9 @@ fn shade(
         .dot(HALF_VECTOR)
         .max(0.0)
         .powf(4.0 + 60.0 * (1.0 - roughness));
-    let emission = sample(3, Vec4::ONE).truncate() * Vec3::from(material.emission_color);
+    let emission = sample(3, Vec4::ONE).truncate()
+        * Vec3::from(material.emission_color)
+        * material.emission_intensity;
     let rgb = color * diffuse * (1.0 - 0.5 * metallic)
         + Vec3::splat(0.14).lerp(color * 0.68, metallic) * specular
         + emission;

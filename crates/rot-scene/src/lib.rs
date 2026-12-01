@@ -176,6 +176,9 @@ pub struct OpaqueMaterial {
     pub alpha_cutoff: f32,
     #[serde(default, skip_serializing_if = "black_emission")]
     pub emission_color: [f32; 3],
+    /// Multiplies emission. Above 1 the surface exceeds white in HDR.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub emission_intensity: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub metallic: f32,
     #[serde(default = "default_one", skip_serializing_if = "is_one")]
@@ -211,6 +214,9 @@ pub struct OpaqueMaterial {
     #[serde(default, skip_serializing_if = "MaterialResponse::is_legacy")]
     pub response: MaterialResponse,
 }
+/// Safety limit, far above what a display or Bloom can use.
+pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
+
 impl Default for OpaqueMaterial {
     fn default() -> Self {
         Self {
@@ -220,6 +226,7 @@ impl Default for OpaqueMaterial {
             alpha_mode: AlphaMode::Opaque,
             alpha_cutoff: 0.5,
             emission_color: [0.0; 3],
+            emission_intensity: 1.0,
             metallic: 0.0,
             normal_scale: 1.0,
             occlusion_strength: 1.0,
@@ -289,6 +296,11 @@ impl OpaqueMaterial {
         {
             return Err(SceneError::Invalid(
                 "material emission color must be finite in 0..=1".into(),
+            ));
+        }
+        if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
+            return Err(SceneError::Invalid(
+                "material emission intensity must be finite in 0..=1000".into(),
             ));
         }
         if !self.metallic.is_finite() || !(0.0..=1.0).contains(&self.metallic) {

@@ -63,6 +63,7 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
         name: Some(name.to_owned()),
         tint: source.base_color_factor,
         emission_color: source.emission_color,
+        emission_intensity: source.emission_strength,
         opacity: source.opacity,
         alpha_mode,
         alpha_cutoff: source.alpha_cutoff,

@@ -326,6 +326,7 @@ editor_text! {
     MeshLodSkinned => "An enabled Skin uses the base geometry at every distance.",
     ComponentTint => "Tint",
     EmissionColor => "Emission Color",
+    EmissionIntensity => "Emission Intensity",
     TextureTiling => "Tiling",
     TextureOffset => "Offset",
     DoubleSided => "Double Sided",

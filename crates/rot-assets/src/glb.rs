@@ -13,6 +13,9 @@ mod camera;
 #[path = "glb_color.rs"]
 mod color;
 #[cfg(test)]
+#[path = "glb_emissive.rs"]
+mod emissive_tests;
+#[cfg(test)]
 #[path = "glb_unlit.rs"]
 mod unlit_tests;
 pub use camera::{ModelCamera, ModelOrthographicCamera, ModelPerspectiveCamera};
@@ -93,11 +96,21 @@ impl ModelInfo {
     /// Whether the import predates Unlit materials and left a declared
     /// `KHR_materials_unlit` in its ignored-extension summary.
     pub fn ignored_unlit_materials(&self) -> bool {
+        self.ignored_extension(UNLIT_EXTENSION)
+    }
+
+    /// Whether the import predates emissive strength and left a declared
+    /// `KHR_materials_emissive_strength` in its ignored-extension summary.
+    pub fn ignored_emissive_strength(&self) -> bool {
+        self.ignored_extension(EMISSIVE_STRENGTH_EXTENSION)
+    }
+
+    fn ignored_extension(&self, extension: &str) -> bool {
         self.warnings.iter().any(|warning| {
             warning
                 .strip_prefix("Ignored optional glTF extension(s): ")
                 .and_then(|names| names.strip_suffix('.'))
-                .is_some_and(|names| names.split(", ").any(|name| name == UNLIT_EXTENSION))
+                .is_some_and(|names| names.split(", ").any(|name| name == extension))
         })
     }
 
@@ -191,6 +204,9 @@ pub struct ModelMaterial {
     pub alpha_cutoff: f32,
     #[serde(default, skip_serializing_if = "black_emission")]
     pub emission_color: [f32; 3],
+    /// `KHR_materials_emissive_strength`, at most [`MAX_EMISSION_STRENGTH`].
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub emission_strength: f32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub double_sided: bool,
     /// Marked `KHR_materials_unlit`. The PBR fields remain as the fallback
@@ -625,8 +641,41 @@ struct Material {
 }
 
 pub(super) const UNLIT_EXTENSION: &str = "KHR_materials_unlit";
+pub(super) const EMISSIVE_STRENGTH_EXTENSION: &str = "KHR_materials_emissive_strength";
+/// Matches the scene material's safety limit.
+pub const MAX_EMISSION_STRENGTH: f32 = 1000.0;
 
 impl Material {
+    /// The authored `emissiveStrength`: `None` when the extension member is
+    /// absent, `Some(None)` when it or its value is malformed.
+    fn emissive_strength(&self) -> Option<Option<f64>> {
+        #[derive(Deserialize)]
+        struct Strength<'a> {
+            #[serde(
+                default,
+                borrow,
+                rename = "emissiveStrength",
+                deserialize_with = "present"
+            )]
+            value: Option<&'a RawValue>,
+        }
+        let extensions: BTreeMap<String, &RawValue> =
+            serde_json::from_str(self.extensions.as_ref()?.get()).ok()?;
+        let marker = extensions.get(EMISSIVE_STRENGTH_EXTENSION)?;
+        if !marker.get().trim_start().starts_with('{') {
+            return Some(None);
+        }
+        let Ok(Strength { value }) = serde_json::from_str(marker.get()) else {
+            return Some(None);
+        };
+        Some(match value {
+            None => Some(1.0),
+            Some(value) => serde_json::from_str::<f64>(value.get())
+                .ok()
+                .filter(|strength| strength.is_finite() && *strength >= 0.0),
+        })
+    }
+
     /// `Some(true)` for an object marker, `Some(false)` for any other value
     /// under the extension name, `None` when the member is absent.
     fn unlit_marker(&self) -> Option<bool> {
@@ -1440,6 +1489,7 @@ struct Decoder<'a> {
     vertex_colors: bool,
     /// The current importer honors Unlit markers and the file declares them.
     unlit_declared: bool,
+    emissive_strength_declared: bool,
     required_uv_transform: bool,
     mesh_bytes: usize,
     texture_bytes: usize,
@@ -2056,6 +2106,23 @@ impl Decoder<'_> {
             }
             marker => marker.is_some(),
         };
+        let emission_strength = match material
+            .emissive_strength()
+            .filter(|_| self.emissive_strength_declared)
+        {
+            None => 1.0,
+            Some(None) => {
+                return Err(error(format!(
+                    "GLB material {name:?} {EMISSIVE_STRENGTH_EXTENSION} requires an object with a finite emissiveStrength of at least 0"
+                )))
+            }
+            Some(Some(strength)) => {
+                if strength > f64::from(MAX_EMISSION_STRENGTH) {
+                    fallbacks.push("emissive strength clamped to 1000".into());
+                }
+                strength.min(f64::from(MAX_EMISSION_STRENGTH)) as f32
+            }
+        };
         // Lighting inputs of an Unlit material are only a fallback, so a
         // transform they cannot honor never blocks the import.
         let required_fallback_uv = self.required_uv_transform && !unlit;
@@ -2169,6 +2236,7 @@ impl Decoder<'_> {
             alpha_cutoff,
             double_sided,
             unlit,
+            emission_strength,
             emission_color: if self.pbr_maps
                 || (self.emission && material.emissive_texture.is_none())
             {
@@ -3136,6 +3204,7 @@ pub(super) struct ImportFeatures {
     pub skeletal_skinning: bool,
     pub vertex_colors: bool,
     pub unlit_materials: bool,
+    pub emissive_strength: bool,
 }
 
 const VERTEX_COLORS_OMITTED: &str = "Vertex colors omitted.";
@@ -3153,6 +3222,7 @@ impl ImportFeatures {
         skeletal_skinning: true,
         vertex_colors: true,
         unlit_materials: true,
+        emissive_strength: true,
     };
 }
 
@@ -3178,7 +3248,15 @@ pub(super) fn decode_accepted(
         skeletal_skinning,
         vertex_colors,
         unlit_materials,
+        emissive_strength,
     } = features;
+    let material_extensions: Vec<&str> = [
+        (unlit_materials, UNLIT_EXTENSION),
+        (emissive_strength, EMISSIVE_STRENGTH_EXTENSION),
+    ]
+    .into_iter()
+    .filter_map(|(honored, name)| honored.then_some(name))
+    .collect();
     let (json, bin) = chunks(bytes)?;
     let doc: Document<'_> = serde_json::from_slice(json)
         .map_err(|e| error(format!("unsupported or invalid static GLB document: {e}")))?;
@@ -3235,7 +3313,7 @@ pub(super) fn decode_accepted(
         doc.extensions.as_ref(),
         doc.nodes.iter().map(|node| node.extensions.as_ref()),
         place_spots,
-        unlit_materials,
+        &material_extensions,
     )?;
     for (index, node) in doc.nodes.iter().enumerate() {
         if node
@@ -3265,11 +3343,11 @@ pub(super) fn decode_accepted(
         .extensions_required
         .iter()
         .any(|value| value == "KHR_texture_transform");
-    let unlit_declared = unlit_materials
-        && doc
-            .extensions_used
-            .iter()
-            .any(|value| value == UNLIT_EXTENSION);
+    let declared = |honored: bool, name: &str| {
+        honored && doc.extensions_used.iter().any(|value| value == name)
+    };
+    let unlit_declared = declared(unlit_materials, UNLIT_EXTENSION);
+    let emissive_strength_declared = declared(emissive_strength, EMISSIVE_STRENGTH_EXTENSION);
     let mut decoder = Decoder {
         doc,
         bin,
@@ -3285,6 +3363,7 @@ pub(super) fn decode_accepted(
         skeletal_skinning,
         vertex_colors,
         unlit_declared,
+        emissive_strength_declared,
         required_uv_transform,
         mesh_bytes: 0,
         texture_bytes: 0,
@@ -3352,7 +3431,7 @@ pub(super) fn decode_accepted(
         .iter()
         .map(String::as_str)
         .filter(|ext| !matches!(*ext, "KHR_lights_punctual" | "KHR_texture_transform"))
-        .filter(|ext| !(unlit_materials && *ext == UNLIT_EXTENSION))
+        .filter(|ext| !material_extensions.contains(ext))
         .collect();
     ignored_extensions.sort_unstable();
     if !ignored_extensions.is_empty() {
@@ -3995,6 +4074,7 @@ mod tests {
                 skeletal_skinning: true,
                 vertex_colors: true,
                 unlit_materials: true,
+                emissive_strength: true,
             },
         )
         .unwrap();

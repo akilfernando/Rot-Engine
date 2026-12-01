@@ -37,6 +37,8 @@ enum Interpretation {
         omitted_vertex_colors: bool,
         /// Same-byte Reimport can turn a Lit reading into Unlit.
         unlit: Vec<bool>,
+        /// Bit patterns: same-byte Reimport can add an emissive strength.
+        emission_strength: Vec<u32>,
     },
     Material,
 }
@@ -116,6 +118,11 @@ impl Recipe {
         let interpretation = Interpretation::Model {
             omitted_vertex_colors: model.omitted_vertex_colors(),
             unlit: model.materials.values().map(|m| m.unlit).collect(),
+            emission_strength: model
+                .materials
+                .values()
+                .map(|m| m.emission_strength.to_bits())
+                .collect(),
         };
         let preview = previous
             .filter(|recipe| {

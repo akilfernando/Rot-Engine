@@ -3103,10 +3103,11 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
             color,
             base_color,
             emission_color: material.map_or([0.0; 4], |material| {
+                let intensity = material.emission_intensity;
                 [
-                    material.emission_color[0],
-                    material.emission_color[1],
-                    material.emission_color[2],
+                    material.emission_color[0] * intensity,
+                    material.emission_color[1] * intensity,
+                    material.emission_color[2] * intensity,
                     f32::from(u8::from(
                         material.emissive_texture.is_some() && !binding.missing_emissive,
                     )),

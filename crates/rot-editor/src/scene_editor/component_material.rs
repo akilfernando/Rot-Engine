@@ -1048,6 +1048,16 @@ impl ComponentWorkspace {
                                     component_field::note(ui, Text::EmissionColor);
                                 }
                             });
+                            ui_kit::property_row_with_label(ui, Text::EmissionIntensity.plain(), |ui, label| {
+                                component_field::number(
+                                    ui,
+                                    &mut draft.value.emission_intensity,
+                                    Text::EmissionIntensity,
+                                    0.05,
+                                    0.0..=rot_scene::MAX_EMISSION_INTENSITY,
+                                )
+                                .labelled_by(label);
+                            });
                             texture_choice(
                                 ui,
                                 Text::MaterialEmissiveMap,
@@ -1709,7 +1719,7 @@ impl ComponentWorkspace {
                 "material_id":id, "assigned_count":users.len(), "users_truncated":users.len()>4,
                 "user_ids":users.iter().take(4).map(|&index| &scene.objects[index].id).collect::<Vec<_>>(),
                 "material":{
-                    "name":value.name,"tint":value.tint,"emission_color":value.emission_color,
+                    "name":value.name,"tint":value.tint,"emission_color":value.emission_color,"emission_intensity":value.emission_intensity,
                     "metallic":value.metallic,"normal_scale":value.normal_scale,"occlusion_strength":value.occlusion_strength,
                     "double_sided":value.double_sided,"opacity":value.opacity,"alpha_mode":value.alpha_mode,"alpha_cutoff":value.alpha_cutoff,"uv_tiling":value.uv_tiling,"uv_offset":value.uv_offset,"base_color_texture":value.base_color_texture,
                     "base_color_render_texture":value.base_color_render_texture, "roughness_texture":value.roughness_texture,"metallic_texture":value.metallic_texture,"normal_texture":value.normal_texture,
