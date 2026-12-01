@@ -782,7 +782,7 @@ impl Browser {
                     "Texture"
                 } else {
                     match Path::new(source).extension()?.to_str()? {
-                        "obj" => "Mesh",
+                        "obj" | "terrain" => "Mesh",
                         "wav" | "ogg" | "mp3" | "flac" => "Sound",
                         "lua" => Text::ComponentScript.plain(),
                         "glb" => "Model",
@@ -1427,7 +1427,10 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| {
-                matches!(extension, "obj" | "lua" | "wav" | "ogg" | "mp3" | "flac")
+                matches!(
+                    extension,
+                    "obj" | "terrain" | "lua" | "wav" | "ogg" | "mp3" | "flac"
+                )
             });
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
@@ -1451,6 +1454,10 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
     } else if row.can_import_roughness && ui.button(Text::AssetImportAsRoughness.plain()).clicked()
     {
         Some(ContextAction::File(FileAction::InterpretRoughness(
+            source.to_owned(),
+        )))
+    } else if row.can_import_roughness && ui.button(Text::AssetCreateTerrain.plain()).clicked() {
+        Some(ContextAction::File(FileAction::CreateTerrain(
             source.to_owned(),
         )))
     } else if ui

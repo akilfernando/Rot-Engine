@@ -354,6 +354,7 @@ editor_text! {
     MaterialInvalid => "This material file could not be loaded.",
     ComponentNoTexture => "None",
     AssetImportAsRoughness => "Import as Roughness",
+    AssetCreateTerrain => "Create Terrain",
     AssetClearFailedBaseColor => "Clear Failed Base Color Import",
     AssetBaseColorImportFailed => "Couldn’t import this file as Base Color.",
     AssetRoughnessStillReady => "The Roughness import is ready. Clearing this entry keeps the source file.",
