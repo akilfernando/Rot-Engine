@@ -54,6 +54,9 @@ The editor's Play and the shipped player run the same runtime.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player.
+- **Timeline:** `rot-scene/src/timeline.rs` holds the tracks and samples a
+  pose; `rot-behavior/src/timeline.rs` advances playing timelines at the
+  start of each tick, before animators and scripts.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.

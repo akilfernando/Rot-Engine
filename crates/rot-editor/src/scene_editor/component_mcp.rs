@@ -3089,6 +3089,121 @@ mod tests {
     }
 
     #[test]
+    fn timeline_is_added_and_edited_through_mcp_with_undo() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("timeline")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let call = |editor: &mut ComponentWorkspace, op: &str, mut args: serde_json::Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            editor.ai_command("session", op, &args)
+        };
+        for (id, name) in [("door", "Door"), ("lift", "Lift"), ("director", "Director")] {
+            let created = call(
+                &mut editor,
+                "scene_create",
+                json!({"object_id":id, "name":name}),
+            );
+            assert_eq!(created["ok"], true, "{created}");
+        }
+        let before = editor.session.scene().clone();
+        let timeline = |value: serde_json::Value| {
+            let mut component =
+                json!({"id":"director-timeline", "enabled":true, "type":"timeline"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            component
+        };
+        let tracks = json!([
+            {"target":"door", "keys":[
+                {"time":0, "translation":[0, 0, 0]},
+                {"time":2, "translation":[0, 3, 0], "ease":"smooth"}]},
+            {"target":"lift", "keys":[{"time":1, "rotation":[0, 1.5, 0], "scale":[2, 2, 2]}]}
+        ]);
+        let added = call(
+            &mut editor,
+            "scene_components_edit",
+            json!({"edits":[{"operation":"add", "object_id":"director",
+                "component":timeline(json!({"duration":2, "looping":true, "tracks":tracks}))}]}),
+        );
+        assert_eq!(added["ok"], true, "{added}");
+        let stored = |editor: &ComponentWorkspace| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::Timeline(timeline) => Some(timeline.clone()),
+                    _ => None,
+                })
+        };
+        let made = stored(&editor).unwrap();
+        assert_eq!(
+            (made.duration, made.looping, made.tracks.len()),
+            (2.0, true, 2)
+        );
+        assert_eq!(made.tracks[0].keys[1].translation, [0.0, 3.0, 0.0]);
+        assert_eq!(made.tracks[1].keys[0].scale, [2.0; 3]);
+        assert_eq!(
+            made.tracks[0].keys[0].scale, [1.0; 3],
+            "scale defaults to one"
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "one Undo step");
+        editor.command(Action::Redo);
+
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"director", "component_id":"director-timeline"}),
+        );
+        let component = &inspected["result"]["component"];
+        assert_eq!(component["type"], "timeline", "{inspected}");
+        assert_eq!(component["tracks"][0]["keys"][1]["ease"], "smooth");
+        assert_eq!(component["tracks"][1]["target"], "lift");
+
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"duration":0}),
+            json!({"duration":2, "tracks":[{"target":"gate", "keys":[{"time":0}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":1}, {"time":1}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":3}]}]}),
+            json!({"duration":2, "tracks":[
+                {"target":"door", "keys":[{"time":0}]}, {"target":"door", "keys":[{"time":1}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"bounce"}]}]}),
+            json!({"curve":"linear"}),
+        ] {
+            let refused = call(
+                &mut editor,
+                "scene_components_edit",
+                json!({"edits":[{"operation":"replace", "object_id":"director",
+                    "component":timeline(invalid)}]}),
+            );
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+
+        // Deleting an object a track still targets is refused, not left dangling.
+        let deleted = call(&mut editor, "scene_delete", json!({"object_id":"door"}));
+        assert_eq!(deleted["ok"], false, "{deleted}");
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
+
+    #[test]
     fn nav_agent_is_added_and_edited_through_mcp_with_undo() {
         use rot_scene::navigation::NavAgent;
         let project = tempfile::tempdir().unwrap();

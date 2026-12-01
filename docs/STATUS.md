@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Next: Timeline. Windows checks wait.
+Phase 5B needs a brief. Windows checks wait.
 
 ## What a creator can do today
 
@@ -30,7 +30,7 @@ Undo History attributes edits. AI Connection lists apps.
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Nav Agents path. Image terrain. Scenes in Build sets startup
+Canvas menus and sliders take mouse, keys and gamepad. Nav Agents, terrain, timelines. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
