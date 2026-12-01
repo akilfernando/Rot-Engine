@@ -50,6 +50,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_destroy(transform, properties, host)` | Runs once when the object is destroyed or Play stops. Writes to the world during Stop are discarded. |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
 | `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
+| `on_value_changed(transform, properties, host)` | Runs on scripts attached to a Canvas Slider when a player changes its value. |
 | `on_animation_event(transform, properties, name, host)` | Runs on scripts on the Animator object when playback crosses a named event marker. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
@@ -439,7 +440,7 @@ Both run in the same commit. If a callback fails, staged changes are discarded.
 | --- | --- |
 | `UiButton.interactable` | The committed Boolean flag. |
 | `UiButton:set_interactable(enabled)` | Stages whether a Button can be focused or activated. Disabling interactivity applies its Disabled Tint. |
-| `host.ui.focus(object)` | Requests focus for an Object with a Button. It must be visible and interactable when the change is presented. |
+| `host.ui.focus(object)` | Requests focus for an Object with a Button or a Slider. It must be visible and interactable when the change is presented. |
 | `host.ui.pause(paused)` | Pauses or resumes fixed simulation and game audio. Canvas input and its callbacks continue at the same simulation tick. |
 | `host.ui.enable_menu(enabled)` | Routes Escape and controller Start to `ui_menu` while Game owns input. The event carries `nil`. |
 | `host.ui.start()` | Activates the project's configured one-way Startup Transition when Play is running its source scene. |
@@ -449,6 +450,27 @@ While a Canvas menu captures a binding, Escape cancels the capture and
 emits `binding_capture_cancelled` with `nil`. UI-controlled binding changes
 emit `binding_changed` before the next simulation step, including during a
 game menu pause. Buttons consume intercepted inputs before gameplay sees them.
+
+### Canvas sliders
+
+Put a Slider and Rect Transform on an object under a Canvas. Access it
+through `object:component("UiSlider")`. When a player drags the Slider or
+changes it with the arrow keys, a D-pad or the left stick, the new value is
+stored, the object's enabled scripts' `on_value_changed` callbacks run and
+`ui_value_changed` is emitted with the Slider's Object. All of it shares one
+commit and does not advance the simulation tick.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiSlider.value` | The current value, including one set earlier in the same callback. |
+| `UiSlider.min_value` | The authored lower end of the range. |
+| `UiSlider.max_value` | The authored upper end of the range. |
+| `UiSlider.interactable` | Whether the Slider can be focused or changed. |
+| `UiSlider:set_value(value)` | Stages a finite number, clamped to the range and rounded when Whole Numbers is on. It does not run `on_value_changed`. |
+| `UiSlider:set_interactable(enabled)` | Stages whether the Slider can be focused or changed. Disabling it applies its Disabled Tint. |
+
+`host.ui.focus(object)` also accepts an Object with a Slider. When Play
+ends, the authored value returns.
 
 ### Camera
 

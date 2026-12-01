@@ -2,7 +2,7 @@
 use crate::{egui, game_ui::resolve_rect};
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
-    game_ui::{ButtonEntry, UiFrame, UiInput, UiSession},
+    game_ui::{ButtonEntry, UiFillDirection, UiFrame, UiInput, UiSession, UiSlider},
     input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame},
 };
 use std::collections::HashSet;
@@ -13,6 +13,41 @@ struct Hit {
     canvas: usize,
     rect: Rect,
     enabled: bool,
+    /// A slider's settings, the value it shows and its whole track.
+    slider: Option<(UiSlider, f32, Rect)>,
+}
+
+impl Hit {
+    /// The value under a pointer position along the slider's direction.
+    fn value_at(&self, pos: Pos2) -> Option<f32> {
+        let (slider, _, track) = self.slider.as_ref()?;
+        let across = ((pos.x - track.left()) / track.width().max(1.0)).clamp(0.0, 1.0);
+        let down = ((pos.y - track.top()) / track.height().max(1.0)).clamp(0.0, 1.0);
+        let fraction = match slider.direction {
+            UiFillDirection::Right => across,
+            UiFillDirection::Left => 1.0 - across,
+            UiFillDirection::Down => down,
+            UiFillDirection::Up => 1.0 - down,
+        };
+        Some(slider.clamp(slider.min_value + fraction * (slider.max_value - slider.min_value)))
+    }
+
+    /// The value one step along `direction`, when that is the slider's axis.
+    fn stepped(&self, direction: Direction) -> Option<f32> {
+        let (slider, value, _) = self.slider.as_ref()?;
+        let sign = match (slider.direction, direction) {
+            (UiFillDirection::Right, Direction::Right)
+            | (UiFillDirection::Left, Direction::Left)
+            | (UiFillDirection::Up, Direction::Up)
+            | (UiFillDirection::Down, Direction::Down) => 1.0,
+            (UiFillDirection::Right, Direction::Left)
+            | (UiFillDirection::Left, Direction::Right)
+            | (UiFillDirection::Up, Direction::Down)
+            | (UiFillDirection::Down, Direction::Up) => -1.0,
+            _ => return None,
+        };
+        Some(slider.clamp(value + sign * slider.step()))
+    }
 }
 
 #[derive(Default)]
@@ -121,6 +156,7 @@ impl GameUiNavigation {
                     let Some(button) = &row.button else {
                         continue;
                     };
+                    let track = rect;
                     let rect = rect.intersect(clip);
                     if !rect.is_positive() {
                         continue;
@@ -134,6 +170,10 @@ impl GameUiNavigation {
                         canvas: layer.order,
                         rect,
                         enabled,
+                        slider: button.slider.as_ref().map(|slider| {
+                            let value = frame.slider_value(button).unwrap_or(slider.value);
+                            (slider.clone(), value, track)
+                        }),
                     });
                 }
                 canvases.insert(layer.canvas.clone());
@@ -185,6 +225,34 @@ impl GameUiNavigation {
         self.hits.iter().rev().find(|hit| hit.rect.contains(p))
     }
 
+    /// An arrow, D-pad or stick press: change the focused slider along its
+    /// axis, otherwise move focus.
+    fn direct(&mut self, direction: Direction, input: &mut GameUiInput) {
+        let focused = self
+            .hits
+            .iter()
+            .find(|hit| hit.enabled && self.focus.as_deref() == Some(&hit.owner));
+        if let Some((hit, value)) = focused.and_then(|hit| Some((hit, hit.stepped(direction)?))) {
+            self.pointer_mode = false;
+            self.set_slider(hit.owner.clone(), value, input);
+        } else {
+            self.navigate(direction);
+        }
+    }
+
+    /// Report a slider's new value once, and show it until the runtime answers.
+    fn set_slider(&mut self, owner: String, value: f32, input: &mut GameUiInput) {
+        if let Some(hit) = self.hits.iter_mut().find(|hit| hit.owner == owner) {
+            if let Some((_, shown, _)) = &mut hit.slider {
+                if *shown == value {
+                    return;
+                }
+                *shown = value;
+            }
+        }
+        input.events.push(UiInput::ValueChanged(owner, value));
+    }
+
     fn navigate(&mut self, direction: Direction) {
         self.pointer_mode = false;
         let Some(current) = self
@@ -233,7 +301,14 @@ impl GameUiNavigation {
     fn submit(&mut self, input: &mut GameUiInput) {
         self.pointer_mode = false;
         if let Some(owner) = self.focus.as_ref().filter(|owner| self.valid(owner)) {
-            input.events.push(UiInput::Click(owner.clone()));
+            // Enter, Space and South do nothing on a slider.
+            if !self
+                .hits
+                .iter()
+                .any(|hit| hit.owner == *owner && hit.slider.is_some())
+            {
+                input.events.push(UiInput::Click(owner.clone()));
+            }
         }
     }
 
@@ -285,6 +360,14 @@ impl GameUiNavigation {
                             .filter(|hit| hit.enabled)
                             .map(|hit| hit.owner.clone());
                         self.pointer_mode = self.hover.is_some() || self.pointer_owned;
+                        // Dragging a pressed slider follows the pointer anywhere.
+                        let dragged = self.pressed.as_ref().and_then(|owner| {
+                            let hit = self.hits.iter().find(|hit| hit.owner == *owner)?;
+                            Some((owner.clone(), hit.value_at(pos)?))
+                        });
+                        if let Some((owner, value)) = dragged {
+                            self.set_slider(owner, value, &mut result);
+                        }
                     }
                     egui::Event::PointerGone => {
                         self.hover = None;
@@ -299,6 +382,10 @@ impl GameUiNavigation {
                         if pressed {
                             if let Some(hit) = self.hit(pos) {
                                 let owner = hit.enabled.then(|| hit.owner.clone());
+                                let start = owner.clone().zip(hit.value_at(pos));
+                                if let Some((owner, value)) = start {
+                                    self.set_slider(owner, value, &mut result);
+                                }
                                 self.pointer_owned = true;
                                 self.pointer_mode = true;
                                 self.focus = owner.clone().or_else(|| self.focus.clone());
@@ -311,7 +398,7 @@ impl GameUiNavigation {
                             let pressed = self.pressed.take();
                             if self
                                 .hit(pos)
-                                .filter(|hit| hit.enabled)
+                                .filter(|hit| hit.enabled && hit.slider.is_none())
                                 .is_some_and(|hit| pressed.as_deref() == Some(&hit.owner))
                             {
                                 result
@@ -355,7 +442,7 @@ impl GameUiNavigation {
                         };
                         if let Some(dir) = dir {
                             if pressed {
-                                self.navigate(dir);
+                                self.direct(dir, &mut result);
                             }
                         } else if key == egui::Key::Tab {
                             if pressed {
@@ -406,7 +493,7 @@ impl GameUiNavigation {
                         _ => return true,
                     };
                     if pressed {
-                        self.navigate(dir);
+                        self.direct(dir, &mut result);
                     }
                     false
                 }
@@ -433,7 +520,7 @@ impl GameUiNavigation {
                     };
                     if direction != self.direction {
                         if let Some(direction) = direction {
-                            self.navigate(direction);
+                            self.direct(direction, &mut result);
                         }
                         self.direction = direction;
                     }
@@ -480,6 +567,7 @@ mod tests {
                     interactable,
                     ..UiButton::default()
                 },
+                slider: None,
             }),
         })
         .collect();

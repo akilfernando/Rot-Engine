@@ -5,7 +5,7 @@ use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
 use rot_scene::game_ui::{
-    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiRect, UiText,
+    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiRect, UiSlider, UiText,
 };
 use std::ops::RangeInclusive;
 
@@ -50,6 +50,11 @@ impl ComponentWorkspace {
                     color: [0.2, 0.24, 0.28, 1.0],
                     ..UiImage::default()
                 })),
+                // A slider's track: a dark bar the slider fills over.
+                Action::CreateUiSlider => Some(Component::UiImage(UiImage {
+                    color: [0.2, 0.24, 0.28, 1.0],
+                    ..UiImage::default()
+                })),
                 Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
                 _ => unreachable!("UI creation action"),
             };
@@ -81,10 +86,27 @@ impl ComponentWorkspace {
                         objects.push(canvas(canvas_id.clone()));
                         canvas_id
                     });
+                let rect = if action == Action::CreateUiSlider {
+                    // Unity's default slider is a 160 by 20 bar.
+                    UiRect {
+                        offset_min: [-80.0, -10.0],
+                        offset_max: [80.0, 10.0],
+                        ..UiRect::default()
+                    }
+                } else {
+                    UiRect::default()
+                };
                 let mut components = vec![
-                    component(&id, "rect", Component::UiRect(UiRect::default())),
+                    component(&id, "rect", Component::UiRect(rect)),
                     component(&id, "drawable", kind),
                 ];
+                if action == Action::CreateUiSlider {
+                    components.push(component(
+                        &id,
+                        "slider",
+                        Component::UiSlider(UiSlider::default()),
+                    ));
+                }
                 if action == Action::CreateUiButton {
                     components.push(component(
                         &id,
@@ -583,6 +605,74 @@ pub(in crate::scene_editor) fn button_fields(ui: &mut egui::Ui, value: &mut UiBu
         component_field::note(ui, Text::UiInteractable);
     }
     for (label, tint) in [
+        (Text::UiNormalTint, &mut value.normal),
+        (Text::UiHighlightedTint, &mut value.highlighted),
+        (Text::UiPressedTint, &mut value.pressed),
+        (Text::UiDisabledTint, &mut value.disabled),
+    ] {
+        color(ui, label, tint);
+    }
+}
+
+pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSlider) {
+    if ui
+        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::UiInteractable);
+    }
+    let limit = UiSlider::LIMIT;
+    let before = (value.min_value, value.max_value);
+    number(
+        ui,
+        Text::UiMinValue,
+        &mut value.min_value,
+        0.01,
+        -limit..=limit,
+    );
+    number(
+        ui,
+        Text::UiMaxValue,
+        &mut value.max_value,
+        0.01,
+        -limit..=limit,
+    );
+    // Keep the range open as either end is edited, as Unity does.
+    if value.max_value <= value.min_value {
+        if value.min_value != before.0 {
+            value.max_value = value.min_value + 1.0;
+        } else {
+            value.min_value = value.max_value - 1.0;
+        }
+    }
+    number(
+        ui,
+        Text::UiValue,
+        &mut value.value,
+        0.01,
+        value.min_value..=value.max_value,
+    );
+    if ui
+        .checkbox(&mut value.whole_numbers, Text::UiWholeNumbers.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::UiWholeNumbers);
+    }
+    value.value = value.clamp(value.value);
+    selection(
+        ui,
+        Text::UiDirection,
+        &mut value.direction,
+        &[
+            (UiFillDirection::Left, Text::UiLeft),
+            (UiFillDirection::Right, Text::UiRight),
+            (UiFillDirection::Up, Text::UiUp),
+            (UiFillDirection::Down, Text::UiDown),
+        ],
+    );
+    for (label, tint) in [
+        (Text::UiFillColor, &mut value.fill_color),
+        (Text::UiHandleColor, &mut value.handle_color),
         (Text::UiNormalTint, &mut value.normal),
         (Text::UiHighlightedTint, &mut value.highlighted),
         (Text::UiPressedTint, &mut value.pressed),

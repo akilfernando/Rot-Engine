@@ -48,7 +48,12 @@ pub(in crate::lua_component) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             if !snapshot.lookup.scene.objects[index]
                 .components
                 .iter()
-                .any(|component| matches!(component.kind, Component::UiButton(_)))
+                .any(|component| {
+                    matches!(
+                        component.kind,
+                        Component::UiButton(_) | Component::UiSlider(_)
+                    )
+                })
             {
                 return Err(mlua::Error::runtime(
                     "ui.focus requires an object with a Button",

@@ -632,6 +632,7 @@ impl ComponentScene {
                     | Component::UiRect(_)
                     | Component::UiText(_)
                     | Component::UiButton(_)
+                    | Component::UiSlider(_)
                     | Component::UiImage(_) => {}
 
                     Component::MeshRenderer {
@@ -1996,6 +1997,7 @@ pub enum Component {
     UiText(crate::game_ui::UiText),
     UiImage(crate::game_ui::UiImage),
     UiButton(crate::game_ui::UiButton),
+    UiSlider(crate::game_ui::UiSlider),
 
     Camera {
         view: CameraView,

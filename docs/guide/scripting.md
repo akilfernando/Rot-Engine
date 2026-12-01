@@ -109,6 +109,16 @@ the focused Button. Attach a Script to the Button with an `on_click`
 callback, or listen for `ui_click` from another object. Canopy Crossing's
 title and pause menus show how to use the [menu Lua API](../LUA-API.md#canvas-buttons-and-menus).
 
+Choose **Object → UI → Slider** for a volume, sensitivity or brightness
+control. Set **Min Value**, **Max Value** and **Value**; turn on **Whole
+Numbers** for steps of 1. **Direction** chooses the way the value grows, and
+**Fill Color** and **Handle Color** style it over the track Image. In Play,
+drag the Slider, or focus it and use the arrow keys, a D-pad or the left
+stick along its direction; the other arrows move focus. Attach a Script
+with an `on_value_changed` callback and read
+`host.self:component("UiSlider").value`, as the
+[Lua API](../LUA-API.md#canvas-sliders) describes.
+
 ## Test and revise
 
 1. Click **Play**. Open **Console** and look for the message from

@@ -154,6 +154,108 @@ impl Default for UiButton {
     }
 }
 
+/// A draggable value, like Unity's UI Slider. The same-object Image is its
+/// track; the slider paints its own fill and handle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiSlider {
+    pub interactable: bool,
+    pub min_value: f32,
+    pub max_value: f32,
+    pub value: f32,
+    pub whole_numbers: bool,
+    /// The direction in which the value grows.
+    pub direction: UiFillDirection,
+    pub fill_color: [f32; 4],
+    pub handle_color: [f32; 4],
+    pub normal: [f32; 4],
+    pub highlighted: [f32; 4],
+    pub pressed: [f32; 4],
+    pub disabled: [f32; 4],
+}
+
+impl Default for UiSlider {
+    fn default() -> Self {
+        let tints = UiButton::default();
+        Self {
+            interactable: true,
+            min_value: 0.0,
+            max_value: 1.0,
+            value: 0.0,
+            whole_numbers: false,
+            direction: UiFillDirection::Right,
+            fill_color: [0.25, 0.55, 0.95, 1.0],
+            handle_color: [1.0; 4],
+            normal: tints.normal,
+            highlighted: tints.highlighted,
+            pressed: tints.pressed,
+            disabled: tints.disabled,
+        }
+    }
+}
+
+impl UiSlider {
+    /// Largest range a slider may span.
+    pub const LIMIT: f32 = 1e9;
+
+    pub fn is_valid(&self) -> bool {
+        self.min_value >= -Self::LIMIT
+            && self.max_value <= Self::LIMIT
+            && self.min_value < self.max_value
+            && (self.min_value..=self.max_value).contains(&self.value)
+            && [
+                self.fill_color,
+                self.handle_color,
+                self.normal,
+                self.highlighted,
+                self.pressed,
+                self.disabled,
+            ]
+            .into_iter()
+            .all(valid_color)
+    }
+
+    /// Bring any number into the range, rounded when Whole Numbers is on.
+    /// A non-finite number becomes the minimum.
+    pub fn clamp(&self, value: f32) -> f32 {
+        let value = if value.is_finite() {
+            value
+        } else {
+            self.min_value
+        };
+        let value = if self.whole_numbers {
+            value.round()
+        } else {
+            value
+        };
+        value.clamp(self.min_value, self.max_value)
+    }
+
+    /// Where a value sits in the range, 0 to 1.
+    pub fn fraction(&self, value: f32) -> f32 {
+        ((self.clamp(value) - self.min_value) / (self.max_value - self.min_value)).clamp(0.0, 1.0)
+    }
+
+    /// One press of an arrow key or the D-pad: a tenth of the range, or 1.
+    pub fn step(&self) -> f32 {
+        if self.whole_numbers {
+            1.0
+        } else {
+            (self.max_value - self.min_value) / 10.0
+        }
+    }
+
+    fn tints(&self) -> UiButton {
+        UiButton {
+            interactable: self.interactable,
+            normal: self.normal,
+            highlighted: self.highlighted,
+            pressed: self.pressed,
+            disabled: self.disabled,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiSession {
     pub paused: bool,
@@ -167,9 +269,11 @@ pub struct UiEffect {
     pub quit: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum UiInput {
     Click(String),
+    /// A slider's owner object and its new value.
+    ValueChanged(String, f32),
     Menu,
     BindingChange,
     CancelCapture,
@@ -187,7 +291,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 5];
+    let mut kinds = [0usize; 6];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -230,6 +334,7 @@ pub(crate) fn validate_ui(
                 .into_iter()
                 .all(valid_color),
             ),
+            Component::UiSlider(value) => (5, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -240,6 +345,16 @@ pub(crate) fn validate_ui(
     if kinds[4] > 0 && kinds[1] == 0 {
         return Err(SceneError::Invalid(
             "A Button requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[5] > 0 && kinds[1] == 0 {
+        return Err(SceneError::Invalid(
+            "A Slider requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[4] > 0 && kinds[5] > 0 {
+        return Err(SceneError::Invalid(
+            "An object accepts a Button or a Slider, not both.".into(),
         ));
     }
     if kinds.into_iter().any(|count| count > 1) {
@@ -256,6 +371,8 @@ pub struct UiOverride {
     pub color: Option<[f32; 4]>,
     pub fill: Option<f32>,
     pub interactable: Option<bool>,
+    /// A slider's value during Play.
+    pub value: Option<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -268,7 +385,10 @@ pub enum UiElement {
 pub struct ButtonEntry {
     pub id: String,
     pub owner: String,
+    /// State tints. A slider supplies its own.
     pub style: UiButton,
+    /// Present when this interactive row is a slider.
+    pub slider: Option<UiSlider>,
 }
 
 #[derive(Clone, Debug)]
@@ -359,6 +479,15 @@ impl UiDrawPlan {
                                 id: component.id.clone(),
                                 owner: object.id.clone(),
                                 style: style.clone(),
+                                slider: None,
+                            });
+                        }
+                        Component::UiSlider(slider) => {
+                            button = Some(ButtonEntry {
+                                id: component.id.clone(),
+                                owner: object.id.clone(),
+                                style: slider.tints(),
+                                slider: Some(slider.clone()),
                             });
                         }
                         _ => {}
@@ -420,7 +549,32 @@ impl UiFrame {
         self.plan.has_buttons
     }
 
+    /// An interactable Button on this object. Sliders do not click.
     pub fn button(&self, owner: &str) -> Option<&ButtonEntry> {
+        self.interactive(owner)
+            .filter(|entry| entry.slider.is_none())
+    }
+
+    /// An interactable Slider on this object, with its settings.
+    pub fn slider(&self, owner: &str) -> Option<(&ButtonEntry, &UiSlider)> {
+        let entry = self.interactive(owner)?;
+        Some((entry, entry.slider.as_ref()?))
+    }
+
+    /// A slider's value now: the Play value, else the authored one.
+    pub fn slider_value(&self, entry: &ButtonEntry) -> Option<f32> {
+        let slider = entry.slider.as_ref()?;
+        Some(
+            slider.clamp(
+                self.overrides
+                    .get(&entry.id)
+                    .and_then(|change| change.value)
+                    .unwrap_or(slider.value),
+            ),
+        )
+    }
+
+    fn interactive(&self, owner: &str) -> Option<&ButtonEntry> {
         self.plan
             .layers
             .iter()
