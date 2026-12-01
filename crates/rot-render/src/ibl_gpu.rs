@@ -1472,4 +1472,351 @@ mod tests {
             "GPU probe: atmospheric_fog_gpu_probe passed (linear near={p_near:?} mid={p_mid:?} far={p_far:?}; height low={low:?} high={high:?}; sky horizon={horizon_fog:?} zenith={zenith_fog:?})"
         );
     }
+
+    fn half_bits(value: f32) -> [u8; 2] {
+        // Exact for the powers of two the tests use.
+        let bits: u16 = match value {
+            v if v == 0.0 => 0,
+            v if v == 0.25 => 0x3400,
+            v if v == 0.5 => 0x3800,
+            v if v == 1.0 => 0x3c00,
+            v if v == 2.0 => 0x4000,
+            v if v == 4.0 => 0x4400,
+            other => panic!("no half encoding listed for {other}"),
+        };
+        bits.to_le_bytes()
+    }
+
+    /// 4 x 2 panorama: a red, green, blue and white column above a black ground.
+    fn test_panorama() -> std::sync::Arc<rot_assets::Texture> {
+        let level = |width: u32, height: u32, texels: &[[f32; 3]]| rot_assets::TextureMip {
+            width,
+            height,
+            bytes: texels
+                .iter()
+                .flat_map(|rgb| {
+                    rgb.iter()
+                        .chain(&[1.0])
+                        .flat_map(|value| half_bits(*value))
+                        .collect::<Vec<_>>()
+                })
+                .collect(),
+        };
+        let black = [0.0; 3];
+        std::sync::Arc::new(rot_assets::Texture {
+            role: rot_assets::TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::Rgba16Float,
+            width: 4,
+            height: 2,
+            mips: vec![
+                level(
+                    4,
+                    2,
+                    &[
+                        [4.0, 0.0, 0.0],
+                        [0.0, 4.0, 0.0],
+                        [0.0, 0.0, 4.0],
+                        [4.0, 4.0, 4.0],
+                        black,
+                        black,
+                        black,
+                        black,
+                    ],
+                ),
+                level(2, 1, &[[1.0, 1.0, 0.0], [1.0, 1.0, 2.0]]),
+                level(1, 1, &[[1.0, 1.0, 1.0]]),
+            ],
+        })
+    }
+
+    #[test]
+    fn half_floats_and_panorama_directions_decode() {
+        for value in [0.0, 0.25, 0.5, 1.0, 2.0, 4.0] {
+            assert_eq!(half_to_f32(u16::from_le_bytes(half_bits(value))), value);
+        }
+        assert_eq!(half_to_f32(0x7c00), f32::INFINITY);
+        assert!(half_to_f32(0x7e00).is_nan());
+        assert_eq!(half_to_f32(0x0001), 2f32.powi(-24));
+        let texture = test_panorama();
+        let lookup = PanoramaLookup::new(&texture, 0.0, 0.5).unwrap();
+        let toward = |degrees: f32, y: f32| {
+            let angle = degrees.to_radians();
+            Vec3::new(angle.cos(), y, angle.sin())
+        };
+        assert_eq!(
+            lookup.radiance(toward(-135.0, 1.0)),
+            Vec3::new(2.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            lookup.radiance(toward(-45.0, 1.0)),
+            Vec3::new(0.0, 2.0, 0.0)
+        );
+        assert_eq!(lookup.radiance(toward(135.0, 1.0)), Vec3::splat(2.0));
+        assert_eq!(lookup.radiance(toward(-135.0, -1.0)), Vec3::ZERO);
+        let turned = PanoramaLookup::new(&texture, 180.0, 0.5).unwrap();
+        assert_eq!(
+            turned.radiance(toward(-135.0, 1.0)),
+            Vec3::new(0.0, 0.0, 2.0)
+        );
+    }
+
+    #[test]
+    fn panorama_sh_lights_from_its_bright_half() {
+        let texture = test_panorama();
+        let lookup = PanoramaLookup::new(&texture, 0.0, 1.0).unwrap();
+        let sh = integrate_sh(|dir| lookup.radiance(dir));
+        let up = eval_sh_irradiance(&sh, Vec3::Y);
+        let down = eval_sh_irradiance(&sh, Vec3::NEG_Y);
+        assert!(up.min_element() > 0.8, "{up:?}");
+        assert!(
+            down.max_element() < up.min_element() * 0.35,
+            "{down:?} {up:?}"
+        );
+
+        // A uniform image integrates to its own radiance in every direction.
+        let white = rot_assets::Texture {
+            role: rot_assets::TextureRole::BaseColor,
+            format: rot_assets::TextureFormat::Rgba16Float,
+            width: 1,
+            height: 1,
+            mips: vec![rot_assets::TextureMip {
+                width: 1,
+                height: 1,
+                bytes: [
+                    half_bits(2.0),
+                    half_bits(2.0),
+                    half_bits(2.0),
+                    half_bits(1.0),
+                ]
+                .concat(),
+            }],
+        };
+        let lookup = PanoramaLookup::new(&white, 90.0, 1.0).unwrap();
+        let sh = integrate_sh(|dir| lookup.radiance(dir));
+        for normal in [
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::X,
+            Vec3::new(0.3, -0.5, 0.8).normalize(),
+        ] {
+            let irradiance = eval_sh_irradiance(&sh, normal);
+            assert!(
+                (irradiance - Vec3::splat(2.0)).abs().max_element() < 0.03,
+                "{irradiance:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Vulkan-capable host GPU"]
+    fn hdri_sky_gpu_probe() {
+        use super::super::*;
+        use crate::lighting_gpu::PackedLighting;
+        use crate::material_gpu::BindingKey;
+        use glam::{Mat4, Quat, Vec3};
+        use rot_scene::{
+            AlphaMode, Ambient, AntiAliasing, BackgroundColor, ColorGradingSettings,
+            DisplayProfile, Lighting, PostProcess, Sky, Tonemapper,
+        };
+        use std::collections::BTreeMap;
+
+        let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+        setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
+        configure_setup(&mut setup);
+        let instance = wgpu::Instance::new(setup.instance_descriptor);
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .expect("Vulkan adapter");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
+                .expect("Vulkan device");
+        let (device, queue) = (&device, &queue);
+        let mut r = Resources::new(device, queue, COLOR, 1);
+        r.enable_hdr(device, 1);
+        let mut resources = egui_wgpu::CallbackResources::default();
+        resources.insert(r);
+        let context = egui::Context::default();
+        let (width, height) = (160_u32, 120_u32);
+        let panorama = test_panorama();
+        // No lamps: everything the surfaces receive comes from the sky.
+        let packed = PackedLighting::try_pack(&Lighting::Authored {
+            ambient: Ambient {
+                color: [1.0; 3],
+                intensity: 0.0,
+            },
+            lights: BTreeMap::new(),
+        })
+        .unwrap();
+        let sky = Sky {
+            intensity: 0.25,
+            show_backdrop: true,
+            ..Sky::daylight()
+        };
+        let cube = || {
+            vec![DrawGroup {
+                alpha_mode: AlphaMode::Opaque,
+                double_sided: false,
+                key: None,
+                primitive: None,
+                binding: BindingKey::default(),
+                texture: None,
+                roughness: None,
+                metallic: None,
+                normal: None,
+                emissive: None,
+                occlusion: None,
+                lod_bounds: None,
+                occluder_hint: Default::default(),
+                mesh: None,
+                range: 0..1,
+                visible_range: 0..1,
+                instances: vec![Instance {
+                    model: Mat4::from_scale_rotation_translation(
+                        Vec3::splat(2.0),
+                        Quat::IDENTITY,
+                        Vec3::ZERO,
+                    )
+                    .to_cols_array_2d(),
+                    normal: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+                    color: [1.; 4],
+                    base_color: [1., 1., 1., 0.],
+                    response: [1., 0.9, 0., 0.],
+                    emission_color: [0.; 4],
+                    uv_transform: [1., 1., 0., 0.],
+                    pbr_params: [0., 1., 1., 1.],
+                    pbr_maps: [0., 0., 0., -1.0],
+                }],
+            }]
+        };
+        let mut render = |eye: Vec3,
+                          target: Vec3,
+                          up: Vec3,
+                          image: Option<(std::sync::Arc<rot_assets::Texture>, f32)>,
+                          groups: Vec<DrawGroup>| {
+            let view = Mat4::look_at_rh(eye, target, up);
+            let proj = Mat4::perspective_rh(
+                40.0_f32.to_radians(),
+                width as f32 / height as f32,
+                0.1,
+                100.0,
+            );
+            context
+                .run_pass(egui::RawInput::default(), |_| {})
+                .drop_without_applying_deltas();
+            let cb = SceneCallback {
+                particles: None,
+                background: Some(BackgroundColor::new([0.0, 0.0, 0.0]).unwrap()),
+                skin_matrices: Vec::new(),
+                sky: Some(sky),
+                sky_image: image,
+                fog: None,
+                post_process: Some(PostProcess {
+                    grading: ColorGradingSettings {
+                        tonemapper: Tonemapper::None,
+                        ..Default::default()
+                    },
+                    anti_aliasing: AntiAliasing::Off,
+                    ..Default::default()
+                }),
+                shading_mode: ShadingMode::Lit,
+                screen_color: None,
+                camera: (proj * view).to_cols_array(),
+                inv_camera: (proj * view).inverse().to_cols_array(),
+                cluster_camera: ClusterCamera::from_matrices(view, proj),
+                camera_view: view.to_cols_array(),
+                camera_projection: proj.to_cols_array(),
+                show_editor_grid: false,
+                camera_eye_mode: eye.extend(1.0).to_array(),
+                display: DisplayProfile::SurfaceHdr { exposure_stops: 0. },
+                lighting: packed.clone(),
+                groups,
+                size: egui::vec2(width as f32, height as f32),
+                cpu_us: 0.,
+                culled_objects: 0,
+                shadow: None,
+                context: context.clone(),
+                receipt: FrameReceipt::default(),
+                prepared: std::sync::atomic::AtomicBool::new(false),
+            };
+            let bytes = selection_probe::render_sized(
+                device,
+                queue,
+                &mut resources,
+                &cb,
+                COLOR,
+                [width, height],
+            );
+            let center = ((height / 2 * width + width / 2) * 4) as usize;
+            [bytes[center], bytes[center + 1], bytes[center + 2]]
+        };
+        // Look 45 degrees up toward the middle of a panorama column.
+        let toward = |degrees: f32| {
+            let angle = degrees.to_radians();
+            Vec3::new(angle.cos(), 1.0, angle.sin())
+        };
+        let near = |actual: [u8; 3], expected: [u8; 3]| {
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(a, e)| (i16::from(*a) - i16::from(e)).abs() <= 24)
+        };
+        let backdrop = |render: &mut dyn FnMut(
+            Vec3,
+            Vec3,
+            Vec3,
+            Option<(std::sync::Arc<rot_assets::Texture>, f32)>,
+            Vec<DrawGroup>,
+        ) -> [u8; 3],
+                        degrees: f32,
+                        turn: f32| {
+            render(
+                Vec3::ZERO,
+                toward(degrees),
+                Vec3::Y,
+                Some((panorama.clone(), turn)),
+                Vec::new(),
+            )
+        };
+        let red = backdrop(&mut render, -135.0, 0.0);
+        let green = backdrop(&mut render, -45.0, 0.0);
+        let blue = backdrop(&mut render, 45.0, 0.0);
+        let white = backdrop(&mut render, 135.0, 0.0);
+        assert!(near(red, [255, 0, 0]), "red column {red:?}");
+        assert!(near(green, [0, 255, 0]), "green column {green:?}");
+        assert!(near(blue, [0, 0, 255]), "blue column {blue:?}");
+        assert!(near(white, [255, 255, 255]), "white column {white:?}");
+        let turned = backdrop(&mut render, -135.0, 180.0);
+        assert!(near(turned, [0, 0, 255]), "rotated half a turn {turned:?}");
+        let procedural = render(Vec3::ZERO, toward(-135.0), Vec3::Y, None, Vec::new());
+        assert!(
+            procedural[2] > procedural[0],
+            "without an image the sky colors return: {procedural:?}"
+        );
+
+        let image = || Some((panorama.clone(), 0.0));
+        let top = render(
+            Vec3::new(0.0, 8.0, 0.01),
+            Vec3::ZERO,
+            Vec3::NEG_Z,
+            image(),
+            cube(),
+        );
+        let bottom = render(
+            Vec3::new(0.0, -8.0, 0.01),
+            Vec3::ZERO,
+            Vec3::NEG_Z,
+            image(),
+            cube(),
+        );
+        let sum = |pixel: [u8; 3]| pixel.iter().map(|value| i32::from(*value)).sum::<i32>();
+        assert!(
+            sum(top) - sum(bottom) >= 90,
+            "the bright upper half must light the top face more: top {top:?}, bottom {bottom:?}"
+        );
+        eprintln!(
+            "GPU probe: hdri_sky_gpu_probe passed (columns {red:?} {green:?} {blue:?} {white:?}; turned {turned:?}; procedural {procedural:?}; top {top:?} bottom {bottom:?})"
+        );
+    }
 }
