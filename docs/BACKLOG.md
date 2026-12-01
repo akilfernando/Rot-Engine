@@ -109,15 +109,11 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-04](briefs/P5B-04.md) | Author and ship Unlit materials | Look | in progress — Sol, 2026-12-01 |
-
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds.
+- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
