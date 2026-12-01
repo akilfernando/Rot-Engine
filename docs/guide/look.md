@@ -92,8 +92,10 @@ stripes, checks, gradients or a grid in world space.
    PBR surface; Unlit and Legacy Diffuse materials ignore them.
 6. To make the surface move, add a fourth argument, `time: f32`. It is the
    seconds of Play, the same clock scripts read with `host.time()`: it
-   pauses with **Pause** and is 0 while you edit, so press **Play** to see
-   the motion.
+   pauses with **Pause** and is 0 while you edit. To see the motion without
+   pressing **Play**, tick **Animate Materials** in the Scene view's
+   **View Presets** menu. It is off again the next time you open the
+   editor.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
