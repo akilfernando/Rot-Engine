@@ -905,7 +905,7 @@ editor_text! {
     UiLayoutStart => "Start",
     UiLayoutCenter => "Center",
     UiLayoutEnd => "End",
-    UiLayoutDriven => "Placed by the parent's Layout Group. Only this rect's size along the group's direction is used.",
+    UiLayoutDriven => "Placed by the parent's Layout Group. Only its size is used.",
     NavAgent => "Nav Agent",
     NavSpeed => "Speed",
     NavStoppingDistance => "Stopping Distance",

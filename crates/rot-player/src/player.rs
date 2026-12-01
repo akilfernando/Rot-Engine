@@ -1640,6 +1640,70 @@ mod tests {
     }
 
     #[test]
+    fn layout_sample_stacks_its_menu_and_its_icons() {
+        use rot_scene::game_ui::UiRect;
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-layout");
+        let scene =
+            ComponentScene::read_json(fs::File::open(example.join("menu.scene.json")).unwrap())
+                .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Layout".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let game = runtime.app().runtime.as_ref().unwrap();
+        let ui = game.draw_frame().ui().unwrap();
+        let rows = &ui.plan.layers[0].rows;
+        let rect_of = |owner: &str| {
+            rows.iter()
+                .find(|row| {
+                    row.button
+                        .as_ref()
+                        .is_some_and(|button| button.owner == owner)
+                })
+                .and_then(|row| row.rect.clone())
+                .unwrap()
+        };
+        // Padding 40, 24, 40, 24 and spacing 14 under a 70-high title: each
+        // 60-high button fills the padded width, 74 below the last.
+        for (index, owner) in ["resume", "options", "restart", "quit"]
+            .into_iter()
+            .enumerate()
+        {
+            let top = 24.0 + 70.0 + 14.0 + index as f32 * 74.0;
+            assert_eq!(
+                rect_of(owner),
+                UiRect::anchored([0.0, 1.0], [1.0, 1.0], [40.0, -top - 60.0], [-40.0, -top]),
+                "{owner}"
+            );
+        }
+        // The icons: 64 wide from 32 in, 22 apart, centred in a 96-high bar.
+        let icons: Vec<_> = rows
+            .iter()
+            .filter(|row| row.button.is_none() && row.parent.is_some())
+            .filter_map(|row| row.rect.clone())
+            .filter(|rect| rect.anchor_min == [0.0, 0.5])
+            .collect();
+        assert_eq!(
+            icons,
+            [32.0, 118.0, 204.0].map(|left| UiRect::anchored(
+                [0.0, 0.5],
+                [0.0, 0.5],
+                [left, -32.0],
+                [left + 64.0, 32.0]
+            ))
+        );
+    }
+
+    #[test]
     fn joint_motor_sample_spins_its_wheel_and_shuttles_its_piston() {
         use std::{fs, path::Path};
         let example =

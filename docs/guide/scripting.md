@@ -121,6 +121,17 @@ with an `on_value_changed` callback and read
 [Slider sample](../../examples/content/ui-slider/slider.scene.json) as a
 project to try one that sets the Music volume.
 
+To line items up, select their parent, give it a Rect Transform and choose
+**Add Component → Layout Group**. Its children stack from the top down, or
+from the left when **Direction** is Horizontal, with **Spacing** between
+them and **Padding** around them. Each child keeps its own height in a
+column, or width in a row; **Child Alignment** stretches it across the
+group or keeps its size at the start, centre or end. A child's own
+position is ignored while its parent has a Layout Group, and a disabled
+child leaves no gap. Open the
+[layout sample](../../examples/content/ui-layout/menu.scene.json) for a
+pause menu built this way.
+
 ## Test and revise
 
 1. Click **Play**. Open **Console** and look for the message from
