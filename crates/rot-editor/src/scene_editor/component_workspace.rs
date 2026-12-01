@@ -44,6 +44,8 @@ mod component_game;
 
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
+#[path = "component_navigation.rs"]
+pub(super) mod component_navigation;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;

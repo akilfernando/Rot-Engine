@@ -58,6 +58,7 @@ pub mod input;
 mod lighting;
 mod lighting_authoring;
 mod material_asset;
+pub mod navigation;
 pub mod particles;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, AnimationBinding, AnimatorBlendChild,

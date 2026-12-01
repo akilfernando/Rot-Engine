@@ -164,6 +164,7 @@ impl ObjectSession {
                     | Component::UiText(_)
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
+                    | Component::NavAgent(_)
                     | Component::UiImage(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
@@ -431,7 +432,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
     for object in &mut scene.objects {
         object.components.retain_mut(|component| {
             match &mut component.kind {
-                Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiButton(_) | Component::UiSlider(_)
+                Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::NavAgent(_)
                     | Component::UiImage(_) => {}
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {

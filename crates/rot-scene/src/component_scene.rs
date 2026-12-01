@@ -612,6 +612,7 @@ impl ComponentScene {
         let mut gameplay_camera_found = self.gameplay_camera.is_none();
         for (owner, object) in self.objects.iter().enumerate() {
             crate::game_ui::validate_ui(&object.components, object.parent.is_none())?;
+            crate::navigation::validate_nav_agents(&object.id, &object.components)?;
 
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
@@ -633,6 +634,7 @@ impl ComponentScene {
                     | Component::UiText(_)
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
+                    | Component::NavAgent(_)
                     | Component::UiImage(_) => {}
 
                     Component::MeshRenderer {
@@ -1998,6 +2000,7 @@ pub enum Component {
     UiImage(crate::game_ui::UiImage),
     UiButton(crate::game_ui::UiButton),
     UiSlider(crate::game_ui::UiSlider),
+    NavAgent(crate::navigation::NavAgent),
 
     Camera {
         view: CameraView,
