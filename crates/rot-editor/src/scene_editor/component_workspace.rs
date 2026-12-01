@@ -411,6 +411,8 @@ pub(super) struct ComponentWorkspace {
     asset_import_error: Option<String>,
     #[cfg(any(target_os = "linux", windows))]
     ai_asset_write: Option<asset_writes::PendingWrite>,
+    #[cfg(target_os = "linux")]
+    terrain_reply: Option<asset_writes::TerrainReply>,
     #[cfg(all(target_os = "linux", feature = "inspection"))]
     inspection_asset_drop: bool,
     runtime: RuntimeUi,
@@ -748,6 +750,8 @@ impl ComponentWorkspace {
             asset_import_error: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_asset_write: None,
+            #[cfg(target_os = "linux")]
+            terrain_reply: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
@@ -1033,8 +1037,15 @@ impl ComponentWorkspace {
                     cancelled,
                     created_script,
                     created_material,
+                    created_terrain,
                 }) => {
                     self.asset_import = None;
+                    if self.terrain_reply.is_some() {
+                        if errors.is_empty() && created_terrain.is_some() {
+                            self.poll_assets(ctx);
+                        }
+                        self.finish_terrain_create(&errors, created_terrain);
+                    }
                     if self.asset_import_cancel.take().is_some() && errors.is_empty() {
                         self.console.push(
                             crate::console::Level::Info,
@@ -1073,6 +1084,7 @@ impl ComponentWorkspace {
                     self.asset_import_cancel = None;
                     self.asset_move = None;
                     self.asset_import_error = Some("The project asset worker stopped.".into());
+                    self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
                 }
                 Err(TryRecvError::Empty) => {}
             }

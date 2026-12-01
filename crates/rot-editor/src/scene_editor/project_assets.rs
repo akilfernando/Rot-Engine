@@ -49,6 +49,18 @@ pub(super) struct ImportResult {
     pub(super) cancelled: bool,
     pub(super) created_script: Option<(String, PathBuf)>,
     pub(super) created_material: Option<(String, PathBuf)>,
+    /// The new terrain's mesh asset ID and file, once it has imported.
+    pub(super) created_terrain: Option<(String, PathBuf)>,
+}
+
+/// What Create Terrain may be told. Anything left out takes its default:
+/// 64 by 64 units, 8 high, one sample per pixel up to the largest grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct TerrainSettings {
+    pub(super) size: Option<[f32; 2]>,
+    pub(super) height: Option<f32>,
+    pub(super) columns: Option<usize>,
+    pub(super) rows: Option<usize>,
 }
 
 #[cfg(target_os = "linux")]
@@ -85,7 +97,10 @@ pub(super) enum FileAction {
     Reimport(PathBuf),
     InterpretRoughness(PathBuf),
     /// Write a `.terrain` beside an image, with heights from its pixels.
-    CreateTerrain(PathBuf),
+    CreateTerrain {
+        image: PathBuf,
+        settings: TerrainSettings,
+    },
     ClearFailedBaseColor {
         source: PathBuf,
         id: String,
@@ -356,6 +371,7 @@ fn run(
         let mut created_script = None;
         #[cfg(target_os = "linux")]
         let mut created_material = None;
+        let mut created_terrain = None;
         #[cfg(target_os = "linux")]
         let mut import_cancelled = false;
         match queued.try_recv() {
@@ -387,6 +403,7 @@ fn run(
             Ok(Job::FileAction(job)) => {
                 let is_create_script = matches!(&job.action, FileAction::CreateScript { .. });
                 let is_create_material = matches!(&job.action, FileAction::CreateMaterial { .. });
+                let is_create_terrain = matches!(&job.action, FileAction::CreateTerrain { .. });
                 let is_launch = matches!(&job.action, FileAction::OpenScript { .. });
                 let explicit_reimport = matches!(&job.action, FileAction::Reimport(_));
                 let move_source = match &job.action {
@@ -424,6 +441,9 @@ fn run(
                         }
                         if is_create_material {
                             created_material = Some(path.clone());
+                        }
+                        if is_create_terrain {
+                            created_terrain = Some(path.clone());
                         }
                         if !is_launch {
                             paths.insert(path);
@@ -576,11 +596,25 @@ fn run(
                     None
                 }
             });
+            let created_terrain = created_terrain.and_then(|path: PathBuf| {
+                let ready = store.infos().find(|info| {
+                    info.kind == AssetKind::Mesh
+                        && Path::new(&info.source) == path
+                        && info.status == AssetStatus::Ready
+                });
+                if let Some(info) = ready {
+                    Some((info.id.clone(), path))
+                } else {
+                    failures.push(format!("Created {}, but Assets could not confirm the new terrain. Check its import status.", path.display()));
+                    None
+                }
+            });
             let _ = result.try_send(ImportResult {
                 errors: failures,
                 cancelled: import_cancelled,
                 created_script,
                 created_material,
+                created_terrain,
             });
             _context.request_repaint();
         }
@@ -858,7 +892,9 @@ fn file_action(
         FileAction::CreateMaterial { parent, name } => {
             create_material(store, held_root, &parent, &name, active)
         }
-        FileAction::CreateTerrain(source) => create_terrain(store, held_root, &source, active),
+        FileAction::CreateTerrain { image, settings } => {
+            create_terrain(store, held_root, &image, settings, active)
+        }
         FileAction::RestoreMissingSource { id } => {
             restore_missing_source(store, held_root, &id, active)
         }
@@ -983,9 +1019,7 @@ pub(super) const NEW_TERRAIN_HEIGHT: f32 = 8.0;
 pub(super) fn terrain_from_image(
     source: &Path,
     bytes: &[u8],
-    size: [f32; 2],
-    height: f32,
-    samples: Option<[usize; 2]>,
+    settings: TerrainSettings,
 ) -> Result<rot_assets::Terrain, String> {
     let format = rot_assets::TextureSourceFormat::from_path(source)
         .ok_or("A terrain needs a PNG, JPEG or TGA image.")?;
@@ -996,9 +1030,14 @@ pub(super) fn terrain_from_image(
         .or_else(|_| decode(rot_assets::TextureRole::Roughness))
         .map_err(|error| error.to_string())?;
     let fit = |pixels: u32| (pixels as usize).clamp(2, rot_assets::MAX_TERRAIN_SAMPLES);
-    let [columns, rows] = samples.unwrap_or([fit(texture.width), fit(texture.height)]);
-    rot_assets::Terrain::from_texture(&texture, size, height, columns, rows)
-        .map_err(|error| error.to_string())
+    rot_assets::Terrain::from_texture(
+        &texture,
+        settings.size.unwrap_or(NEW_TERRAIN_SIZE),
+        settings.height.unwrap_or(NEW_TERRAIN_HEIGHT),
+        settings.columns.unwrap_or(fit(texture.width)),
+        settings.rows.unwrap_or(fit(texture.height)),
+    )
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -1006,10 +1045,14 @@ fn create_terrain(
     store: &AssetStore,
     root: &fs::File,
     source: &Path,
+    settings: TerrainSettings,
     active: impl Fn() -> bool,
 ) -> Result<PathBuf, String> {
     let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
     AssetStore::project_source_limit(relative).map_err(|error| error.to_string())?;
+    if !source.starts_with("Assets") {
+        return Err("Choose an image inside Assets.".into());
+    }
     let (folder, leaf) = open_source_folder(root, source)?;
     let mut bytes = Vec::new();
     fs::File::from(
@@ -1025,7 +1068,7 @@ fn create_terrain(
     .take(rot_assets::MAX_TEXTURE_SOURCE_BYTES as u64 + 1)
     .read_to_end(&mut bytes)
     .map_err(|error| error.to_string())?;
-    let terrain = terrain_from_image(source, &bytes, NEW_TERRAIN_SIZE, NEW_TERRAIN_HEIGHT, None)?;
+    let terrain = terrain_from_image(source, &bytes, settings)?;
     let stem = source
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -2260,7 +2303,10 @@ mod tests {
         let run = |snapshot: &Snapshot| {
             worker
                 .file_action(
-                    FileAction::CreateTerrain("Assets/Hills.png".into()),
+                    FileAction::CreateTerrain {
+                        image: "Assets/Hills.png".into(),
+                        settings: TerrainSettings::default(),
+                    },
                     snapshot.store.state_identity(),
                 )
                 .unwrap()

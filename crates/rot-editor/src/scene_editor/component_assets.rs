@@ -332,7 +332,10 @@ impl Browser {
     #[cfg(target_os = "linux")]
     pub(super) fn create_terrain(&mut self, image: PathBuf) {
         self.open = true;
-        self.context_action = Some(ContextAction::File(FileAction::CreateTerrain(image)));
+        self.context_action = Some(ContextAction::File(FileAction::CreateTerrain {
+            image,
+            settings: Default::default(),
+        }));
     }
 
     pub(super) fn take_edit_material(&mut self) -> Option<String> {
@@ -1471,9 +1474,10 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             source.to_owned(),
         )))
     } else if row.can_import_roughness && ui.button(Text::AssetCreateTerrain.plain()).clicked() {
-        Some(ContextAction::File(FileAction::CreateTerrain(
-            source.to_owned(),
-        )))
+        Some(ContextAction::File(FileAction::CreateTerrain {
+            image: source.to_owned(),
+            settings: Default::default(),
+        }))
     } else if ui
         .add_enabled(
             can_move,

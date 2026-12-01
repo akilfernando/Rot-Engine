@@ -32,6 +32,100 @@ pub(in crate::scene_editor) fn supported(op: &str) -> bool {
     matches!(op, "asset_import" | "asset_refresh")
 }
 
+/// A `terrain_create` request waiting for the asset worker to write and
+/// import the file.
+#[cfg(target_os = "linux")]
+pub(super) struct TerrainReply {
+    token: String,
+    commit: CommitLease,
+}
+
+/// The image and settings of a `terrain_create` request.
+#[cfg(target_os = "linux")]
+fn terrain_request(
+    args: &Value,
+) -> Result<
+    (
+        std::path::PathBuf,
+        crate::scene_editor::project_assets::TerrainSettings,
+    ),
+    (String, String),
+> {
+    let invalid = |message: &str| ("invalid_arguments".to_owned(), message.to_owned());
+    const REQUIRED: [&str; 4] = [
+        "expected_session_token",
+        "expected_revision",
+        "expected_asset_revision",
+        "image",
+    ];
+    const OPTIONAL: [&str; 4] = ["size", "height", "columns", "rows"];
+    let map = args
+        .as_object()
+        .ok_or_else(|| invalid("Expected object arguments"))?;
+    if REQUIRED.iter().any(|key| !map.contains_key(*key))
+        || map
+            .keys()
+            .any(|key| !REQUIRED.contains(&key.as_str()) && !OPTIONAL.contains(&key.as_str()))
+    {
+        return Err(invalid("Unknown or missing argument"));
+    }
+    let image = map["image"]
+        .as_str()
+        .filter(|image| {
+            image.starts_with("Assets/")
+                && rot_assets::AssetStore::project_source_limit(image).is_ok()
+                && matches!(
+                    rot_assets::TextureSourceFormat::from_path(std::path::Path::new(image)),
+                    Some(
+                        rot_assets::TextureSourceFormat::Png
+                            | rot_assets::TextureSourceFormat::Jpeg
+                            | rot_assets::TextureSourceFormat::Tga
+                    )
+                )
+        })
+        .ok_or_else(|| invalid("image must be a PNG, JPEG or TGA path under Assets/"))?;
+    let extent = |value: &Value| {
+        value
+            .as_f64()
+            .map(|number| number as f32)
+            .filter(|number| rot_assets::TERRAIN_EXTENT.contains(number))
+    };
+    let samples = |key: &str| match map.get(key) {
+        None => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .map(|count| count as usize)
+            .filter(|count| (2..=rot_assets::MAX_TERRAIN_SAMPLES).contains(count))
+            .map(Some)
+            .ok_or_else(|| invalid("columns and rows must be whole numbers in 2..=257")),
+    };
+    let size = match map.get("size") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_array()
+                .filter(|sides| sides.len() == 2)
+                .and_then(|sides| Some([extent(&sides[0])?, extent(&sides[1])?]))
+                .ok_or_else(|| invalid("size must be [x, z] with each in 0.01..=10000"))?,
+        ),
+    };
+    let height = match map.get("height") {
+        None => None,
+        Some(value) => {
+            Some(extent(value).ok_or_else(|| invalid("height must be in 0.01..=10000"))?)
+        }
+    };
+    Ok((
+        image.into(),
+        crate::scene_editor::project_assets::TerrainSettings {
+            size,
+            height,
+            columns: samples("columns")?,
+            rows: samples("rows")?,
+        },
+    ))
+}
+
 impl ComponentWorkspace {
     #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn dispatch_asset_write(
@@ -87,6 +181,117 @@ impl ComponentWorkspace {
                 lease.respond(self.ai_response(token, Err(failure)));
             }
         }
+    }
+
+    /// `terrain_create`: queue the same asset job as the editor's Create
+    /// Terrain and answer once the new file has imported.
+    #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) fn dispatch_terrain_create(
+        &mut self,
+        token: &str,
+        args: &Value,
+        lease: RequestLease,
+    ) {
+        let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
+        let prepared = (|| {
+            let (image, settings) = terrain_request(args)?;
+            if args["expected_session_token"].as_str() != Some(token) {
+                return Err(failed("stale_session", "Inspect the open scene again."));
+            }
+            let revision =
+                asset_commands::decimal(&args["expected_revision"], "expected_revision")?;
+            let asset_revision = asset_commands::decimal(
+                &args["expected_asset_revision"],
+                "expected_asset_revision",
+            )?;
+            if revision != self.session.revision() {
+                return Err(failed(
+                    "stale_revision",
+                    "Inspect the current scene revision again.",
+                ));
+            }
+            let store = self.assets.as_ref().ok_or_else(|| {
+                failed("assets_unavailable", "Wait for the project assets to load.")
+            })?;
+            if asset_revision != store.revision() {
+                return Err(failed(
+                    "stale_asset_revision",
+                    "Inspect the project assets again.",
+                ));
+            }
+            if self.asset_import.is_some()
+                || self.ai_asset_write.is_some()
+                || self.terrain_reply.is_some()
+            {
+                return Err(failed("asset_busy", "An asset operation is running."));
+            }
+            if self.asset_watcher.is_none() {
+                return Err(failed(
+                    "assets_unavailable",
+                    "Wait for the project assets to load.",
+                ));
+            }
+            Ok((image, settings, store.state_identity()))
+        })();
+        let (image, settings, catalog) = match prepared {
+            Ok(prepared) => prepared,
+            Err(failure) => {
+                lease.respond(self.ai_response(token, Err(failure)));
+                return;
+            }
+        };
+        // Writing the file is the publication; nothing is queued without it.
+        let Ok(commit) = lease.try_commit() else {
+            return;
+        };
+        let action =
+            crate::scene_editor::project_assets::FileAction::CreateTerrain { image, settings };
+        let queued = self
+            .asset_watcher
+            .as_ref()
+            .expect("checked above")
+            .file_action(action, catalog);
+        match queued {
+            Ok(reply) => {
+                self.asset_import = Some(reply);
+                self.asset_import_error = None;
+                self.terrain_reply = Some(TerrainReply {
+                    token: token.into(),
+                    commit,
+                });
+            }
+            Err(error) => {
+                commit.complete(self.ai_response(token, Err(failed("asset_error", &error))))
+            }
+        }
+    }
+
+    /// Answer a waiting `terrain_create` with the worker's result.
+    #[cfg(target_os = "linux")]
+    pub(super) fn finish_terrain_create(
+        &mut self,
+        errors: &[String],
+        created: Option<(String, std::path::PathBuf)>,
+    ) {
+        let Some(TerrainReply { token, commit }) = self.terrain_reply.take() else {
+            return;
+        };
+        let reply = match (errors.first(), created) {
+            (None, Some((id, source))) => Ok(json!({
+                "asset_id": id,
+                "source": source.to_string_lossy(),
+                "asset_revision": self
+                    .assets
+                    .as_ref()
+                    .map(|store| store.revision().to_string()),
+            })),
+            (Some(error), _) => Err(("asset_error".to_owned(), error.clone())),
+            (None, None) => Err((
+                "asset_error".to_owned(),
+                "The terrain file was not created.".to_owned(),
+            )),
+        };
+        commit.complete(self.ai_response(&token, reply));
     }
 
     pub(super) fn queue_sound_settings(&mut self, id: String, settings: SoundImportSettings) {
@@ -485,6 +690,210 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn terrain_create_writes_imports_and_answers_with_the_new_mesh() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("terrain")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        fs::create_dir(root.join("Assets")).unwrap();
+        // A 4 by 3 colour image whose red rises from left to right.
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4, 3);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            let row = [0, 9, 9, 85, 9, 9, 170, 9, 9, 255, 9, 9];
+            writer.write_image_data(&row.repeat(3)).unwrap();
+        }
+        fs::write(root.join("Assets/Hills.png"), &png).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let limit = || Instant::now() + Duration::from_secs(10);
+        let deadline = limit();
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "assets never loaded");
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let call = |editor: &mut ComponentWorkspace, edit: &dyn Fn(&mut Value)| {
+            let mut args = json!({
+                "expected_session_token":"test-token",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":editor.assets.as_ref().unwrap().revision().to_string(),
+                "image":"Assets/Hills.png",
+            });
+            edit(&mut args);
+            let (lease, mut reply, _authority) =
+                crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
+            editor.dispatch_terrain_create("test-token", &args, lease);
+            let deadline = limit();
+            loop {
+                if let Some(answer) = reply() {
+                    break answer;
+                }
+                assert!(Instant::now() < deadline, "terrain_create never answered");
+                editor.asset_import_frame(&ctx, false);
+                editor.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let terrains = || {
+            let mut found: Vec<_> = fs::read_dir(root.join("Assets"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .filter(|name| name.ends_with(".terrain"))
+                .collect();
+            found.sort();
+            found
+        };
+
+        // Every refusal answers without writing a file.
+        for (edit, code) in [
+            (
+                Box::new(|args: &mut Value| args["expected_session_token"] = json!("old"))
+                    as Box<dyn Fn(&mut Value)>,
+                "stale_session",
+            ),
+            (
+                Box::new(|args: &mut Value| args["expected_revision"] = json!("99")),
+                "stale_revision",
+            ),
+            (
+                Box::new(|args: &mut Value| args["expected_asset_revision"] = json!("99")),
+                "stale_asset_revision",
+            ),
+            (
+                Box::new(|args: &mut Value| args["image"] = json!("Assets/Missing.png")),
+                "asset_error",
+            ),
+            (
+                Box::new(|args: &mut Value| args["image"] = json!("Other/Hills.png")),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["image"] = json!("Assets/../Hills.png")),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["image"] = json!("Assets/Hills.obj")),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["size"] = json!([0, 8])),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["size"] = json!([8])),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["height"] = json!(1.0e9)),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["columns"] = json!(1)),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["rows"] = json!(258)),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["rows"] = json!(2.5)),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["sculpt"] = json!(true)),
+                "invalid_arguments",
+            ),
+        ] {
+            let answer = call(&mut editor, edit.as_ref());
+            assert_eq!(answer["ok"], false, "{answer}");
+            assert_eq!(answer["error"]["code"], code, "{answer}");
+            assert!(terrains().is_empty(), "{code} wrote {:?}", terrains());
+        }
+
+        let made = call(&mut editor, &|args| {
+            args["size"] = json!([32, 16]);
+            args["height"] = json!(5);
+            args["columns"] = json!(5);
+            args["rows"] = json!(4);
+        });
+        assert_eq!(made["ok"], true, "{made}");
+        let result = &made["result"];
+        assert_eq!(result["source"], "Assets/Hills.terrain", "{made}");
+        assert_eq!(terrains(), ["Hills.terrain"]);
+        let terrain =
+            rot_assets::Terrain::parse(&fs::read(root.join("Assets/Hills.terrain")).unwrap())
+                .unwrap();
+        assert_eq!(
+            (terrain.size, terrain.height, terrain.columns, terrain.rows),
+            ([32.0, 16.0], 5.0, 5, 4)
+        );
+        assert_eq!(terrain.heights[..5], [0, 16384, 32768, 49151, 65535]);
+        let store = editor.assets.as_ref().unwrap();
+        let id = result["asset_id"].as_str().unwrap();
+        let info = store.asset_info(id).expect("the reply's asset exists");
+        assert_eq!(
+            (info.kind, &info.status, info.source.as_str()),
+            (
+                rot_assets::AssetKind::Mesh,
+                &rot_assets::AssetStatus::Ready,
+                "Assets/Hills.terrain"
+            )
+        );
+        assert_eq!(store.mesh_snapshots()[id].vertices.len(), 20);
+        assert_eq!(result["asset_revision"], store.revision().to_string());
+        assert_eq!(editor.session.revision(), 0, "the scene is untouched");
+
+        // The asset can be placed at once with the revision the reply gave.
+        let created = editor.ai_command(
+            "test-token",
+            "scene_create",
+            &json!({
+                "expected_session_token":"test-token",
+                "expected_revision":editor.session.revision().to_string(),
+                "object_id":"ground", "name":"Ground",
+            }),
+        );
+        assert_eq!(created["ok"], true, "{created}");
+        let object = "ground";
+        let placed = editor.ai_command(
+            "test-token",
+            "scene_mesh",
+            &json!({
+                "expected_session_token":"test-token",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":result["asset_revision"],
+                "object_id":object, "asset_id":id,
+            }),
+        );
+        assert_eq!(placed["ok"], true, "{placed}");
+
+        // A second request refuses to overwrite the file.
+        let again = call(&mut editor, &|_| {});
+        assert_eq!(again["ok"], false, "{again}");
+        assert_eq!(again["error"]["code"], "asset_error", "{again}");
+        assert!(
+            again["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("already exists"),
+            "{again}"
+        );
+        assert_eq!(
+            rot_assets::Terrain::parse(&fs::read(root.join("Assets/Hills.terrain")).unwrap())
+                .unwrap(),
+            terrain
+        );
     }
 
     #[test]
