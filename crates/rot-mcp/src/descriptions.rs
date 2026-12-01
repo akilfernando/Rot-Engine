@@ -11,6 +11,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
     ("scene_prefab", "Save, place, apply, revert or unpack. Get unpack guards from prefab_instance."),
     ("scene_mesh", "Give an object an imported mesh, or null for the built-in cube."),
+    ("terrain_create", "Make a terrain mesh asset from a height image. Give it to an object with scene_mesh."),
     ("scene_inspect", "Page or search scene objects. Read WGSL with screen_color:true."),
     ("scene_create", "Create a primitive. Cylinder radius 0.5 and height 2 along +Y. parent_id makes transform parent-local."),
     ("scene_primitive", "Set geometry: sphere, capsule, triangular_prism, cylinder, plane or null (cube). Cylinder has radius 0.5 and height 2 along +Y. Plane is centered in XZ with a +Y front face."),

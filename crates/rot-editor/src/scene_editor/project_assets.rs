@@ -1063,11 +1063,11 @@ fn create_terrain(
             at::Mode::empty(),
             at::ResolveFlags::BENEATH | at::ResolveFlags::NO_SYMLINKS,
         )
-        .map_err(|error| error.to_string())?,
+        .map_err(|error| format!("Couldn't open {relative}: {error}"))?,
     )
     .take(rot_assets::MAX_TEXTURE_SOURCE_BYTES as u64 + 1)
     .read_to_end(&mut bytes)
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| format!("Couldn't read {relative}: {error}"))?;
     let terrain = terrain_from_image(source, &bytes, settings)?;
     let stem = source
         .file_stem()

@@ -53,7 +53,9 @@ determines how it moves. A solid floor can use a Collider by itself.
    slopes and goes round its steep ones.
 
 The `.terrain` file holds the heights, so the image is no longer needed
-and **Reimport** picks up an edited file. Open the
+and **Reimport** picks up an edited file. A connected AI app does the same
+with `terrain_create`, where it can also set the size, height and number
+of samples, and then places the mesh with `scene_mesh`. Open the
 [terrain sample](../../examples/content/terrain/hills.scene.json) for a
 ball and a walking agent on three hills. Sculpting, painting and texture
 layers are not built yet.

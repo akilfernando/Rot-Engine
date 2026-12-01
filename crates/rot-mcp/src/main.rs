@@ -518,6 +518,41 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && args.get("material_offset").is_none_or(canonical_u64)
             && args.get("issue_offset").is_none_or(canonical_u64);
     }
+    if name == "terrain_create" {
+        let extent = |value: &Value| {
+            value
+                .as_f64()
+                .is_some_and(|n| (0.01..=10_000.0).contains(&n))
+        };
+        let samples = |key: &str| {
+            args.get(key)
+                .is_none_or(|value| value.as_u64().is_some_and(|n| (2..=257).contains(&n)))
+        };
+        return exact_keys(
+            args,
+            &[
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "image",
+            ],
+            &["size", "height", "columns", "rows"],
+        ) && args["expected_session_token"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty() && value.len() <= 256)
+            && canonical_u64(&args["expected_revision"])
+            && canonical_u64(&args["expected_asset_revision"])
+            && args["image"]
+                .as_str()
+                .is_some_and(|image| !image.is_empty() && image.len() <= 256)
+            && args.get("size").is_none_or(|size| {
+                size.as_array()
+                    .is_some_and(|sides| sides.len() == 2 && sides.iter().all(extent))
+            })
+            && args.get("height").is_none_or(extent)
+            && samples("columns")
+            && samples("rows");
+    }
     if name == "scene_prefab" {
         let Some(action) = args.get("action").and_then(Value::as_str) else {
             return false;
@@ -790,6 +825,7 @@ fn tools() -> Value {
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
+        ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("project_audio_edit", "Add, rename, remove or change an audio bus volume in shared Undo. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
@@ -851,6 +887,19 @@ fn tools() -> Value {
             properties.insert("asset_id".into(),if name=="scene_mesh" {json!({"type":["string","null"],"minLength":1,"maxLength":128})}else{json!({"type":"string","minLength":1,"maxLength":128})});required.push("asset_id");
             if name=="asset_import" {properties.insert("source".into(),json!({"type":"string","minLength":1,"maxLength":256,"description":"Relative project path; no traversal, absolute paths or escaping symlinks."}));required.push("source");}
             if name=="scene_mesh" {properties.insert("object_id".into(),json!({"type":"string","minLength":1,"maxLength":128}));required.push("object_id");}
+        }
+        if name == "terrain_create" {
+            let extent = json!({"type":"number","minimum":0.01,"maximum":10000});
+            let samples = json!({"type":"integer","minimum":2,"maximum":257,"description":"Default: the image's pixels, at most 257."});
+            properties.insert("expected_asset_revision".into(), decimal.clone());
+            properties.insert("image".into(), json!({"type":"string","minLength":1,"maxLength":256,"description":"PNG, JPEG or TGA under Assets/. Colour images use red."}));
+            properties.insert("size".into(), json!({"type":"array","items":extent,"minItems":2,"maxItems":2,"description":"[x, z] footprint in units. Default [64, 64]."}));
+            let mut height = extent.clone();
+            height["description"] = json!("Height of a white pixel. Default 8.");
+            properties.insert("height".into(), height);
+            properties.insert("columns".into(), samples.clone());
+            properties.insert("rows".into(), samples);
+            required.extend(["expected_asset_revision", "image"]);
         }
         if name == "asset_inspect" {
             properties.insert("model_offset".into(), decimal.clone());
@@ -1937,6 +1986,64 @@ mod tests {
     }
 
     #[test]
+    fn terrain_create_is_an_additional_command_with_checked_arguments() {
+        assert!(!tool_catalog::advertised("terrain_create"));
+        let all = tool_definitions();
+        let tool = all
+            .iter()
+            .find(|tool| tool["name"] == "terrain_create")
+            .expect("terrain_create is defined");
+        let schema = &tool["inputSchema"];
+        assert_eq!(
+            schema["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "image"
+            ])
+        );
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["columns"]["maximum"], 257);
+        assert_eq!(schema["properties"]["size"]["minItems"], 2);
+        assert_eq!(schema["properties"]["height"]["maximum"], 10000);
+
+        let good = json!({
+            "expected_session_token":"token", "expected_revision":"3",
+            "expected_asset_revision":"7", "image":"Assets/Hills.png",
+        });
+        assert!(valid_arguments("terrain_create", &good));
+        let mut full = good.clone();
+        full["size"] = json!([128, 64.5]);
+        full["height"] = json!(20);
+        full["columns"] = json!(257);
+        full["rows"] = json!(2);
+        assert!(valid_arguments("terrain_create", &full));
+        for (key, value) in [
+            ("image", json!("")),
+            ("image", json!(7)),
+            ("expected_asset_revision", json!(7)),
+            ("expected_revision", json!("03")),
+            ("size", json!([64])),
+            ("size", json!([64, 0])),
+            ("size", json!([64, 64, 64])),
+            ("height", json!(10001)),
+            ("height", json!("8")),
+            ("columns", json!(1)),
+            ("columns", json!(4.5)),
+            ("rows", json!(258)),
+            ("asset_id", json!("hills")),
+        ] {
+            let mut bad = full.clone();
+            bad[key] = value.clone();
+            assert!(!valid_arguments("terrain_create", &bad), "{key}: {value}");
+        }
+        let mut missing = good.clone();
+        missing.as_object_mut().unwrap().remove("image");
+        assert!(!valid_arguments("terrain_create", &missing));
+    }
+
+    #[test]
     fn tool_list_is_small_and_every_tool_is_described() {
         let mut server = ready();
         let listed = request(&mut server, "tools/list", json!({}));
@@ -2305,6 +2412,7 @@ mod tests {
                 "scene_model_place",
                 "scene_prefab",
                 "scene_mesh",
+                "terrain_create",
                 "project_audio_edit",
                 "project_player_edit",
                 "scene_inspect",
