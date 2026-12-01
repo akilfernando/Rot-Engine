@@ -25,11 +25,13 @@ struct Vertex {
     @location(2) uv: vec2<f32>,
     @location(4) joints: vec4<u32>,
     @location(5) weights: vec4<f32>,
+    @location(6) vertex_color: vec4<f32>,
 };
 struct Output {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) alpha_params: vec2<f32>,
+    @location(2) vertex_alpha: f32,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
     let inst = instances[instance_index];
@@ -49,10 +51,11 @@ struct Output {
     }
     out.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
     out.alpha_params = vec2<f32>(inst.pbr_params.w, inst.pbr_maps.w);
+    out.vertex_alpha = v.vertex_color.a;
     return out;
 }
 @fragment fn fs(v: Output) {
-    let alpha = clamp(textureSample(base_color_texture, base_color_sampler, v.uv).a * v.alpha_params.x, 0.0, 1.0);
+    let alpha = clamp(textureSample(base_color_texture, base_color_sampler, v.uv).a * v.alpha_params.x * v.vertex_alpha, 0.0, 1.0);
     if v.alpha_params.y >= 0.0 && alpha < v.alpha_params.y {
         discard;
     }

@@ -71,6 +71,7 @@ fn cube() -> Mesh {
         tangents: Some(tangents),
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn plane() -> Mesh {
         tangents: Some(tangents),
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     }
 }
 
@@ -154,6 +156,7 @@ fn cylinder() -> Mesh {
         tangents: Some(tangents),
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     }
 }
 
@@ -200,6 +203,7 @@ fn triangular_prism() -> Mesh {
         indices,
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     }
 }
 
@@ -318,6 +322,7 @@ fn revolve(rows: &[Row]) -> Mesh {
         tangents: Some(tangents),
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     }
 }
 

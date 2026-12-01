@@ -3650,7 +3650,15 @@ pub fn frame_scene(
 struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
+    color: [u16; 4],
 }
+
+const MESH_POSITION_ATTRIBUTE: wgpu::VertexAttribute = wgpu::vertex_attr_array![0 => Float32x3][0];
+const MESH_COLOR_ATTRIBUTE: wgpu::VertexAttribute = wgpu::VertexAttribute {
+    format: wgpu::VertexFormat::Unorm16x4,
+    offset: std::mem::offset_of!(Vertex, color) as u64,
+    shader_location: 6,
+};
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct SkinVertex {
@@ -4544,7 +4552,15 @@ fn scene_pipeline_format_mode(
             })
             .collect::<Vec<_>>()
     };
-    let mesh_attributes = used(&wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3]);
+    let mesh_attributes = used(&[
+        MESH_POSITION_ATTRIBUTE,
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: std::mem::offset_of!(Vertex, normal) as u64,
+            shader_location: 1,
+        },
+        MESH_COLOR_ATTRIBUTE,
+    ]);
     let uv_attributes = used(&wgpu::vertex_attr_array![2=>Float32x2]);
     let tangent_attributes = used(&wgpu::vertex_attr_array![3=>Float32x4]);
     let skin_attributes = used(&wgpu::vertex_attr_array![4=>Uint16x4,5=>Float32x4]);
@@ -4694,10 +4710,21 @@ struct GpuMesh {
     indices: wgpu::Buffer,
     count: u32,
     bytes: u64,
+    #[cfg(test)]
+    source_payload_bytes: u64,
     bounds: [Vec3; 2],
     joint_bounds: Vec<Option<(Vec3, Vec3)>>,
 }
 impl GpuMesh {
+    fn upload_bytes(mesh: &rot_assets::Mesh) -> u64 {
+        let white_defaults = if mesh.colors.is_none() {
+            mesh.vertices.len() * 8
+        } else {
+            0
+        };
+        (mesh.payload_bytes() + white_defaults) as u64
+    }
+
     fn matches(&self, mesh: &Arc<rot_assets::Mesh>) -> bool {
         self.source
             .as_ref()
@@ -4711,9 +4738,14 @@ impl GpuMesh {
         let vertices = mesh
             .vertices
             .iter()
-            .map(|vertex| Vertex {
+            .enumerate()
+            .map(|(index, vertex)| Vertex {
                 position: vertex.position,
                 normal: vertex.normal,
+                color: mesh
+                    .colors
+                    .as_ref()
+                    .map_or([u16::MAX; 4], |colors| colors[index]),
             })
             .collect::<Vec<_>>();
         // Cache bounds only when the existing GPU upload identity changes.
@@ -4783,7 +4815,9 @@ impl GpuMesh {
                 usage: wgpu::BufferUsages::INDEX,
             }),
             count: mesh.indices.len() as u32,
-            bytes: mesh.payload_bytes() as u64,
+            bytes: Self::upload_bytes(mesh),
+            #[cfg(test)]
+            source_payload_bytes: mesh.payload_bytes() as u64,
         }
     }
 }
@@ -4815,7 +4849,7 @@ fn prepare_mesh(
     let total_bytes = meshes
         .iter()
         .filter(|(key, _)| key.as_str() != id)
-        .map(|(_, gpu)| gpu.bytes)
+        .map(|(_, gpu)| gpu.source_payload_bytes)
         .try_fold(candidate_bytes, u64::checked_add);
     if total_bytes.is_none_or(|bytes| bytes > rot_assets::MAX_RESOLVED_BYTES as u64) {
         eprintln!(
@@ -7118,6 +7152,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 indices: vec![0, 1, 2],
                 vertices: positions
                     .map(|position| rot_assets::Vertex {
@@ -7361,6 +7396,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 vertices: [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]]
                     .map(|point| rot_assets::Vertex {
                         position: point.map(|coordinate| coordinate * unit),
@@ -7572,6 +7608,7 @@ mod tests {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
             vertices: [[2.0, -1.0, 0.0], [4.0, -1.0, 0.0], [2.0, 1.0, 0.0]]
                 .into_iter()
                 .map(|position| rot_assets::Vertex {
@@ -7631,6 +7668,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 vertices: [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]]
                     .map(|point| rot_assets::Vertex {
                         position: point.map(|coordinate| coordinate * unit),

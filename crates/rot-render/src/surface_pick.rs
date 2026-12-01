@@ -401,6 +401,7 @@ mod tests {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
         }
     }
 

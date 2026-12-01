@@ -208,6 +208,14 @@ impl<'a> Part<'a> {
                         .normalize_or_zero()
                         .extend(sign)
                 }),
+            color: self
+                .mesh
+                .colors
+                .as_ref()
+                .and_then(|colors| colors.get(index))
+                .map_or(Vec4::ONE, |color| {
+                    Vec4::from_array(color.map(f32::from)) / f32::from(u16::MAX)
+                }),
             uv: self
                 .mesh
                 .texcoords
@@ -224,6 +232,7 @@ struct Vertex {
     normal: Vec3,
     tangent: Vec4,
     uv: Vec2,
+    color: Vec4,
 }
 
 fn draw(
@@ -371,7 +380,8 @@ impl Target {
                 } else {
                     Vec4::ZERO
                 };
-                if let Some(pixel) = shade(material, maps, uv, normal, tangent) {
+                let color = a.color * wa + b.color * wb + c.color * wc;
+                if let Some(pixel) = shade(material, maps, uv, normal, tangent, color) {
                     self.depth[index] = depth;
                     self.pixels[index] = pixel;
                 }
@@ -386,6 +396,7 @@ fn shade(
     uv: Vec2,
     mut normal: Vec3,
     tangent: Vec4,
+    vertex_color: Vec4,
 ) -> Option<egui::Color32> {
     let uv = uv * Vec2::from(material.uv_tiling) + Vec2::from(material.uv_offset);
     let sample = |index: usize, fallback: Vec4| {
@@ -393,7 +404,7 @@ fn shade(
             .as_ref()
             .map_or(fallback, |map| map.sample(uv, material))
     };
-    let base = sample(0, Vec4::ONE);
+    let base = sample(0, Vec4::ONE) * vertex_color;
     let alpha = match material.alpha_mode {
         AlphaMode::Opaque => 1.0,
         AlphaMode::Mask => {
@@ -575,7 +586,14 @@ mod tests {
         let expected = egui::Color32::from_rgba_unmultiplied(188, 137, 99, 160);
         for normal in [Vec3::Z, Vec3::new(-0.8, 0.0, 0.6)] {
             assert_eq!(
-                shade(&material, &maps, Vec2::splat(0.5), normal, Vec4::X),
+                shade(
+                    &material,
+                    &maps,
+                    Vec2::splat(0.5),
+                    normal,
+                    Vec4::X,
+                    Vec4::ONE
+                ),
                 Some(expected)
             );
         }

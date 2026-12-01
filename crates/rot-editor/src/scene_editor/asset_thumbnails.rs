@@ -33,7 +33,7 @@ struct Revision {
 enum Interpretation {
     Mesh(Option<rot_assets::MeshNormalPolicy>),
     Texture(Option<TextureRole>),
-    Model,
+    Model { omitted_vertex_colors: bool },
     Material,
 }
 
@@ -109,8 +109,14 @@ impl Recipe {
         if !model.nodes.values().any(|node| node.mesh_id.is_some()) {
             return None;
         }
+        let interpretation = Interpretation::Model {
+            omitted_vertex_colors: model.omitted_vertex_colors(),
+        };
         let preview = previous
-            .filter(|recipe| recipe.revision.source == model.hash)
+            .filter(|recipe| {
+                recipe.revision.source == model.hash
+                    && recipe.revision.interpretation == interpretation
+            })
             .and_then(|recipe| match &recipe.source {
                 Source::Model(model) => Some(Arc::clone(model)),
                 _ => None,
@@ -130,7 +136,7 @@ impl Recipe {
         Some(Self::new(
             &model.id,
             model.hash.clone(),
-            Interpretation::Model,
+            interpretation,
             Source::Model(preview),
             textures,
         ))

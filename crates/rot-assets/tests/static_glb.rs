@@ -941,6 +941,22 @@ fn blender_and_cc0_real_world_gltf_features_import_with_warnings() {
     assert!(model.materials.contains_key("Wood (2)"));
     assert!(model.materials["Wood"].base_color_texture.is_some());
     assert!(model.materials["Wood (2)"].roughness_texture.is_none());
+    let painted = model
+        .nodes
+        .values()
+        .filter_map(|node| node.mesh_id.as_deref())
+        .filter_map(|id| store.mesh(id))
+        .find_map(|mesh| mesh.colors.as_ref())
+        .unwrap();
+    assert_eq!(
+        painted,
+        &[
+            [65535, 0, 0, 65535],
+            [0, 65535, 0, 65535],
+            [0, 0, 65535, 65535]
+        ]
+    );
+    assert!(!model.omitted_vertex_colors());
     assert!(model.clips.contains_key("Clip 1"));
 
     for snippet in [
@@ -948,7 +964,6 @@ fn blender_and_cc0_real_world_gltf_features_import_with_warnings() {
         "Ignored optional glTF extension(s): KHR_materials_emissive_strength, KHR_materials_ior",
         "Skeletal skinning omitted",
         "Morph targets omitted",
-        "Vertex colors omitted",
         "Generated default UVs",
         "Skipped 1 non-triangle primitive(s)",
         "sampler wrap mode approximated as Repeat",

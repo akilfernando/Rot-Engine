@@ -97,6 +97,9 @@ pub struct Mesh {
     /// Per-vertex normalized skin joint weights (`WEIGHTS_0`), one 4-tuple per vertex.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_weights: Option<Vec<[f32; 4]>>,
+    /// Complete linear RGBA vertex colors in UNORM16. Absent colors are white.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<Vec<[u16; 4]>>,
 }
 impl Mesh {
     pub fn has_complete_uvs(&self) -> bool {
@@ -126,6 +129,7 @@ impl Mesh {
             + self.tangents.as_ref().map_or(0, |t| t.len() * 16)
             + self.skin_joints.as_ref().map_or(0, |j| j.len() * 8)
             + self.skin_weights.as_ref().map_or(0, |w| w.len() * 16)
+            + self.colors.as_ref().map_or(0, |colors| colors.len() * 8)
     }
     pub fn uv_diagnostic(&self) -> Option<&'static str> {
         (!self.has_complete_uvs())
@@ -1877,6 +1881,7 @@ impl AssetStore {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
         };
         validate_mesh(&mesh)?;
         Ok(mesh)
@@ -1908,6 +1913,7 @@ fn binary_mesh_length(
     uvs: bool,
     tangents: bool,
     skinning: bool,
+    colors: bool,
 ) -> Result<usize, AssetError> {
     if vertices == 0
         || vertices > MAX_MESH_VERTICES
@@ -1920,7 +1926,8 @@ fn binary_mesh_length(
     let vertex_bytes = 6 * 4
         + if uvs { 2 * 4 } else { 0 }
         + if tangents { 4 * 4 } else { 0 }
-        + if skinning { 24 } else { 0 };
+        + if skinning { 24 } else { 0 }
+        + if colors { 8 } else { 0 };
     vertices
         .checked_mul(vertex_bytes)
         .and_then(|bytes| indices.checked_mul(4).and_then(|n| bytes.checked_add(n)))
@@ -1969,13 +1976,15 @@ fn encode_binary_mesh(
         mesh.texcoords.is_some(),
         mesh.tangents.is_some(),
         has_skinning,
+        mesh.colors.is_some(),
     )?;
     let mut bytes = Vec::with_capacity(length);
     bytes.extend_from_slice(magic);
     bytes.extend_from_slice(&version.to_le_bytes());
     let flags = if mesh.texcoords.is_some() { 1 << 31 } else { 0 }
         | if mesh.tangents.is_some() { 1 << 30 } else { 0 }
-        | if has_skinning { 1 << 29 } else { 0 };
+        | if has_skinning { 1 << 29 } else { 0 }
+        | if mesh.colors.is_some() { 1 << 28 } else { 0 };
     bytes.extend_from_slice(&((mesh.vertices.len() as u32) | flags).to_le_bytes());
     bytes.extend_from_slice(&(mesh.indices.len() as u32).to_le_bytes());
     bytes.extend_from_slice(hash.as_bytes());
@@ -2007,6 +2016,13 @@ fn encode_binary_mesh(
         }
         for w in weights {
             for value in w {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+    if let Some(colors) = &mesh.colors {
+        for color in colors {
+            for value in color {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -2076,13 +2092,21 @@ fn decode_binary_mesh(
     let uvs = version >= 3 && raw_count & (1 << 31) != 0;
     let has_tangents = version >= 3 && raw_count & (1 << 30) != 0;
     let has_skinning = version >= 3 && raw_count & (1 << 29) != 0;
+    let has_colors = version >= 3 && raw_count & (1 << 28) != 0;
     let vertex_count = (if version >= 3 {
-        raw_count & !(0b111 << 29)
+        raw_count & !(0b1111 << 28)
     } else {
         raw_count
     }) as usize;
     let index_count = number(&bytes[16..20]) as usize;
-    let length = binary_mesh_length(vertex_count, index_count, uvs, has_tangents, has_skinning)?;
+    let length = binary_mesh_length(
+        vertex_count,
+        index_count,
+        uvs,
+        has_tangents,
+        has_skinning,
+        has_colors,
+    )?;
     // Reject count overflows, truncation and trailing bytes before mesh allocation.
     if bytes.len() != length
         || cache_checksum(bytes).as_ref() != &bytes[CACHE_SEMANTIC_BYTES..CACHE_HEADER_BYTES]
@@ -2148,9 +2172,9 @@ fn decode_binary_mesh(
             })
             .collect()
     });
-    let index_start = skin_joints_end + if has_skinning { vertex_count * 16 } else { 0 };
+    let skin_weights_end = skin_joints_end + if has_skinning { vertex_count * 16 } else { 0 };
     let skin_weights = has_skinning.then(|| {
-        bytes[skin_joints_end..index_start]
+        bytes[skin_joints_end..skin_weights_end]
             .as_chunks::<16>()
             .0
             .iter()
@@ -2162,6 +2186,15 @@ fn decode_binary_mesh(
                     f32::from_bits(number(&chunk[12..])),
                 ]
             })
+            .collect()
+    });
+    let index_start = skin_weights_end + if has_colors { vertex_count * 8 } else { 0 };
+    let colors = has_colors.then(|| {
+        bytes[skin_weights_end..index_start]
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|row| std::array::from_fn(|i| u16::from_le_bytes([row[i * 2], row[i * 2 + 1]])))
             .collect()
     });
     let indices = bytes[index_start..]
@@ -2177,6 +2210,7 @@ fn decode_binary_mesh(
         tangents,
         skin_joints,
         skin_weights,
+        colors,
     };
     validate_mesh(&mesh)?;
     Ok(mesh)
@@ -2563,6 +2597,10 @@ pub fn validate_mesh(mesh: &Mesh) -> Result<(), AssetError> {
                         || (t[3] != 1.0 && t[3] != -1.0)
                 })
         })
+        || mesh
+            .colors
+            .as_ref()
+            .is_some_and(|colors| colors.len() != mesh.vertices.len())
         || mesh.skin_joints.is_some() != mesh.skin_weights.is_some()
         || mesh
             .skin_joints
@@ -2635,6 +2673,7 @@ pub fn parse_obj_with_normal_policy(
         tangents: None,
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     };
     for (number, line) in source.lines().enumerate() {
         let words: Vec<_> = line
@@ -3008,6 +3047,7 @@ mod tests {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
         };
         assert!(!serde_json::to_string(&legacy)
             .unwrap()
@@ -3757,6 +3797,7 @@ mod tests {
         let base_mesh = parse_obj(source).unwrap();
         let skinned = Mesh {
             skin_joints: Some(vec![[0, 1, 0, 0], [1, 2, 0, 0], [2, 0, 0, 0]]),
+            colors: None,
             skin_weights: Some(vec![
                 [0.75, 0.25, 0.0, 0.0],
                 [0.5, 0.5, 0.0, 0.0],

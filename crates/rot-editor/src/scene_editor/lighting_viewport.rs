@@ -445,6 +445,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
             }),
         )]);
         let mixed = [sun_id.clone(), "geometry".into()];
@@ -499,6 +500,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 indices: vec![0, 1, 2],
                 vertices: [
                     [999_999.0, 0.0, 0.0],

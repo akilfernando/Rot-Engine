@@ -561,7 +561,7 @@ impl ShadowGpu {
                             Some(wgpu::VertexBufferLayout {
                                 array_stride: size_of::<Vertex>() as u64,
                                 step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![0=>Float32x3],
+                                attributes: &[MESH_POSITION_ATTRIBUTE, MESH_COLOR_ATTRIBUTE],
                             }),
                             Some(wgpu::VertexBufferLayout {
                                 array_stride: uv_stride,

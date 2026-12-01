@@ -73,7 +73,24 @@ fn canopy_thumbnail_uses_actual_models_and_materials() {
     let meshes = store.mesh_snapshots();
     let textures = store.texture_snapshots();
     let find = |path| store.models().find(|model| model.source == path).unwrap();
-    assert!(!find(paths[0]).skins.is_empty());
+    let runner = find(paths[0]);
+    assert!(!runner.skins.is_empty());
+    let painted_vertices: usize = runner
+        .nodes
+        .values()
+        .filter_map(|node| node.mesh_id.as_ref())
+        .filter_map(|id| meshes.get(id))
+        .filter_map(|mesh| {
+            let colors = mesh.colors.as_ref()?;
+            assert!(mesh.has_complete_skinning());
+            assert!(colors.iter().all(|color| *color == [u16::MAX; 4]));
+            Some(colors.len())
+        })
+        .sum();
+    assert!(
+        painted_vertices > 0,
+        "the skinned runner lost its white vertex stream"
+    );
     let images = paths.map(|path| {
         let recipe = Recipe::model(&TextureRevisions::new(&store), find(path), None).unwrap();
         draw(&recipe, &meshes, &textures)
@@ -120,6 +137,53 @@ fn canopy_thumbnail_uses_actual_models_and_materials() {
     });
     assert!(i16::from(warm.r()) - i16::from(warm.b()) > 60);
     assert!(i16::from(cool.b()) - i16::from(cool.r()) > 60);
+}
+
+#[test]
+fn vertex_colors_replace_the_same_source_thumbnail_and_mix_corners() {
+    let project = tempfile::tempdir().unwrap();
+    let source = project.path().join("VertexPaint.gltf");
+    let fixture = include_bytes!("../../../../../examples/vertex-colors/VertexPaint.gltf");
+    fs::write(source, fixture).unwrap();
+    let mut store = AssetStore::open(project.path()).unwrap();
+    let current = store.import_glb_at(0, "paint", "VertexPaint.gltf").unwrap();
+    let mut previous = current.clone();
+    previous.warnings.push("Vertex colors omitted.".into());
+    let revisions = TextureRevisions::new(&store);
+    let old_recipe = Recipe::model(&revisions, &previous, None).unwrap();
+    let new_recipe = Recipe::model(&revisions, &current, Some(&old_recipe)).unwrap();
+    assert_eq!(old_recipe.revision.source, new_recipe.revision.source);
+    assert_ne!(key(&old_recipe, 96), key(&new_recipe, 96));
+    let meshes = store.mesh_snapshots();
+    let old_meshes = meshes
+        .iter()
+        .map(|(id, mesh)| {
+            let mut white = mesh.as_ref().clone();
+            white.colors = None;
+            (id.clone(), Arc::new(white))
+        })
+        .collect();
+    let textures = TextureMap::new();
+    let white = draw(&old_recipe, &old_meshes, &textures);
+    assert!(white
+        .pixels
+        .iter()
+        .all(|pixel| pixel.r() == pixel.g() && pixel.r() == pixel.b()));
+    let painted = draw(&new_recipe, &meshes, &textures);
+    for channel in 0..3 {
+        assert!(painted.pixels.iter().any(|pixel| {
+            let rgb = pixel.to_array();
+            rgb[channel] > 140
+                && (0..3)
+                    .filter(|i| *i != channel)
+                    .all(|other| i16::from(rgb[channel]) - i16::from(rgb[other]) > 55)
+        }));
+    }
+    let center = lit_center(&painted).to_array();
+    assert!(
+        center[..3].iter().all(|&value| (85..210).contains(&value)),
+        "{center:?}"
+    );
 }
 
 #[test]

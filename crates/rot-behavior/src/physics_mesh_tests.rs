@@ -47,6 +47,7 @@ fn grid(width: u32, depth: u32) -> Arc<Mesh> {
         tangents: None,
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     })
 }
 
