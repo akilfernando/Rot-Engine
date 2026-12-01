@@ -486,6 +486,8 @@ pub(super) struct ComponentWorkspace {
     sound_audition: component_sound_audition::SoundAudition,
     sensor_binding: Option<component_sensor::Draft>,
     display_draft: Option<component_display::Draft>,
+    /// The missing sky panorama already reported, with the loaded texture count.
+    sky_panorama_warned: Option<(String, usize)>,
     screen_color: rot_render::ScreenColorCache,
     screen_color_renderer: Option<eframe::egui_wgpu::RenderState>,
     screen_color_context: Option<egui::Context>,
@@ -777,6 +779,7 @@ impl ComponentWorkspace {
             sound_audition: Default::default(),
             sensor_binding: None,
             display_draft: None,
+            sky_panorama_warned: None,
             screen_color: Default::default(),
             screen_color_renderer: None,
             screen_color_context: None,
@@ -3970,6 +3973,7 @@ impl ComponentWorkspace {
             self.scene_clipboard_focus = false;
         }
         self.runtime.input_escape(&ctx);
+        self.warn_missing_sky_panorama();
         crate::focus::track_focus(&ctx);
         if self
             .project_switch

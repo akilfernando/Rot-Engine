@@ -872,6 +872,33 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Say once in the Console when the HDRI sky's texture is not loaded.
+    /// The renderer shows the sky colors meanwhile.
+    pub(super) fn warn_missing_sky_panorama(&mut self) {
+        let scene = self.session.scene();
+        let missing = scene
+            .sky
+            .and(scene.sky_image.as_ref())
+            .filter(|_| self.assets.is_some())
+            .filter(|image| !self.textures.contains_key(&image.texture))
+            .map(|image| (image.texture.clone(), self.textures.len()));
+        if missing == self.sky_panorama_warned {
+            return;
+        }
+        if let Some((texture, _)) = &missing {
+            self.console.push(
+                crate::console::Level::Warning,
+                Text::SceneSky.plain(),
+                format!(
+                    "{} {texture} {}",
+                    Text::SceneSkyPanorama.plain(),
+                    Text::SceneSkyPanoramaMissing.plain()
+                ),
+            );
+        }
+        self.sky_panorama_warned = missing;
+    }
+
     /// Imported `.hdr` textures that can serve as an HDRI sky.
     fn panoramas(&self) -> std::collections::BTreeMap<String, String> {
         let Some(assets) = &self.assets else {
@@ -1790,6 +1817,69 @@ mod tests {
         assert_eq!(
             editor.preview.as_ref().unwrap().scene().display,
             DisplayProfile::LegacySdr
+        );
+    }
+
+    #[test]
+    fn a_missing_sky_panorama_warns_once_until_it_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let mut scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.sky = Some(Sky::daylight());
+        scene.sky_image = Some(SkyImage {
+            texture: "lost-panorama".into(),
+            rotation_degrees: 0.0,
+        });
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let warnings = |editor: &ComponentWorkspace| {
+            editor
+                .console
+                .entries()
+                .filter(|entry| entry.text.contains("lost-panorama"))
+                .map(|entry| entry.repeats)
+                .sum::<u32>()
+        };
+        // Nothing is said while the project's assets are still loading.
+        editor.warn_missing_sky_panorama();
+        assert_eq!(warnings(&editor), 0);
+        editor.assets = Some(rot_assets::AssetStore::open(directory.path()).unwrap());
+        for _ in 0..5 {
+            editor.warn_missing_sky_panorama();
+        }
+        assert_eq!(warnings(&editor), 1);
+        let text = &editor.console.entries().last().unwrap().text;
+        assert_eq!(
+            text,
+            "Panorama lost-panorama is not loaded. Using the sky colors."
+        );
+
+        let display = |editor: &mut ComponentWorkspace, image: serde_json::Value| {
+            let reply = editor.ai_command(
+                "scene",
+                "scene_display_set",
+                &json!({
+                    "expected_session_token":"scene",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "sky_image":image,
+                }),
+            );
+            assert_eq!(reply["ok"], true, "{reply}");
+        };
+        display(&mut editor, serde_json::Value::Null);
+        editor.warn_missing_sky_panorama();
+        assert_eq!(warnings(&editor), 1);
+        let revision = editor.session.revision();
+        editor.session.undo(revision).unwrap();
+        for _ in 0..3 {
+            editor.warn_missing_sky_panorama();
+        }
+        assert_eq!(
+            warnings(&editor),
+            2,
+            "the reference came back, so it is reported again"
         );
     }
 

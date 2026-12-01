@@ -1500,6 +1500,7 @@ editor_text! {
     SceneSkyHdriUnavailable => "Import an .hdr panorama into Assets first.",
     SceneSkyPanorama => "Panorama",
     SceneSkyRotation => "Rotation",
+    SceneSkyPanoramaMissing => "is not loaded. Using the sky colors.",
     SceneSkyPreset => "Preset",
     SceneSkyDaylight => "Daylight",
     SceneSkyStudio => "Studio",
