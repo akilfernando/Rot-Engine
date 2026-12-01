@@ -2266,6 +2266,8 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
 }
 
 #[cfg(test)]
+mod audio_filter_tests;
+#[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]
 mod joint_motor_tests;

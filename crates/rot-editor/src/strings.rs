@@ -829,6 +829,8 @@ editor_text! {
     AudioBusName => "Bus Name",
     AudioAddBus => "Add Bus",
     AudioRemoveBus => "Remove",
+    AudioLowPass => "Low Pass",
+    AudioLowPassHelp => "Muffle this bus above a cutoff frequency.",
     AudioMissingBus => "Missing Bus (Master)",
     AudioStopPlay => "Stop Play to edit the project audio mixer.",
     AudioSource => "Audio Source",

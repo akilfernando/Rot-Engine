@@ -768,6 +768,33 @@ fn build_host_table(
         })?,
     )?;
     audio.raw_set(
+        "set_bus_low_pass",
+        lua.create_function(|lua, (name, value): (LuaString, Value)| {
+            let name = name.to_str()?;
+            let cutoff = match value {
+                Value::Nil => None,
+                Value::Integer(value) => Some(value as f64),
+                Value::Number(value) => Some(value),
+                _ => {
+                    return Err(mlua::Error::runtime(
+                        "Audio bus low-pass cutoff must be a number or nil",
+                    ))
+                }
+            };
+            current_callback(lua)?
+                .scene
+                .set_bus_low_pass(name.as_ref(), cutoff)
+        })?,
+    )?;
+    audio.raw_set(
+        "bus_low_pass",
+        lua.create_function(|lua, name: LuaString| {
+            current_callback(lua)?
+                .scene
+                .bus_low_pass(name.to_str()?.as_ref())
+        })?,
+    )?;
+    audio.raw_set(
         "bus_volume",
         lua.create_function(|lua, name: LuaString| {
             current_callback(lua)?
