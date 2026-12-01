@@ -467,6 +467,7 @@ impl DrawDependencies {
                 }
                 _ => None,
             })
+            .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)

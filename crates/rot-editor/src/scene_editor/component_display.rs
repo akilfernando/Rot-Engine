@@ -1794,6 +1794,93 @@ mod tests {
     }
 
     #[test]
+    fn hdri_sky_sets_inspects_and_undoes_with_the_sky_in_one_step() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        let scene = ComponentScene::from_legacy(&legacy).unwrap();
+        scene.save_new(&path).unwrap();
+        // A 4 x 2 flat Radiance file and an ordinary PNG.
+        let mut hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n".to_vec();
+        hdr.extend([[128u8, 64, 32, 130]; 8].as_flattened());
+        std::fs::write(directory.path().join("sky.hdr"), hdr).unwrap();
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[255, 0, 0])
+            .unwrap();
+        std::fs::write(directory.path().join("red.png"), png).unwrap();
+        let mut assets = rot_assets::AssetStore::open(directory.path()).unwrap();
+        assets.import("sky-pano", "sky.hdr").unwrap();
+        assets.import("red", "red.png").unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.assets = Some(assets);
+        assert_eq!(
+            editor.panoramas(),
+            [("sky-pano".to_owned(), "sky.hdr".to_owned())].into()
+        );
+        let set = |editor: &mut ComponentWorkspace, patch: serde_json::Value| {
+            let mut args = json!({
+                "expected_session_token":"scene",
+                "expected_revision":editor.session.revision().to_string(),
+            });
+            args.as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            editor.ai_command("scene", "scene_display_set", &args)
+        };
+        for (texture, code) in [
+            ("missing", "texture_unavailable"),
+            ("red", "texture_unavailable"),
+        ] {
+            let refused = set(&mut editor, json!({"sky_image":{"texture":texture}}));
+            assert_eq!(refused["error"]["code"], code, "{refused}");
+        }
+        let refused = set(
+            &mut editor,
+            json!({"sky_image":{"texture":"sky-pano","rotation_degrees":361.0}}),
+        );
+        assert_eq!(refused["error"]["code"], "invalid_arguments", "{refused}");
+        assert_eq!(editor.session.revision(), 0);
+
+        let sky = Sky::daylight();
+        let image = SkyImage {
+            texture: "sky-pano".into(),
+            rotation_degrees: 90.0,
+        };
+        let changed = set(&mut editor, json!({"sky": sky, "sky_image": image}));
+        assert_eq!(changed["ok"], true, "{changed}");
+        assert_eq!(changed["result"]["sky_image"], json!(image));
+        assert_eq!(editor.session.revision(), 1, "one edit for sky and image");
+        assert_eq!(editor.session.scene().sky_image, Some(image.clone()));
+        assert_eq!(
+            editor.preview.as_ref().unwrap().scene().sky_image,
+            Some(image.clone())
+        );
+        // Another display edit leaves the image alone, and it survives save.
+        let other = set(&mut editor, json!({"background":[0.1, 0.1, 0.1]}));
+        assert_eq!(other["result"]["sky_image"], json!(image));
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene().sky_image,
+            Some(image.clone())
+        );
+        let cleared = set(&mut editor, json!({"sky_image": null}));
+        assert_eq!(cleared["result"]["sky_image"], serde_json::Value::Null);
+        assert_eq!(editor.session.scene().sky, Some(sky));
+        for _ in 0..3 {
+            let revision = editor.session.revision();
+            editor.session.undo(revision).unwrap();
+        }
+        assert_eq!(editor.session.scene().sky_image, None);
+        assert_eq!(editor.session.scene().sky, None);
+    }
+
+    #[test]
     fn sky_edits_preserve_omitted_fields_and_reset_with_shared_undo() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");
