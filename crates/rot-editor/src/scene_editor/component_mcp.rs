@@ -3121,6 +3121,118 @@ mod tests {
     }
 
     #[test]
+    fn ui_input_field_is_created_from_the_menu_and_edited_through_mcp_with_undo() {
+        use rot_scene::game_ui::{UiInputField, UiRect};
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("menu")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.command(Action::CreateUiInputField);
+        let created = editor.session.scene().clone();
+        assert_eq!(created.objects.len(), 2, "a Canvas and the Input Field");
+        let field = created
+            .objects
+            .iter()
+            .find(|object| object.parent.is_some())
+            .unwrap();
+        assert_eq!(field.name, "Input Field");
+        let kinds: Vec<_> = field.components.iter().map(|c| &c.kind).collect();
+        assert!(matches!(
+            kinds[..],
+            [
+                Component::UiRect(UiRect {
+                    offset_min: [-80.0, -15.0],
+                    offset_max: [80.0, 15.0],
+                    ..
+                }),
+                Component::UiImage(_),
+                Component::UiInputField(_)
+            ]
+        ));
+        assert_eq!(kinds[2], &Component::UiInputField(UiInputField::default()));
+        let (object_id, component_id) = (field.id.clone(), field.components[2].id.clone());
+        editor.command(Action::Undo);
+        assert!(editor.session.scene().objects.is_empty(), "one Undo step");
+        editor.command(Action::Redo);
+        assert_eq!(editor.session.scene(), &created);
+
+        let edit = |editor: &mut ComponentWorkspace, edits: serde_json::Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":edits,
+                }),
+            )
+        };
+        let replace = |value: serde_json::Value| {
+            let mut component = json!({"id":component_id, "enabled":true, "type":"ui_input_field"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            json!([{"operation":"replace", "object_id":object_id, "component":component}])
+        };
+        let changed = edit(
+            &mut editor,
+            replace(json!({"text":"Ada", "placeholder":"Your name", "max_length":12})),
+        );
+        assert_eq!(changed["ok"], true, "{changed}");
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":object_id, "component_id":component_id}),
+        );
+        let component = &inspected["result"]["component"];
+        assert_eq!(component["type"], "ui_input_field", "{inspected}");
+        assert_eq!(
+            (
+                &component["text"],
+                &component["placeholder"],
+                &component["max_length"]
+            ),
+            (&json!("Ada"), &json!("Your name"), &json!(12))
+        );
+        editor.command(Action::Undo);
+        assert_eq!(
+            editor.session.scene(),
+            &created,
+            "the edit is one Undo step"
+        );
+        editor.command(Action::Redo);
+
+        // Out-of-range fields and a second interactive component are refused.
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"max_length":0}),
+            json!({"max_length":257}),
+            json!({"text":"longer than four", "max_length":4}),
+            json!({"text":"two\nlines"}),
+            json!({"caret":"end"}),
+        ] {
+            let refused = edit(&mut editor, replace(invalid));
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        let second = edit(
+            &mut editor,
+            json!([{"operation":"add", "object_id":object_id,
+                "component":{"id":"extra-slider", "enabled":true, "type":"ui_slider"}}]),
+        );
+        assert_eq!(second["ok"], false, "{second}");
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
+
+    #[test]
     fn ui_slider_is_created_from_the_menu_and_edited_through_mcp_with_undo() {
         use rot_scene::game_ui::{UiRect, UiSlider};
         let project = tempfile::tempdir().unwrap();

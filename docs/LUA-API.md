@@ -50,7 +50,8 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_destroy(transform, properties, host)` | Runs once when the object is destroyed or Play stops. Writes to the world during Stop are discarded. |
 | `on_start(transform, properties, host)` | Runs once when the instance starts or its replacement initializes. |
 | `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
-| `on_value_changed(transform, properties, host)` | Runs on scripts attached to a Canvas Slider when a player changes its value. |
+| `on_value_changed(transform, properties, host)` | Runs on scripts attached to a Canvas Slider when a player changes its value, and to an Input Field when a player changes its text. |
+| `on_submit(transform, properties, host)` | Runs on scripts attached to a Canvas Input Field when a player presses Enter in it. |
 | `on_animation_event(transform, properties, name, host)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's object when it reaches one of its Events. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
@@ -304,7 +305,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage`, `UiButton`, `UiSlider` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -475,6 +476,30 @@ commit and does not advance the simulation tick.
 
 `host.ui.focus(object)` also accepts an Object with a Slider. When Play
 ends, the authored value returns.
+
+### Canvas input fields
+
+Put an Input Field and Rect Transform on an object under a Canvas. Access
+it through `object:component("UiInputField")`. A player focuses it with the
+mouse, the arrow keys, Tab or a gamepad and types; Backspace removes the
+last character. Each change stores the text, runs the object's enabled
+scripts' `on_value_changed` callbacks and emits `ui_value_changed` with the
+field's Object. Enter runs `on_submit` and emits `ui_submit`. Each shares
+one commit and does not advance the simulation tick. While a field has
+focus, keys without Ctrl, Alt or Command are text and do not reach
+gameplay actions.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiInputField.text` | The current text, including one set earlier in the same callback. |
+| `UiInputField.max_length` | The authored limit in characters. |
+| `UiInputField.interactable` | Whether the field can be focused or typed in. |
+| `UiInputField:set_text(text)` | Stages one line of at most `max_length` characters without control characters. It does not run `on_value_changed`. |
+| `UiInputField:set_interactable(enabled)` | Stages whether the field can be focused or typed in. Disabling it applies its Disabled Tint. |
+
+`host.ui.focus(object)` also accepts an Object with an Input Field. When
+Play ends, the authored text returns. The caret stays at the end of the
+text; selection, copy and paste and IME composition are not supported.
 
 ### Camera
 

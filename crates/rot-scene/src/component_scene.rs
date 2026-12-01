@@ -3056,6 +3056,116 @@ mod tests {
     }
 
     #[test]
+    fn ui_input_field_roundtrips_and_validates_its_text_and_its_object() {
+        use crate::game_ui::{UiButton, UiCanvas, UiInputField, UiRect, UiSlider};
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let scene_with = |components: Vec<ComponentInstance>| {
+            let session = crate::Session::new(crate::Scene::empty("ui")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut canvas = object("canvas".into(), None, true);
+            canvas
+                .components
+                .push(part("canvas-ui", Component::UiCanvas(UiCanvas::default())));
+            let mut field = object("name".into(), Some("canvas".into()), true);
+            field.components = components;
+            scene.objects.extend([canvas, field]);
+            scene
+        };
+        let rect = || part("rect", Component::UiRect(UiRect::default()));
+        let field = |value: UiInputField| part("input", Component::UiInputField(value));
+        let good = scene_with(vec![
+            rect(),
+            field(UiInputField {
+                text: "Ada".into(),
+                placeholder: "Your name".into(),
+                max_length: 12,
+                ..UiInputField::default()
+            }),
+        ]);
+        good.validate().unwrap();
+        let mut bytes = Vec::new();
+        good.write_json(&mut bytes).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("\"type\": \"ui_input_field\""));
+        assert_eq!(ComponentScene::read_json(&bytes[..]).unwrap(), good);
+        scene_with(vec![rect(), field(UiInputField::default())])
+            .validate()
+            .unwrap();
+
+        for bad in [
+            UiInputField {
+                max_length: 0,
+                ..UiInputField::default()
+            },
+            UiInputField {
+                max_length: UiInputField::MAX_LENGTH + 1,
+                ..UiInputField::default()
+            },
+            UiInputField {
+                text: "four".into(),
+                max_length: 3,
+                ..UiInputField::default()
+            },
+            UiInputField {
+                text: "two\nlines".into(),
+                ..UiInputField::default()
+            },
+            UiInputField {
+                placeholder: "tab\there".into(),
+                ..UiInputField::default()
+            },
+            UiInputField {
+                font_size: 0.0,
+                ..UiInputField::default()
+            },
+            UiInputField {
+                text_color: [0.0, 0.0, 0.0, 1.5],
+                ..UiInputField::default()
+            },
+        ] {
+            assert!(
+                scene_with(vec![rect(), field(bad.clone())])
+                    .validate()
+                    .is_err(),
+                "{bad:?}"
+            );
+        }
+        // It needs a Rect, and shares its object with no Button or Slider.
+        assert!(scene_with(vec![field(UiInputField::default())])
+            .validate()
+            .is_err());
+        for other in [
+            Component::UiButton(UiButton::default()),
+            Component::UiSlider(UiSlider::default()),
+        ] {
+            let error = scene_with(vec![
+                rect(),
+                field(UiInputField::default()),
+                part("other", other),
+            ])
+            .validate()
+            .unwrap_err()
+            .to_string();
+            assert!(
+                error.contains("one of a Button, a Slider and an Input Field"),
+                "{error}"
+            );
+        }
+
+        // Typing: characters count, not bytes; control characters are dropped.
+        let short = UiInputField {
+            max_length: 3,
+            ..UiInputField::default()
+        };
+        assert_eq!(short.typed("é", "ñ\u{8}x!"), "éñx");
+        assert_eq!(short.typed("abc", "d"), "abc");
+        assert!(short.accepts("éñx") && !short.accepts("abcd") && !short.accepts("a\n"));
+    }
+
+    #[test]
     fn sky_image_roundtrips_validates_and_is_absent_from_older_scenes() {
         let session = crate::Session::new(crate::Scene::authored_empty("sky")).unwrap();
         let plain = ComponentScene::from_legacy(&session).unwrap();
