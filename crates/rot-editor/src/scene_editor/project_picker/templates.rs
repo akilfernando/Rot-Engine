@@ -67,7 +67,15 @@ fn basic_3d(session: &mut Session) -> Result<(), SceneError> {
         light.transform.translation = [-3.0, 3.0, -2.0];
         revision = session.set_light(revision, &id, light)?;
     }
-    // The Game view looks at the cube from in front and a little above.
+    add_game_camera(session, revision)
+}
+
+/// The Gameplay Camera of a new scene: in front of the origin and a little
+/// above it, as the Game view of the Basic 3D template looks at its cube.
+pub(in crate::scene_editor) fn add_game_camera(
+    session: &mut Session,
+    revision: u64,
+) -> Result<(), SceneError> {
     session.set_player_view(
         revision,
         Some(PlayerView {

@@ -50,7 +50,8 @@ before switching.
 1. Choose **File → Save**. The project's first scene is `scene.json`.
 2. Choose **File → New Scene** to work on another scene in the same project.
    Enter a **Scene Name**, check the filename, and click **Create**. The
-   new scene has a **Sun** and the same sky and display as a new project.
+   new scene has a **Sun**, a **Gameplay Camera** and the same sky and
+   display as a new project.
 3. Use **File → Save As…** and **Save Scene As** to save a scene under a new
    name. Both scenes use the project's **Assets** folder.
 

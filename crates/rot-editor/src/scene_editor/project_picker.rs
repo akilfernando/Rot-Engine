@@ -4,6 +4,7 @@ use crate::strings::Text;
 use std::{fs, path::Path};
 
 mod templates;
+pub(super) use templates::add_game_camera;
 use templates::Template;
 
 /// The project hub, shown at launch and by File → Open Project…. Laid out like
