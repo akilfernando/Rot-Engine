@@ -17,6 +17,8 @@ pub struct NavAgent {
     pub radius: f32,
     /// Steepest ground the agent walks on.
     pub max_slope_degrees: f32,
+    /// Keep clear of other agents that also have this on.
+    pub avoidance: bool,
 }
 
 impl Default for NavAgent {
@@ -26,6 +28,7 @@ impl Default for NavAgent {
             stopping_distance: 0.1,
             radius: 0.4,
             max_slope_degrees: 45.0,
+            avoidance: true,
         }
     }
 }

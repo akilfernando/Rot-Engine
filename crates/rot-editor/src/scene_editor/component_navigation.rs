@@ -32,4 +32,6 @@ pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAg
                 .on_hover_text(label.plain());
         });
     }
+    ui.checkbox(&mut value.avoidance, Text::NavAvoidance.plain())
+        .on_hover_text(Text::NavAvoidanceHelp.plain());
 }

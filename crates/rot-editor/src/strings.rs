@@ -913,6 +913,8 @@ editor_text! {
     NavAgent => "Nav Agent",
     NavSpeed => "Speed",
     NavStoppingDistance => "Stopping Distance",
+    NavAvoidance => "Avoid Other Agents",
+    NavAvoidanceHelp => "Keep clear of other Nav Agents that also have this on.",
     Timeline => "Timeline",
     TimelineDuration => "Duration",
     TimelinePlayOnStart => "Play On Start",

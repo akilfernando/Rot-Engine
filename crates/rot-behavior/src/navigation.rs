@@ -24,6 +24,13 @@ const STEP: f64 = 0.3;
 const SNAP: f64 = 2.0;
 /// How fast an agent turns to face its motion, in radians per second.
 const TURN_RATE: f64 = TAU;
+/// How far a push out of another agent leans to the pushed agent's right,
+/// so two that meet head-on pass instead of stopping face to face.
+const PASS_LEAN: f64 = 25.0 * PI / 180.0;
+/// Seconds of almost no progress after which a crowded agent gives up.
+const STALL_SECONDS: f64 = 0.5;
+/// How near its destination a stalled agent counts as arrived.
+const CROWD_REACH: f64 = 2.0;
 
 /// The first fixed, solid surface straight below a point: its height and the
 /// Y of its normal. `None` when nothing is below.
@@ -459,6 +466,8 @@ pub(crate) struct NavAgentState {
     pub(crate) speed: Option<f32>,
     /// How far above the ground the object's origin rides.
     pub(crate) lift: f64,
+    /// Seconds the agent has made almost no progress on its path.
+    pub(crate) stalled: f64,
 }
 
 impl NavAgentState {
@@ -663,6 +672,24 @@ impl NavRuntime {
                 }
             }
         }
+        // Every agent that others keep clear of: where it is, its radius and
+        // whether it is on a path this tick (a moving neighbour shares a
+        // push). Kept up to date as agents move within the tick.
+        let mut field: Vec<(usize, [f64; 3], f64, bool)> = tick
+            .agents
+            .iter()
+            .filter(|slot| slot.agent.avoidance && slot.enabled && object_enabled(slot.owner))
+            .map(|slot| {
+                (
+                    slot.owner,
+                    tick.position(staged, slot.owner),
+                    f64::from(slot.agent.radius),
+                    states
+                        .get(&slot.id)
+                        .is_some_and(|state| state.status == NavStatus::Moving),
+                )
+            })
+            .collect();
         for slot in tick.agents {
             let Some(state) = states.get_mut(&slot.id) else {
                 continue;
@@ -673,11 +700,133 @@ impl NavRuntime {
             let from = tick.position(staged, slot.owner);
             let speed = f64::from(state.speed.unwrap_or(slot.agent.speed));
             let stopping = f64::from(slot.agent.stopping_distance);
-            let Some((mut at, heading)) = state.advance(from, speed, stopping, tick.dt) else {
+            let before = state.remaining(from);
+            let Some((mut at, mut heading)) = state.advance(from, speed, stopping, tick.dt) else {
                 continue;
             };
             let key = GridKey::new(&slot.agent);
-            if let Some(ground) = next.grid(key).and_then(|grid| grid.ground(at[0], at[2])) {
+            let grid = next.grid(key);
+            if slot.agent.avoidance {
+                // The others near enough to matter this tick.
+                let near = speed * tick.dt * 2.0 + 1e-3;
+                let own = f64::from(slot.agent.radius);
+                let others: Vec<([f64; 3], f64, bool)> = field
+                    .iter()
+                    .filter(|(owner, theirs, radius, _)| {
+                        *owner != slot.owner
+                            && (from[0] - theirs[0]).hypot(from[2] - theirs[2])
+                                < own + radius + near
+                    })
+                    .map(|&(_, theirs, radius, shares)| (theirs, own + radius, shares))
+                    .collect();
+                // How deep a point is inside the nearest other agent.
+                let depth = |point: [f64; 3]| {
+                    others
+                        .iter()
+                        .map(|(theirs, clear, _)| {
+                            clear - (point[0] - theirs[0]).hypot(point[2] - theirs[2])
+                        })
+                        .fold(0.0, f64::max)
+                };
+                // The point pushed out of every overlap, on standable ground.
+                let cleared = |point: [f64; 3]| {
+                    let mut push = [0.0, 0.0];
+                    for (theirs, clear, shares) in &others {
+                        let (dx, dz) = (point[0] - theirs[0], point[2] - theirs[2]);
+                        let distance = dx.hypot(dz);
+                        if distance >= *clear {
+                            continue;
+                        }
+                        // Exactly on top of each other: part to the side.
+                        let away = if distance > 1e-6 {
+                            [dx / distance, dz / distance]
+                        } else {
+                            [-heading[1], heading[0]]
+                        };
+                        let (sin, cos) = PASS_LEAN.sin_cos();
+                        let lean = [away[0] * cos - away[1] * sin, away[0] * sin + away[1] * cos];
+                        let share = if *shares { 0.5 } else { 1.0 };
+                        push[0] += lean[0] * (clear - distance) * share;
+                        push[1] += lean[1] * (clear - distance) * share;
+                    }
+                    let length = push[0].hypot(push[1]);
+                    if length <= 1e-9 {
+                        return Some(point);
+                    }
+                    let limit = (speed * tick.dt).min(length) / length;
+                    let pushed = [
+                        point[0] + push[0] * limit,
+                        point[1],
+                        point[2] + push[1] * limit,
+                    ];
+                    grid.is_none_or(|grid| grid.ground(pushed[0], pushed[2]).is_some())
+                        .then_some(pushed)
+                };
+                // Step forward and out of any overlap; but never end deeper
+                // inside another agent than the tick began. When forward is
+                // taken, only step apart, or wait.
+                let held = depth(from);
+                let no_deeper = |point: &[f64; 3]| depth(*point) <= held.max(0.02);
+                // A step along the edge of whoever blocks the way: toward the
+                // side the agent is already heading for, or to its own right
+                // when they meet squarely, so two agents pick opposite sides.
+                let sidestep = || {
+                    let (theirs, clear, _) = others.iter().max_by(|a, b| {
+                        let depth = |other: &([f64; 3], f64, bool)| {
+                            other.1 - (at[0] - other.0[0]).hypot(at[2] - other.0[2])
+                        };
+                        depth(a).total_cmp(&depth(b))
+                    })?;
+                    let (ax, az) = (from[0] - theirs[0], from[2] - theirs[2]);
+                    let distance = ax.hypot(az);
+                    if distance <= 1e-6 {
+                        return None;
+                    }
+                    let right = [az / distance, -ax / distance];
+                    let along = right[0] * heading[0] + right[1] * heading[1];
+                    let side = if along < -0.2 { -1.0 } else { 1.0 };
+                    let step = speed * tick.dt;
+                    let moved = [
+                        from[0] + right[0] * side * step,
+                        from[2] + right[1] * side * step,
+                    ];
+                    // Back onto the other's edge, so the step goes round it.
+                    let (rx, rz) = (moved[0] - theirs[0], moved[1] - theirs[2]);
+                    let reach = rx.hypot(rz).max(1e-6);
+                    let keep = clear.max(distance) / reach;
+                    let point = [theirs[0] + rx * keep, from[1], theirs[2] + rz * keep];
+                    grid.is_none_or(|grid| grid.ground(point[0], point[2]).is_some())
+                        .then_some(point)
+                };
+                at = cleared(at)
+                    .filter(no_deeper)
+                    .or_else(|| sidestep().filter(no_deeper))
+                    .or_else(|| cleared(from).filter(no_deeper))
+                    .unwrap_or(from);
+                let (mx, mz) = (at[0] - from[0], at[2] - from[2]);
+                let moved = mx.hypot(mz);
+                if moved > 1e-6 {
+                    heading = [mx / moved, mz / moved];
+                }
+                // A spot that stays taken ends the walk near its destination.
+                if state.status == NavStatus::Moving {
+                    let progress = before - state.remaining(at);
+                    let intended = (speed * tick.dt).min((before - stopping).max(0.0));
+                    if progress < intended * 0.2 {
+                        state.stalled += tick.dt;
+                    } else {
+                        state.stalled = 0.0;
+                    }
+                    if state.stalled >= STALL_SECONDS && state.remaining(at) <= CROWD_REACH {
+                        state.status = NavStatus::Arrived;
+                        state.path.clear();
+                    }
+                }
+            }
+            if state.status != NavStatus::Moving {
+                state.stalled = 0.0;
+            }
+            if let Some(ground) = grid.and_then(|grid| grid.ground(at[0], at[2])) {
                 at[1] = ground + state.lift;
             }
             let mut pose = tick.local(staged, slot.owner).clone();
@@ -699,6 +848,9 @@ impl NavRuntime {
             }
             if pose.validate().is_ok() {
                 staged.get_or_insert_with(|| tick.committed.to_vec())[slot.owner] = pose;
+                if let Some(entry) = field.iter_mut().find(|entry| entry.0 == slot.owner) {
+                    entry.1 = at;
+                }
             }
         }
         next.moving = states
@@ -844,6 +996,7 @@ mod tests {
             path: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 3.0]],
             speed: None,
             lift: 0.5,
+            stalled: 0.0,
         };
         let start = [0.0, 0.5, 0.0];
         assert_eq!(agent.remaining(start), 7.0);

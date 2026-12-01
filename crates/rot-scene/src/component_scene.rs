@@ -2867,6 +2867,7 @@ mod tests {
                     stopping_distance: 0.0,
                     radius: 0.05,
                     max_slope_degrees: 89.0,
+                    avoidance: false,
                 },
             ),
             body(RigidBodyType::Kinematic),
