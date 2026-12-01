@@ -66,4 +66,30 @@ If a clip goes missing after editing the source model, select the GLB
 in **Assets**, check its import warnings, and reimport it. Place the model
 again if the clip needs nodes that are missing from the placed hierarchy.
 
+## Move objects with a timeline
+
+A Timeline moves doors, lifts, platforms and cameras through poses you
+key, with no script.
+
+1. Create an empty object to hold it and choose **Add Component →
+   Timeline**. Set **Duration**, and tick **Loop** for motion that repeats.
+2. Choose **Add Track** and pick the object to move as its **Track
+   Target**. The track starts with one key at 0 holding the object's
+   present pose.
+3. Move the object in the Scene to where it should be next, then choose
+   **Add Key**. The key lands one second after the last; open it to change
+   its **Time**. **Use Target's Pose** copies the object's present pose
+   into a key you already have.
+4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
+   **Smooth** to start and stop gently, or **Step** to hold and jump.
+5. Press **Play**. A timeline plays from the start unless **Play On
+   Start** is off.
+
+Give a moving platform a **Kinematic** Rigid Body so it carries what
+stands on it. A [script](scripting.md) can play, pause, stop and seek a
+timeline through the [Timeline API](../LUA-API.md#timeline). Open the
+[timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
+for a lift that carries a ball and a door that opens. Keys hold position,
+rotation and scale only, and there is no scrubbing in the editor yet.
+
 Next, [play and build](play-and-build.md).

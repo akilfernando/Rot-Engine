@@ -1640,6 +1640,62 @@ mod tests {
     }
 
     #[test]
+    fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
+        use std::{fs, path::Path};
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");
+        let scene = ComponentScene::read_json(
+            fs::File::open(example.join("lift-and-door.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Timeline".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let y = |runtime: &rot_app::Runtime<PlayerApp>, id: &str| {
+            runtime.app().object_translation(id).unwrap()[1]
+        };
+        // Two loops of six seconds, sampled each tick.
+        let mut lift = Vec::new();
+        let mut door = Vec::new();
+        for _ in 0..720 {
+            runtime.step().unwrap();
+            lift.push(y(&runtime, "lift"));
+            door.push(y(&runtime, "door"));
+            // The ball rests on the lift all the way up and down: its centre
+            // is half the lift's thickness plus its radius above the lift.
+            let gap = y(&runtime, "ball") - y(&runtime, "lift");
+            // It is dropped from just above, so give it time to land.
+            assert!(
+                lift.len() < 40 || (0.6..0.85).contains(&gap),
+                "tick {}: gap {gap}",
+                lift.len()
+            );
+        }
+        let close = |value: f32, wanted: f32| (value - wanted).abs() < 0.02;
+        // The lift: up by 2.5 s, held to 3.5 s, down by 6 s, then again.
+        assert!(close(lift[0], 0.2) && close(lift[150], 3.2) && close(lift[200], 3.2));
+        assert!(
+            close(lift[75], 1.7),
+            "smooth is half way at half time: {}",
+            lift[75]
+        );
+        assert!(
+            close(lift[359], 0.2) && close(lift[360 + 150], 3.2),
+            "it loops"
+        );
+        // The door: closed for a second, open by 2.5 s, shut again by 6 s.
+        assert!(close(door[59], 1.5) && close(door[150], 4.3) && close(door[270], 4.3));
+        assert!(close(door[359], 1.5) && close(door[360 + 150], 4.3));
+    }
+
+    #[test]
     fn terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills() {
         use std::{fs, path::Path};
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/terrain");
