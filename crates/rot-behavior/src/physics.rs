@@ -2016,6 +2016,7 @@ mod tests {
             display: DisplayProfile::default(),
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: None,

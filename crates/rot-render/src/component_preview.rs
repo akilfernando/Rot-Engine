@@ -108,8 +108,10 @@ impl ComponentPreview {
         fog: Option<rot_scene::Fog>,
         post_process: Option<rot_scene::PostProcess>,
         screen_color: Option<std::sync::Arc<str>>,
+        sky_image: Option<rot_scene::SkyImage>,
     ) {
         let scene = Arc::make_mut(&mut self.scene);
+        scene.sky_image = sky_image;
         scene.display = display;
         scene.background = background;
         scene.sky = sky;

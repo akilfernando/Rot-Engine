@@ -894,6 +894,7 @@ pub struct LiveDisplayPatch {
     pub display: DisplayProfile,
     pub background: Option<BackgroundColor>,
     pub sky: Option<Sky>,
+    pub sky_image: Option<rot_scene::SkyImage>,
     pub fog: Option<Fog>,
     pub post_process: Option<PostProcess>,
     pub screen_color: Option<std::sync::Arc<str>>,
@@ -992,6 +993,7 @@ impl LiveComponentPatch {
         if before.display != after.display
             || before.background != after.background
             || before.sky != after.sky
+            || before.sky_image != after.sky_image
             || before.fog != after.fog
             || before.post_process != after.post_process
             || before.screen_color != after.screen_color
@@ -1001,6 +1003,7 @@ impl LiveComponentPatch {
                 display: after.display,
                 background: after.background,
                 sky: after.sky,
+                sky_image: after.sky_image.clone(),
                 fog: after.fog,
                 post_process: after.post_process,
                 screen_color: after.screen_color.clone(),
@@ -1380,6 +1383,7 @@ impl Engine {
                 next_scene.display = display.display;
                 next_scene.background = display.background;
                 next_scene.sky = display.sky;
+                next_scene.sky_image.clone_from(&display.sky_image);
                 next_scene.fog = display.fog;
                 next_scene.post_process = display.post_process;
                 next_scene.screen_color = display.screen_color.clone();
@@ -4873,6 +4877,7 @@ mod tests {
             display: DisplayProfile::default(),
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: None,
