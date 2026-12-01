@@ -2119,6 +2119,63 @@ mod tests {
     }
 
     #[test]
+    fn delete_and_duplicate_shortcuts_work_from_a_focused_hierarchy_row() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        let scene = editor.session.scene().clone();
+        let first = scene.objects[0].id.clone();
+        let key = |key, modifiers, pressed| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let chord = |k, modifiers| vec![key(k, modifiers, true), key(k, modifiers, false)];
+        let ctrl = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+
+        // A row focused by the keyboard, as after arrow keys or Tab.
+        editor.select(Some(first.clone()));
+        editor.hierarchy_focus = Some((0, false));
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.hierarchy_clipboard_focus.is_some());
+        assert!(rig.ctx.egui_wants_keyboard_input(), "the row has focus");
+
+        rig.frame(&mut editor, chord(egui::Key::D, ctrl));
+        assert_eq!(
+            editor.session.scene().objects.len(),
+            scene.objects.len() + 1,
+            "Ctrl+D duplicates the selected object"
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+
+        editor.select(Some(first.clone()));
+        editor.hierarchy_focus = Some((0, false));
+        rig.frame(&mut editor, vec![]);
+        rig.frame(&mut editor, chord(egui::Key::Delete, egui::Modifiers::NONE));
+        assert!(
+            !editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .any(|object| object.id == first),
+            "Delete removes the selected object"
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+
+        // While a row is being renamed, Delete edits the text, not the scene.
+        editor.select(Some(first.clone()));
+        editor.begin_hierarchy_rename(0, false);
+        rig.frame(&mut editor, vec![]);
+        assert!(rig.ctx.text_edit_focused());
+        rig.frame(&mut editor, chord(egui::Key::Delete, egui::Modifiers::NONE));
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
     fn object_clipboard_shortcuts_use_the_focused_row_and_scene() {
         let mut rig = Rig::new();
         let mut editor = rig.editor();
