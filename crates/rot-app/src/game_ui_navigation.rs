@@ -7,6 +7,18 @@ use rot_scene::{
 };
 use std::collections::{HashSet, VecDeque};
 
+/// Whether an input field has the keyboard in this pass. True for the frame
+/// that recorded it and the next, so a reader that runs earlier in a pass
+/// than the Game UI still sees it.
+pub(crate) fn text_captured(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<u64>(capture_id()))
+        .is_some_and(|frame| ctx.cumulative_frame_nr() <= frame + 1)
+}
+
+fn capture_id() -> egui::Id {
+    egui::Id::unique("rot-game-ui-text-capture")
+}
+
 #[derive(Clone)]
 struct Hit {
     owner: String,
@@ -678,6 +690,11 @@ impl GameUiNavigation {
         // Focus may have moved this frame: typing follows it at once.
         self.sync_typing();
         result.text_capture = keyboard && self.field().is_some();
+        if result.text_capture {
+            // Gameplay input reads this: typing must not drive the game.
+            let frame = ctx.cumulative_frame_nr();
+            ctx.data_mut(|data| data.insert_temp(capture_id(), frame));
+        }
         if result.keyboard {
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
@@ -1262,6 +1279,32 @@ mod tests {
     /// What a keyboard sends for a letter: the key, then its text.
     fn letter(key_code: egui::Key, text: &str) -> Vec<egui::Event> {
         vec![key(key_code), egui::Event::Text(text.into())]
+    }
+
+    #[test]
+    fn a_focused_field_marks_the_pass_as_text_capture_until_focus_leaves() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = input_frame(UiInputField::default(), None);
+        assert!(!text_captured(&ctx), "nothing has focus yet");
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.focus.as_deref(), Some("name"));
+        assert!(text_captured(&ctx), "the field has the keyboard");
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert!(text_captured(&ctx), "and keeps it while focused");
+        // Focus moves to the button. The mark from the frame before still covers
+        // that pass, for readers that run before the Game UI in it, and is gone
+        // once the pass ends.
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowDown)],
+            None,
+        );
+        assert_eq!(nav.focus.as_deref(), Some("ok"));
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert!(!text_captured(&ctx), "typing is over");
     }
 
     #[test]
