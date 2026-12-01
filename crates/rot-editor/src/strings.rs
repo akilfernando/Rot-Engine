@@ -371,7 +371,7 @@ editor_text! {
     ScreenColorUnavailable => "The scene renderer is unavailable.",
     MaterialSurfaceShader => "Surface Shader",
     MaterialSurfaceSource => "Surface WGSL Source",
-    MaterialSurfaceHelp => "fn surface sets the base color, fn emission the glow. Add time: f32 to animate.",
+    MaterialSurfaceHelp => "Functions: surface, emission, roughness, metallic. Add time: f32 to animate.",
     MaterialSurfaceHdrOnly => "Shown with the Surface HDR display. Legacy SDR draws the plain material.",
     ComponentDisplayClosePending => "Close Scene Display before closing the window.",
     ComponentDisplayDraftChanged => "Scene Display changed. Cancel and reopen the settings.",
