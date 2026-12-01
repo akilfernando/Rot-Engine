@@ -1,0 +1,307 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "ui-input",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Comparison Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.2,
+            9.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.436332,
+            -0.436332,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.85,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "menu",
+        "name": "Menu",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "menu-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "greeting",
+        "name": "Greeting",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "greeting-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -200.0,
+              30.0
+            ],
+            "offset_max": [
+              200.0,
+              80.0
+            ]
+          },
+          {
+            "id": "greeting-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Who is there?",
+            "font_size": 32.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "name",
+        "name": "Name",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "name-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -120.0,
+              -25.0
+            ],
+            "offset_max": [
+              120.0,
+              15.0
+            ]
+          },
+          {
+            "id": "name-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "name-input",
+            "enabled": true,
+            "type": "ui_input_field",
+            "interactable": true,
+            "text": "",
+            "placeholder": "Your name",
+            "max_length": 12,
+            "font_size": 24.0,
+            "text_color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ],
+            "placeholder_color": [
+              0.1,
+              0.1,
+              0.1,
+              0.5
+            ],
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "name-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "name",
+              "source_id": "asset-c9a297bdaf0e4c72e30e937b",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.08
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

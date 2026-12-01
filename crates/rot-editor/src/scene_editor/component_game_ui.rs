@@ -685,7 +685,7 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
     }
     let limit = value.max_length as usize;
     for (label, text, limit) in [
-        (Text::UiInputText, &mut value.text, limit),
+        (Text::UiFieldValue, &mut value.text, limit),
         (
             Text::UiPlaceholder,
             &mut value.placeholder,
