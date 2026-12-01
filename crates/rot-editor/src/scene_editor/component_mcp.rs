@@ -2317,6 +2317,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiImage(_) => "ui_image",
         Component::UiButton(_) => "ui_button",
         Component::UiSlider(_) => "ui_slider",
+        Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
         Component::NavAgent(_) => "nav_agent",
         Component::Timeline(_) => "timeline",

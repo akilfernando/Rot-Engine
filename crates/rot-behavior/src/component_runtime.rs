@@ -1532,7 +1532,8 @@ impl Engine {
                     Component::UiText(_)
                     | Component::UiImage(_)
                     | Component::UiButton(_)
-                    | Component::UiSlider(_) => {
+                    | Component::UiSlider(_)
+                    | Component::UiInputField(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);
                             let entry = entries.get_mut(&updated.id).expect("existing UI override");
@@ -1568,6 +1569,20 @@ impl Engine {
                                         || before.whole_numbers != after.whole_numbers
                                     {
                                         overrides_changed |= entry.value.take().is_some();
+                                    }
+                                }
+                                (
+                                    Component::UiInputField(before),
+                                    Component::UiInputField(after),
+                                ) => {
+                                    if before.interactable != after.interactable {
+                                        overrides_changed |= entry.interactable.take().is_some();
+                                    }
+                                    // An authored text or length edit replaces the typed text.
+                                    if before.text != after.text
+                                        || before.max_length != after.max_length
+                                    {
+                                        overrides_changed |= entry.text.take().is_some();
                                     }
                                 }
                                 _ => unreachable!("component kind checked"),

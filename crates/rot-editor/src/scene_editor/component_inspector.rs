@@ -32,6 +32,7 @@ pub(super) enum AddComponent {
     UiImage,
     UiButton,
     UiSlider,
+    UiInputField,
     UiLayout,
     NavAgent,
     Timeline,
@@ -59,6 +60,7 @@ impl AddComponent {
             Self::UiImage => Text::UiImage,
             Self::UiButton => Text::UiButton,
             Self::UiSlider => Text::UiSlider,
+            Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
             Self::Timeline => Text::Timeline,
@@ -89,6 +91,7 @@ impl AddComponent {
                 Self::UiImage => Component::UiImage(Default::default()),
                 Self::UiButton => Component::UiButton(Default::default()),
                 Self::UiSlider => Component::UiSlider(Default::default()),
+                Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
@@ -343,6 +346,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiImage(_) => Text::UiImage,
         Component::UiButton(_) => Text::UiButton,
         Component::UiSlider(_) => Text::UiSlider,
+        Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
         Component::Timeline(_) => Text::Timeline,
@@ -526,6 +530,7 @@ pub(super) fn components(
                 | Component::UiImage(_)
                 | Component::UiButton(_)
                 | Component::UiSlider(_)
+                | Component::UiInputField(_)
                 | Component::NavAgent(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
@@ -1185,6 +1190,7 @@ pub(super) fn components(
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),
             Component::UiButton(value) => component_game_ui::button_fields(ui, value),
             Component::UiSlider(value) => component_game_ui::slider_fields(ui, value),
+            Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
             Component::NavAgent(value) => {
                 crate::scene_editor::component_workspace::component_navigation::agent_fields(
@@ -3221,6 +3227,7 @@ impl ComponentPicker {
                 AddComponent::ParticleSystem,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
+                AddComponent::UiInputField,
                 AddComponent::UiLayout,
                 AddComponent::Collider,
                 AddComponent::RigidBody,
@@ -3233,18 +3240,23 @@ impl ComponentPicker {
                 AddComponent::DirectionalLight,
                 AddComponent::SpotLight,
             ] {
-                // A Button or a Slider needs a Rect Transform and excludes the other.
-                if matches!(kind, AddComponent::UiButton | AddComponent::UiSlider)
-                    && (!owner
-                        .components
-                        .iter()
-                        .any(|component| matches!(component.kind, Component::UiRect(_)))
-                        || owner.components.iter().any(|component| {
-                            matches!(
-                                component.kind,
-                                Component::UiButton(_) | Component::UiSlider(_)
-                            )
-                        }))
+                // A Button, a Slider or an Input Field needs a Rect Transform
+                // and excludes the others.
+                if matches!(
+                    kind,
+                    AddComponent::UiButton | AddComponent::UiSlider | AddComponent::UiInputField
+                ) && (!owner
+                    .components
+                    .iter()
+                    .any(|component| matches!(component.kind, Component::UiRect(_)))
+                    || owner.components.iter().any(|component| {
+                        matches!(
+                            component.kind,
+                            Component::UiButton(_)
+                                | Component::UiSlider(_)
+                                | Component::UiInputField(_)
+                        )
+                    }))
                 {
                     continue;
                 }

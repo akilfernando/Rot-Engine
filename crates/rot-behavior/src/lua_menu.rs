@@ -51,7 +51,9 @@ pub(in crate::lua_component) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                 .any(|component| {
                     matches!(
                         component.kind,
-                        Component::UiButton(_) | Component::UiSlider(_)
+                        Component::UiButton(_)
+                            | Component::UiSlider(_)
+                            | Component::UiInputField(_)
                     )
                 })
             {

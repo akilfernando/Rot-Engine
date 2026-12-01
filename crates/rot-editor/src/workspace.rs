@@ -96,6 +96,7 @@ pub(super) enum Action {
     CreateUiImage,
     CreateUiButton,
     CreateUiSlider,
+    CreateUiInputField,
     GroupSelection,
     PlaceSelectionOnGround,
     SnapSelectionToSurface,
@@ -155,7 +156,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 103] = [
+    pub const ALL: [Self; 104] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -215,6 +216,7 @@ impl Action {
         Self::CreateUiImage,
         Self::CreateUiButton,
         Self::CreateUiSlider,
+        Self::CreateUiInputField,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::SnapSelectionToSurface,
@@ -322,6 +324,7 @@ impl Action {
             Self::CreateUiImage => Text::UiImage.plain(),
             Self::CreateUiButton => Text::UiButton.plain(),
             Self::CreateUiSlider => Text::UiSlider.plain(),
+            Self::CreateUiInputField => Text::UiInputField.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
@@ -429,6 +432,7 @@ impl Action {
             Self::CreateUiImage => "Create UI Image",
             Self::CreateUiButton => "Create UI Button",
             Self::CreateUiSlider => "Create UI Slider",
+            Self::CreateUiInputField => "Create UI Input Field",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SnapSelectionToSurface => "Snap selection to surface",
@@ -718,6 +722,7 @@ impl Default for Preferences {
                         Action::CreateUiImage,
                         Action::CreateUiButton,
                         Action::CreateUiSlider,
+                        Action::CreateUiInputField,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::GameCamera,
