@@ -1,0 +1,16 @@
+{
+  "startup_scene": {
+    "file": "slider.scene.json",
+    "scene_id": "ui-slider"
+  },
+  "scenes_in_build": [
+    {
+      "file": "slider.scene.json",
+      "scene_id": "ui-slider"
+    }
+  ],
+  "player": {
+    "title": "UI Slider",
+    "product_version": "1.0.0"
+  }
+}

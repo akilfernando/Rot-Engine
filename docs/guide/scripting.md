@@ -117,7 +117,9 @@ drag the Slider, or focus it and use the arrow keys, a D-pad or the left
 stick along its direction; the other arrows move focus. Attach a Script
 with an `on_value_changed` callback and read
 `host.self:component("UiSlider").value`, as the
-[Lua API](../LUA-API.md#canvas-sliders) describes.
+[Lua API](../LUA-API.md#canvas-sliders) describes. Open the
+[Slider sample](../../examples/content/ui-slider/slider.scene.json) as a
+project to try one that sets the Music volume.
 
 ## Test and revise
 
