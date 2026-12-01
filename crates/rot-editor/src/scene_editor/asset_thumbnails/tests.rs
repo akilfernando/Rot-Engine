@@ -186,6 +186,43 @@ fn vertex_colors_replace_the_same_source_thumbnail_and_mix_corners() {
 }
 
 #[test]
+fn unlit_reimport_replaces_the_same_source_thumbnail_and_ignores_lighting() {
+    let project = tempfile::tempdir().unwrap();
+    let fixture = include_bytes!("../../../../../examples/vertex-colors/UnlitPaint.gltf");
+    fs::write(project.path().join("UnlitPaint.gltf"), fixture).unwrap();
+    let mut store = AssetStore::open(project.path()).unwrap();
+    let current = store.import_glb_at(0, "sign", "UnlitPaint.gltf").unwrap();
+    let mut previous = current.clone();
+    previous.materials.get_mut("Painted Sign").unwrap().unlit = false;
+    previous
+        .warnings
+        .push("Ignored optional glTF extension(s): KHR_materials_unlit.".into());
+    let revisions = TextureRevisions::new(&store);
+    let old_recipe = Recipe::model(&revisions, &previous, None).unwrap();
+    let new_recipe = Recipe::model(&revisions, &current, Some(&old_recipe)).unwrap();
+    assert_eq!(old_recipe.revision.source, new_recipe.revision.source);
+    assert_ne!(key(&old_recipe, 96), key(&new_recipe, 96));
+    let meshes = store.mesh_snapshots();
+    let textures = store.texture_snapshots();
+    let lit = draw(&old_recipe, &meshes, &textures);
+    let unlit = draw(&new_recipe, &meshes, &textures);
+    let width = lit.width();
+    let half = |image: &egui::ColorImage, left: bool| {
+        image
+            .pixels
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| (index % width < width / 2) == left)
+            .map(|(_, pixel)| pixel.to_array())
+            .collect::<Vec<_>>()
+    };
+    // The Lit neighbor on the right keeps its shading. The painted quad on
+    // the left changes once it stops responding to the preview light.
+    assert_eq!(half(&lit, false), half(&unlit, false));
+    assert_ne!(half(&lit, true), half(&unlit, true));
+}
+
+#[test]
 fn thumbnail_dependency_reimport_preserves_unrelated_cache_and_discards_stale_work() {
     let project = tempfile::tempdir().unwrap();
     let path = project.path().join("color.png");

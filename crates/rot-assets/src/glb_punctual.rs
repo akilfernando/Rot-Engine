@@ -271,6 +271,7 @@ pub(super) fn admit<'a>(
     root: Option<&RootExtensions>,
     nodes: impl Iterator<Item = Option<&'a NodeExtensions>>,
     place_spots: bool,
+    unlit_materials: bool,
 ) -> Result<Vec<AdmittedLight>, AssetError> {
     let used_set: BTreeSet<_> = used.iter().map(String::as_str).collect();
     let required_set: BTreeSet<_> = required.iter().map(String::as_str).collect();
@@ -283,7 +284,9 @@ pub(super) fn admit<'a>(
                 "required GLB extension {extension:?} is undeclared"
             )));
         }
-        if !matches!(extension, EXTENSION | "KHR_texture_transform") {
+        if !matches!(extension, EXTENSION | "KHR_texture_transform")
+            && !(unlit_materials && extension == super::UNLIT_EXTENSION)
+        {
             return Err(error(format!(
                 "unsupported required GLB extension {extension:?}"
             )));

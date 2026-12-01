@@ -12,6 +12,9 @@ mod camera;
 
 #[path = "glb_color.rs"]
 mod color;
+#[cfg(test)]
+#[path = "glb_unlit.rs"]
+mod unlit_tests;
 pub use camera::{ModelCamera, ModelOrthographicCamera, ModelPerspectiveCamera};
 
 pub const MAX_GLB_SOURCE_BYTES: usize = 64 * 1024 * 1024;
@@ -87,6 +90,17 @@ pub struct ModelClip {
 
 impl ModelInfo {
     /// Whether the import predates support for vertex colors.
+    /// Whether the import predates Unlit materials and left a declared
+    /// `KHR_materials_unlit` in its ignored-extension summary.
+    pub fn ignored_unlit_materials(&self) -> bool {
+        self.warnings.iter().any(|warning| {
+            warning
+                .strip_prefix("Ignored optional glTF extension(s): ")
+                .and_then(|names| names.strip_suffix('.'))
+                .is_some_and(|names| names.split(", ").any(|name| name == UNLIT_EXTENSION))
+        })
+    }
+
     pub fn omitted_vertex_colors(&self) -> bool {
         self.warnings
             .iter()
@@ -179,6 +193,10 @@ pub struct ModelMaterial {
     pub emission_color: [f32; 3],
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub double_sided: bool,
+    /// Marked `KHR_materials_unlit`. The PBR fields remain as the fallback
+    /// that copies placed before the marker was honored still use.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlit: bool,
     pub roughness: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub metallic: f32,
@@ -600,6 +618,23 @@ struct Material {
     occlusion_texture: Option<TextureBinding>,
     emissive_texture: Option<TextureBinding>,
     emissive_factor: Option<[f64; 3]>,
+    /// Kept as text: accepted generations that predate Unlit import never
+    /// inspected it, so their replay must not start validating its contents.
+    #[serde(default, deserialize_with = "present")]
+    extensions: Option<Box<RawValue>>,
+}
+
+pub(super) const UNLIT_EXTENSION: &str = "KHR_materials_unlit";
+
+impl Material {
+    /// `Some(true)` for an object marker, `Some(false)` for any other value
+    /// under the extension name, `None` when the member is absent.
+    fn unlit_marker(&self) -> Option<bool> {
+        let extensions: BTreeMap<String, &RawValue> =
+            serde_json::from_str(self.extensions.as_ref()?.get()).ok()?;
+        let marker = extensions.get(UNLIT_EXTENSION)?;
+        Some(marker.get().trim_start().starts_with('{'))
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -1403,6 +1438,8 @@ struct Decoder<'a> {
     uv_transforms: bool,
     skeletal_skinning: bool,
     vertex_colors: bool,
+    /// The current importer honors Unlit markers and the file declares them.
+    unlit_declared: bool,
     required_uv_transform: bool,
     mesh_bytes: usize,
     texture_bytes: usize,
@@ -2011,6 +2048,17 @@ impl Decoder<'_> {
         } else {
             base_name
         };
+        let unlit = match material.unlit_marker().filter(|_| self.unlit_declared) {
+            Some(false) => {
+                return Err(error(format!(
+                    "GLB material {name:?} {UNLIT_EXTENSION} marker must be an object"
+                )))
+            }
+            marker => marker.is_some(),
+        };
+        // Lighting inputs of an Unlit material are only a fallback, so a
+        // transform they cannot honor never blocks the import.
+        let required_fallback_uv = self.required_uv_transform && !unlit;
         let surface = &material.pbr_metallic_roughness;
         let rgba = surface.base_color_factor.unwrap_or([1.; 4]);
         let roughness = surface.roughness_factor.unwrap_or(1.);
@@ -2120,6 +2168,7 @@ impl Decoder<'_> {
             alpha_mode,
             alpha_cutoff,
             double_sided,
+            unlit,
             emission_color: if self.pbr_maps
                 || (self.emission && material.emissive_texture.is_none())
             {
@@ -2227,16 +2276,16 @@ impl Decoder<'_> {
             let (view, _) = self.view(image.buffer_view)?;
             let uv = binding.uv_transform()?;
             if binding.effective_tex_coord() != 0 {
-                unsupported_uv(self.required_uv_transform, fallbacks, tex_coord_msg)?;
+                unsupported_uv(required_fallback_uv, fallbacks, tex_coord_msg)?;
                 return Ok(None);
             } else if !self.uv_transforms && (uv != IDENTITY_UV || binding.has_uv_rotation()) {
                 fallbacks.push(uv_compat_msg.into());
                 return Ok(None);
             } else if binding.has_uv_rotation() {
-                unsupported_uv(self.required_uv_transform, fallbacks, rot_msg)?;
+                unsupported_uv(required_fallback_uv, fallbacks, rot_msg)?;
                 return Ok(None);
             } else if *bound_uv_and_sampler && uv != (definition.uv_tiling, definition.uv_offset) {
-                unsupported_uv(self.required_uv_transform, fallbacks, diff_uv_msg)?;
+                unsupported_uv(required_fallback_uv, fallbacks, diff_uv_msg)?;
                 return Ok(None);
             } else if view.target.is_some() || view.byte_stride.is_some() {
                 fallbacks.push(
@@ -3086,6 +3135,7 @@ pub(super) struct ImportFeatures {
     pub uv_transforms: bool,
     pub skeletal_skinning: bool,
     pub vertex_colors: bool,
+    pub unlit_materials: bool,
 }
 
 const VERTEX_COLORS_OMITTED: &str = "Vertex colors omitted.";
@@ -3102,6 +3152,7 @@ impl ImportFeatures {
         uv_transforms: true,
         skeletal_skinning: true,
         vertex_colors: true,
+        unlit_materials: true,
     };
 }
 
@@ -3126,6 +3177,7 @@ pub(super) fn decode_accepted(
         uv_transforms,
         skeletal_skinning,
         vertex_colors,
+        unlit_materials,
     } = features;
     let (json, bin) = chunks(bytes)?;
     let doc: Document<'_> = serde_json::from_slice(json)
@@ -3183,6 +3235,7 @@ pub(super) fn decode_accepted(
         doc.extensions.as_ref(),
         doc.nodes.iter().map(|node| node.extensions.as_ref()),
         place_spots,
+        unlit_materials,
     )?;
     for (index, node) in doc.nodes.iter().enumerate() {
         if node
@@ -3212,6 +3265,11 @@ pub(super) fn decode_accepted(
         .extensions_required
         .iter()
         .any(|value| value == "KHR_texture_transform");
+    let unlit_declared = unlit_materials
+        && doc
+            .extensions_used
+            .iter()
+            .any(|value| value == UNLIT_EXTENSION);
     let mut decoder = Decoder {
         doc,
         bin,
@@ -3226,6 +3284,7 @@ pub(super) fn decode_accepted(
         uv_transforms,
         skeletal_skinning,
         vertex_colors,
+        unlit_declared,
         required_uv_transform,
         mesh_bytes: 0,
         texture_bytes: 0,
@@ -3293,6 +3352,7 @@ pub(super) fn decode_accepted(
         .iter()
         .map(String::as_str)
         .filter(|ext| !matches!(*ext, "KHR_lights_punctual" | "KHR_texture_transform"))
+        .filter(|ext| !(unlit_materials && *ext == UNLIT_EXTENSION))
         .collect();
     ignored_extensions.sort_unstable();
     if !ignored_extensions.is_empty() {
@@ -3934,6 +3994,7 @@ mod tests {
                 uv_transforms: false,
                 skeletal_skinning: true,
                 vertex_colors: true,
+                unlit_materials: true,
             },
         )
         .unwrap();

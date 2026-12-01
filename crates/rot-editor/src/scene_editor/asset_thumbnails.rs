@@ -33,7 +33,11 @@ struct Revision {
 enum Interpretation {
     Mesh(Option<rot_assets::MeshNormalPolicy>),
     Texture(Option<TextureRole>),
-    Model { omitted_vertex_colors: bool },
+    Model {
+        omitted_vertex_colors: bool,
+        /// Same-byte Reimport can turn a Lit reading into Unlit.
+        unlit: Vec<bool>,
+    },
     Material,
 }
 
@@ -111,6 +115,7 @@ impl Recipe {
         }
         let interpretation = Interpretation::Model {
             omitted_vertex_colors: model.omitted_vertex_colors(),
+            unlit: model.materials.values().map(|m| m.unlit).collect(),
         };
         let preview = previous
             .filter(|recipe| {
