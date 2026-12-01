@@ -1538,11 +1538,42 @@ impl ComponentSession {
         for index in hierarchy.order {
             remove[index] |= hierarchy.parents[index].is_some_and(|parent| remove[parent]);
         }
-        let changes = remove
-            .into_iter()
-            .enumerate()
-            .rev()
-            .filter_map(|(index, remove)| remove.then_some(SceneChange::Remove { index }));
+        // A Timeline that stays loses its tracks for the objects that go, in
+        // the same step, so one Undo brings the objects and their tracks back.
+        let mut changes = Vec::new();
+        for (index, object) in self.scene.objects.iter().enumerate() {
+            if remove[index] {
+                continue;
+            }
+            let gone = |target: &str| {
+                self.scene
+                    .objects
+                    .iter()
+                    .zip(&remove)
+                    .any(|(object, &remove)| remove && object.id == target)
+            };
+            let tracked = object.components.iter().any(|component| {
+                matches!(&component.kind, Component::Timeline(timeline)
+                    if timeline.tracks.iter().any(|track| gone(&track.target)))
+            });
+            if !tracked {
+                continue;
+            }
+            let mut object = object.clone();
+            for component in &mut object.components {
+                if let Component::Timeline(timeline) = &mut component.kind {
+                    timeline.tracks.retain(|track| !gone(&track.target));
+                }
+            }
+            changes.push(SceneChange::Replace { index, object });
+        }
+        changes.extend(
+            remove
+                .into_iter()
+                .enumerate()
+                .rev()
+                .filter_map(|(index, remove)| remove.then_some(SceneChange::Remove { index })),
+        );
         self.commit(changes)
     }
 
@@ -2977,6 +3008,86 @@ mod tests {
         assert_eq!(session.scene().objects, [scene.objects[0].clone()]);
         session.undo(4).unwrap();
         assert_eq!(session.scene(), &nested);
+    }
+
+    #[test]
+    fn removing_a_tracked_object_drops_its_timeline_tracks_in_one_step() {
+        use crate::component_scene::ComponentInstance;
+        use crate::timeline::{Timeline, TimelineEvent, TimelineKey, TimelineTrack};
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let template = scene.objects[0].clone();
+        let track = |target: &str| TimelineTrack {
+            target: target.into(),
+            keys: vec![TimelineKey::at(0.0, &Transform::default())],
+        };
+        let timeline = |targets: &[&str]| ComponentInstance {
+            id: format!("timeline-{}", targets.join("-")),
+            enabled: true,
+            kind: Component::Timeline(Timeline {
+                tracks: targets.iter().map(|target| track(target)).collect(),
+                events: vec![TimelineEvent {
+                    time: 1.0,
+                    name: "kept".into(),
+                }],
+                ..Timeline::default()
+            }),
+        };
+        scene.objects = [
+            (
+                "director",
+                None,
+                vec![timeline(&["door", "handle", "lift"])],
+            ),
+            ("door", None, vec![timeline(&["lift"])]),
+            ("handle", Some("door"), Vec::new()),
+            ("lift", None, Vec::new()),
+        ]
+        .into_iter()
+        .map(|(id, parent, components)| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            parent: parent.map(str::to_owned),
+            transform: Transform::default(),
+            components,
+            ..template.clone()
+        })
+        .collect();
+        let mut session = ComponentSession::new(scene.clone()).unwrap();
+        // The door goes with its child and its own Timeline.
+        assert_eq!(session.remove_subtrees(0, &["door"]).unwrap(), 1);
+        let after = session.scene().clone();
+        let ids: Vec<_> = after
+            .objects
+            .iter()
+            .map(|object| object.id.as_str())
+            .collect();
+        assert_eq!(ids, ["director", "lift"]);
+        let Component::Timeline(left) = &after.objects[0].components[0].kind else {
+            panic!("the Director keeps its Timeline");
+        };
+        let targets: Vec<_> = left
+            .tracks
+            .iter()
+            .map(|track| track.target.as_str())
+            .collect();
+        assert_eq!(
+            targets,
+            ["lift"],
+            "only the tracks for what went are dropped"
+        );
+        assert_eq!(left.events.len(), 1, "events stay");
+        session.undo(1).unwrap();
+        assert_eq!(session.scene(), &scene, "one Undo restores everything");
+        session.redo(2).unwrap();
+        assert_eq!(session.scene(), &after);
+        // An untracked object leaves every Timeline alone.
+        session.undo(3).unwrap();
+        let mut plain = ComponentSession::new(scene.clone()).unwrap();
+        plain.remove_subtrees(0, &["handle"]).unwrap();
+        let Component::Timeline(left) = &plain.scene().objects[0].components[0].kind else {
+            panic!();
+        };
+        assert_eq!(left.tracks.len(), 2);
     }
 
     #[test]

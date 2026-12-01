@@ -3547,10 +3547,18 @@ mod tests {
         }
         assert_eq!(editor.session.revision(), revision);
 
-        // Deleting an object a track still targets is refused, not left dangling.
+        // Deleting an object a track targets takes that track with it, as
+        // one Undo step, and leaves the other track.
+        let whole = editor.session.scene().clone();
         let deleted = call(&mut editor, "scene_delete", json!({"object_id":"door"}));
-        assert_eq!(deleted["ok"], false, "{deleted}");
-        assert_eq!(editor.session.revision(), revision);
+        assert_eq!(deleted["ok"], true, "{deleted}");
+        let left = stored(&editor).unwrap();
+        assert_eq!(left.tracks.len(), 1);
+        assert_eq!(left.tracks[0].target, "lift");
+        assert_eq!(left.events.len(), 2);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &whole, "one Undo step");
+        editor.command(Action::Redo);
         assert!(editor.save());
         assert_eq!(
             ComponentSession::open(&path).unwrap().scene(),
