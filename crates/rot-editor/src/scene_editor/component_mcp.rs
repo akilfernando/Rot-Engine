@@ -2931,6 +2931,51 @@ mod tests {
         );
         assert_eq!(cleared["ok"], true, "{cleared}");
         assert_eq!(cutoff(&editor), None);
+
+        // Reverb: set in one Undo step, read back, and refused when wrong.
+        let reverb = |editor: &ComponentWorkspace| {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == "sfx")
+                .unwrap()
+                .reverb
+        };
+        let set = edit(
+            &mut editor,
+            json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.4}),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        assert_eq!(reverb(&editor), 0.4);
+        let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+        let listed = observed["project_audio"]["buses"].to_string();
+        assert!(listed.contains("\"reverb\":0.4"), "{listed}");
+        editor.command(Action::Undo);
+        assert_eq!(reverb(&editor), 0.0, "one Undo step");
+        editor.command(Action::Redo);
+        for (bad, why) in [
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx"}),
+                "no amount given",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx", "amount":2}),
+                "too much",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"sfx", "amount":-1}),
+                "negative",
+            ),
+            (
+                json!({"action":"set_reverb", "bus_id":"master", "amount":0.4}),
+                "Master",
+            ),
+        ] {
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(reverb(&editor), 0.4, "{why}");
+        }
     }
 
     #[test]

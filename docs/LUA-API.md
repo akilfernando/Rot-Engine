@@ -361,6 +361,8 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_volume(name)` | Read the committed gain. A write in the same callback leaves the getter unchanged until commit. |
 | `host.audio.set_bus_low_pass(name, hz)` | Stage a low-pass filter on a bus: sound above `hz` is muffled. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
 | `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. |
+| `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
+| `host.audio.bus_reverb(name)` | Read the committed reverb amount. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit

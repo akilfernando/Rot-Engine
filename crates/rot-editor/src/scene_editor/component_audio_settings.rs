@@ -42,6 +42,11 @@ pub(super) enum AudioEdit {
         #[serde(deserialize_with = "given")]
         cutoff_hz: Option<f32>,
     },
+    /// The share of the bus that is reverberated, 0 to 1.
+    SetReverb {
+        bus_id: String,
+        amount: f32,
+    },
 }
 
 /// An optional value that must still appear in the request, as a value or null.
@@ -56,7 +61,8 @@ impl AudioEdit {
             | Self::Rename { bus_id, .. }
             | Self::Remove { bus_id }
             | Self::SetVolume { bus_id, .. }
-            | Self::SetLowPass { bus_id, .. } => bus_id,
+            | Self::SetLowPass { bus_id, .. }
+            | Self::SetReverb { bus_id, .. } => bus_id,
         };
         let index = settings.buses.iter().position(|bus| &bus.id == id);
         let missing = || SceneError::Invalid(format!("Audio bus {id:?} no longer exists."));
@@ -72,6 +78,7 @@ impl AudioEdit {
                     name: name.trim().into(),
                     volume: 1.0,
                     low_pass_hz: None,
+                    reverb: 0.0,
                 });
             }
             Self::Rename { ref name, .. } => {
@@ -85,6 +92,9 @@ impl AudioEdit {
             }
             Self::SetLowPass { cutoff_hz, .. } => {
                 settings.buses[index.ok_or_else(missing)?].low_pass_hz = cutoff_hz
+            }
+            Self::SetReverb { amount, .. } => {
+                settings.buses[index.ok_or_else(missing)?].reverb = amount
             }
         }
         settings.validate()
@@ -235,6 +245,22 @@ impl ComponentWorkspace {
                                 edit = Some(AudioEdit::SetLowPass {
                                     bus_id: bus.id.clone(),
                                     cutoff_hz: filtered.then_some(1_000.0),
+                                });
+                            }
+                            let mut reverb = bus.reverb;
+                            ui.label(Text::AudioReverb.plain())
+                                .on_hover_text(Text::AudioReverbHelp.plain());
+                            component_field::number(
+                                ui,
+                                &mut reverb,
+                                Text::AudioReverb,
+                                0.01,
+                                0.0..=1.0,
+                            );
+                            if reverb != bus.reverb {
+                                edit = Some(AudioEdit::SetReverb {
+                                    bus_id: bus.id.clone(),
+                                    amount: reverb,
                                 });
                             }
                             if let Some(current) = bus.low_pass_hz {
