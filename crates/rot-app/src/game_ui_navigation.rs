@@ -540,7 +540,7 @@ impl GameUiNavigation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rot_scene::game_ui::{UiButton, UiDrawPlan, UiLayer, UiRect, UiRow};
+    use rot_scene::game_ui::{UiButton, UiDrawPlan, UiLayer, UiRect, UiRow, UiSlider};
     use rot_scene::input::{ActionKind, InputKey, KeyEventAccumulator, MouseButton};
     use std::sync::Arc;
 
@@ -711,5 +711,255 @@ mod tests {
             actions.take_snapshot().into_frame().0["attack"],
             rot_scene::input::ActionValue::Button(rot_scene::input::ButtonState::default())
         );
+    }
+
+    /// A slider across the middle of a 200 by 200 screen with a Back button below.
+    fn slider_frame(slider: UiSlider) -> UiFrame {
+        let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], slider: Option<UiSlider>| UiRow {
+            parent: None,
+            rect: Some(UiRect {
+                offset_min: lower,
+                offset_max: upper,
+                ..UiRect::default()
+            }),
+            elements: Vec::new(),
+            button: Some(ButtonEntry {
+                id: format!("{owner}-control"),
+                owner: owner.into(),
+                style: UiButton::default(),
+                slider,
+            }),
+        };
+        UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "settings".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows: vec![
+                        row("volume", [-80.0, -10.0], [80.0, 10.0], Some(slider)),
+                        row("back", [-40.0, -60.0], [40.0, -30.0], None),
+                    ],
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::default(),
+        }
+    }
+
+    fn changed(owner: &str, value: f32) -> UiInput {
+        UiInput::ValueChanged(owner.into(), value)
+    }
+
+    #[test]
+    fn slider_keys_change_its_value_along_its_axis_and_move_focus_across_it() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let mut frame = slider_frame(UiSlider::default());
+        let (first, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowRight)],
+            None,
+        );
+        assert_eq!(nav.focus.as_deref(), Some("volume"));
+        assert_eq!(first.events, [changed("volume", 0.1)]);
+        assert!(first.keyboard);
+        // At the minimum a step down changes nothing, so nothing is reported.
+        let (floor, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowLeft)],
+            None,
+        );
+        assert!(floor.events.is_empty());
+        // The runtime's answer arrives as a Play value; the next step starts there.
+        Arc::make_mut(&mut frame.overrides).insert(
+            "volume-control".into(),
+            rot_scene::game_ui::UiOverride {
+                value: Some(0.95),
+                ..Default::default()
+            },
+        );
+        let (top, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowRight)],
+            None,
+        );
+        assert_eq!(top.events, [changed("volume", 1.0)]);
+        let (two, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowLeft), key(egui::Key::ArrowLeft)],
+            None,
+        );
+        assert_eq!(two.events.len(), 2, "each press steps from the last");
+        assert!(
+            matches!(two.events[1], UiInput::ValueChanged(_, value) if (value - 0.75).abs() < 1e-5)
+        );
+
+        // Enter does not click a slider; Down moves to the button and Up returns.
+        let (enter, _) = pass(&ctx, &mut nav, &frame, vec![key(egui::Key::Enter)], None);
+        assert!(enter.events.is_empty());
+        // egui reads a second press of a held key as a repeat, so let go first.
+        let release = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: Some(egui::Key::Enter),
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![release, key(egui::Key::ArrowDown)],
+            None,
+        );
+        assert_eq!(nav.focus.as_deref(), Some("back"));
+        let (click, _) = pass(&ctx, &mut nav, &frame, vec![key(egui::Key::Enter)], None);
+        assert_eq!(click.events, [UiInput::Click("back".into())]);
+        pass(&ctx, &mut nav, &frame, vec![key(egui::Key::ArrowUp)], None);
+        assert_eq!(nav.focus.as_deref(), Some("volume"));
+
+        let whole = slider_frame(UiSlider {
+            max_value: 5.0,
+            value: 2.0,
+            whole_numbers: true,
+            ..UiSlider::default()
+        });
+        let mut nav = GameUiNavigation::default();
+        let (step, _) = pass(
+            &ctx,
+            &mut nav,
+            &whole,
+            vec![key(egui::Key::ArrowRight)],
+            None,
+        );
+        assert_eq!(step.events, [changed("volume", 3.0)]);
+
+        // A slider that grows upward takes Up and Down; Left and Right move focus.
+        let upward = slider_frame(UiSlider {
+            direction: UiFillDirection::Up,
+            value: 0.5,
+            ..UiSlider::default()
+        });
+        let mut nav = GameUiNavigation::default();
+        let (up, _) = pass(&ctx, &mut nav, &upward, vec![key(egui::Key::ArrowUp)], None);
+        assert_eq!(up.events, [changed("volume", 0.6)]);
+        let (side, _) = pass(
+            &ctx,
+            &mut nav,
+            &upward,
+            vec![key(egui::Key::ArrowRight)],
+            None,
+        );
+        assert!(side.events.is_empty());
+    }
+
+    #[test]
+    fn slider_follows_a_press_and_drag_and_ignores_input_while_disabled() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let mut frame = slider_frame(UiSlider::default());
+        let button = |x: f32, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, 100.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // The track spans x 20 to 180.
+        let (down, gameplay) = pass(&ctx, &mut nav, &frame, vec![button(100.0, true)], None);
+        assert_eq!(down.events, [changed("volume", 0.5)]);
+        assert!(down.pointer && nav.owns_pointer());
+        assert!(
+            gameplay.transitions.is_empty(),
+            "gameplay must not see the press"
+        );
+        let (drag, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![egui::Event::PointerMoved(egui::pos2(60.0, 300.0))],
+            None,
+        );
+        assert_eq!(drag.events, [changed("volume", 0.25)]);
+        let (past, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![egui::Event::PointerMoved(egui::pos2(500.0, 100.0))],
+            None,
+        );
+        assert_eq!(past.events, [changed("volume", 1.0)]);
+        let (up, _) = pass(&ctx, &mut nav, &frame, vec![button(500.0, false)], None);
+        assert!(
+            up.events.is_empty(),
+            "a slider does not click: {:?}",
+            up.events
+        );
+        assert!(!nav.owns_pointer());
+        let (idle, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![egui::Event::PointerMoved(egui::pos2(30.0, 100.0))],
+            None,
+        );
+        assert!(
+            idle.events.is_empty(),
+            "moving without a press changes nothing"
+        );
+
+        let leftward = slider_frame(UiSlider {
+            direction: UiFillDirection::Left,
+            ..UiSlider::default()
+        });
+        let mut reversed = GameUiNavigation::default();
+        let (flipped, _) = pass(
+            &ctx,
+            &mut reversed,
+            &leftward,
+            vec![button(60.0, true)],
+            None,
+        );
+        assert_eq!(flipped.events, [changed("volume", 0.75)]);
+
+        Arc::make_mut(&mut frame.overrides).insert(
+            "volume-control".into(),
+            rot_scene::game_ui::UiOverride {
+                interactable: Some(false),
+                ..Default::default()
+            },
+        );
+        let mut nav = GameUiNavigation::default();
+        let (off, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![button(100.0, true), key(egui::Key::ArrowRight)],
+            None,
+        );
+        assert!(off.events.is_empty());
+        assert_eq!(nav.focus.as_deref(), Some("back"));
+
+        let mut nav = GameUiNavigation::default();
+        let frame = slider_frame(UiSlider::default());
+        let mut pad = GamepadFrame {
+            connected: true,
+            events: vec![
+                GamepadEvent::Button(GamepadButton::DpadRight, true),
+                GamepadEvent::Button(GamepadButton::South, true),
+            ],
+            ..Default::default()
+        };
+        let (pad_input, _) = pass(&ctx, &mut nav, &frame, Vec::new(), Some(&mut pad));
+        assert_eq!(pad_input.events, [changed("volume", 0.1)]);
+        assert!(pad.events.is_empty());
     }
 }

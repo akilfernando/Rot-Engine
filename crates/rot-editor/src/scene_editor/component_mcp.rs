@@ -2983,6 +2983,110 @@ mod tests {
     }
 
     #[test]
+    fn ui_slider_is_created_from_the_menu_and_edited_through_mcp_with_undo() {
+        use rot_scene::game_ui::{UiRect, UiSlider};
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("menu")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.command(Action::CreateUiSlider);
+        let created = editor.session.scene().clone();
+        assert_eq!(created.objects.len(), 2, "a Canvas and the Slider");
+        let slider = created
+            .objects
+            .iter()
+            .find(|object| object.parent.is_some())
+            .unwrap();
+        assert_eq!(slider.name, "Slider");
+        let kinds: Vec<_> = slider.components.iter().map(|c| &c.kind).collect();
+        assert!(matches!(
+            kinds[..],
+            [
+                Component::UiRect(UiRect {
+                    offset_min: [-80.0, -10.0],
+                    offset_max: [80.0, 10.0],
+                    ..
+                }),
+                Component::UiImage(_),
+                Component::UiSlider(_)
+            ]
+        ));
+        assert_eq!(kinds[2], &Component::UiSlider(UiSlider::default()));
+        let (object_id, component_id) = (slider.id.clone(), slider.components[2].id.clone());
+        editor.command(Action::Undo);
+        assert!(editor.session.scene().objects.is_empty(), "one Undo step");
+        editor.command(Action::Redo);
+        assert_eq!(editor.session.scene(), &created);
+
+        let edit = |editor: &mut ComponentWorkspace, edits: serde_json::Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":edits,
+                }),
+            )
+        };
+        let replace = |value: serde_json::Value| {
+            let mut component = json!({"id":component_id, "enabled":true, "type":"ui_slider"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            json!([{"operation":"replace", "object_id":object_id, "component":component}])
+        };
+        let changed = edit(
+            &mut editor,
+            replace(json!({"max_value":10, "value":4, "whole_numbers":true, "direction":"up"})),
+        );
+        assert_eq!(changed["ok"], true, "{changed}");
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":object_id, "component_id":component_id}),
+        );
+        let component = &inspected["result"]["component"];
+        assert_eq!(component["type"], "ui_slider", "{inspected}");
+        assert_eq!(
+            (
+                &component["max_value"],
+                &component["value"],
+                &component["direction"]
+            ),
+            (&json!(10.0), &json!(4.0), &json!("up"))
+        );
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"max_value":10, "value":11}),
+            json!({"min_value":3, "max_value":3, "value":3}),
+            json!({"fill_color":[2, 0, 0, 1]}),
+            json!({"handle":true}),
+        ] {
+            let refused = edit(&mut editor, replace(invalid));
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        let both = edit(
+            &mut editor,
+            json!([{"operation":"add", "object_id":object_id, "component":{
+                "id":"extra-button", "enabled":true, "type":"ui_button"}}]),
+        );
+        assert_eq!(both["ok"], false, "a Button cannot join a Slider: {both}");
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &created);
+    }
+
+    #[test]
     fn lua_asset_can_attach_to_an_empty_object() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();

@@ -21,6 +21,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_canvas",
     "ui_image",
     "ui_rect",
+    "ui_slider",
     "ui_text",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];

@@ -2402,6 +2402,100 @@ mod tests {
     };
 
     #[test]
+    fn ui_slider_roundtrips_and_validates_its_range_and_its_object() {
+        use crate::game_ui::{UiButton, UiCanvas, UiRect, UiSlider};
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let scene_with = |components: Vec<ComponentInstance>| {
+            let session = crate::Session::new(crate::Scene::empty("ui")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut canvas = object("canvas".into(), None, true);
+            canvas
+                .components
+                .push(part("canvas-ui", Component::UiCanvas(UiCanvas::default())));
+            let mut slider = object("volume".into(), Some("canvas".into()), true);
+            slider.components = components;
+            scene.objects.extend([canvas, slider]);
+            scene
+        };
+        let rect = || part("rect", Component::UiRect(UiRect::default()));
+        let slider = |value: UiSlider| part("slider", Component::UiSlider(value));
+        let good = scene_with(vec![
+            rect(),
+            slider(UiSlider {
+                min_value: -5.0,
+                max_value: 5.0,
+                value: 2.0,
+                whole_numbers: true,
+                direction: crate::game_ui::UiFillDirection::Up,
+                ..UiSlider::default()
+            }),
+        ]);
+        good.validate().unwrap();
+        let mut bytes = Vec::new();
+        good.write_json(&mut bytes).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("\"type\": \"ui_slider\""));
+        assert_eq!(ComponentScene::read_json(&bytes[..]).unwrap(), good);
+
+        for bad in [
+            UiSlider {
+                min_value: 1.0,
+                max_value: 1.0,
+                value: 1.0,
+                ..UiSlider::default()
+            },
+            UiSlider {
+                value: 1.5,
+                ..UiSlider::default()
+            },
+            UiSlider {
+                max_value: f32::INFINITY,
+                ..UiSlider::default()
+            },
+            UiSlider {
+                value: f32::NAN,
+                ..UiSlider::default()
+            },
+            UiSlider {
+                handle_color: [0.0, 0.0, 0.0, 1.5],
+                ..UiSlider::default()
+            },
+        ] {
+            assert!(
+                scene_with(vec![rect(), slider(bad.clone())])
+                    .validate()
+                    .is_err(),
+                "{bad:?}"
+            );
+        }
+        assert!(scene_with(vec![slider(UiSlider::default())])
+            .validate()
+            .is_err());
+        assert!(scene_with(vec![
+            rect(),
+            slider(UiSlider::default()),
+            part("button", Component::UiButton(UiButton::default())),
+        ])
+        .validate()
+        .is_err());
+
+        let whole = UiSlider {
+            max_value: 10.0,
+            whole_numbers: true,
+            ..UiSlider::default()
+        };
+        assert_eq!(
+            (whole.clamp(4.6), whole.clamp(-3.0), whole.clamp(f32::NAN)),
+            (5.0, 0.0, 0.0)
+        );
+        assert_eq!((whole.step(), UiSlider::default().step()), (1.0, 0.1));
+        assert_eq!(whole.fraction(2.5), 0.3);
+    }
+
+    #[test]
     fn sky_image_roundtrips_validates_and_is_absent_from_older_scenes() {
         let session = crate::Session::new(crate::Scene::authored_empty("sky")).unwrap();
         let plain = ComponentScene::from_legacy(&session).unwrap();
