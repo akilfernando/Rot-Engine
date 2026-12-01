@@ -33,7 +33,7 @@ before switching.
    connect an AI app, choose **Not Now** to continue on your own.
 4. Select **Cube** in the **Hierarchy** and look at its **Transform** in
    the **Inspector**. The template also includes **Ground**, **Sun**, and
-   **Gameplay Camera**. A new project starts with a daylight sky and the
+   **Gameplay Camera**. The **Sun** casts shadows. A new project starts with a daylight sky and the
    **Surface HDR** display; [Set the look](look.md) shows how to change them.
 
 ## Find your way around

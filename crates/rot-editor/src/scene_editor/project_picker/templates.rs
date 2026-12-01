@@ -71,6 +71,9 @@ fn basic_3d(session: &mut Session) -> Result<(), SceneError> {
     add_game_camera(session, revision)
 }
 
+const NEW_SCENE_DEPTH_BIAS: f32 = 1.5;
+const NEW_SCENE_NORMAL_BIAS: f32 = 1.5;
+
 /// A new scene's sun casts shadows, as the default directional light does
 /// in Unity and Unreal. Lights a creator adds later keep the plain default.
 pub(in crate::scene_editor) fn enable_sun_shadow(session: &mut Session) -> Result<u64, SceneError> {
@@ -86,6 +89,9 @@ pub(in crate::scene_editor) fn enable_sun_shadow(session: &mut Session) -> Resul
     };
     if let rot_scene::LightKind::Directional { shadow } = &mut light.kind {
         shadow.enabled = true;
+        // The stock biases leave acne on large flat ground under a low sun.
+        shadow.depth_bias_texels = NEW_SCENE_DEPTH_BIAS;
+        shadow.normal_bias_texels = NEW_SCENE_NORMAL_BIAS;
     }
     session.set_light(revision, &id, light)
 }
