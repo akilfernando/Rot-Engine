@@ -87,8 +87,8 @@ small projects need. **4** parity for the common jobs.
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
 
-Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 2 at level 1
-and 7 at level 0.
+Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 4 at level 1
+and 5 at level 0.
 
 The Phase 4 review reproduced 905 Rust tests, 28 Python tests and 11 native
 Vulkan probes. In a fresh relocated folder, Level 1 completed with 10/10
