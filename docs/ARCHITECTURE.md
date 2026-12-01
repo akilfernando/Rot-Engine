@@ -51,6 +51,9 @@ The editor's Play and the shipped player run the same runtime.
   shared draw frame, and the selected Scene-view preview uses the same
   simulator. `rot-render/src/particles.rs` submits each system in the
   transparent pass with depth testing and scene fog.
+- **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
+  ground from fixed colliders on the first path request and moves Nav
+  Agents each tick, after script writes and before the transform commit.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. `rot-app/src/game_ui_navigation.rs`
