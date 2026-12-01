@@ -2039,7 +2039,7 @@ mod tests {
             (
                 json!("fn surface(base: vec3<f32>) -> vec3<f32> { return base; }"),
                 "invalid_shader",
-                "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>)",
+                "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32])",
             ),
             (json!("fn surface("), "invalid_shader", "error"),
             (json!(7), "invalid_arguments", "WGSL source text or null"),
