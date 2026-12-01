@@ -112,6 +112,24 @@ impl GameUiPainter {
                         }
                     }
                 }
+                // A slider draws its fill and handle over its own track Image.
+                if let Some((button, slider)) = row
+                    .button
+                    .as_ref()
+                    .and_then(|button| Some((button, button.slider.as_ref()?)))
+                {
+                    let fraction = slider.fraction(ui.slider_value(button).unwrap_or(slider.value));
+                    let (filled, _) = filled_rect(rect, fraction, slider.direction);
+                    let fill = rgba(multiply_color(slider.fill_color, tint));
+                    if fraction > 0.0 && fill != Color32::TRANSPARENT {
+                        painter.rect_filled(filled, 0.0, fill);
+                    }
+                    painter.rect_filled(
+                        slider_handle(rect, fraction, slider.direction, scale),
+                        0.0,
+                        rgba(multiply_color(slider.handle_color, tint)),
+                    );
+                }
             }
             if let Some(navigation) = navigation {
                 for (row, rect) in layer.rows.iter().zip(&self.rects) {
@@ -226,6 +244,41 @@ fn filled_rect(rect: Rect, fill: f32, direction: UiFillDirection) -> (Rect, Rect
     let project = |p: Pos2| rect.min + p.to_vec2() * rect.size();
     (Rect::from_min_max(project(uv.min), project(uv.max)), uv)
 }
+
+/// The handle: 12 reference pixels along the slider, centered on the value
+/// and kept inside the track.
+pub(crate) fn slider_handle(
+    rect: Rect,
+    fraction: f32,
+    direction: UiFillDirection,
+    scale: f32,
+) -> Rect {
+    let horizontal = matches!(direction, UiFillDirection::Left | UiFillDirection::Right);
+    let length = if horizontal {
+        rect.width()
+    } else {
+        rect.height()
+    };
+    let size = (SLIDER_HANDLE * scale).min(length);
+    let along = match direction {
+        UiFillDirection::Right | UiFillDirection::Down => fraction,
+        UiFillDirection::Left | UiFillDirection::Up => 1.0 - fraction,
+    };
+    let start = (along * length - size * 0.5).clamp(0.0, length - size);
+    if horizontal {
+        Rect::from_min_size(
+            pos2(rect.left() + start, rect.top()),
+            egui::vec2(size, rect.height()),
+        )
+    } else {
+        Rect::from_min_size(
+            pos2(rect.left(), rect.top() + start),
+            egui::vec2(rect.width(), size),
+        )
+    }
+}
+
+const SLIDER_HANDLE: f32 = 12.0;
 
 fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|channel| color[channel] * tint[channel])

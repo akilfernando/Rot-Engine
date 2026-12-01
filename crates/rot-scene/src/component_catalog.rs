@@ -38,6 +38,7 @@ pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
     let button = crate::game_ui::UiButton::default();
+    let slider = crate::game_ui::UiSlider::default();
     let mut catalog = json!({
         "audio_listener": {},
         "audio_source": {
@@ -58,6 +59,20 @@ pub fn catalog() -> Value {
             "highlighted": optional("RGBA", button.highlighted, "Tint when hovered or focused. Channels 0..1."),
             "pressed": optional("RGBA", button.pressed, "Tint while pressed. Channels 0..1."),
             "disabled": optional("RGBA", button.disabled, "Tint when Interactable is off. Channels 0..1.")
+        },
+        "ui_slider": {
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
+            "min_value": optional("number", 0, "Below max_value."),
+            "max_value": optional("number", 1, "Above min_value."),
+            "value": optional("number", 0, "Within min_value..max_value. Scripts read and set it; on_value_changed runs when a player changes it."),
+            "whole_numbers": optional("boolean", false, "Round to integers and step by 1."),
+            "direction": optional("enum", "right", "left, right, up or down: the way the value grows."),
+            "fill_color": optional("RGBA", slider.fill_color, "Color of the filled part. Channels 0..1."),
+            "handle_color": optional("RGBA", slider.handle_color, "Color of the handle. Channels 0..1."),
+            "normal": optional("RGBA", slider.normal, "Multiplies the slider and its descendants. Channels 0..1."),
+            "highlighted": optional("RGBA", slider.highlighted, "Tint when hovered or focused. Channels 0..1."),
+            "pressed": optional("RGBA", slider.pressed, "Tint while dragged or held. Channels 0..1."),
+            "disabled": optional("RGBA", slider.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
         "ui_canvas": {
             "sort_order": optional("integer", 0, "Root Canvas order, low to high. Ties use Hierarchy order."),
@@ -222,6 +237,7 @@ mod tests {
             Component::UiText(_) => "ui_text",
             Component::UiImage(_) => "ui_image",
             Component::UiButton(_) => "ui_button",
+            Component::UiSlider(_) => "ui_slider",
         };
         ComponentInstance {
             id: id.into(),
@@ -248,6 +264,7 @@ mod tests {
             }),
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             Component::UiButton(Default::default()),
+            Component::UiSlider(Default::default()),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

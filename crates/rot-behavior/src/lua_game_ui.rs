@@ -76,6 +76,7 @@ pub(super) fn component(
                 (b"UiText", Component::UiText(_))
                     | (b"UiImage", Component::UiImage(_))
                     | (b"UiButton", Component::UiButton(_))
+                    | (b"UiSlider", Component::UiSlider(_))
             )
     });
     component
@@ -88,6 +89,7 @@ pub(super) fn component(
             match kind {
                 b"UiText" => lua.create_userdata(UiTextHandle(handle)),
                 b"UiImage" => lua.create_userdata(UiImageHandle(handle)),
+                b"UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
                 _ => lua.create_userdata(UiButtonHandle(handle)),
             }
         })
@@ -117,6 +119,87 @@ impl UserData for UiButtonHandle {
             if !matches!(handle.0.kind(&snapshot), Some(Component::UiButton(_))) {
                 return Err(mlua::Error::runtime("Button is unavailable"));
             }
+            handle
+                .0
+                .change(&snapshot, |entry| entry.interactable = Some(interactable));
+            Ok(())
+        });
+    }
+}
+
+pub(super) struct UiSliderHandle(UiHandle);
+
+impl UiSliderHandle {
+    fn slider<'a>(
+        &self,
+        snapshot: &'a CallbackSnapshot,
+    ) -> mlua::Result<&'a rot_scene::game_ui::UiSlider> {
+        match self.0.kind(snapshot) {
+            Some(Component::UiSlider(slider)) => Ok(slider),
+            _ => Err(mlua::Error::runtime("Slider is unavailable")),
+        }
+    }
+
+    /// A value staged in this callback, else the Play value, else the authored one.
+    fn current<T>(
+        &self,
+        snapshot: &CallbackSnapshot,
+        field: impl Fn(&UiOverride) -> Option<T>,
+    ) -> Option<T> {
+        let staged = snapshot.writes.borrow();
+        staged.ui.get(&self.0.id).and_then(&field).or_else(|| {
+            snapshot
+                .visual_overrides
+                .ui
+                .get(&self.0.id)
+                .and_then(&field)
+        })
+    }
+}
+
+impl UserData for UiSliderHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("value", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let slider = handle.slider(&snapshot)?;
+            let value = handle
+                .current(&snapshot, |entry| entry.value)
+                .unwrap_or(slider.value);
+            Ok(f64::from(slider.clamp(value)))
+        });
+        fields.add_field_method_get("min_value", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(f64::from(handle.slider(&snapshot)?.min_value))
+        });
+        fields.add_field_method_get("max_value", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(f64::from(handle.slider(&snapshot)?.max_value))
+        });
+        fields.add_field_method_get("interactable", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let slider = handle.slider(&snapshot)?;
+            Ok(handle
+                .current(&snapshot, |entry| entry.interactable)
+                .unwrap_or(slider.interactable))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_value", |lua, handle, value: f64| {
+            let snapshot = current_callback(lua)?;
+            let slider = handle.slider(&snapshot)?;
+            if !value.is_finite() {
+                return Err(mlua::Error::runtime("Slider value must be a finite number"));
+            }
+            let value = slider.clamp(value as f32);
+            handle
+                .0
+                .change(&snapshot, |entry| entry.value = Some(value));
+            Ok(())
+        });
+        methods.add_method("set_interactable", |lua, handle, interactable: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.slider(&snapshot)?;
             handle
                 .0
                 .change(&snapshot, |entry| entry.interactable = Some(interactable));
@@ -224,6 +307,7 @@ pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUse
         "UiText" => lua.create_userdata(UiTextHandle(handle)),
         "UiImage" => lua.create_userdata(UiImageHandle(handle)),
         "UiButton" => lua.create_userdata(UiButtonHandle(handle)),
+        "UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
         _ => unreachable!("unsupported UI documentation kind"),
     }
 }

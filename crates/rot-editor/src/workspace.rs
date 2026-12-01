@@ -95,6 +95,7 @@ pub(super) enum Action {
     CreateUiText,
     CreateUiImage,
     CreateUiButton,
+    CreateUiSlider,
     GroupSelection,
     PlaceSelectionOnGround,
     SnapSelectionToSurface,
@@ -154,7 +155,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 102] = [
+    pub const ALL: [Self; 103] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -213,6 +214,7 @@ impl Action {
         Self::CreateUiText,
         Self::CreateUiImage,
         Self::CreateUiButton,
+        Self::CreateUiSlider,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::SnapSelectionToSurface,
@@ -319,6 +321,7 @@ impl Action {
             Self::CreateUiText => Text::UiCaption.plain(),
             Self::CreateUiImage => Text::UiImage.plain(),
             Self::CreateUiButton => Text::UiButton.plain(),
+            Self::CreateUiSlider => Text::UiSlider.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
@@ -425,6 +428,7 @@ impl Action {
             Self::CreateUiText => "Create UI Text",
             Self::CreateUiImage => "Create UI Image",
             Self::CreateUiButton => "Create UI Button",
+            Self::CreateUiSlider => "Create UI Slider",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SnapSelectionToSurface => "Snap selection to surface",
@@ -713,6 +717,7 @@ impl Default for Preferences {
                         Action::CreateUiText,
                         Action::CreateUiImage,
                         Action::CreateUiButton,
+                        Action::CreateUiSlider,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::GameCamera,

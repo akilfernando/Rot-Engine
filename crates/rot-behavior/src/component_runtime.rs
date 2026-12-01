@@ -718,6 +718,9 @@ fn build_trial_overrides(
             if changes.color.is_some() {
                 entry.color = changes.color;
             }
+            if changes.value.is_some() {
+                entry.value = changes.value;
+            }
             if changes.fill.is_some() {
                 entry.fill = changes.fill;
             }
@@ -1520,7 +1523,10 @@ impl Engine {
                             table,
                         });
                     }
-                    Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) => {
+                    Component::UiText(_)
+                    | Component::UiImage(_)
+                    | Component::UiButton(_)
+                    | Component::UiSlider(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);
                             let entry = entries.get_mut(&updated.id).expect("existing UI override");
@@ -1546,12 +1552,25 @@ impl Engine {
                                         overrides_changed |= entry.interactable.take().is_some();
                                     }
                                 }
+                                (Component::UiSlider(before), Component::UiSlider(after)) => {
+                                    if before.interactable != after.interactable {
+                                        overrides_changed |= entry.interactable.take().is_some();
+                                    }
+                                    // An authored value or range edit replaces the Play value.
+                                    if (before.value, before.min_value, before.max_value)
+                                        != (after.value, after.min_value, after.max_value)
+                                        || before.whole_numbers != after.whole_numbers
+                                    {
+                                        overrides_changed |= entry.value.take().is_some();
+                                    }
+                                }
                                 _ => unreachable!("component kind checked"),
                             }
                             if entry.text.is_none()
                                 && entry.color.is_none()
                                 && entry.fill.is_none()
                                 && entry.interactable.is_none()
+                                && entry.value.is_none()
                             {
                                 entries.remove(&updated.id);
                             }

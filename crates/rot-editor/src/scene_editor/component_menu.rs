@@ -125,6 +125,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::UiText(_) => AddComponent::UiText,
         Component::UiImage(_) => AddComponent::UiImage,
         Component::UiButton(_) => AddComponent::UiButton,
+        Component::UiSlider(_) => AddComponent::UiSlider,
         Component::MeshRenderer { .. } => AddComponent::MeshRenderer,
         Component::Collider { .. } => AddComponent::Collider,
         Component::RigidBody { .. } => AddComponent::RigidBody,

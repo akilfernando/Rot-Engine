@@ -872,6 +872,7 @@ impl ComponentDrawPlan {
                     | Component::UiRect(_)
                     | Component::UiText(_)
                     | Component::UiButton(_)
+                    | Component::UiSlider(_)
                     | Component::UiImage(_)
                     | Component::Script { .. } => {}
                 }

@@ -1105,6 +1105,7 @@ pub(super) struct Module {
     pub(super) started: bool,
     update: Option<Function>,
     click: Option<Function>,
+    value_changed: Option<Function>,
     on_collision_enter: Option<Function>,
     on_collision_exit: Option<Function>,
     on_trigger_enter: Option<Function>,
@@ -2299,7 +2300,10 @@ impl ObjectLookup {
             }
             for component in &object.components {
                 match &component.kind {
-                    Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) => {
+                    Component::UiText(_)
+                    | Component::UiImage(_)
+                    | Component::UiButton(_)
+                    | Component::UiSlider(_) => {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
@@ -2806,6 +2810,29 @@ impl CurrentCallback {
             Value::Nil
         };
         emit_event_lua(&self.0, (self.0.create_string(name)?, payload))
+    }
+
+    /// Stage a player's change to a Slider on `owner` before its callbacks
+    /// run. False when the object has no Slider.
+    pub(super) fn stage_slider_value(&self, owner: &str, value: f32) -> bool {
+        let snapshot = self.snapshot();
+        let Some(&index) = snapshot.lookup.ids.get(owner) else {
+            return false;
+        };
+        let Some((id, slider)) = snapshot.lookup.scene.objects[index]
+            .components
+            .iter()
+            .find_map(|component| match &component.kind {
+                Component::UiSlider(slider) => Some((component.id.clone(), slider)),
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        let value = slider.clamp(value);
+        snapshot.writes.borrow_mut().ui.entry(id).or_default().value = Some(value);
+        snapshot.writes_dirty.set(true);
+        true
     }
 
     pub(super) fn set_active_slot(&self, slot_index: usize) {
@@ -3344,7 +3371,7 @@ impl UserData for ObjectHandle {
                             .transpose()
                     }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
-                    b"UiText" | b"UiImage" | b"UiButton" => {
+                    b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),
@@ -4906,6 +4933,7 @@ impl Engine {
             let on_destroy: Option<Function> = module.raw_get("on_destroy")?;
             let update: Option<Function> = module.raw_get("on_update")?;
             let click: Option<Function> = module.raw_get("on_click")?;
+            let value_changed: Option<Function> = module.raw_get("on_value_changed")?;
             let on_collision_enter: Option<Function> = module.raw_get("on_collision_enter")?;
             let on_collision_exit: Option<Function> = module.raw_get("on_collision_exit")?;
             let on_trigger_enter: Option<Function> = module.raw_get("on_trigger_enter")?;
@@ -4917,6 +4945,7 @@ impl Engine {
                 && on_destroy.is_none()
                 && update.is_none()
                 && click.is_none()
+                && value_changed.is_none()
                 && on_collision_enter.is_none()
                 && on_collision_exit.is_none()
                 && on_trigger_enter.is_none()
@@ -4946,6 +4975,7 @@ impl Engine {
                 started: false,
                 update,
                 click,
+                value_changed,
                 on_collision_enter,
                 on_collision_exit,
                 on_trigger_enter,
@@ -5043,6 +5073,30 @@ impl Module {
 
     pub(super) fn handles_click(&self) -> bool {
         self.click.is_some()
+    }
+
+    pub(super) fn handles_value_changed(&self) -> bool {
+        self.value_changed.is_some()
+    }
+
+    pub(super) fn invoke_value_changed(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        attempt: u64,
+    ) -> Result<Option<Transform>, Diagnostic> {
+        let Some(callback) = &self.value_changed else {
+            return Ok(None);
+        };
+        self.last_attempt = attempt;
+        self.invoke_alloc(
+            engine,
+            callback,
+            transform,
+            Phase::Update,
+            Profile::ValueChanged,
+        )
+        .map(Some)
     }
 
     pub(super) fn invoke_click(

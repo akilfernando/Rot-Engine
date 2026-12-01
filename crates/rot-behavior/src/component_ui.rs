@@ -15,6 +15,12 @@ impl Engine {
                     .draw_frame
                     .ui()
                     .is_some_and(|ui| ui.button(owner).is_some()),
+                // A slider accepts a value that differs from the one it shows.
+                UiInput::ValueChanged(owner, value) => runtime.draw_frame.ui().is_some_and(|ui| {
+                    ui.slider(owner).is_some_and(|(entry, slider)| {
+                        ui.slider_value(entry) != Some(slider.clamp(*value))
+                    })
+                }),
                 UiInput::Menu => runtime.ui_session.menu_enabled,
                 UiInput::BindingChange => devices.binding_change.is_some(),
                 UiInput::CancelCapture => true,
@@ -56,6 +62,12 @@ pub(super) fn invoke(
 ) -> Result<(), Diagnostic> {
     let (name, owner) = match event {
         UiInput::Click(owner) => ("ui_click", Some(owner.as_str())),
+        UiInput::ValueChanged(owner, value) => {
+            if !callback.stage_slider_value(owner, *value) {
+                return Ok(());
+            }
+            ("ui_value_changed", Some(owner.as_str()))
+        }
         UiInput::Menu => ("ui_menu", None),
         UiInput::BindingChange => return Ok(()),
         UiInput::CancelCapture => ("binding_capture_cancelled", None),
@@ -68,10 +80,14 @@ pub(super) fn invoke(
             {
                 continue;
             }
-            let Some(module) = modules.instances[index]
-                .as_mut()
-                .filter(|module| module.handles_click())
-            else {
+            let changed = matches!(event, UiInput::ValueChanged(..));
+            let Some(module) = modules.instances[index].as_mut().filter(|module| {
+                if changed {
+                    module.handles_value_changed()
+                } else {
+                    module.handles_click()
+                }
+            }) else {
                 continue;
             };
             modules.max_attempt = modules.max_attempt.max(attempt);
@@ -79,16 +95,19 @@ pub(super) fn invoke(
             engine.binding_count.set(0);
             let before =
                 transforms.as_deref().unwrap_or(&world.local_transforms)[slot.owner_index].clone();
-            let output = module
-                .invoke_click(engine, &before, attempt)
-                .map_err(|error| {
-                    let binding = &authoring.bindings[&slot.component_id];
-                    error.context(
-                        &slot.component_id,
-                        binding,
-                        authoring.sources.get(&binding.source_id),
-                    )
-                })?;
+            let output = if changed {
+                module.invoke_value_changed(engine, &before, attempt)
+            } else {
+                module.invoke_click(engine, &before, attempt)
+            }
+            .map_err(|error| {
+                let binding = &authoring.bindings[&slot.component_id];
+                error.context(
+                    &slot.component_id,
+                    binding,
+                    authoring.sources.get(&binding.source_id),
+                )
+            })?;
             callback.flush_transform_writes(
                 &world.local_transforms,
                 transforms,
