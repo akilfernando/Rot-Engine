@@ -253,6 +253,27 @@ impl PhysicsQueryFilter {
     }
 }
 
+/// A joint whose motor a script may retarget.
+#[derive(Clone, Copy, Debug)]
+struct MotorizedJoint {
+    handle: rapier3d_f64::dynamics::ImpulseJointHandle,
+    axis: rapier3d_f64::dynamics::JointAxis,
+    /// The target in force now: the authored one, or a script's.
+    velocity: f32,
+}
+
+/// How hard a motor corrects a velocity error before Max Force limits it.
+const MOTOR_GAIN: f64 = 1.0e4;
+
+/// The axis a joint kind's motor drives, when it can have one.
+fn motor_axis(kind: JointKind) -> Option<rapier3d_f64::dynamics::JointAxis> {
+    match kind {
+        JointKind::Hinge => Some(rapier3d_f64::dynamics::JointAxis::AngX),
+        JointKind::Slider => Some(rapier3d_f64::dynamics::JointAxis::LinX),
+        _ => None,
+    }
+}
+
 pub(crate) struct PhysicsState {
     world: PhysicsWorld,
     initial_queries: Option<DefaultBroadPhase>,
@@ -265,6 +286,8 @@ pub(crate) struct PhysicsState {
     component_to_collider: HashMap<String, ColliderHandle>,
     cc_slots: Vec<CharacterControllerSlot>,
     component_to_cc: HashMap<String, usize>,
+    /// Joints with a motor, by Joint component ID.
+    motorized_joints: HashMap<String, MotorizedJoint>,
     bodies_with_forces: Vec<RigidBodyHandle>,
     pending_events: Vec<PhysicsContactEvent>,
     collect_events: bool,
@@ -309,6 +332,7 @@ impl Clone for PhysicsState {
             component_to_collider: self.component_to_collider.clone(),
             cc_slots: self.cc_slots.clone(),
             component_to_cc: self.component_to_cc.clone(),
+            motorized_joints: self.motorized_joints.clone(),
             bodies_with_forces: self.bodies_with_forces.clone(),
             pending_events: self.pending_events.clone(),
             collect_events: self.collect_events,
@@ -343,6 +367,7 @@ struct BodyAuthoring {
 struct JointAuthoring {
     owner_index: usize,
     component_index: usize,
+    component_id: String,
     kind: JointKind,
     connected_body: Option<String>,
     anchor: [f32; 3],
@@ -353,6 +378,7 @@ struct JointAuthoring {
     stiffness: f32,
     damping: f32,
     collide_connected: bool,
+    motor: Option<rot_scene::component_scene::JointMotor>,
 }
 
 struct CharacterAuthoring {
@@ -516,10 +542,12 @@ impl PhysicsState {
                         stiffness,
                         damping,
                         collide_connected,
+                        motor,
                     } => {
                         authored_joints.push(JointAuthoring {
                             owner_index,
                             component_index,
+                            component_id: component.id.clone(),
                             kind: *kind,
                             connected_body: connected_body.clone(),
                             anchor: *anchor,
@@ -530,6 +558,7 @@ impl PhysicsState {
                             stiffness: *stiffness,
                             damping: *damping,
                             collide_connected: *collide_connected,
+                            motor: *motor,
                         });
                     }
                     Component::CharacterController {
@@ -782,6 +811,7 @@ impl PhysicsState {
 
         // Build Impulse Joints attached to authored RigidBodies.
         let mut world_anchor_handle = None;
+        let mut motorized_joints = HashMap::new();
         for j in &authored_joints {
             let Some(body1_idx) = owner_to_body[j.owner_index] else {
                 continue;
@@ -805,9 +835,19 @@ impl PhysicsState {
             };
             let mut joint = build_generic_joint(j);
             joint.user_data = ((j.owner_index as u128) << 64) | j.component_index as u128;
-            physics_world
+            let handle = physics_world
                 .impulse_joints
                 .insert(body1, body2, joint, true);
+            if let (Some(motor), Some(axis)) = (j.motor, motor_axis(j.kind)) {
+                motorized_joints.insert(
+                    j.component_id.clone(),
+                    MotorizedJoint {
+                        handle,
+                        axis,
+                        velocity: motor.target_velocity,
+                    },
+                );
+            }
         }
 
         // Build Kinematic Character Controllers.
@@ -913,6 +953,7 @@ impl PhysicsState {
             component_to_collider,
             cc_slots,
             component_to_cc,
+            motorized_joints,
             bodies_with_forces: Vec::new(),
             pending_events: Vec::new(),
             collect_events,
@@ -1366,6 +1407,7 @@ impl PhysicsState {
             return Ok(None);
         };
         if let Some(prev) = previous {
+            next.adopt_joint_motors(prev);
             for slot in &next.body_slots {
                 if slot.body_type == RigidBodyType::Static {
                     continue;
@@ -1558,6 +1600,39 @@ impl PhysicsState {
         collider.set_restitution(bounciness);
         // Invalidate Rapier's cached solver contacts while reusing the cooked geometry.
         collider.set_shape(collider.shared_shape().clone());
+    }
+
+    /// The velocity a joint's motor is driving at, when it has a motor.
+    pub(crate) fn joint_motor_velocity(&self, component_id: &str) -> Option<f32> {
+        self.motorized_joints
+            .get(component_id)
+            .map(|joint| joint.velocity)
+    }
+
+    /// Retarget joint motors from scripts and wake what they drive.
+    pub(super) fn apply_joint_motor_writes(&mut self, writes: &[(String, f32)]) {
+        for (component_id, velocity) in writes {
+            let Some(motor) = self.motorized_joints.get_mut(component_id) else {
+                continue;
+            };
+            motor.velocity = *velocity;
+            let (handle, axis) = (motor.handle, motor.axis);
+            if let Some(joint) = self.world.impulse_joints.get_mut(handle, true) {
+                joint
+                    .data
+                    .set_motor_velocity(axis, f64::from(*velocity), MOTOR_GAIN);
+            }
+        }
+    }
+
+    /// Carry script-set motor velocities over a rebuild of the world.
+    fn adopt_joint_motors(&mut self, previous: &Self) {
+        let carried: Vec<(String, f32)> = self
+            .motorized_joints
+            .keys()
+            .filter_map(|id| Some((id.clone(), previous.joint_motor_velocity(id)?)))
+            .collect();
+        self.apply_joint_motor_writes(&carried);
     }
 
     pub(super) fn apply_lua_writes(&mut self, writes: &BTreeMap<String, RigidBodyWrite>) {
@@ -2039,6 +2114,10 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
         .into(),
     };
     joint.set_contacts_enabled(j.collide_connected);
+    if let (Some(motor), Some(axis)) = (j.motor, motor_axis(j.kind)) {
+        joint.set_motor_velocity(axis, f64::from(motor.target_velocity), MOTOR_GAIN);
+        joint.set_motor_max_force(axis, f64::from(motor.max_force));
+    }
     joint
 }
 
@@ -3076,6 +3155,7 @@ return {
                 stiffness: 100.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         scene.objects.push(fixed_box);
@@ -3101,6 +3181,7 @@ return {
                 stiffness: 100.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         scene.objects.push(hinge_box);
@@ -3126,6 +3207,7 @@ return {
                 stiffness: 100.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         scene.objects.push(slider_box);
@@ -3151,6 +3233,7 @@ return {
                 stiffness: 100.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         scene.objects.push(ball_box);
@@ -3182,6 +3265,7 @@ return {
                 stiffness: 200.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         scene.objects.push(spring_box);
@@ -3258,6 +3342,7 @@ return {
                 stiffness: 100.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         let mut disabled = hinge.components.last().unwrap().clone();
@@ -3567,6 +3652,7 @@ return {
                 stiffness: 100.0,
                 damping: 5.0,
                 collide_connected: false,
+                motor: None,
             },
         });
         scene.objects.push(box1);
@@ -3608,6 +3694,7 @@ return {
             stiffness: 100.0,
             damping: 5.0,
             collide_connected: false,
+            motor: None,
         };
         updated.objects[1].components[1].kind = Component::CharacterController {
             radius: 0.4,

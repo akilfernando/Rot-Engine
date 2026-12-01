@@ -2268,6 +2268,8 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
 #[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]
+mod joint_motor_tests;
+#[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]
 mod lua_component_tests;

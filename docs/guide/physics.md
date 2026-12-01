@@ -26,6 +26,22 @@ determines how it moves. A solid floor can use a Collider by itself.
 3. Use the **Connected Body** dropdown to join it to another body in the
    scene instead. Press **Play** again to test the connection.
 
+## Power a joint
+
+Tick **Motor** on a **Hinge** or **Slider** joint to make it drive itself:
+a wheel, a fan, a conveyor roller or a piston. **Target Velocity** is in
+radians per second for a hinge and units per second for a slider. **Max
+Force** is how hard it may push to hold that speed; a low value lets the
+part stall under load, and `0` turns the motor off. Limits still stop it.
+
+A joint measures motion as the connected body relative to the object that
+owns the joint. Anchored to the world, a positive velocity turns the
+owning object the negative way, so use a negative value to turn it the
+positive way. A [script](scripting.md) changes the speed with the
+[Joint API](../LUA-API.md#joint). Open the
+[joint motor sample](../../examples/content/joint-motor/wheel-and-piston.scene.json)
+for a spinning wheel and a piston that reverses at each end.
+
 ## Set up a character or a sensor
 
 1. For a character, select an object without a Rigid Body and choose

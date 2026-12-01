@@ -123,6 +123,7 @@ impl AddComponent {
                     stiffness: 10.0,
                     damping: 1.0,
                     collide_connected: false,
+                    motor: None,
                 },
                 Self::CharacterController => Component::CharacterController {
                     radius: 0.4,
@@ -752,6 +753,7 @@ pub(super) fn components(
                 stiffness,
                 damping,
                 collide_connected,
+                motor,
             } => {
                 submit |= joint_fields(
                     ui,
@@ -768,6 +770,7 @@ pub(super) fn components(
                     stiffness,
                     damping,
                     collide_connected,
+                    motor,
                 );
             }
             Component::CharacterController {
@@ -2794,6 +2797,7 @@ pub(super) fn joint_fields(
     stiffness: &mut f32,
     damping: &mut f32,
     collide_connected: &mut bool,
+    motor: &mut Option<rot_scene::component_scene::JointMotor>,
 ) -> bool {
     let mut submit = false;
     ui_kit::property_row_with_label(ui, Text::ComponentJointType.plain(), |ui, label| {
@@ -2943,6 +2947,44 @@ pub(super) fn joint_fields(
     ui_kit::property_row_with_label(ui, Text::ComponentCollideConnected.plain(), |ui, label| {
         ui.checkbox(collide_connected, "").labelled_by(label);
     });
+    // Only a hinge or a slider has an axis to drive.
+    if matches!(kind, JointKind::Hinge | JointKind::Slider) {
+        let mut powered = motor.is_some();
+        ui_kit::property_row_with_label(ui, Text::JointMotor.plain(), |ui, label| {
+            ui.checkbox(&mut powered, "").labelled_by(label);
+        });
+        if powered != motor.is_some() {
+            *motor = powered.then(Default::default);
+            submit = true;
+        }
+        if let Some(motor) = motor {
+            use rot_scene::component_scene::JointMotor;
+            ui_kit::property_row_with_label(ui, Text::JointMotorVelocity.plain(), |ui, id| {
+                component_field::number(
+                    ui,
+                    &mut motor.target_velocity,
+                    Text::JointMotorVelocity,
+                    0.05,
+                    -JointMotor::MAX_VELOCITY..=JointMotor::MAX_VELOCITY,
+                )
+                .labelled_by(id);
+            });
+            ui_kit::property_row_with_label(ui, Text::JointMotorMaxForce.plain(), |ui, id| {
+                component_field::number(
+                    ui,
+                    &mut motor.max_force,
+                    Text::JointMotorMaxForce,
+                    1.0,
+                    0.0..=JointMotor::MAX_FORCE,
+                )
+                .labelled_by(id);
+            });
+        }
+    } else if motor.is_some() {
+        // A motor cannot stay on a kind that has no axis.
+        *motor = None;
+        submit = true;
+    }
     submit
 }
 

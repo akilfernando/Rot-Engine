@@ -168,7 +168,8 @@ pub fn catalog() -> Value {
             "rest_length": optional("number", 1, "0..10000"),
             "stiffness": optional("number", 10, "0..1000000"),
             "damping": optional("number", 1, "0..1000000"),
-            "collide_connected": optional("boolean", false, "true allows the connected bodies to collide")
+            "collide_connected": optional("boolean", false, "true allows the connected bodies to collide"),
+            "motor": optional("object or null", Value::Null, "{target_velocity, max_force} drives a hinge (radians per second, torque) or slider (units per second, force). Velocity -10000..10000; max force 0..1000000000. Scripts change it with the Joint handle's set_motor_velocity.")
         },
         "character_controller": {
             "radius": optional("number", 0.4, "0.05..100; one controller per object, mutually exclusive with rigid_body"),
@@ -371,6 +372,10 @@ mod tests {
                 stiffness: 3.,
                 damping: 4.,
                 collide_connected: true,
+                motor: Some(crate::component_scene::JointMotor {
+                    target_velocity: 2.0,
+                    max_force: 50.0,
+                }),
             },
             Component::Light {
                 color: [0.5; 3],

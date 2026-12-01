@@ -2195,7 +2195,19 @@ pub(super) struct ObjectLookup {
     timelines: Vec<TimelineSlotMeta>,
     timeline_indices: HashMap<String, usize>,
     first_timeline_indices: HashMap<usize, usize>,
+    joints: Vec<JointSlotMeta>,
+    joint_indices: HashMap<String, usize>,
+    first_joint_indices: HashMap<usize, usize>,
     pub(super) slots: Arc<Vec<SlotMeta>>,
+}
+
+#[derive(Debug)]
+struct JointSlotMeta {
+    id: String,
+    owner: usize,
+    enabled: bool,
+    kind: rot_scene::component_scene::JointKind,
+    motor: Option<rot_scene::component_scene::JointMotor>,
 }
 
 #[derive(Debug)]
@@ -2315,6 +2327,9 @@ impl ObjectLookup {
         let mut timelines = Vec::new();
         let mut timeline_indices = HashMap::new();
         let mut first_timeline_indices = HashMap::new();
+        let mut joints = Vec::new();
+        let mut joint_indices = HashMap::new();
+        let mut first_joint_indices = HashMap::new();
         for (index, object) in objects.iter().enumerate() {
             names.entry(object.name.clone()).or_insert(index);
             for tag in &object.tags {
@@ -2422,6 +2437,17 @@ impl ObjectLookup {
                             step_height: *step_height,
                         });
                     }
+                    Component::Joint { kind, motor, .. } => {
+                        first_joint_indices.entry(index).or_insert(joints.len());
+                        joint_indices.insert(component.id.clone(), joints.len());
+                        joints.push(JointSlotMeta {
+                            id: component.id.clone(),
+                            owner: index,
+                            enabled: component.enabled,
+                            kind: *kind,
+                            motor: *motor,
+                        });
+                    }
                     Component::Timeline(timeline) => {
                         first_timeline_indices
                             .entry(index)
@@ -2509,6 +2535,9 @@ impl ObjectLookup {
             timelines,
             timeline_indices,
             first_timeline_indices,
+            joints,
+            joint_indices,
+            first_joint_indices,
             slots,
         }
     }
@@ -2565,6 +2594,7 @@ pub(super) struct CallbackWrites {
     pub(super) cc_staged_transforms: HashMap<usize, Transform>,
     pub(super) nav_commands: Vec<(String, NavCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
+    pub(super) joint_motors: Vec<(String, f32)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
     pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
     pub(super) particles: Vec<crate::particles::Command>,
@@ -3009,6 +3039,7 @@ impl CurrentCallback {
             || !writes.character_moves.is_empty()
             || !writes.nav_commands.is_empty()
             || !writes.timeline_commands.is_empty()
+            || !writes.joint_motors.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
             || !writes.particles.is_empty();
@@ -3398,6 +3429,20 @@ impl UserData for ObjectHandle {
                         lua.create_userdata(CharacterControllerHandle {
                             session: Rc::downgrade(&lookup.session),
                             id: lookup.character_controllers[idx].id.clone(),
+                        })
+                    })
+                    .transpose(),
+                    b"Joint" => component_index_for_object(
+                        owner,
+                        id,
+                        &lookup.joint_indices,
+                        &lookup.first_joint_indices,
+                        |idx| lookup.joints[idx].owner,
+                    )
+                    .map(|idx| {
+                        lua.create_userdata(JointHandle {
+                            session: Rc::downgrade(&lookup.session),
+                            id: lookup.joints[idx].id.clone(),
                         })
                     })
                     .transpose(),
@@ -3984,6 +4029,94 @@ fn read_physics_vec3(table: &Table, name: &str) -> mlua::Result<[f64; 3]> {
 struct CharacterControllerHandle {
     session: Weak<ObjectSession>,
     id: String,
+}
+
+pub(super) struct JointHandle {
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) id: String,
+}
+
+impl JointHandle {
+    fn slot<'a>(&self, snapshot: &'a CallbackSnapshot) -> Option<&'a JointSlotMeta> {
+        if !snapshot.owns(&self.session) {
+            return None;
+        }
+        let index = *snapshot.lookup.joint_indices.get(&self.id)?;
+        Some(&snapshot.lookup.joints[index])
+    }
+}
+
+impl UserData for JointHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("kind", |lua, handle| {
+            use rot_scene::component_scene::JointKind;
+            let snapshot = current_callback(lua)?;
+            Ok(handle.slot(&snapshot).map(|slot| match slot.kind {
+                JointKind::Fixed => "fixed",
+                JointKind::Hinge => "hinge",
+                JointKind::Slider => "slider",
+                JointKind::Ball => "ball",
+                JointKind::Spring => "spring",
+            }))
+        });
+        fields.add_field_method_get("enabled", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.slot(&snapshot).map(|slot| slot.enabled))
+        });
+        fields.add_field_method_get("motor_velocity", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let Some(motor) = handle.slot(&snapshot).and_then(|slot| slot.motor) else {
+                return Ok(None);
+            };
+            // The latest request this tick, then the motor's own target.
+            if let Some((_, velocity)) = snapshot
+                .writes
+                .borrow()
+                .joint_motors
+                .iter()
+                .rev()
+                .find(|(id, _)| id == &handle.id)
+            {
+                return Ok(Some(*velocity));
+            }
+            Ok(Some(
+                snapshot
+                    .physics
+                    .as_ref()
+                    .and_then(|physics| physics.borrow().joint_motor_velocity(&handle.id))
+                    .unwrap_or(motor.target_velocity),
+            ))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_motor_velocity", |lua, handle, velocity: f64| {
+            let snapshot = current_callback(lua)?;
+            let slot = handle.slot(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_motor_velocity requires a Joint from the current Play session",
+                )
+            })?;
+            if slot.motor.is_none() {
+                return Err(mlua::Error::runtime(
+                    "set_motor_velocity requires a Joint with a Motor",
+                ));
+            }
+            let most = f64::from(rot_scene::component_scene::JointMotor::MAX_VELOCITY);
+            if !(-most..=most).contains(&velocity) {
+                return Err(mlua::Error::runtime(format!(
+                    "set_motor_velocity requires a number in -{most}..={most}"
+                )));
+            }
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .joint_motors
+                .push((handle.id.clone(), velocity as f32));
+            Ok(())
+        });
+    }
 }
 
 pub(super) struct TimelineHandle {
