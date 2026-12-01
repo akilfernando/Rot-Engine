@@ -1725,13 +1725,19 @@ impl Workspace {
             {
                 return None;
             }
+            // A focused Hierarchy row acts on the selection like the Scene does.
+            let object_action = clipboard_action
+                || matches!(
+                    binding.action,
+                    Action::Delete | Action::Duplicate | Action::Frame
+                );
             let palette_from_row =
                 component_hierarchy && !text_focused && binding.action == Action::CommandPalette;
             if widget_focused
                 && !focus_search
                 && !save_variant
                 && !palette_from_row
-                && !(clipboard_action && object_clipboard)
+                && !(object_action && object_clipboard)
                 && !matches!(
                     binding.action,
                     Action::FocusRuntime
