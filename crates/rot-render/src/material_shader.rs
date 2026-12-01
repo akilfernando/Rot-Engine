@@ -259,7 +259,15 @@ mod tests {
             validate_surface_shader(&source).unwrap();
             let shader = composed(&source).unwrap();
             assert!(shader.contains("fn rot_material_surface("), "renamed");
-            assert!(!shader.contains(EMISSION_HOOK) && !shader.contains("rot_material_emission"));
+            assert!(
+                !shader.contains(EMISSION_HOOK),
+                "the emission hook is gone too"
+            );
+            assert_eq!(
+                shader.contains("rot_material_emission"),
+                source.contains("fn emission("),
+                "emission is called only when the source declares it"
+            );
             assert!(!shader.contains("fn surface("), "the authored name is gone");
             assert!(!shader.contains(HOOK), "the hook is replaced by the call");
             assert!(!shader.contains("tint by height"), "authored text is gone");

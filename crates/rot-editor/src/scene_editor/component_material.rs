@@ -2001,6 +2001,8 @@ mod tests {
             "filter": "linear", "address": "repeat", "response": initial.materials["lit"].response,
         });
         let stripes = include_str!("../../../../examples/content/material-shader/stripes.wgsl");
+        // The sample declares both functions; the source is stored as written.
+        assert!(stripes.contains("fn surface(") && stripes.contains("fn emission("));
         let read = |editor: &mut ComponentWorkspace| {
             let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
             inspect["result"]["materials"][0]["material"]["surface_shader"].clone()
