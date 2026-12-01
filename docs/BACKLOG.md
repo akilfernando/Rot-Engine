@@ -47,7 +47,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
   read only after explicit disconnect. Improve the occupied-editor message.
 - `Component::Skin` stores inverse bind matrices in the scene file for every
   instance. Reference the model's skin so reimport updates them.
-- Unmet acceptance checks to close when a focused window is allowed: first-frame time of a new shadowed Basic 3D project (`P5B-11`), and open time and idle frame count of the new-scene look (`P5B-08`).
+- Unmet acceptance checks to close when a focused window is allowed: first-frame time of a new shadowed Basic 3D project (`P5B-11`), open time and idle frame count of the new-scene look (`P5B-08`), and dragging and keying a Slider in a focused Game view and built game (`P5B-13`).
 - Editor RSS with the Basic 3D template measured 361 MB in a release build (365 MB with the new look, Pss 272 and 274). The 300 MB budget row does not say which metric it uses.
 - About 320 `cfg(unix)` and `cfg(target_os = "linux")` gates remain in
   `rot-editor`, 102 of them in `component_workspace.rs`. Passing
@@ -110,15 +110,13 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-13](briefs/P5B-13.md) | Game UI Slider | Tools | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean.
+- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean. P5B-13 adds the Game UI Slider.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
