@@ -202,9 +202,11 @@ impl ComponentWorkspace {
 
     fn create_sibling(&mut self, filename: &str, save: bool) -> Result<OpenedScene, String> {
         let project = self.startup_project.as_ref().map_err(Clone::clone)?;
-        let empty =
-            Session::new(Scene::empty(new_scene_id())).map_err(|error| error.to_string())?;
-        let scene = ComponentScene::from_legacy(&empty).map_err(|error| error.to_string())?;
+        // Like Unity's New Scene: a sun, a sky and a finished-looking display.
+        let empty = Session::new(Scene::authored_empty(new_scene_id()))
+            .map_err(|error| error.to_string())?;
+        let mut scene = ComponentScene::from_legacy(&empty).map_err(|error| error.to_string())?;
+        scene.apply_new_scene_look();
         let prepared = project.prepare_scene(filename, &scene)?;
         if save {
             project.verify()?;
@@ -337,7 +339,30 @@ mod tests {
                 .unwrap()
                 .join("Title Card – 夜.scene.json")
         );
-        assert!(session.scene().objects.is_empty());
+        let created = session.scene().clone();
+        assert_eq!(created.objects.len(), 1, "only the sun");
+        assert!(matches!(
+            created.objects[0].components[..],
+            [rot_scene::component_scene::ComponentInstance {
+                kind: rot_scene::component_scene::Component::Light {
+                    kind: rot_scene::LightKind::Directional { .. },
+                    ..
+                },
+                ..
+            }]
+        ));
+        assert_eq!(
+            created.display,
+            rot_scene::DisplayProfile::SurfaceHdr {
+                exposure_stops: 0.0
+            }
+        );
+        assert_eq!(created.sky, Some(rot_scene::Sky::daylight()));
+        assert_eq!(
+            created.post_process,
+            Some(rot_scene::PostProcess::default())
+        );
+        assert!(created.validate().is_ok());
         assert_ne!(session.scene().id, editor.session.scene().id);
         assert_eq!(session.revision(), 0);
         assert_eq!(
@@ -416,6 +441,9 @@ mod tests {
         expected.id.clone_from(&saved.scene().id);
         expected.objects[0].name = "Changed name".into();
         assert_eq!(saved.scene(), &expected);
+        // Save Scene As copies the look; only a new scene gets the new one.
+        assert_eq!(saved.scene().display, rot_scene::DisplayProfile::LegacySdr);
+        assert!(saved.scene().sky.is_none() && saved.scene().post_process.is_none());
         assert_eq!(ComponentSession::open(&path).unwrap().scene(), &expected);
         assert_eq!(saved.revision(), 0);
         assert!(!saved.is_dirty());

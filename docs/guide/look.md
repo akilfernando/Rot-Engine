@@ -22,8 +22,11 @@ edit shared properties on a selection of **Point Lights**.
 
 ## Set the atmosphere and post-processing
 
-1. Choose **Edit → Scene Display**. Change **Profile** from **Legacy SDR**
-   to **Surface HDR**. Use **Exposure (EV)** to adjust overall brightness.
+1. Choose **Edit → Scene Display**. New scenes and projects use the
+   **Surface HDR** **Profile** with a daylight sky. Scenes made before
+   2026-12-01 keep **Legacy SDR** until you change it, and you can choose
+   **Legacy SDR** here for a flat, unlit-sky look. Use **Exposure (EV)** to
+   adjust overall brightness.
 2. Under **Sky & IBL**, choose **Procedural Sky** and try **Sunset**.
    **Sky Intensity** changes the sky's lighting contribution. Turn on
    **Show Sky Backdrop** to see the sky behind the scene.
