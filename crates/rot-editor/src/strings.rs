@@ -900,7 +900,7 @@ editor_text! {
     UiButton => "Button",
     UiSlider => "Slider",
     UiInputField => "Input Field",
-    UiInputText => "Text",
+    UiFieldValue => "Text",
     UiPlaceholder => "Placeholder",
     UiMaxLength => "Max Length",
     UiTextColor => "Text Color",

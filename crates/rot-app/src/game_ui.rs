@@ -150,7 +150,9 @@ impl GameUiPainter {
                     .and_then(|navigation| navigation.input_text(&button.owner))
                     .or_else(|| ui.input_text(button))
                     .unwrap_or("");
-                let (text, color) = if text.is_empty() && !typing {
+                // The placeholder shows until something is typed, focused or not.
+                let empty = text.is_empty();
+                let (text, color) = if empty {
                     (field.placeholder.as_str(), field.placeholder_color)
                 } else {
                     (text, field.text_color)
@@ -176,7 +178,11 @@ impl GameUiPainter {
                     let height = field.font_size * scale;
                     clipped.rect_filled(
                         Rect::from_min_size(
-                            egui::pos2(left + size.x, inner.center().y - height * 0.5),
+                            // Before the placeholder, after typed text.
+                            egui::pos2(
+                                if empty { left } else { left + size.x },
+                                inner.center().y - height * 0.5,
+                            ),
                             vec2(caret, height),
                         ),
                         0.0,

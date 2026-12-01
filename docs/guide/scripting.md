@@ -126,6 +126,18 @@ with an `on_value_changed` callback and read
 [Slider sample](../../examples/content/ui-slider/slider.scene.json) as a
 project to try one that sets the Music volume.
 
+Choose **Object → UI → Input Field** for a name, a seed or a search box.
+Set **Placeholder** for the hint shown while it is empty and **Max
+Length** for the most characters a player may type. In Play, click the
+field or move focus to it, type, remove the last character with Backspace
+and press Enter to submit; Up, Down and Tab move focus on. Attach a Script
+with `on_value_changed` and `on_submit` callbacks and read
+`host.self:component("UiInputField").text`, as the
+[Lua API](../LUA-API.md#canvas-input-fields) describes. The caret stays at
+the end of the text: there is no selection, copy, paste or IME yet. Open
+the [Input Field sample](../../examples/content/ui-input/name-entry.scene.json)
+as a project for a name box that greets whoever types.
+
 To line items up, select their parent, give it a Rect Transform and choose
 **Add Component → Layout Group**. Its children stack from the top down, or
 from the left when **Direction** is Horizontal, with **Spacing** between

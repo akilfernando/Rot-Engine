@@ -1640,6 +1640,103 @@ mod tests {
     }
 
     #[test]
+    fn input_sample_greets_the_typed_name_and_welcomes_on_enter() {
+        use rot_scene::game_ui::UiInput;
+        use std::{fs, path::Path};
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-input");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene = ComponentScene::read_json(
+            fs::File::open(example.join("name-entry.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Input".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        // What the greeting and the box show now.
+        let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let ui = game.draw_frame().ui().unwrap();
+            let greeting = ui
+                .overrides
+                .get("greeting-text")
+                .and_then(|entry| entry.text.as_deref())
+                .unwrap_or("Who is there?")
+                .to_owned();
+            let (entry, field) = ui.input_field("name").unwrap();
+            assert_eq!(
+                (field.placeholder.as_str(), field.max_length),
+                ("Your name", 12)
+            );
+            (greeting, ui.input_text(entry).unwrap().to_owned())
+        };
+        assert_eq!(shown(&runtime), ("Who is there?".into(), String::new()));
+        let send = |runtime: &mut rot_app::Runtime<PlayerApp>, event: UiInput| {
+            runtime
+                .app_mut()
+                .dispatch_game_ui(event, Default::default())
+                .unwrap();
+        };
+        // A player types A, d, a: each change reaches the script.
+        for typed in ["A", "Ad", "Ada"] {
+            send(
+                &mut runtime,
+                UiInput::TextChanged("name".into(), typed.into()),
+            );
+            assert_eq!(
+                shown(&runtime),
+                (format!("Hello, {typed}"), typed.to_owned())
+            );
+        }
+        // More than the box allows is not accepted.
+        send(
+            &mut runtime,
+            UiInput::TextChanged("name".into(), "Ada Lovelace!".into()),
+        );
+        assert_eq!(shown(&runtime), ("Hello, Ada".into(), "Ada".into()));
+        send(&mut runtime, UiInput::Submit("name".into()));
+        assert_eq!(shown(&runtime), ("Welcome, Ada!".into(), "Ada".into()));
+        // Emptied again, it asks again.
+        send(
+            &mut runtime,
+            UiInput::TextChanged("name".into(), String::new()),
+        );
+        assert_eq!(shown(&runtime), ("Who is there?".into(), String::new()));
+    }
+
+    #[test]
     fn layout_sample_stacks_its_menu_and_its_icons() {
         use rot_scene::game_ui::UiRect;
         use std::{fs, path::Path};

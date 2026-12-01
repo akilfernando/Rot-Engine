@@ -283,7 +283,7 @@ fn input_field_typing_stores_the_text_runs_owner_and_submit_without_stepping() {
         ui.input_text(entry).unwrap().to_owned()
     };
     assert_eq!(shown(&runtime), "A", "the authored text");
-    let mut send = |engine: &mut Engine, runtime: &mut crate::Runtime, event: UiInput| {
+    let send = |engine: &mut Engine, runtime: &mut crate::Runtime, event: UiInput| {
         engine.dispatch_game_ui(runtime, &event, &devices).unwrap()
     };
     let typed = |text: &str| UiInput::TextChanged("name".into(), text.into());
