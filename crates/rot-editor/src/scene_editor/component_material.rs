@@ -1113,6 +1113,9 @@ impl ComponentWorkspace {
                                 },
                             );
                         }
+                        if surface_shader_editor(ui, &mut draft.value.surface_shader) {
+                            component_field::note(ui, Text::MaterialSurfaceShader);
+                        }
                         if let Some(error) = &draft.error {
                             ui.colored_label(editor_theme::colors(ui).error, error);
                         }
@@ -1198,6 +1201,97 @@ impl ComponentWorkspace {
             self.material_draft = Some(draft);
         }
     }
+}
+
+/// What a new surface function starts as: the contract, changing nothing.
+const SURFACE_IDENTITY: &str =
+    "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return base;
+}";
+
+/// The draft text of a material's surface function between applies.
+#[derive(Clone, Default)]
+struct SurfaceDraft {
+    /// The stored function the text was loaded from.
+    origin: Option<std::sync::Arc<str>>,
+    text: String,
+    error: Option<String>,
+    loaded: bool,
+}
+
+/// A WGSL source box with Compile and Apply and Clear. The material changes
+/// only when a function passes the contract. Returns whether it changed.
+fn surface_shader_editor(ui: &mut egui::Ui, value: &mut Option<std::sync::Arc<str>>) -> bool {
+    let mut changed = false;
+    ui.collapsing(Text::MaterialSurfaceShader.plain(), |ui| {
+        let id = ui.make_persistent_id("material_surface_shader_source");
+        let state_id = id.with("draft");
+        let mut state = ui
+            .data(|data| data.get_temp::<SurfaceDraft>(state_id))
+            .unwrap_or_default();
+        // Another material, an Undo or an AI edit replaced the stored function.
+        if !state.loaded || state.origin != *value {
+            state = SurfaceDraft {
+                origin: value.clone(),
+                text: value.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
+                error: None,
+                loaded: true,
+            };
+        }
+        ui.label(Text::MaterialSurfaceHelp.plain());
+        let enter = ui.memory(|memory| memory.has_focus(id))
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
+        let label = ui.label(Text::MaterialSurfaceSource.plain()).id;
+        let field = ui
+            .add(
+                egui::TextEdit::multiline(&mut state.text)
+                    .id(id)
+                    .font(egui::TextStyle::Monospace)
+                    .char_limit(rot_scene::MAX_SURFACE_SHADER_BYTES)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(5),
+            )
+            .labelled_by(label);
+        component_field::remember_input(&field);
+        if field.changed() {
+            state.error = None;
+        }
+        ui.horizontal(|ui| {
+            let apply = ui_kit::button(ui, Text::ScreenColorApply.plain())
+                .on_hover_text(Text::ScreenColorApplyShortcut.plain())
+                .clicked();
+            if apply || enter {
+                match rot_render::validate_surface_shader(&state.text) {
+                    Ok(()) => {
+                        if value.as_deref() != Some(state.text.as_str()) {
+                            *value = Some(state.text.as_str().into());
+                            changed = true;
+                        }
+                        state.origin = value.clone();
+                        state.error = None;
+                    }
+                    Err(error) => state.error = Some(error),
+                }
+            }
+            if ui
+                .add_enabled_ui(value.is_some(), |ui| {
+                    ui_kit::button(ui, Text::ScreenColorClear.plain()).clicked()
+                })
+                .inner
+            {
+                *value = None;
+                changed = true;
+                state = SurfaceDraft::default();
+            }
+        });
+        if let Some(error) = &state.error {
+            let first_line = error.lines().next().unwrap_or(error);
+            ui_kit::status_warning(ui, first_line).on_hover_text(error);
+        }
+        ui.weak(Text::MaterialSurfaceHdrOnly.plain());
+        ui.data_mut(|data| data.insert_temp(state_id, state));
+    });
+    changed
 }
 
 pub(super) fn publish_material_history(
@@ -1725,6 +1819,7 @@ impl ComponentWorkspace {
                     "base_color_render_texture":value.base_color_render_texture, "roughness_texture":value.roughness_texture,"metallic_texture":value.metallic_texture,"normal_texture":value.normal_texture,
                     "emissive_texture":value.emissive_texture,"occlusion_texture":value.occlusion_texture,"filter":value.filter,"address":value.address,
                     "response":value.response,
+                    "surface_shader":value.surface_shader,
                 },
                 "texture":value.base_color_texture.as_deref().map(|id|inspect_texture(id, TextureRole::BaseColor)),
                 "roughness_texture":value.roughness_texture.as_deref().map(|id|inspect_texture(id, TextureRole::Roughness)),
@@ -1873,6 +1968,108 @@ mod tests {
         editor.session.undo(1).unwrap();
         assert_eq!(editor.session.scene(), &scene);
         assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
+    }
+
+    #[test]
+    fn surface_shader_mcp_edit_roundtrips_clears_and_refuses_invalid_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let initial = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        assert!(
+            initial.materials["lit"].surface_shader.is_none(),
+            "an old file has no function"
+        );
+        let path = directory.path().join("compare.scene.json");
+        let mut editor = ComponentWorkspace::new(
+            path.clone(),
+            ComponentSession::new(initial.clone()).unwrap(),
+        );
+        editor.assets = Some(AssetStore::open(directory.path()).unwrap());
+        let request = |editor: &ComponentWorkspace, material: serde_json::Value| {
+            json!({
+                "expected_session_token": "scene",
+                "expected_revision": editor.session.revision().to_string(),
+                "expected_asset_revision": editor.material_asset_revision().to_string(),
+                "material_id": "lit",
+                "material": material,
+            })
+        };
+        let base = json!({
+            "name": "Lit", "tint": initial.materials["lit"].tint, "base_color_texture": null,
+            "filter": "linear", "address": "repeat", "response": initial.materials["lit"].response,
+        });
+        let stripes = include_str!("../../../../examples/content/material-shader/stripes.wgsl");
+        let read = |editor: &mut ComponentWorkspace| {
+            let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+            inspect["result"]["materials"][0]["material"]["surface_shader"].clone()
+        };
+        assert_eq!(read(&mut editor), serde_json::Value::Null);
+
+        let mut shaded = base.clone();
+        shaded["surface_shader"] = json!(stripes);
+        let args = request(&editor, shaded);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(
+            read(&mut editor),
+            json!(stripes),
+            "the exact source is stored"
+        );
+
+        // Omitted keeps the function.
+        let mut renamed = base.clone();
+        renamed["name"] = json!("Striped");
+        let args = request(&editor, renamed);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(read(&mut editor), json!(stripes));
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene().materials["lit"]
+                .surface_shader
+                .as_deref(),
+            Some(stripes)
+        );
+
+        // Out-of-contract source is refused with the compiler's message.
+        let revision = editor.session.revision();
+        for (invalid, code, text) in [
+            (
+                json!("fn surface(base: vec3<f32>) -> vec3<f32> { return base; }"),
+                "invalid_shader",
+                "expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>)",
+            ),
+            (json!("fn surface("), "invalid_shader", "error"),
+            (json!(7), "invalid_arguments", "WGSL source text or null"),
+        ] {
+            let mut bad = base.clone();
+            bad["surface_shader"] = invalid;
+            let args = request(&editor, bad);
+            let reply = editor.ai_command("scene", "scene_material_set", &args);
+            assert_eq!(reply["error"]["code"], code, "{reply}");
+            assert!(
+                reply["error"]["message"].as_str().unwrap().contains(text),
+                "{reply}"
+            );
+        }
+        assert_eq!(editor.session.revision(), revision);
+
+        // Null clears it; each step is one Undo.
+        let mut cleared = base.clone();
+        cleared["name"] = json!("Striped");
+        cleared["surface_shader"] = serde_json::Value::Null;
+        let args = request(&editor, cleared);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(read(&mut editor), serde_json::Value::Null);
+        for expected in [json!(stripes), json!(stripes), serde_json::Value::Null] {
+            let revision = editor.session.revision();
+            editor.session.undo(revision).unwrap();
+            assert_eq!(read(&mut editor), expected);
+        }
+        assert_eq!(editor.session.scene(), &initial);
     }
 
     #[test]
