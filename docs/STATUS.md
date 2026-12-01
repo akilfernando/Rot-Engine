@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B production tools proceed. Windows hardware checks are deferred.
+Phase 5B next adds glTF Unlit import. Windows hardware checks stay deferred.
 
 ## What a creator can do today
 

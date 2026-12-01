@@ -109,6 +109,10 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-06](briefs/P5B-06.md) | Import glTF Unlit materials | Look | open |
+
 - **Phase 6 — High end and reach.**
 
 ## Done
