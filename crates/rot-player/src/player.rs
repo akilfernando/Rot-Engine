@@ -1798,6 +1798,24 @@ mod tests {
                 [left + 64.0, 32.0]
             ))
         );
+        // The slots: a grid of 60 by 60 cells, three across, 10 apart, inside
+        // 10 of padding: two rows of three.
+        let slots: Vec<_> = rows
+            .iter()
+            .filter(|row| row.button.is_none() && row.parent.is_some())
+            .filter_map(|row| row.rect.clone())
+            .filter(|rect| rect.anchor_min == [0.0, 1.0] && rect.anchor_max == [0.0, 1.0])
+            .collect();
+        let expected: Vec<_> = (0..6)
+            .map(|index| {
+                let (x, y) = (
+                    10.0 + (index % 3) as f32 * 70.0,
+                    10.0 + (index / 3) as f32 * 70.0,
+                );
+                UiRect::anchored([0.0, 1.0], [0.0, 1.0], [x, -y - 60.0], [x + 60.0, -y])
+            })
+            .collect();
+        assert_eq!(slots, expected);
     }
 
     #[test]

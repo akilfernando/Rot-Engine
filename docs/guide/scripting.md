@@ -145,9 +145,11 @@ them and **Padding** around them. Each child keeps its own height in a
 column, or width in a row; **Child Alignment** stretches it across the
 group or keeps its size at the start, centre or end. A child's own
 position is ignored while its parent has a Layout Group, and a disabled
-child leaves no gap. Open the
+child leaves no gap. Set **Direction** to Grid for an inventory or a
+keypad: children fill equal cells of **Cell Width** by **Cell Height**,
+**Columns** across and then down, and each takes the cell's size. Open the
 [layout sample](../../examples/content/ui-layout/menu.scene.json) for a
-pause menu built this way.
+pause menu, a row of icons and a grid of slots built this way.
 
 ## Test and revise
 
