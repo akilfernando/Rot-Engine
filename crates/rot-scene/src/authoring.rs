@@ -180,7 +180,13 @@ pub enum PropertyValue {
     PrefabRef(Option<String>),
     SoundRef(SoundRef),
     SensorRef(String),
+    /// A list of text, such as lines of dialogue.
+    TextList(Vec<String>),
 }
+
+/// Most entries a text list property may hold.
+pub const MAX_PROPERTY_LIST_ENTRIES: usize = 64;
+
 impl PropertyValue {
     pub fn reference_id(&self) -> Option<&str> {
         match self {
@@ -205,6 +211,20 @@ impl PropertyValue {
             Self::Text(s) if s.len() > MAX_PROPERTY_TEXT_BYTES => {
                 return Err(SceneError::Invalid(
                     "property text exceeds1024 UTF-8 bytes".into(),
+                ))
+            }
+            Self::TextList(entries) if entries.len() > MAX_PROPERTY_LIST_ENTRIES => {
+                return Err(SceneError::Invalid(format!(
+                    "property list exceeds {MAX_PROPERTY_LIST_ENTRIES} entries"
+                )))
+            }
+            Self::TextList(entries)
+                if entries
+                    .iter()
+                    .any(|entry| entry.len() > MAX_PROPERTY_TEXT_BYTES) =>
+            {
+                return Err(SceneError::Invalid(
+                    "property list entry exceeds 1024 UTF-8 bytes".into(),
                 ))
             }
             Self::ObjectRef(Some(id))
@@ -680,6 +700,44 @@ mod tests {
     use super::*;
     use crate::Object;
     use serde_json::json;
+
+    #[test]
+    fn a_text_list_property_round_trips_and_is_bounded() {
+        let list =
+            PropertyValue::TextList(vec!["Hello".into(), String::new(), "Mind the gap".into()]);
+        list.validate().unwrap();
+        let stored = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            stored,
+            json!({"type":"text_list", "value":["Hello", "", "Mind the gap"]})
+        );
+        assert_eq!(
+            serde_json::from_value::<PropertyValue>(stored).unwrap(),
+            list
+        );
+        PropertyValue::TextList(Vec::new()).validate().unwrap();
+        PropertyValue::TextList(vec![String::new(); MAX_PROPERTY_LIST_ENTRIES])
+            .validate()
+            .unwrap();
+        let too_many = PropertyValue::TextList(vec![String::new(); MAX_PROPERTY_LIST_ENTRIES + 1])
+            .validate()
+            .unwrap_err()
+            .to_string();
+        assert!(too_many.contains("64 entries"), "{too_many}");
+        let too_long = PropertyValue::TextList(vec!["x".repeat(MAX_PROPERTY_TEXT_BYTES + 1)])
+            .validate()
+            .unwrap_err()
+            .to_string();
+        assert!(too_long.contains("entry exceeds"), "{too_long}");
+        // A list is its own kind, and holds no reference.
+        assert!(list.same_kind(&PropertyValue::TextList(Vec::new())));
+        assert!(!list.same_kind(&PropertyValue::Text(String::new())));
+        assert_eq!(list.reference_id(), None);
+        assert!(
+            serde_json::from_value::<PropertyValue>(json!({"type":"text_list", "value":[1]}))
+                .is_err()
+        );
+    }
 
     fn payload(bytes: usize) -> StateFields {
         let mut fields: StateFields = (0..16)

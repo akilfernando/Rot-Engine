@@ -192,6 +192,67 @@ fn button_click_runs_owner_and_emits_object_once_without_stepping() {
 }
 
 #[test]
+fn a_text_list_property_reaches_lua_as_an_array_and_an_override_replaces_it() {
+    const SCRIPT: &str = r#"return {
+        properties = { lines = { "Hello", "Mind the gap" }, speed = 2 },
+        on_start = function(_, props, host)
+            assert(type(props.lines) == "table")
+            host.log(#props.lines .. ": " .. table.concat(props.lines, " | "))
+        end,
+    }"#;
+    let run = |props: BTreeMap<String, PropertyValue>| {
+        let mut scene = empty_component_scene("list-test");
+        scene.objects.push(simple_object("speaker", None));
+        attach_file_script(
+            &mut scene,
+            "speaker",
+            "talk",
+            "talk-file",
+            "Assets/Talk.lua",
+            SCRIPT,
+            props,
+        );
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        // on_start runs, and logs, during the reset.
+        let runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        run(BTreeMap::new()),
+        ["2: Hello | Mind the gap"],
+        "the default"
+    );
+    let lines = |entries: &[&str]| {
+        BTreeMap::from([(
+            "lines".to_owned(),
+            PropertyValue::TextList(entries.iter().map(|entry| (*entry).to_owned()).collect()),
+        )])
+    };
+    assert_eq!(
+        run(lines(&["One", "Two", "Three"])),
+        ["3: One | Two | Three"],
+        "an Inspector override, in order"
+    );
+    assert_eq!(
+        run(lines(&[])),
+        ["0: "],
+        "an emptied list is an empty array"
+    );
+    // A value of another kind left from an older declaration is ignored.
+    assert_eq!(
+        run(BTreeMap::from([(
+            "lines".to_owned(),
+            PropertyValue::Text("old".into())
+        )])),
+        ["2: Hello | Mind the gap"]
+    );
+}
+
+#[test]
 fn input_field_typing_stores_the_text_runs_owner_and_submit_without_stepping() {
     use rot_scene::game_ui::{UiCanvas, UiInput, UiInputField, UiRect};
 
