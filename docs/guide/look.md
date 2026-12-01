@@ -30,6 +30,13 @@ edit shared properties on a selection of **Point Lights**.
 2. Under **Sky & IBL**, choose **Procedural Sky** and try **Sunset**.
    **Sky Intensity** changes the sky's lighting contribution. Turn on
    **Show Sky Backdrop** to see the sky behind the scene.
+   To light the scene from a photograph or a painted panorama, import an
+   equirectangular `.hdr` file into **Assets**, then choose **HDRI** and
+   pick it under **Panorama**. **Rotation** turns it around the vertical
+   axis. The image becomes the backdrop, the ambient light and the
+   reflections; **Sky Intensity** and **Show Sky Backdrop** still apply.
+   Open the [HDRI sky sample](../../examples/content/hdri-sky/sky.scene.json)
+   as a project to try it. AI apps set the same thing as `sky_image`.
 3. Under **Fog**, choose **Exponential**, then try the **Mist** preset.
    Change **Density** or **Fog Color** to tune the haze.
 4. Under **Post-Processing**, choose **Custom** and try **Cinematic**.

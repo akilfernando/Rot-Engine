@@ -1,0 +1,16 @@
+{
+  "startup_scene": {
+    "file": "sky.scene.json",
+    "scene_id": "hdri-sky"
+  },
+  "scenes_in_build": [
+    {
+      "file": "sky.scene.json",
+      "scene_id": "hdri-sky"
+    }
+  ],
+  "player": {
+    "title": "HDRI Sky",
+    "product_version": "1.0.0"
+  }
+}

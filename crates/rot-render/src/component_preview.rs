@@ -100,6 +100,7 @@ impl ComponentPreview {
     }
 
     /// A display-only edit leaves draw rows, poses and asset bindings intact.
+    #[allow(clippy::too_many_arguments)]
     pub fn set_display(
         &mut self,
         display: rot_scene::DisplayProfile,
