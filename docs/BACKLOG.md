@@ -111,7 +111,7 @@ production tools can proceed.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5B-06](briefs/P5B-06.md) | Import glTF Unlit materials | Look | open |
+| [P5B-06](briefs/P5B-06.md) | Import glTF Unlit materials | Look | in progress — Claude Fable 5.2, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
