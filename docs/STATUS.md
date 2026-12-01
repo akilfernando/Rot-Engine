@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Next: P5B-13, UI Slider. Windows checks wait.
+Phase 5B needs a brief. Windows checks wait.
 
 ## What a creator can do today
 
@@ -30,7 +30,7 @@ Use `rot_tools` for [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, focus loss or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus accept mouse, keyboard and gamepad. Scenes in Build sets startup
+Canvas menus and sliders take mouse, keys and gamepad. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
@@ -47,8 +47,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Checked through 2026-12-01
 
 - The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
-- 1,045 Rust and 28 Python checks. Split cameras passed in the Linux editor,
-  relocated builds and hosted Windows. Vulkan passed 20 probes.
+- 1,052 Rust and 28 Python checks. Split cameras passed in the Linux editor,
+  relocated builds and hosted Windows. Vulkan passed 21 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
 - Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
