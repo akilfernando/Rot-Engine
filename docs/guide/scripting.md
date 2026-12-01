@@ -147,7 +147,12 @@ group or keeps its size at the start, centre or end. A child's own
 position is ignored while its parent has a Layout Group, and a disabled
 child leaves no gap. Set **Direction** to Grid for an inventory or a
 keypad: children fill equal cells of **Cell Width** by **Cell Height**,
-**Columns** across and then down, and each takes the cell's size. Open the
+**Columns** across and then down, and each takes the cell's size. Tick
+**Scroll** when the children do not fit: the group keeps its size, clips
+them to its padded box and scrolls with the mouse wheel, or as focus moves
+to a control that is out of view. Open the
+[scroll sample](../../examples/content/ui-scroll/save-list.scene.json) for
+a list of twelve saves in a box that shows five. Open the
 [layout sample](../../examples/content/ui-layout/menu.scene.json) for a
 pause menu, a row of icons and a grid of slots built this way.
 

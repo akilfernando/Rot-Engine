@@ -1737,6 +1737,47 @@ mod tests {
     }
 
     #[test]
+    fn scroll_sample_lists_twelve_saves_in_a_box_that_shows_five() {
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-scroll");
+        let scene = ComponentScene::read_json(
+            fs::File::open(example.join("save-list.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Scroll".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let game = runtime.app().runtime.as_ref().unwrap();
+        let ui = game.draw_frame().ui().unwrap();
+        let rows = &ui.plan.layers[0].rows;
+        let list = rows.iter().position(|row| row.scroll.is_some()).unwrap();
+        let scroll = rows[list].scroll.as_ref().unwrap();
+        // Twelve 36-high buttons 8 apart, in a 230-high panel padded by 10.
+        assert_eq!(
+            (scroll.id.as_str(), scroll.horizontal, scroll.content),
+            ("saves", false, 12.0 * 36.0 + 11.0 * 8.0)
+        );
+        assert_eq!(scroll.limit(230.0 - 20.0), 310.0, "there is 310 to scroll");
+        let saves: Vec<_> = rows
+            .iter()
+            .filter(|row| row.clip == Some(list))
+            .filter_map(|row| row.button.as_ref())
+            .map(|button| button.owner.as_str())
+            .collect();
+        assert_eq!(saves.len(), 12, "every button is clipped by the list");
+        assert_eq!((saves[0], saves[11]), ("save-01", "save-12"));
+    }
+
+    #[test]
     fn layout_sample_stacks_its_menu_and_its_icons() {
         use rot_scene::game_ui::UiRect;
         use std::{fs, path::Path};
