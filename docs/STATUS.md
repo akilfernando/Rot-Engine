@@ -16,11 +16,11 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Next: HDRI sky. Windows hardware checks wait.
+Phase 5B needs a brief. Windows checks wait.
 
 ## What a creator can do today
 
-Create HDR scenes and prefabs. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials, lights, sky, fog and post-processing.
+Create HDR scenes and prefabs. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials, lights, HDRI, fog and post-processing.
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
@@ -47,8 +47,8 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Checked through 2026-12-01
 
 - The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
-- 1,040 Rust and 28 Python checks. Split cameras passed in the Linux editor,
-  relocated builds and hosted Windows. Vulkan passed 18 probes.
+- 1,045 Rust and 28 Python checks. Split cameras passed in the Linux editor,
+  relocated builds and hosted Windows. Vulkan passed 19 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
 - Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
