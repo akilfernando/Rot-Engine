@@ -64,6 +64,17 @@ fn composed(source: &str) -> Result<String, String> {
     ))
 }
 
+/// Whether a material surface function is still compiling, so a view drawn
+/// now may show its material without it. A capture can wait on this.
+pub fn surface_shaders_pending(render: &eframe::egui_wgpu::RenderState) -> bool {
+    render
+        .renderer
+        .read()
+        .callback_resources
+        .get::<crate::Resources>()
+        .is_some_and(|resources| resources.shared.surface_banks.pending())
+}
+
 /// Give the frame's surface functions the seconds of Play, in the ambient
 /// colour's spare lane. A frame without one is left alone, so its lighting
 /// is not uploaded again as time passes.
@@ -172,6 +183,14 @@ impl SurfaceBanks {
             Slot::Ready(bank) => bank.as_ref(),
             Slot::Pending(_) => None,
         }
+    }
+
+    /// Whether any source is still compiling.
+    pub(crate) fn pending(&self) -> bool {
+        self.0.values().flat_map(BTreeMap::values).any(|slot| {
+            matches!(slot, Slot::Pending(cell)
+                if cell.get().is_none() && Arc::strong_count(cell) > 1)
+        })
     }
 
     /// Wait for every worker. Returns whether any source was still compiling.

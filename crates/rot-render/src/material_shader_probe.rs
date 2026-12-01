@@ -112,7 +112,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         let (groups, camera, view, projection) = draws(source);
         let groups_for_time = groups.clone();
         // One frame of the scene, with the time it took.
-        let mut frame = |resources: &mut egui_wgpu::CallbackResources| {
+        let frame = |resources: &mut egui_wgpu::CallbackResources| {
             context
                 .run_pass(egui::RawInput::default(), |_| {})
                 .drop_without_applying_deltas();

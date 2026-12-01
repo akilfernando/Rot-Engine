@@ -224,6 +224,19 @@ impl ComponentWorkspace {
         if !request.authority.authorized() {
             return;
         }
+        // A material shader that is still compiling draws as the plain
+        // material. Hold the capture until it is ready, so a screenshot
+        // taken right after an edit shows that edit.
+        if matches!(request.state, State::Queued(_))
+            && self
+                .screen_color_renderer
+                .as_ref()
+                .is_some_and(rot_render::surface_shaders_pending)
+        {
+            self.capture.request = Some(request);
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
         let rejection = if !capture_commands::viewport_uncovered(ctx) {
             Some("viewport_occluded")
         } else if !capture_commands::readback_size_ok(ctx) {
