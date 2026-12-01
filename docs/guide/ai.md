@@ -83,7 +83,8 @@ Each material's `surface_shader` is its WGSL source or null. In
 `scene_material_set`, set `surface_shader` to the source text, or null to
 clear it; leaving the field out keeps it. The function must be
 `fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32>`
-with only `let` statements and one `return`. A source that fails is
+with only `let` statements and one `return`. It may take a fourth
+argument, `time: f32`, the seconds of Play, to animate. A source that fails is
 refused with `invalid_shader` and the compiler's message, and nothing
 changes.
 

@@ -371,7 +371,7 @@ editor_text! {
     ScreenColorUnavailable => "The scene renderer is unavailable.",
     MaterialSurfaceShader => "Surface Shader",
     MaterialSurfaceSource => "Surface WGSL Source",
-    MaterialSurfaceHelp => "Computes the base color from the texture color, UV and world position.",
+    MaterialSurfaceHelp => "Computes the base color. Add a fourth argument, time: f32, to animate in Play.",
     MaterialSurfaceHdrOnly => "Shown with the Surface HDR display. Legacy SDR draws the plain material.",
     ComponentDisplayClosePending => "Close Scene Display before closing the window.",
     ComponentDisplayDraftChanged => "Scene Display changed. Cancel and reopen the settings.",
