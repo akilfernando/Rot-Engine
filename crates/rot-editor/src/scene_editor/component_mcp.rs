@@ -3089,6 +3089,111 @@ mod tests {
     }
 
     #[test]
+    fn joint_motor_is_added_and_edited_through_mcp_with_undo() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("joints")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let call = |editor: &mut ComponentWorkspace, op: &str, mut args: serde_json::Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            editor.ai_command("session", op, &args)
+        };
+        let created = call(
+            &mut editor,
+            "scene_create",
+            json!({"object_id":"wheel", "name":"Wheel"}),
+        );
+        assert_eq!(created["ok"], true, "{created}");
+        let body = call(
+            &mut editor,
+            "scene_components_edit",
+            json!({"edits":[{"operation":"add", "object_id":"wheel", "component":{
+                "id":"wheel-body", "enabled":true, "type":"rigid_body", "body_type":"dynamic"}}]}),
+        );
+        assert_eq!(body["ok"], true, "{body}");
+        let before = editor.session.scene().clone();
+        let joint = |value: serde_json::Value| {
+            let mut component = json!({"id":"wheel-joint", "enabled":true, "type":"joint"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            component
+        };
+        let added = call(
+            &mut editor,
+            "scene_components_edit",
+            json!({"edits":[{"operation":"add", "object_id":"wheel", "component":joint(json!({
+                "kind":"hinge", "axis":[0, 0, 1],
+                "motor":{"target_velocity":-4, "max_force":80}}))}]}),
+        );
+        assert_eq!(added["ok"], true, "{added}");
+        let stored = |editor: &ComponentWorkspace| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::Joint { motor, .. } => Some(*motor),
+                    _ => None,
+                })
+        };
+        let motor = stored(&editor).unwrap().unwrap();
+        assert_eq!((motor.target_velocity, motor.max_force), (-4.0, 80.0));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "one Undo step");
+        editor.command(Action::Redo);
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"wheel", "component_id":"wheel-joint"}),
+        );
+        assert_eq!(
+            inspected["result"]["component"]["motor"],
+            json!({"target_velocity":-4.0, "max_force":80.0}),
+            "{inspected}"
+        );
+
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"kind":"ball", "motor":{"target_velocity":1, "max_force":1}}),
+            json!({"kind":"hinge", "motor":{"target_velocity":20000, "max_force":1}}),
+            json!({"kind":"hinge", "motor":{"target_velocity":1, "max_force":-1}}),
+            json!({"kind":"hinge", "motor":{"target_velocity":1}}),
+            json!({"kind":"hinge", "motor":{"target_velocity":1, "max_force":1, "servo":true}}),
+        ] {
+            let refused = call(
+                &mut editor,
+                "scene_components_edit",
+                json!({"edits":[{"operation":"replace", "object_id":"wheel",
+                    "component":joint(invalid)}]}),
+            );
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        // Clearing the motor is an ordinary edit.
+        let cleared = call(
+            &mut editor,
+            "scene_components_edit",
+            json!({"edits":[{"operation":"replace", "object_id":"wheel",
+                "component":joint(json!({"kind":"hinge", "axis":[0, 0, 1], "motor":null}))}]}),
+        );
+        assert_eq!(cleared["ok"], true, "{cleared}");
+        assert_eq!(stored(&editor), Some(None));
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
+
+    #[test]
     fn timeline_is_added_and_edited_through_mcp_with_undo() {
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("scene.json");
