@@ -437,7 +437,8 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
         discard;
     }
     let out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
-    let albedo = sampled * v.base_color.rgb;
+    var albedo = sampled * v.base_color.rgb;
+    // Material surface hook
     let highlighted = mix(albedo, vec3<f32>(1.0), v.response.w);
     let view_pos_all = (cluster_params.view * vec4<f32>(v.world_position, 1.0)).xyz;
     let sun_view_depth = max(-view_pos_all.z, 0.0);

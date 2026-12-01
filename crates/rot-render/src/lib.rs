@@ -40,11 +40,15 @@ use surface_pick::pick;
 #[cfg(test)]
 use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
+mod material_shader;
+pub use material_shader::{validate_surface_shader, MAX_SURFACE_SHADER_BYTES};
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
 mod shadow_gpu;
 mod shadow_math;
 pub use shadow_gpu::ShadowStatus;
+#[cfg(test)]
+mod material_shader_probe;
 #[cfg(test)]
 mod shadow_acne_probe;
 #[cfg(test)]
@@ -3597,6 +3601,7 @@ fn draw_material_binding<'a>(
         normal: material.normal_texture.as_deref(),
         emissive: material.emissive_texture.as_deref(),
         occlusion: material.occlusion_texture.as_deref(),
+        surface: material.surface_shader.as_deref(),
         missing_roughness: material.roughness_texture.is_some() && !has_uvs,
         missing_metallic: material.metallic_texture.is_some() && !has_uvs,
         missing_normal: material.normal_texture.is_some() && (!has_uvs || !has_tangents),
@@ -3974,6 +3979,8 @@ pub use screen_color::{
 struct SharedResources {
     builtin_sdr: ScenePipelines,
     hdr_pipelines: BTreeMap<u32, ScenePipelines>,
+    /// Pipelines for materials with a surface function, made during prepare.
+    surface_banks: material_shader::SurfaceBanks,
     wireframe_supported: bool,
     wireframe_sdr: Option<ScenePipelines>,
     wireframe_hdr: BTreeMap<u32, ScenePipelines>,
@@ -4194,6 +4201,7 @@ impl SharedResources {
         Self {
             builtin_sdr: pipeline.clone(),
             hdr_pipelines: BTreeMap::new(),
+            surface_banks: Default::default(),
             wireframe_supported: device
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
@@ -4235,6 +4243,14 @@ impl SharedResources {
     fn enable_hdr(&mut self, device: &wgpu::Device, samples: u32) {
         self.hdr_samples = Some(samples);
         self.ensure_hdr_pipelines(device, samples);
+    }
+    /// The bank for a material's surface function, when `base` is an HDR bank.
+    fn surface_pipelines(&self, base: &ScenePipelines, source: &str) -> Option<&ScenePipelines> {
+        let (&samples, _) = self
+            .hdr_pipelines
+            .iter()
+            .find(|(_, bank)| bank.same(base))?;
+        self.surface_banks.get(samples, source)
     }
     fn ensure_hdr_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
         self.hdr_pipelines.entry(samples).or_insert_with(|| {
@@ -4859,6 +4875,12 @@ impl SceneCallback {
         let wireframe_fallback = effective_mode == ShadingMode::Wireframe && !r.wireframe_supported;
         if applied_hdr {
             r.ensure_hdr_pipelines(device, samples);
+            for group in &self.groups {
+                if let Some(source) = &group.binding.surface {
+                    r.surface_banks
+                        .ensure(device, &r.pipeline_layout, samples, source);
+                }
+            }
         }
         r.ensure_debug_pipelines(
             device,
@@ -7813,6 +7835,7 @@ mod tests {
                 material_probe::verify_lighting(&device, &queue, r);
                 if let Some(hdr_samples) = supported_hdr_samples(&adapter, &device, 1) {
                     unlit_probe::verify(&device, &queue, hdr_samples);
+                    material_shader_probe::verify(&device, &queue, hdr_samples);
                     material_probe::verify_surface(&device, &queue, hdr_samples);
                 } else {
                     eprintln!("GPU probe: HDR format unavailable; surface cases skipped");

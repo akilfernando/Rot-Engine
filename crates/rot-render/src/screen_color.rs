@@ -127,13 +127,34 @@ pub(super) fn same(a: Option<&PreparedScreenColor>, b: Option<&PreparedScreenCol
     }
 }
 
-fn diagnostic(source: &str, span: Span, error: &str) -> String {
+fn located(label: &str, source: &str, span: Span, error: &str) -> String {
     let location = span.location(source);
     format!(
-        "screen color shader at {}:{}: {error}",
+        "{label} at {}:{}: {error}",
         location.line_number, location.line_position
     )
 }
+
+/// The one function a creator may write for a hook.
+pub(super) struct Contract {
+    /// The function's name in authored source.
+    pub name: &'static str,
+    /// Its name in the engine module, when different.
+    pub emitted: &'static str,
+    /// How messages refer to the source.
+    pub label: &'static str,
+    pub signature: &'static str,
+    /// Argument types in order; the result is a vec3<f32>.
+    pub arguments: &'static [VectorSize],
+}
+
+const SCREEN_COLOR: Contract = Contract {
+    name: "screen_color",
+    emitted: "screen_color",
+    label: "screen color shader",
+    signature: "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>",
+    arguments: &[VectorSize::Tri, VectorSize::Bi],
+};
 
 // Naga's IR omits directives such as enable and declarations such as
 // const_assert after evaluating them. Require only WGSL trivia around the
@@ -199,6 +220,13 @@ fn with_shader_stack<T: Send>(
     compile: impl FnOnce() -> Result<T, String> + Send,
 ) -> Result<T, String> {
     validate_screen_color_size(source).map_err(|error| error.to_string())?;
+    on_compiler_stack(compile)
+}
+
+/// Run a compile on a thread with room for Naga's recursion.
+pub(super) fn on_compiler_stack<T: Send>(
+    compile: impl FnOnce() -> Result<T, String> + Send,
+) -> Result<T, String> {
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(COMPILER_STACK_BYTES)
@@ -215,7 +243,15 @@ pub fn validate_screen_color(source: &str) -> Result<(), String> {
 }
 
 fn validated_function(source: &str) -> Result<String, String> {
-    let module =
+    validated_with(source, &SCREEN_COLOR)
+}
+
+/// Check authored source against a contract and return the function
+/// re-emitted from Naga IR, so authored text never enters an engine module.
+pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<String, String> {
+    let diagnostic =
+        |source: &str, span: Span, error: &str| located(contract.label, source, span, error);
+    let mut module =
         naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
     if module.functions.len() != 1
         || !module.entry_points.is_empty()
@@ -225,7 +261,10 @@ fn validated_function(source: &str) -> Result<String, String> {
         || !module.global_expressions.is_empty()
         || !module.diagnostic_filters.is_empty()
     {
-        return Err("screen color shader must declare only the screen_color function".into());
+        return Err(format!(
+            "{} must declare only the {} function",
+            contract.label, contract.name
+        ));
     }
     let (handle, function) = module.functions.iter().next().expect("one function");
     let span = module.functions.get_span(handle);
@@ -247,10 +286,13 @@ fn validated_function(source: &str) -> Result<String, String> {
                 scalar: Scalar::F32,
             }
     };
-    if function.name.as_deref() != Some("screen_color")
-        || !matches!(function.arguments.as_slice(), [rgb, uv]
-            if rgb.binding.is_none() && uv.binding.is_none()
-                && is_vector(rgb.ty, VectorSize::Tri) && is_vector(uv.ty, VectorSize::Bi))
+    if function.name.as_deref() != Some(contract.name)
+        || function.arguments.len() != contract.arguments.len()
+        || !function
+            .arguments
+            .iter()
+            .zip(contract.arguments)
+            .all(|(argument, &size)| argument.binding.is_none() && is_vector(argument.ty, size))
         || !function
             .result
             .as_ref()
@@ -259,7 +301,7 @@ fn validated_function(source: &str) -> Result<String, String> {
         return Err(diagnostic(
             source,
             span,
-            "expected fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>",
+            &format!("expected {}", contract.signature),
         ));
     }
     if !function.local_variables.is_empty() {
@@ -273,7 +315,7 @@ fn validated_function(source: &str) -> Result<String, String> {
         return Err(diagnostic(
             source,
             span,
-            "screen_color exceeds 1,024 expressions",
+            &format!("{} exceeds 1,024 expressions", contract.name),
         ));
     }
     let mut has_return = false;
@@ -291,7 +333,11 @@ fn validated_function(source: &str) -> Result<String, String> {
         }
     }
     if !has_return {
-        return Err(diagnostic(source, span, "screen_color must return a value"));
+        return Err(diagnostic(
+            source,
+            span,
+            &format!("{} must return a value", contract.name),
+        ));
     }
     // Local const and const_assert declarations are folded away by Naga.
     // Check statement starts in the parsed span to cover those and phony assignments.
@@ -331,8 +377,11 @@ fn validated_function(source: &str) -> Result<String, String> {
     }
 
     // Re-emit the checked IR so authored text never enters the engine module.
+    if contract.emitted != contract.name {
+        module.functions[handle].name = Some(contract.emitted.into());
+    }
     naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map_err(|error| format!("could not emit screen_color: {error}"))
+        .map_err(|error| format!("could not emit {}: {error}", contract.name))
 }
 
 fn allowed_type(ty: &TypeInner) -> bool {

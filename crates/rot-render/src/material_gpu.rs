@@ -24,6 +24,9 @@ pub(super) struct BindingKey<Id = String> {
     pub missing: bool,
     // bit0: linear filtering; bit1: clamp addressing.
     pub sampling: u8,
+    /// The material's surface function source: draws with different
+    /// functions use different pipelines, so they never share a group.
+    pub surface: Option<Id>,
 }
 
 impl BindingKey<&str> {
@@ -45,6 +48,7 @@ impl BindingKey<&str> {
             missing_occlusion: self.missing_occlusion,
             missing: self.missing,
             sampling: self.sampling,
+            surface: self.surface.map(str::to_owned),
         }
     }
 }
@@ -69,6 +73,7 @@ impl BindingKey {
             missing_occlusion: self.missing_occlusion,
             missing: self.missing,
             sampling: self.sampling,
+            surface: self.surface.as_deref(),
         }
     }
 }

@@ -85,6 +85,7 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
         response: MaterialResponse::Dielectric {
             roughness: source.roughness,
         },
+        surface_shader: None,
     }
 }
 

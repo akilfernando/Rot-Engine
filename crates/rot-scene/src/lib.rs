@@ -32,6 +32,16 @@ pub fn validate_screen_color_size(source: &str) -> Result<(), SceneError> {
     Ok(())
 }
 
+pub const MAX_SURFACE_SHADER_BYTES: usize = 8 * 1024;
+
+/// Validate the storage bound of a material's surface function.
+pub fn validate_surface_shader_size(source: &str) -> Result<(), SceneError> {
+    if source.len() > MAX_SURFACE_SHADER_BYTES {
+        return Err(SceneError::Invalid("surface shader exceeds 8 KiB".into()));
+    }
+    Ok(())
+}
+
 mod imported;
 pub use imported::ImportedPlacement;
 mod draw_frame;
@@ -215,6 +225,10 @@ pub struct OpaqueMaterial {
     pub address: TextureAddress,
     #[serde(default, skip_serializing_if = "MaterialResponse::is_legacy")]
     pub response: MaterialResponse,
+    /// A WGSL `surface` function that computes the base colour. The
+    /// renderer checks and compiles it; storage checks only its size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_shader: Option<std::sync::Arc<str>>,
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
@@ -245,6 +259,7 @@ impl Default for OpaqueMaterial {
             filter: TextureFilter::Linear,
             address: TextureAddress::Repeat,
             response: MaterialResponse::LegacyDiffuse,
+            surface_shader: None,
         }
     }
 }
@@ -299,6 +314,9 @@ impl OpaqueMaterial {
             return Err(SceneError::Invalid(
                 "material emission color must be finite in 0..=1".into(),
             ));
+        }
+        if let Some(source) = &self.surface_shader {
+            validate_surface_shader_size(source)?;
         }
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(
