@@ -192,6 +192,151 @@ fn button_click_runs_owner_and_emits_object_once_without_stepping() {
 }
 
 #[test]
+fn slider_change_stores_the_value_runs_owner_and_emits_without_stepping() {
+    use rot_scene::game_ui::{UiCanvas, UiInput, UiRect, UiSlider};
+
+    let mut scene = empty_component_scene("slider-test");
+    scene.objects.extend([
+        simple_object("canvas", None),
+        simple_object("volume", Some("canvas")),
+        simple_object("observer", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    scene.objects[1].components.extend([
+        ComponentInstance {
+            id: "volume-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "volume-slider".into(),
+            enabled: true,
+            kind: Component::UiSlider(UiSlider {
+                max_value: 10.0,
+                value: 2.0,
+                whole_numbers: true,
+                ..UiSlider::default()
+            }),
+        },
+    ]);
+    attach_file_script(
+        &mut scene,
+        "volume",
+        "changed",
+        "changed-file",
+        "Assets/Volume.lua",
+        r#"return { on_value_changed = function(_, _, host)
+            assert(host.frame() == 0)
+            local slider = assert(host.self:component("UiSlider"))
+            assert(slider.min_value == 0 and slider.max_value == 10 and slider.interactable)
+            host.log("owner saw " .. slider.value)
+            if slider.value == 7 then
+                -- A script may correct the value; that does not call back again.
+                slider:set_value(8.4)
+                assert(slider.value == 8)
+            end
+        end }"#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut scene,
+        "observer",
+        "observed",
+        "observed-file",
+        "Assets/Observer.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                host.on("ui_value_changed", function(object, listener)
+                    assert(object.id == "volume")
+                    listener.log("event saw " .. object:component("UiSlider").value)
+                end)
+                host.on("lock", function(_, listener)
+                    local slider = listener.find("volume"):component("UiSlider")
+                    slider:set_value(1000)
+                    slider:set_interactable(false)
+                end)
+            end,
+            on_update = function(_, _, _, host)
+                if host.frame() == 1 then host.emit("lock") end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let devices = rot_scene::input::InputDevices::default();
+    let shown = |runtime: &crate::Runtime| {
+        let ui = runtime.draw_frame().ui().unwrap();
+        let (entry, _) = ui.slider("volume").unwrap();
+        ui.slider_value(entry).unwrap()
+    };
+    assert_eq!(shown(&runtime), 2.0);
+    fn send(
+        engine: &mut Engine,
+        runtime: &mut crate::Runtime,
+        devices: &rot_scene::input::InputDevices,
+        value: f32,
+    ) -> bool {
+        engine
+            .dispatch_game_ui(
+                runtime,
+                &UiInput::ValueChanged("volume".into(), value),
+                devices,
+            )
+            .unwrap()
+    }
+    // 4.6 rounds to 5 with Whole Numbers; the same value again is not a change.
+    assert!(send(&mut engine, &mut runtime, &devices, 4.6));
+    assert_eq!(runtime.tick(), 0);
+    assert_eq!(shown(&runtime), 5.0);
+    let logs = |runtime: &crate::Runtime| -> Vec<String> {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect()
+    };
+    assert_eq!(logs(&runtime), ["owner saw 5.0", "event saw 5.0"]);
+    assert!(!send(&mut engine, &mut runtime, &devices, 5.2));
+    assert!(send(&mut engine, &mut runtime, &devices, 7.0));
+    assert_eq!(
+        shown(&runtime),
+        8.0,
+        "the owner's correction is what is shown"
+    );
+    assert_eq!(logs(&runtime), ["owner saw 7.0", "event saw 8.0"]);
+    assert!(send(&mut engine, &mut runtime, &devices, -50.0));
+    assert_eq!(shown(&runtime), 0.0);
+    // A Button's click is not accepted for a Slider, nor a value for a missing object.
+    assert!(!engine
+        .dispatch_game_ui(&mut runtime, &UiInput::Click("volume".into()), &devices)
+        .unwrap());
+    assert!(!send(&mut engine, &mut runtime, &devices, 3.0) || shown(&runtime) == 3.0);
+    assert!(!engine
+        .dispatch_game_ui(
+            &mut runtime,
+            &UiInput::ValueChanged("missing".into(), 1.0),
+            &devices
+        )
+        .unwrap());
+    assert_eq!(runtime.tick(), 0);
+
+    // A script's own set_value clamps and raises no callback; disabling refuses input.
+    engine.step(&mut runtime).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let ui = runtime.draw_frame().ui().unwrap();
+    assert!(ui.slider("volume").is_none(), "not interactable any more");
+    let before = runtime.script_logs().len();
+    assert!(!send(&mut engine, &mut runtime, &devices, 4.0));
+    assert_eq!(runtime.script_logs().len(), before);
+}
+
+#[test]
 fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
     use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
 
