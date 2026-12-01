@@ -1475,15 +1475,19 @@ mod tests {
 
     fn half_bits(value: f32) -> [u8; 2] {
         // Exact for the powers of two the tests use.
-        let bits: u16 = match value {
-            v if v == 0.0 => 0,
-            v if v == 0.25 => 0x3400,
-            v if v == 0.5 => 0x3800,
-            v if v == 1.0 => 0x3c00,
-            v if v == 2.0 => 0x4000,
-            v if v == 4.0 => 0x4400,
-            other => panic!("no half encoding listed for {other}"),
-        };
+        let table = [
+            (0.0, 0u16),
+            (0.25, 0x3400),
+            (0.5, 0x3800),
+            (1.0, 0x3c00),
+            (2.0, 0x4000),
+            (4.0, 0x4400),
+        ];
+        let bits = table
+            .iter()
+            .find(|(listed, _)| *listed == value)
+            .unwrap_or_else(|| panic!("no half encoding listed for {value}"))
+            .1;
         bits.to_le_bytes()
     }
 
@@ -1762,32 +1766,45 @@ mod tests {
                 .zip(expected)
                 .all(|(a, e)| (i16::from(*a) - i16::from(e)).abs() <= 24)
         };
-        let backdrop = |render: &mut dyn FnMut(
-            Vec3,
-            Vec3,
-            Vec3,
-            Option<(std::sync::Arc<rot_assets::Texture>, f32)>,
-            Vec<DrawGroup>,
-        ) -> [u8; 3],
-                        degrees: f32,
-                        turn: f32| {
-            render(
-                Vec3::ZERO,
-                toward(degrees),
-                Vec3::Y,
-                Some((panorama.clone(), turn)),
-                Vec::new(),
-            )
-        };
-        let red = backdrop(&mut render, -135.0, 0.0);
-        let green = backdrop(&mut render, -45.0, 0.0);
-        let blue = backdrop(&mut render, 45.0, 0.0);
-        let white = backdrop(&mut render, 135.0, 0.0);
+        let red = render(
+            Vec3::ZERO,
+            toward(-135.0),
+            Vec3::Y,
+            Some((panorama.clone(), 0.0)),
+            Vec::new(),
+        );
+        let green = render(
+            Vec3::ZERO,
+            toward(-45.0),
+            Vec3::Y,
+            Some((panorama.clone(), 0.0)),
+            Vec::new(),
+        );
+        let blue = render(
+            Vec3::ZERO,
+            toward(45.0),
+            Vec3::Y,
+            Some((panorama.clone(), 0.0)),
+            Vec::new(),
+        );
+        let white = render(
+            Vec3::ZERO,
+            toward(135.0),
+            Vec3::Y,
+            Some((panorama.clone(), 0.0)),
+            Vec::new(),
+        );
         assert!(near(red, [255, 0, 0]), "red column {red:?}");
         assert!(near(green, [0, 255, 0]), "green column {green:?}");
         assert!(near(blue, [0, 0, 255]), "blue column {blue:?}");
         assert!(near(white, [255, 255, 255]), "white column {white:?}");
-        let turned = backdrop(&mut render, -135.0, 180.0);
+        let turned = render(
+            Vec3::ZERO,
+            toward(-135.0),
+            Vec3::Y,
+            Some((panorama.clone(), 180.0)),
+            Vec::new(),
+        );
         assert!(near(turned, [0, 0, 255]), "rotated half a turn {turned:?}");
         let procedural = render(Vec3::ZERO, toward(-135.0), Vec3::Y, None, Vec::new());
         assert!(
