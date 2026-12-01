@@ -313,3 +313,112 @@ fn bench_100_timelines() {
     );
     assert!(samples[300] <= 0.2, "median tick {:.3} ms", samples[300]);
 }
+
+const LISTENER: &str = r#"return {
+    on_animation_event = function(o, props, name, host) host.log(name) end,
+    on_update = function() end,
+}"#;
+
+fn event(time: f32, name: &str) -> rot_scene::timeline::TimelineEvent {
+    rot_scene::timeline::TimelineEvent {
+        time,
+        name: name.into(),
+    }
+}
+
+/// Step a scene and return each logged event with the tick it arrived in.
+fn heard(scene: &ComponentScene, ticks: usize) -> Vec<(usize, String)> {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let mut out = Vec::new();
+    for tick in 0..ticks {
+        engine.step(&mut runtime).unwrap();
+        // The log holds what the last tick wrote.
+        for log in runtime.script_logs() {
+            out.push((tick, log.message.clone()));
+        }
+    }
+    out
+}
+
+fn names(heard: &[(usize, String)]) -> Vec<&str> {
+    heard.iter().map(|(_, name)| name.as_str()).collect()
+}
+
+#[test]
+fn events_reach_scripts_once_when_their_time_is_shown() {
+    let mut scene = level(|timeline| {
+        timeline.events = vec![event(1.0, "end"), event(0.505, "mid"), event(0.0, "start")];
+    });
+    script(&mut scene, "director", LISTENER);
+    let heard = heard(&scene, 120);
+    assert_eq!(names(&heard), ["start", "mid", "end"], "{heard:?}");
+    assert_eq!(heard[0].0, 0, "an event at 0 fires on the first tick");
+    assert_eq!(heard[1].0, 31, "the first tick showing 0.505 or later");
+    assert!((60..=61).contains(&heard[2].0), "{heard:?}");
+
+    // Without a script the timeline plays as before.
+    let silent = level(|timeline| timeline.events = vec![event(0.5, "mid")]);
+    let (_, _, seen) = play(&silent, 61);
+    assert_eq!((seen[0], seen[60]), (0.0, 6.0));
+}
+
+#[test]
+fn a_loop_fires_each_event_once_per_pass_and_the_end_before_the_start() {
+    let mut scene = level(|timeline| {
+        timeline.looping = true;
+        timeline.events = vec![event(0.0, "start"), event(0.505, "mid"), event(1.0, "end")];
+    });
+    script(&mut scene, "director", LISTENER);
+    let heard = heard(&scene, 200);
+    assert_eq!(
+        names(&heard),
+        ["start", "mid", "end", "start", "mid", "end", "start", "mid", "end", "start"],
+        "{heard:?}"
+    );
+    // The end and the next start arrive in the same tick.
+    assert_eq!(heard[2].0, heard[3].0);
+}
+
+#[test]
+fn a_fast_timeline_fires_the_events_it_skips_over_in_time_order() {
+    let mut scene = level(|timeline| {
+        timeline.speed = 40.0;
+        timeline.events = vec![event(0.5, "second"), event(0.2, "first")];
+    });
+    script(&mut scene, "director", LISTENER);
+    let heard = heard(&scene, 10);
+    assert_eq!(heard, [(1, "first".to_owned()), (1, "second".to_owned())]);
+}
+
+#[test]
+fn seeking_past_an_event_skips_it_and_idle_timelines_fire_nothing() {
+    let mut scene = level(|timeline| {
+        timeline.events = vec![event(0.505, "skipped"), event(0.9, "after")];
+    });
+    script(
+        &mut scene,
+        "director",
+        r#"local ticks = 0
+return {
+    on_animation_event = function(o, props, name, host) host.log(name) end,
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        if ticks == 5 then host.self:component("Timeline"):set_time(0.8) end
+    end,
+}"#,
+    );
+    assert_eq!(names(&heard(&scene, 120)), ["after"]);
+
+    let mut waiting = level(|timeline| {
+        timeline.play_on_start = false;
+        timeline.events = vec![event(0.0, "start")];
+    });
+    script(&mut waiting, "director", LISTENER);
+    assert!(heard(&waiting, 30).is_empty(), "a paused timeline");
+
+    let mut off = level(|timeline| timeline.events = vec![event(0.0, "start")]);
+    off.objects[1].components.last_mut().unwrap().enabled = false;
+    script(&mut off, "director", LISTENER);
+    assert!(heard(&off, 30).is_empty(), "a disabled timeline");
+}

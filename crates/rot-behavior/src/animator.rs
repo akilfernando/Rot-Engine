@@ -651,6 +651,19 @@ pub(super) struct AnimationEvent<'a> {
     marker_index: usize,
 }
 
+impl<'a> AnimationEvent<'a> {
+    /// An event from something other than an Animator, kept in the order given.
+    pub(super) fn named(owner: &'a str, name: &'a str) -> Self {
+        Self {
+            owner,
+            name,
+            phase: 0.0,
+            marker_time: 0.0,
+            marker_index: 0,
+        }
+    }
+}
+
 fn gather_crossings<'a>(
     authored: &'a [AnimatorEvent],
     owner: &'a str,

@@ -1799,10 +1799,36 @@ mod tests {
     fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
         use std::{fs, path::Path};
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");
-        let scene = ComponentScene::read_json(
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene = ComponentScene::read_json(
             fs::File::open(example.join("lift-and-door.scene.json")).unwrap(),
         )
         .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let app = PlayerApp::from_component_scene(
             "Timeline".into(),
@@ -1820,10 +1846,12 @@ mod tests {
         // Two loops of six seconds, sampled each tick.
         let mut lift = Vec::new();
         let mut door = Vec::new();
+        let mut signal = Vec::new();
         for _ in 0..720 {
             runtime.step().unwrap();
             lift.push(y(&runtime, "lift"));
             door.push(y(&runtime, "door"));
+            signal.push(y(&runtime, "director"));
             // The ball rests on the lift all the way up and down: its centre
             // is half the lift's thickness plus its radius above the lift.
             let gap = y(&runtime, "ball") - y(&runtime, "lift");
@@ -1849,6 +1877,13 @@ mod tests {
         // The door: closed for a second, open by 2.5 s, shut again by 6 s.
         assert!(close(door[59], 1.5) && close(door[150], 4.3) && close(door[270], 4.3));
         assert!(close(door[359], 1.5) && close(door[360 + 150], 4.3));
+        // The script hears lift_up at 2.5 s and lift_down as each loop ends,
+        // and raises the Director between them.
+        assert_eq!((signal[149], signal[152], signal[359]), (0.0, 1.0, 1.0));
+        assert_eq!(
+            (signal[362], signal[360 + 149], signal[360 + 152]),
+            (0.0, 0.0, 1.0)
+        );
     }
 
     #[test]
