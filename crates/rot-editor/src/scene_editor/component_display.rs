@@ -13,7 +13,7 @@ use crate::{
 use eframe::egui;
 use rot_scene::{
     AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
-    FogMode, PostProcess, SceneError, Sky, SsaoSettings, Tonemapper,
+    FogMode, PostProcess, SceneError, Sky, SkyImage, SsaoSettings, Tonemapper,
 };
 
 use std::sync::Arc;
@@ -158,16 +158,24 @@ impl BackgroundDraft {
 
 struct SkyDraft {
     enabled: bool,
+    /// The chosen panorama while the sky source is HDRI.
+    image: Option<String>,
+    rotation: f32,
+    /// Imported `.hdr` textures: asset ID to file name.
+    panoramas: std::collections::BTreeMap<String, String>,
     sky: Sky,
     intensity: String,
     invalid_intensity: bool,
 }
 
 impl SkyDraft {
-    fn new(value: Option<Sky>) -> Self {
+    fn new(value: Option<Sky>, image: Option<&SkyImage>) -> Self {
         let sky = value.unwrap_or_else(Sky::daylight);
         Self {
             enabled: value.is_some(),
+            image: image.map(|image| image.texture.clone()),
+            rotation: image.map_or(0.0, |image| image.rotation_degrees),
+            panoramas: Default::default(),
             sky,
             intensity: format!("{}", sky.intensity),
             invalid_intensity: false,
@@ -181,6 +189,14 @@ impl SkyDraft {
         };
         self.intensity = format!("{}", self.sky.intensity);
         self.invalid_intensity = false;
+    }
+
+    fn image_value(&self) -> Option<SkyImage> {
+        let texture = self.image.clone().filter(|_| self.enabled)?;
+        Some(SkyImage {
+            texture,
+            rotation_degrees: SkyImage::wrap_degrees(self.rotation),
+        })
     }
 
     fn value(&self) -> Result<Option<Sky>, Text> {
@@ -677,32 +693,76 @@ fn edit_background(ui: &mut egui::Ui, draft: &mut BackgroundDraft) {
 
 fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
     ui_kit::property_row_with_label(ui, Text::SceneSky.plain(), |ui, label| {
+        let mode = match (draft.enabled, &draft.image) {
+            (false, _) => Text::SceneSkyNone,
+            (true, None) => Text::SceneSkyProcedural,
+            (true, Some(_)) => Text::SceneSkyHdri,
+        };
         egui::ComboBox::from_id_salt("sky_mode")
-            .selected_text(
-                if draft.enabled {
-                    Text::SceneSkyProcedural
-                } else {
-                    Text::SceneSkyNone
-                }
-                .plain(),
-            )
+            .selected_text(mode.plain())
             .show_ui(ui, |ui| {
-                for (enabled, text) in [
-                    (false, Text::SceneSkyNone),
-                    (true, Text::SceneSkyProcedural),
-                ] {
-                    if ui
-                        .selectable_value(&mut draft.enabled, enabled, text.plain())
-                        .clicked()
-                    {
+                for text in [Text::SceneSkyNone, Text::SceneSkyProcedural] {
+                    if ui.selectable_label(mode == text, text.plain()).clicked() {
+                        draft.enabled = text == Text::SceneSkyProcedural;
+                        draft.image = None;
+                        component_field::note(ui, Text::SceneSky);
                         ui.close();
                     }
+                }
+                let first = draft.panoramas.keys().next().cloned();
+                let hdri = ui
+                    .add_enabled(
+                        first.is_some(),
+                        egui::Button::selectable(
+                            mode == Text::SceneSkyHdri,
+                            Text::SceneSkyHdri.plain(),
+                        ),
+                    )
+                    .on_disabled_hover_text(Text::SceneSkyHdriUnavailable.plain());
+                if hdri.clicked() {
+                    draft.enabled = true;
+                    if draft.image.is_none() {
+                        draft.image = first;
+                    }
+                    component_field::note(ui, Text::SceneSky);
+                    ui.close();
                 }
             })
             .response
             .labelled_by(label);
     });
     if !draft.enabled {
+        return;
+    }
+    if draft.image.is_some() {
+        ui_kit::property_row_with_label(ui, Text::SceneSkyPanorama.plain(), |ui, label| {
+            let current = draft.image.clone().unwrap_or_default();
+            let shown = draft.panoramas.get(&current).unwrap_or(&current).clone();
+            egui::ComboBox::from_id_salt("sky_panorama")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for (id, name) in &draft.panoramas {
+                        if ui.selectable_label(*id == current, name).clicked() {
+                            draft.image = Some(id.clone());
+                            component_field::note(ui, Text::SceneSkyPanorama);
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label);
+        });
+        ui_kit::property_row_with_label(ui, Text::SceneSkyRotation.plain(), |ui, label| {
+            component_field::number(
+                ui,
+                &mut draft.rotation,
+                Text::SceneSkyRotation,
+                1.0,
+                0.0..=360.0,
+            )
+            .labelled_by(label);
+        });
+        edit_sky_strength(ui, draft);
         return;
     }
     ui_kit::property_row_with_label(ui, Text::SceneSkyPreset.plain(), |ui, _| {
@@ -738,6 +798,11 @@ fn edit_sky(ui: &mut egui::Ui, draft: &mut SkyDraft) {
             }
         });
     }
+    edit_sky_strength(ui, draft);
+}
+
+/// Intensity and backdrop, shared by the procedural and HDRI skies.
+fn edit_sky_strength(ui: &mut egui::Ui, draft: &mut SkyDraft) {
     ui_kit::property_row_with_label(ui, Text::SceneSkyIntensity.plain(), |ui, label| {
         let before = draft.intensity.clone();
         let width = ui.available_width();
@@ -792,13 +857,42 @@ impl ComponentWorkspace {
                 self.session.scene().display,
             ),
             background: BackgroundDraft::new(self.session.scene().background),
-            sky: SkyDraft::new(self.session.scene().sky),
+            sky: SkyDraft {
+                panoramas: self.panoramas(),
+                ..SkyDraft::new(
+                    self.session.scene().sky,
+                    self.session.scene().sky_image.as_ref(),
+                )
+            },
             fog: FogDraft::new(self.session.scene().fog),
             post_process: PostProcessDraft::new(self.session.scene().post_process),
             shader: ShaderDraft::new(self.session.scene().screen_color.clone()),
             opened_frame: None,
             error: None,
         }
+    }
+
+    /// Imported `.hdr` textures that can serve as an HDRI sky.
+    fn panoramas(&self) -> std::collections::BTreeMap<String, String> {
+        let Some(assets) = &self.assets else {
+            return Default::default();
+        };
+        assets
+            .infos()
+            .filter(|info| {
+                rot_assets::TextureSourceFormat::from_path(std::path::Path::new(&info.source))
+                    == Some(rot_assets::TextureSourceFormat::Hdr)
+                    && assets.texture(&info.id).is_some()
+            })
+            .map(|info| {
+                let name = info.source.rsplit('/').next().unwrap_or(&info.source);
+                (info.id.clone(), name.to_owned())
+            })
+            .collect()
+    }
+
+    fn is_panorama(&self, id: &str) -> bool {
+        self.panoramas().contains_key(id)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -811,6 +905,7 @@ impl ComponentWorkspace {
         fog: Option<Fog>,
         post_process: Option<PostProcess>,
         shader: Option<Arc<str>>,
+        sky_image: Option<SkyImage>,
     ) -> Result<u64, SceneError> {
         let next = self.session.set_display(
             revision,
@@ -820,10 +915,19 @@ impl ComponentWorkspace {
             fog,
             post_process,
             shader.clone(),
+            sky_image.clone(),
         )?;
         if revision != next {
             if let Ok(preview) = &mut self.preview {
-                preview.set_display(display, background, sky, fog, post_process, shader);
+                preview.set_display(
+                    display,
+                    background,
+                    sky,
+                    fog,
+                    post_process,
+                    shader,
+                    sky_image,
+                );
             }
             #[cfg(any(unix, windows))]
             self.invalidate_display_capture();
@@ -846,6 +950,7 @@ impl ComponentWorkspace {
             scene.fog,
             scene.post_process,
             source,
+            scene.sky_image.clone(),
         )?;
         self.session
             .label_edit(revision, Text::ScreenColorShader.plain());
@@ -1029,18 +1134,19 @@ impl ComponentWorkspace {
                     draft.sky.value()?,
                     draft.fog.value()?,
                     draft.post_process.value()?,
+                    draft.sky.image_value(),
                 ))
             });
         let prior = self.session.scene();
         let mut error = None;
         match candidate {
-            Ok((display, background, sky, fog, post_process)) => {
+            Ok((display, background, sky, fog, post_process, sky_image)) => {
                 let label = label.unwrap_or_else(|| {
                     if display != prior.display {
                         Text::ComponentDisplayProfile
                     } else if background != prior.background {
                         Text::SceneBackground
-                    } else if sky != prior.sky {
+                    } else if sky != prior.sky || sky_image != prior.sky_image {
                         Text::SceneSky
                     } else if fog != prior.fog {
                         Text::SceneFog
@@ -1056,6 +1162,7 @@ impl ComponentWorkspace {
                         prior.fog,
                         prior.post_process,
                     )
+                    || sky_image != prior.sky_image
                 {
                     match self.commit_display(
                         draft.value.revision,
@@ -1065,6 +1172,7 @@ impl ComponentWorkspace {
                         fog,
                         post_process,
                         prior.screen_color.clone(),
+                        sky_image,
                     ) {
                         Ok(revision) => {
                             self.session.label_edit(draft.value.revision, label.plain());
@@ -1119,8 +1227,10 @@ impl ComponentWorkspace {
                     "fog",
                     "post_process",
                     "screen_color",
+                    "sky_image",
                 ],
             ) && (map.contains_key("display")
+                || map.contains_key("sky_image")
                 || map.contains_key("background")
                 || map.contains_key("sky")
                 || map.contains_key("fog")
@@ -1168,6 +1278,26 @@ impl ComponentWorkspace {
                     .map_err(|error| ("invalid_arguments".into(), error.to_string()))?,
             ),
         };
+        let sky_image: Option<SkyImage> = match args.get("sky_image") {
+            None => scene.sky_image.clone(),
+            Some(value) if value.is_null() => None,
+            Some(value) => Some(
+                serde_json::from_value(value.clone())
+                    .map_err(|error| ("invalid_arguments".into(), error.to_string()))?,
+            ),
+        };
+        if let Some(image) = sky_image
+            .as_ref()
+            .filter(|image| args.get("sky_image").is_some() && !self.is_panorama(&image.texture))
+        {
+            return Err(fail(
+                "texture_unavailable",
+                &format!(
+                    "{} is not an imported .hdr texture. Inspect the project assets.",
+                    image.texture
+                ),
+            ));
+        }
         let fog = match args.get("fog") {
             None => scene.fog,
             Some(value) if value.is_null() => None,
@@ -1222,6 +1352,7 @@ impl ComponentWorkspace {
                 fog,
                 post_process,
                 shader,
+                sky_image.clone(),
             )
             .map_err(|error| {
                 let code = match error {
@@ -1231,7 +1362,7 @@ impl ComponentWorkspace {
                 (code.into(), error.to_string())
             })?;
         Ok(json!({
-            "screen_color":self.session.scene().screen_color, "display":candidate, "background":background, "sky":sky, "fog":fog, "post_process":post_process, "changed":next != revision, "dirty":self.session.is_dirty(),
+            "screen_color":self.session.scene().screen_color, "display":candidate, "background":background, "sky":sky, "sky_image":sky_image, "fog":fog, "post_process":post_process, "changed":next != revision, "dirty":self.session.is_dirty(),
         }))
     }
 }

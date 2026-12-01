@@ -9,7 +9,7 @@ use crate::input::{self, ActionDefinition};
 use crate::{
     validate_screen_color_size, BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile,
     Fog, OpaqueMaterial, PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky,
-    Transform,
+    SkyImage, Transform,
 };
 use ai_activity::affected_objects;
 pub use ai_activity::CommittedAiEdit;
@@ -227,6 +227,7 @@ enum SceneChange {
         Option<Fog>,
         Option<PostProcess>,
         Option<Arc<str>>,
+        Option<SkyImage>,
     ),
     Hud(crate::hud::Hud),
     GameplayCamera(Option<String>),
@@ -292,7 +293,7 @@ impl SceneChange {
                 Self::InsertCopies(copies)
             }
             Self::Hud(value) => Self::Hud(std::mem::replace(&mut scene.hud, value)),
-            Self::Display(value, background, sky, fog, post_process, screen_color) => {
+            Self::Display(value, background, sky, fog, post_process, screen_color, image) => {
                 Self::Display(
                     std::mem::replace(&mut scene.display, value),
                     std::mem::replace(&mut scene.background, background),
@@ -300,6 +301,7 @@ impl SceneChange {
                     std::mem::replace(&mut scene.fog, fog),
                     std::mem::replace(&mut scene.post_process, post_process),
                     std::mem::replace(&mut scene.screen_color, screen_color),
+                    std::mem::replace(&mut scene.sky_image, image),
                 )
             }
             Self::GameplayCamera(value) => {
@@ -807,8 +809,12 @@ impl ComponentSession {
         fog: Option<Fog>,
         post_process: Option<PostProcess>,
         screen_color: Option<Arc<str>>,
+        sky_image: Option<SkyImage>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
+        if let Some(image) = &sky_image {
+            image.validate()?;
+        }
         if let Some(source) = &screen_color {
             validate_screen_color_size(source)?;
         }
@@ -828,6 +834,7 @@ impl ComponentSession {
             && fog == self.scene.fog
             && post_process == self.scene.post_process
             && screen_color == self.scene.screen_color
+            && sky_image == self.scene.sky_image
         {
             return Ok(self.revision);
         }
@@ -838,6 +845,7 @@ impl ComponentSession {
             fog,
             post_process,
             screen_color,
+            sky_image,
         )])
     }
 

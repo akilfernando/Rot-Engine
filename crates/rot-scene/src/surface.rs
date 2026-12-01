@@ -133,6 +133,45 @@ pub struct Sky {
     pub show_backdrop: bool,
 }
 
+/// An equirectangular HDR panorama used as the backdrop and environment
+/// light in place of the sky's three colors. It applies while a [`Sky`] is
+/// present; that sky's intensity and backdrop setting apply to the image.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkyImage {
+    /// Texture asset ID of an imported `.hdr` panorama.
+    pub texture: String,
+    /// Turn about +Y in degrees, 0 to 360.
+    #[serde(default, skip_serializing_if = "is_zero_degrees")]
+    pub rotation_degrees: f32,
+}
+
+fn is_zero_degrees(value: &f32) -> bool {
+    *value == 0.0
+}
+
+impl SkyImage {
+    pub fn validate(&self) -> Result<(), SceneError> {
+        crate::validate_id(&self.texture)?;
+        if (0.0..=360.0).contains(&self.rotation_degrees) {
+            Ok(())
+        } else {
+            Err(SceneError::Invalid(
+                "sky image rotation must be finite in 0..=360 degrees".into(),
+            ))
+        }
+    }
+
+    /// Any finite angle brought into the stored range.
+    pub fn wrap_degrees(degrees: f32) -> f32 {
+        if degrees.is_finite() {
+            degrees.rem_euclid(360.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 impl Default for Sky {
     fn default() -> Self {
         Self::daylight()

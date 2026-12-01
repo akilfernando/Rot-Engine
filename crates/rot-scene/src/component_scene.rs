@@ -17,7 +17,7 @@ use crate::{
     AnimatorStateMachine, BackgroundColor, BehaviorBinding, BehaviorSource, BindingTarget,
     Collider, ColliderRole, ColliderShape, DisplayProfile, Fog, Light, LightKind, Lighting,
     OpaqueMaterial, PlayerView, PostProcess, Primitive, PropertyValue, SceneError, Session, Sky,
-    SoundAssetReferences, Transform, MAX_SOURCES, MAX_SOURCE_BYTES,
+    SkyImage, SoundAssetReferences, Transform, MAX_SOURCES, MAX_SOURCE_BYTES,
 };
 
 #[path = "component_session.rs"]
@@ -64,6 +64,9 @@ pub struct ComponentScene {
         deserialize_with = "present_lens_value"
     )]
     pub sky: Option<Sky>,
+    /// HDR panorama used instead of the sky colors while `sky` is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_image: Option<SkyImage>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -541,6 +544,9 @@ impl ComponentScene {
         self.display.validate()?;
         if let Some(sky) = &self.sky {
             sky.validate()?;
+        }
+        if let Some(image) = &self.sky_image {
+            image.validate()?;
         }
         if let Some(fog) = &self.fog {
             fog.validate()?;
@@ -1170,6 +1176,7 @@ impl ComponentScene {
             display: scene.display,
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: scene.screen_color.clone(),
@@ -2978,6 +2985,7 @@ mod tests {
             display: DisplayProfile::default(),
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: None,
@@ -3049,6 +3057,7 @@ mod tests {
             display: DisplayProfile::default(),
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: None,

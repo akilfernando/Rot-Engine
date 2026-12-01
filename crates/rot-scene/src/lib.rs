@@ -83,7 +83,7 @@ pub use lighting_authoring::LightingEdit;
 pub use primitives::{builtin_cube, builtin_mesh};
 pub use surface::{
     AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
-    FogMode, MaterialResponse, PostProcess, Sky, SsaoSettings, Tonemapper,
+    FogMode, MaterialResponse, PostProcess, Sky, SkyImage, SsaoSettings, Tonemapper,
 };
 pub const MAX_OBJECTS: usize = 256;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -533,6 +533,9 @@ pub struct Scene {
     /// Procedural sky and IBL environment carried by a runtime projection of an authored v23 scene.
     #[serde(skip)]
     pub sky: Option<Sky>,
+    /// HDR panorama that replaces the sky colors, carried like `sky`.
+    #[serde(skip)]
+    pub sky_image: Option<SkyImage>,
     /// Scene-wide atmospheric distance and height fog carried by a runtime projection.
     #[serde(skip)]
     pub fog: Option<Fog>,
@@ -560,6 +563,7 @@ impl Scene {
             display: DisplayProfile::LegacySdr,
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: None,
@@ -586,6 +590,7 @@ impl Scene {
             display: DisplayProfile::LegacySdr,
             background: None,
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: None,
             screen_color: None,
@@ -1513,6 +1518,7 @@ impl From<LegacyDocument> for Document {
                 display: DisplayProfile::LegacySdr,
                 background: None,
                 sky: None,
+                sky_image: None,
                 fog: None,
                 post_process: None,
                 screen_color: None,
@@ -1610,6 +1616,7 @@ impl From<V2Document> for Document {
                 display: DisplayProfile::LegacySdr,
                 background: None,
                 sky: None,
+                sky_image: None,
                 fog: None,
                 post_process: None,
                 screen_color: None,
@@ -4407,6 +4414,7 @@ mod tests {
             None,
             None,
             Some(too_long),
+            None,
         );
         assert!(matches!(result, Err(SceneError::Invalid(reason)) if reason.contains("8 KiB")));
         assert_eq!(session.revision(), 0);

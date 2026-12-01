@@ -717,6 +717,7 @@ impl ComponentDrawPlan {
         base.display = scene.display;
         base.background = scene.background;
         base.sky = scene.sky;
+        base.sky_image.clone_from(&scene.sky_image);
         base.fog = scene.fog;
         base.post_process = scene.post_process;
         base.screen_color = scene.screen_color.clone();
