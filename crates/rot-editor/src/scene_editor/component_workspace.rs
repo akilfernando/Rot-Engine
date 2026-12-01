@@ -464,6 +464,9 @@ pub(super) struct ComponentWorkspace {
     collapsed_objects: HashSet<String>,
     visible_rows: Option<Vec<usize>>,
     hierarchy_focus: Option<(usize, bool)>,
+    /// When Animate Materials was ticked in the Scene view; `None` is off.
+    /// Not saved: each session starts with it off.
+    animate_materials: Option<std::time::Instant>,
     hierarchy_clipboard_focus: Option<egui::Id>,
     scene_clipboard_focus: bool,
     scene_clipboard_anchor: Option<egui::Id>,
@@ -683,6 +686,7 @@ impl ComponentWorkspace {
             collapsed_objects: HashSet::new(),
             visible_rows: None,
             hierarchy_focus: None,
+            animate_materials: None,
             hierarchy_clipboard_focus: None,
             scene_clipboard_focus: false,
             scene_clipboard_anchor: None,
@@ -3191,6 +3195,22 @@ impl ComponentWorkspace {
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
+        let mut animate_materials = self.animate_materials.is_some();
+        // Material shaders see this view's own clock while editing with the
+        // box ticked, and the game clock in Play. Repaint only when there is
+        // a shader to animate, so an idle editor stays idle.
+        self.navigation.shader_time = self
+            .animate_materials
+            .filter(|_| editing)
+            .map(|since| since.elapsed().as_secs_f32());
+        if self.navigation.shader_time.is_some()
+            && scene
+                .materials
+                .values()
+                .any(|material| material.surface_shader.is_some())
+        {
+            ui.ctx().request_repaint();
+        }
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
         let surface_tool_enabled = tools_enabled && self.can_snap_to_surface();
         let mut surface = rot_render::allocate_viewport_with_menus(
@@ -3212,6 +3232,8 @@ impl ComponentWorkspace {
                 diagnostics: &mut |ui| {
                     if editing {
                         ui.checkbox(&mut show_scene_icons, Text::SceneIcons.plain());
+                        ui.checkbox(&mut animate_materials, Text::AnimateMaterials.plain())
+                            .on_hover_text(Text::AnimateMaterialsHelp.plain());
                     }
                     self.physics_debug
                         .menu(ui, &self.physics_settings, physics_frame, in_play);
@@ -3220,6 +3242,9 @@ impl ComponentWorkspace {
                 cycle_shading_label: Action::ShadingCycle.label(),
             }),
         );
+        if animate_materials != self.animate_materials.is_some() {
+            self.animate_materials = animate_materials.then(std::time::Instant::now);
+        }
         if show_scene_icons != self.workspace.prefs.show_scene_icons {
             self.workspace.prefs.show_scene_icons = show_scene_icons;
             self.workspace.changed();

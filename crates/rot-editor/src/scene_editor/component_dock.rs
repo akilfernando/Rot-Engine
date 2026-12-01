@@ -2209,6 +2209,75 @@ mod tests {
     }
 
     #[test]
+    fn animate_materials_gives_the_scene_view_a_clock_only_when_ticked() {
+        let mut rig = Rig::new();
+        let plain = rig.editor().session.scene().clone();
+        let mut shaded = plain.clone();
+        shaded.materials.insert(
+            "striped".into(),
+            rot_scene::OpaqueMaterial {
+                surface_shader: Some(
+                    "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base * fract(time); }"
+                        .into(),
+                ),
+                ..Default::default()
+            },
+        );
+        // Frames until the editor has nothing more to draw on its own.
+        let settle = |rig: &mut Rig, editor: &mut ComponentWorkspace| {
+            for _ in 0..8 {
+                rig.frame(editor, vec![]);
+            }
+        };
+
+        let mut editor = rig.editor_with(shaded.clone());
+        settle(&mut rig, &mut editor);
+        assert_eq!(editor.navigation.shader_time, None, "off by default");
+        let idle = rig.ctx.has_requested_repaint();
+        assert!(!idle, "a settled editor asks for no frames");
+
+        editor.animate_materials = Some(std::time::Instant::now());
+        rig.frame(&mut editor, vec![]);
+        let first = editor
+            .navigation
+            .shader_time
+            .expect("ticked: the view has a clock");
+        assert!(
+            rig.ctx.has_requested_repaint(),
+            "a shader to animate asks for frames"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        rig.frame(&mut editor, vec![]);
+        let second = editor.navigation.shader_time.unwrap();
+        assert!(
+            second >= first + 0.015,
+            "the clock runs: {first} -> {second}"
+        );
+
+        editor.animate_materials = None;
+        settle(&mut rig, &mut editor);
+        assert_eq!(editor.navigation.shader_time, None, "unticked again");
+        assert_eq!(
+            rig.ctx.has_requested_repaint(),
+            idle,
+            "and as idle as before"
+        );
+
+        // With no shader source in the scene the box asks for no frames.
+        let mut editor = rig.editor_with(plain);
+        settle(&mut rig, &mut editor);
+        let idle = rig.ctx.has_requested_repaint();
+        editor.animate_materials = Some(std::time::Instant::now());
+        settle(&mut rig, &mut editor);
+        assert!(editor.navigation.shader_time.is_some());
+        assert_eq!(
+            rig.ctx.has_requested_repaint(),
+            idle,
+            "nothing to animate: no extra frames"
+        );
+    }
+
+    #[test]
     fn object_clipboard_shortcuts_use_the_focused_row_and_scene() {
         let mut rig = Rig::new();
         let mut editor = rig.editor();
