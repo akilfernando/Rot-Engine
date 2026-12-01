@@ -1987,6 +1987,9 @@ impl Engine {
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
         world_mut.publish_particles(&mut runtime.draw_frame, 0.0, &[]);
+        runtime
+            .draw_frame
+            .set_shader_time(runtime.scene_flow.time() as f32);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -2473,6 +2476,9 @@ impl Engine {
             .as_mut()
             .expect("component reload")
             .publish_particles(&mut runtime.draw_frame, 0.0, particle_commands);
+        runtime
+            .draw_frame
+            .set_shader_time(runtime.scene_flow.time() as f32);
         if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
                 runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -3340,6 +3346,9 @@ impl Engine {
                     .as_ref()
                     .map_or(&[], |writes| writes.particles.as_slice()),
             );
+            runtime
+                .draw_frame
+                .set_shader_time(runtime.scene_flow.time() as f32);
         }
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -3427,6 +3436,9 @@ impl Engine {
                 .as_mut()
                 .expect("component world checked above")
                 .publish_particles(&mut runtime.draw_frame, dt, &[]);
+            runtime
+                .draw_frame
+                .set_shader_time(runtime.scene_flow.time() as f32);
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -3502,6 +3514,9 @@ impl Engine {
                 }
             }
             world_mut.publish_particles(&mut runtime.draw_frame, dt, &[]);
+            runtime
+                .draw_frame
+                .set_shader_time(runtime.scene_flow.time() as f32);
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
@@ -4732,6 +4747,9 @@ impl Engine {
                 .as_ref()
                 .map_or(&[], |writes| writes.particles.as_slice()),
         );
+        runtime
+            .draw_frame
+            .set_shader_time(runtime.scene_flow.time() as f32);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,

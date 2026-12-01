@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use wgpu::naga::VectorSize;
 
 use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines};
-use crate::screen_color::{on_compiler_stack, validated_with, Contract};
+use crate::screen_color::{on_compiler_stack, validated_with, Argument, Contract};
 use crate::{surface_shader, HDR_COLOR};
 
 pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
@@ -20,8 +20,22 @@ const SURFACE: Contract = Contract {
     name: "surface",
     emitted: "rot_material_surface",
     label: "surface shader",
-    signature: "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32>",
-    arguments: &[VectorSize::Tri, VectorSize::Bi, VectorSize::Tri],
+    signature:
+        "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+    arguments: &[
+        &[
+            Argument::Vector(VectorSize::Tri),
+            Argument::Vector(VectorSize::Bi),
+            Argument::Vector(VectorSize::Tri),
+        ],
+        // With the seconds of Play.
+        &[
+            Argument::Vector(VectorSize::Tri),
+            Argument::Vector(VectorSize::Bi),
+            Argument::Vector(VectorSize::Tri),
+            Argument::Scalar,
+        ],
+    ],
 };
 
 /// Check a surface function without a renderer.
@@ -32,15 +46,34 @@ pub fn validate_surface_shader(source: &str) -> Result<(), String> {
 /// The surface shader with the checked function appended and called.
 fn composed(source: &str) -> Result<String, String> {
     rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
-    let function = on_compiler_stack(|| validated_with(source, &SURFACE))?;
+    let (function, form) = on_compiler_stack(|| validated_with(source, &SURFACE))?;
+    // The renderer keeps the seconds of Play in the ambient colour's spare lane.
+    let time = if form == 1 {
+        ", lighting.ambient.w"
+    } else {
+        ""
+    };
     let base = surface_shader();
     let (before, after) = base
         .split_once(HOOK)
         .expect("the surface shader has a material hook");
     Ok(format!(
-        "{before}albedo = clamp({}(albedo, v.uv, v.world_position), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}",
+        "{before}albedo = clamp({}(albedo, v.uv, v.world_position{time}), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}",
         SURFACE.emitted
     ))
+}
+
+/// Give the frame's surface functions the seconds of Play, in the ambient
+/// colour's spare lane. A frame without one is left alone, so its lighting
+/// is not uploaded again as time passes.
+pub(crate) fn set_time(
+    lighting: &mut crate::lighting_gpu::PackedLighting,
+    groups: &[crate::DrawGroup],
+    seconds: f32,
+) {
+    if groups.iter().any(|group| group.binding.surface.is_some()) {
+        lighting.uniform.ambient[3] = seconds;
+    }
 }
 
 /// Pipelines for materials that carry a surface function, per sample count
@@ -129,12 +162,32 @@ mod tests {
     }
 
     #[test]
+    fn surface_may_take_time_and_only_then_is_it_passed() {
+        let timed = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base * fract(time); }";
+        validate_surface_shader(timed).unwrap();
+        let shader = composed(timed).unwrap();
+        assert!(shader.contains("v.world_position, lighting.ambient.w)"));
+        wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        let plain = composed(&format!("{SIGNATURE} {{ return base; }}")).unwrap();
+        assert!(plain.contains("v.world_position)"));
+        assert!(!plain.contains("lighting.ambient.w)"));
+        for refused in [
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: vec3<f32>) -> vec3<f32> { return base; }",
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, more: f32) -> vec3<f32> { return base; }",
+            "fn shade(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base; }",
+        ] {
+            let error = validate_surface_shader(refused).unwrap_err();
+            assert!(error.contains("[, time: f32]"), "{error}");
+        }
+    }
+
+    #[test]
     fn surface_rejects_out_of_contract_source_with_a_located_message() {
         for (source, expected) in [
             ("fn surface(".to_owned(), "error"),
             (
                 "fn surface(base: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return base; }".into(),
-                "surface shader at 1:1: expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>)",
+                "surface shader at 1:1: expected fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32])",
             ),
             (
                 "fn screen_color(a: vec3<f32>, b: vec2<f32>, c: vec3<f32>) -> vec3<f32> { return a; }"

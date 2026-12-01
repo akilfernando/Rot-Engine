@@ -422,3 +422,31 @@ return {
     script(&mut off, "director", LISTENER);
     assert!(heard(&off, 30).is_empty(), "a disabled timeline");
 }
+
+#[test]
+fn the_draw_frame_carries_the_play_clock_for_material_shaders() {
+    let mut scene = level(|timeline| timeline.looping = true);
+    // A script that moves an object every tick, so frames are rebuilt.
+    script(
+        &mut scene,
+        "director",
+        r#"return { on_update = function(o, props, dt, host) o.translation = {0, 5 + host.time(), 0} end }"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(runtime.draw_frame().shader_time(), 0.0, "before Play runs");
+    let mut last = 0.0;
+    for tick in 1..=120 {
+        engine.step(&mut runtime).unwrap();
+        let now = runtime.draw_frame().shader_time();
+        assert!(now >= last, "tick {tick}: {last} -> {now}");
+        last = now;
+    }
+    // Two seconds of ticks, within one tick.
+    assert!((last - 2.0).abs() <= 1.0 / 60.0 + 1e-4, "{last}");
+    assert!(
+        (f64::from(last) - runtime.scene_flow.time()).abs() <= 1.0 / 60.0 + 1e-4,
+        "{last} against the script clock {}",
+        runtime.scene_flow.time()
+    );
+}
