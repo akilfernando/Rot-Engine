@@ -79,7 +79,7 @@ impl ResourceRoot {
         let mesh = if packed {
             rot_assets::decode_packaged_mesh(&bytes, policy)
         } else {
-            rot_assets::parse_obj_with_normal_policy(&bytes, policy)
+            rot_assets::parse_mesh_source(&relative.to_string_lossy(), &bytes, policy)
         };
         mesh.map(Arc::new)
             .map_err(|e| format!("mesh resource {}: {e}", relative.display()))

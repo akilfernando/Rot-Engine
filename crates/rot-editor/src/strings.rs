@@ -355,6 +355,8 @@ editor_text! {
     ComponentNoTexture => "None",
     AssetImportAsRoughness => "Import as Roughness",
     AssetCreateTerrain => "Create Terrain",
+    AssetTerrainFromImage => "Terrain from Selected Image",
+    AssetTerrainNeedsImage => "Select a PNG, JPEG or TGA image in Assets first.",
     AssetClearFailedBaseColor => "Clear Failed Base Color Import",
     AssetBaseColorImportFailed => "Couldn’t import this file as Base Color.",
     AssetRoughnessStillReady => "The Roughness import is ready. Clearing this entry keeps the source file.",

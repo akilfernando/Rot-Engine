@@ -38,6 +38,26 @@ determines how it moves. A solid floor can use a Collider by itself.
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
 
+## Make ground from a height image
+
+1. Put a PNG, JPEG or TGA image in **Assets**. Bright pixels are high
+   ground and dark pixels are low. Up to 257 by 257 pixels are used.
+2. Open the image's **Asset Actions** and choose **Create Terrain**, or
+   select it and choose **Assets → Create → Terrain from Selected Image**.
+   A `.terrain` file appears beside it and imports as a mesh, 64 by 64
+   units and 8 high.
+3. Create an object and set its Mesh Renderer **Geometry** to that mesh.
+   Scale the object to change the terrain's size and height.
+4. Add a **Collider** with **Shape → Mesh** to make it solid. Bodies rest
+   on it, and a [Nav Agent](#walk-an-object-to-a-place) walks its gentle
+   slopes and goes round its steep ones.
+
+The `.terrain` file holds the heights, so the image is no longer needed
+and **Reimport** picks up an edited file. Open the
+[terrain sample](../../examples/content/terrain/hills.scene.json) for a
+ball and a walking agent on three hills. Sculpting, painting and texture
+layers are not built yet.
+
 ## Walk an object to a place
 
 1. Give the ground and every obstacle a **Collider**. Leave them without a

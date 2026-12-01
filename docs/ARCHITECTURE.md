@@ -51,6 +51,9 @@ The editor's Play and the shipped player run the same runtime.
   shared draw frame, and the selected Scene-view preview uses the same
   simulator. `rot-render/src/particles.rs` submits each system in the
   transparent pass with depth testing and scene fog.
+- **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
+  and builds its mesh. `parse_mesh_source` picks it by extension for
+  import, packaging and the player.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.

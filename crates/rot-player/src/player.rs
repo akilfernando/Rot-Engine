@@ -1640,6 +1640,104 @@ mod tests {
     }
 
     #[test]
+    fn terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills() {
+        use std::{fs, path::Path};
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/terrain");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let terrain =
+            rot_assets::Terrain::parse(&fs::read(example.join("Assets/Hills.terrain")).unwrap())
+                .unwrap();
+        assert_eq!((terrain.columns, terrain.rows), (65, 65));
+        // Height under a point, between the four samples around it.
+        let ground = |x: f32, z: f32| {
+            let (u, v) = ((x + 32.0).clamp(0.0, 63.999), (z + 32.0).clamp(0.0, 63.999));
+            let (column, row) = (u as usize, v as usize);
+            let (fx, fz) = (u.fract(), v.fract());
+            let north = terrain.height_at(column, row) * (1.0 - fx)
+                + terrain.height_at(column + 1, row) * fx;
+            let south = terrain.height_at(column, row + 1) * (1.0 - fx)
+                + terrain.height_at(column + 1, row + 1) * fx;
+            north * (1.0 - fz) + south * fz
+        };
+        let mut scene =
+            ComponentScene::read_json(fs::File::open(example.join("hills.scene.json")).unwrap())
+                .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Terrain".into(),
+            Box::new(scene),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+
+        let at = |runtime: &rot_app::Runtime<PlayerApp>, id: &str| {
+            runtime.app().object_translation(id).unwrap()
+        };
+        let near = |point: [f32; 3], x: f32, z: f32| (point[0] - x).hypot(point[2] - z) < 0.3;
+        let mut visits = Vec::new();
+        let mut highest: f32 = 0.0;
+        for _ in 0..2_400 {
+            runtime.step().unwrap();
+            let walker = at(&runtime, "walker");
+            highest = highest.max(walker[1]);
+            // The walker's origin rides 0.9 above the ground.
+            let height = walker[1] - ground(walker[0], walker[2]);
+            assert!(
+                (0.7..1.1).contains(&height),
+                "{walker:?} is {height} above ground"
+            );
+            let goal = if near(walker, 22.0, 22.0) {
+                'a'
+            } else if near(walker, -24.0, -20.0) {
+                'b'
+            } else {
+                continue;
+            };
+            if visits.last() != Some(&goal) {
+                visits.push(goal);
+            }
+        }
+        assert_eq!(visits[..3], ['b', 'a', 'b'], "a full patrol: {visits:?}");
+        assert!(highest > 1.5, "the route crosses raised ground: {highest}");
+        // The ball fell onto the terrain and stayed on it.
+        let ball = at(&runtime, "ball");
+        let height = ball[1] - ground(ball[0], ball[2]);
+        assert!(
+            (0.6..1.5).contains(&height),
+            "{ball:?} is {height} above ground"
+        );
+    }
+
+    #[test]
     fn navigation_sample_patrols_between_its_goals_around_the_walls() {
         use std::{fs, path::Path};
         let example =

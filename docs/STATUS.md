@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Next: Terrain files. Windows checks wait.
+Phase 5B needs a brief. Windows checks wait.
 
 ## What a creator can do today
 
@@ -25,18 +25,18 @@ Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animations. Export Windows and Linux builds.
-Undo History attributes edits. AI Connection lists approved apps.
+Undo History attributes edits. AI Connection lists apps.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Nav Agents path. Scenes in Build sets startup
+Canvas menus and sliders take mouse, keys and gamepad. Nav Agents path. Image terrain. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
 Preview models and materials in Assets. Profiler times frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
-Mesh Renderers support LODs and occlusion by opaque cube walls.
+Mesh Renderers have LODs and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview. Split Game or show camera feeds on materials.
 Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
 In [Canopy Crossing](../examples/rot-platformer/README.md), jump with South
