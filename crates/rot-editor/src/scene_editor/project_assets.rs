@@ -371,6 +371,7 @@ fn run(
         let mut created_script = None;
         #[cfg(target_os = "linux")]
         let mut created_material = None;
+        #[cfg(target_os = "linux")]
         let mut created_terrain = None;
         #[cfg(target_os = "linux")]
         let mut import_cancelled = false;
