@@ -239,8 +239,12 @@ impl<A: Application> Host<A> {
             return;
         }
         // UI gets first refusal: editing text or keyboard-focused widgets must not drive behavior.
+        // So does a Game UI input field: what a player types there is text.
         let mut input = InputFrame::default();
-        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.focused) {
+        if !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.focused)
+            && !crate::game_ui_navigation::text_captured(ctx)
+        {
             if self.development
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
                 && self.error.is_none()

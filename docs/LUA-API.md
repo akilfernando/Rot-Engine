@@ -487,7 +487,7 @@ scripts' `on_value_changed` callbacks and emits `ui_value_changed` with the
 field's Object. Enter runs `on_submit` and emits `ui_submit`. Each shares
 one commit and does not advance the simulation tick. While a field has
 focus, keys without Ctrl, Alt or Command are text and do not reach
-gameplay actions.
+gameplay, and neither do Shift, Ctrl or Alt presses or keys held down.
 
 | Signature | Behavior |
 | --- | --- |

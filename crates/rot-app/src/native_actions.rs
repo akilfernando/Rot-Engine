@@ -151,7 +151,10 @@ impl NativeActionInput {
     }
 
     pub fn frame(&mut self, ctx: &egui::Context, content: Option<egui::Rect>) -> NativeInputFrame {
-        let modifiers = egui_winit::rot_modifier_events(ctx);
+        let modifiers = while_typing(
+            egui_winit::rot_modifier_events(ctx).to_vec(),
+            crate::game_ui_navigation::text_captured(ctx),
+        );
         ctx.input(|input| {
             let grabbed = std::mem::take(&mut self.grabbed_events);
             let mut grabbed_events = grabbed.iter().peekable();
@@ -444,9 +447,41 @@ pub fn conflicting_modifiers(actions: Option<&ActionMap>, input: &egui::InputSta
         })
 }
 
+/// The modifier events gameplay may see. While a player types in an input
+/// field a press is text, such as Shift for a capital, and is dropped; a
+/// release still passes, so a modifier held before the field took focus is
+/// let go.
+fn while_typing(
+    mut modifiers: Vec<egui_winit::RotModifierEvent>,
+    typing: bool,
+) -> Vec<egui_winit::RotModifierEvent> {
+    if typing {
+        modifiers.retain(|modifier| !modifier.pressed);
+    }
+    modifiers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typing_drops_modifier_presses_and_keeps_releases() {
+        let event = |pressed| egui_winit::RotModifierEvent {
+            before_event: 0,
+            key: RotModifierKey::LeftShift,
+            pressed,
+        };
+        let both = || vec![event(true), event(false)];
+        let kept = |typing| -> Vec<bool> {
+            while_typing(both(), typing)
+                .iter()
+                .map(|modifier| modifier.pressed)
+                .collect()
+        };
+        assert_eq!(kept(false), [true, false], "gameplay sees both");
+        assert_eq!(kept(true), [false], "typing: only the release");
+    }
 
     #[test]
     fn wheel_uses_pointer_location_at_the_event_across_batches() {
