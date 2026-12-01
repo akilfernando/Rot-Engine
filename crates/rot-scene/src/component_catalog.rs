@@ -18,6 +18,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "rigid_body",
     "script",
     "skin",
+    "timeline",
     "ui_button",
     "ui_canvas",
     "ui_image",
@@ -67,6 +68,13 @@ pub fn catalog() -> Value {
             "stopping_distance": optional("number", 0.1, "Distance from the destination at which the agent stops. 0..1000."),
             "radius": optional("number", 0.4, "Clearance kept from obstacles. 0.05..100."),
             "max_slope_degrees": optional("number", 45, "Steepest walkable ground. 0..89. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body.")
+        },
+        "timeline": {
+            "duration": optional("number", 5, "Length in seconds. 0.01..3600."),
+            "play_on_start": optional("boolean", true, "Start playing when Play starts."),
+            "looping": optional("boolean", false, "Wrap to the start at the end instead of holding the last pose."),
+            "speed": optional("number", 1, "Seconds of timeline per second of game time. 0..100."),
+            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle.")
         },
         "ui_slider": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
@@ -247,6 +255,7 @@ mod tests {
             Component::UiButton(_) => "ui_button",
             Component::UiSlider(_) => "ui_slider",
             Component::NavAgent(_) => "nav_agent",
+            Component::Timeline(_) => "timeline",
         };
         ComponentInstance {
             id: id.into(),
@@ -275,6 +284,7 @@ mod tests {
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
             Component::NavAgent(Default::default()),
+            Component::Timeline(Default::default()),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

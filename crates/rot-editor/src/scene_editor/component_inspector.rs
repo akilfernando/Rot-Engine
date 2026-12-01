@@ -33,6 +33,7 @@ pub(super) enum AddComponent {
     UiButton,
     UiSlider,
     NavAgent,
+    Timeline,
     MeshRenderer,
     Collider,
     RigidBody,
@@ -58,6 +59,7 @@ impl AddComponent {
             Self::UiButton => Text::UiButton,
             Self::UiSlider => Text::UiSlider,
             Self::NavAgent => Text::NavAgent,
+            Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
             Self::Collider => Text::ComponentCollider,
             Self::RigidBody => Text::ComponentRigidBody,
@@ -86,6 +88,7 @@ impl AddComponent {
                 Self::UiButton => Component::UiButton(Default::default()),
                 Self::UiSlider => Component::UiSlider(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
+                Self::Timeline => Component::Timeline(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
@@ -296,7 +299,7 @@ fn transform_vector(
     edit
 }
 
-fn vector(
+pub(in crate::scene_editor) fn vector(
     ui: &mut egui::Ui,
     label: Text,
     values: &mut [f32; 3],
@@ -337,6 +340,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiButton(_) => Text::UiButton,
         Component::UiSlider(_) => Text::UiSlider,
         Component::NavAgent(_) => Text::NavAgent,
+        Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::Script { .. } => Text::ComponentScript,
@@ -507,6 +511,7 @@ pub(super) fn components(
                 | Component::UiButton(_)
                 | Component::UiSlider(_)
                 | Component::NavAgent(_)
+                | Component::Timeline(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1159,6 +1164,14 @@ pub(super) fn components(
             Component::NavAgent(value) => {
                 crate::scene_editor::component_workspace::component_navigation::agent_fields(
                     ui, value,
+                )
+            }
+            Component::Timeline(value) => {
+                crate::scene_editor::component_workspace::component_timeline::timeline_fields(
+                    ui,
+                    &component.id,
+                    value,
+                    scene_objects,
                 )
             }
             Component::Skin { joints, .. } => {
@@ -3138,6 +3151,7 @@ impl ComponentPicker {
                 AddComponent::Joint,
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
+                AddComponent::Timeline,
                 AddComponent::Camera,
                 AddComponent::Light,
                 AddComponent::DirectionalLight,

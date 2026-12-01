@@ -69,6 +69,7 @@ mod navigation;
 mod physics;
 pub mod physics_debug;
 mod physics_mesh;
+mod timeline;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
@@ -2278,6 +2279,8 @@ mod spatial_tests;
 mod state_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timeline_tests;
 
 #[cfg(test)]
 mod input_tests {

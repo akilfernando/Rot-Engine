@@ -304,7 +304,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `NavAgent`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -536,6 +536,24 @@ A Nav Agent walks its object to a destination across the ground, around fixed co
 | `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height is ignored. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
 | `NavAgent:stop()` | Drops the path and the destination. |
 | `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
+
+### Timeline
+
+A Timeline keys the position, rotation and scale of other objects and plays without a script. Each tick it poses its targets before scripts run, so a script that writes the same object in that tick wins. Requests from a script apply at the start of the next tick.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Timeline.time` | Current time in seconds, from 0 to the duration. |
+| `Timeline.duration` | Authored length in seconds. |
+| `Timeline.playing` | Whether the timeline is advancing. A one-shot stops itself on its last key. |
+| `Timeline.looping` | Authored Loop flag. |
+| `Timeline.speed` | Seconds of timeline per second of game time: the authored Speed, or the value from `set_speed`. |
+| `Timeline.enabled` | Authored component enabled flag. A disabled timeline does not pose its targets. |
+| `Timeline:play()` | Continues from the current time. |
+| `Timeline:pause()` | Holds the current time. Targets are no longer posed and may be moved by other means. |
+| `Timeline:stop()` | Pauses at time 0 and shows that pose once. |
+| `Timeline:set_time(seconds)` | Jumps to a time from 0 to the duration and shows that pose, playing or not. |
+| `Timeline:set_speed(speed)` | Sets the speed for this Play session, in `[0, 100]`. |
 
 ### Animator
 

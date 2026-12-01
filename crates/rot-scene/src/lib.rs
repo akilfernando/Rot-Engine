@@ -60,6 +60,7 @@ mod lighting_authoring;
 mod material_asset;
 pub mod navigation;
 pub mod particles;
+pub mod timeline;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, AnimationBinding, AnimatorBlendChild,
     AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorState,
