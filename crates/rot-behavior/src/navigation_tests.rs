@@ -373,3 +373,155 @@ return {
     );
     assert!(median <= 0.5, "median tick {median:.3} ms");
 }
+
+/// Height of the test terrain: a gentle hill 2 high around (-8, 0) and a
+/// steep-sided spire 6 high around (8, 0).
+fn hills(x: f32, z: f32) -> f32 {
+    let hill = (x + 8.0).hypot(z);
+    let spire = (x - 8.0).hypot(z);
+    if hill < 7.0 {
+        1.0 + (std::f32::consts::PI * hill / 7.0).cos()
+    } else if spire < 2.0 {
+        6.0
+    } else if spire < 4.0 {
+        6.0 * (4.0 - spire) / 2.0
+    } else {
+        0.0
+    }
+}
+
+/// A 32 by 32 terrain imported from a height file, as a Mesh collider.
+fn terrain_level() -> (ComponentScene, crate::CollisionMeshes) {
+    use rot_scene::component_scene::Geometry;
+    let side = 65;
+    let terrain = rot_assets::Terrain {
+        size: [32.0, 32.0],
+        height: 6.0,
+        columns: side,
+        rows: side,
+        heights: (0..side * side)
+            .map(|index| {
+                let x = (index % side) as f32 * 0.5 - 16.0;
+                let z = (index / side) as f32 * 0.5 - 16.0;
+                (hills(x, z) / 6.0 * f32::from(u16::MAX)).round() as u16
+            })
+            .collect(),
+    };
+    // Through the file, as a project would have it.
+    let mesh = rot_assets::Terrain::parse(&terrain.to_bytes().unwrap())
+        .unwrap()
+        .to_mesh()
+        .unwrap();
+    let mut scene = base_scene();
+    let mut ground = box_object("terrain", [0.0; 3], [0.5; 3], None);
+    for component in &mut ground.components {
+        match &mut component.kind {
+            Component::MeshRenderer { geometry, .. } => {
+                *geometry = Geometry::Imported {
+                    asset: "hills".into(),
+                }
+            }
+            Component::Collider { shape, .. } => {
+                *shape = rot_scene::ColliderShape::Mesh { convex: false }
+            }
+            _ => {}
+        }
+    }
+    scene.objects.push(ground);
+    let meshes = std::sync::Arc::new(BTreeMap::from([(
+        "hills".to_owned(),
+        std::sync::Arc::new(mesh),
+    )]));
+    (scene, meshes)
+}
+
+#[test]
+fn bodies_rest_on_an_imported_terrain() {
+    let (mut scene, meshes) = terrain_level();
+    for (id, at) in [
+        ("on-flat", [0.0, 3.0, -10.0]),
+        ("on-hill", [-8.0, 5.0, 0.0]),
+        ("on-spire", [8.0, 9.0, 0.5]),
+    ] {
+        let mut ball = box_object(
+            id,
+            at,
+            [0.5; 3],
+            Some(crate::physics::tests::rb_component(
+                &format!("{id}-rb"),
+                rot_scene::RigidBodyType::Dynamic,
+            )),
+        );
+        for component in &mut ball.components {
+            if let Component::Collider { shape, .. } = &mut component.kind {
+                *shape = rot_scene::ColliderShape::Sphere { radius: 0.5 };
+            }
+        }
+        scene.objects.push(ball);
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_collision_meshes(meshes);
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..180 {
+        engine.step(&mut runtime).unwrap();
+    }
+    for id in ["on-flat", "on-hill", "on-spire"] {
+        let at = runtime.object_translation(id).unwrap();
+        let ground = hills(at[0], at[2]);
+        // The centre of a ball of radius 0.5 sits half a unit above the
+        // surface, a little less on a slope between samples.
+        assert!(
+            (at[1] - ground - 0.5).abs() < 0.15,
+            "{id} at {at:?} over ground {ground}"
+        );
+    }
+    let top = runtime.object_translation("on-spire").unwrap();
+    assert!(top[1] > 6.3, "the spire's flat top holds a ball: {top:?}");
+}
+
+#[test]
+fn an_agent_crosses_a_gentle_hill_and_cannot_climb_a_steep_one() {
+    let (mut scene, meshes) = terrain_level();
+    let script = r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        local agent = host.self:component("NavAgent")
+        if ticks == 1 then
+            agent:set_destination({-2, 0, 0})
+        elseif ticks == 400 then
+            agent:set_destination({8, 0, 0})
+        end
+        host.log(agent.status)
+    end,
+}"#;
+    let walker = agent(&mut scene, "walker", [-15.2, 0.5, 0.0], script);
+    scene.objects.push(walker);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_collision_meshes(meshes);
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut highest: f32 = 0.0;
+    for _ in 0..399 {
+        engine.step(&mut runtime).unwrap();
+        let at = runtime.object_translation("walker").unwrap();
+        highest = highest.max(at[1]);
+        // The origin rides half a unit above the ground the whole way.
+        assert!(
+            (at[1] - hills(at[0], at[2]) - 0.5).abs() < 0.12,
+            "{at:?} over {}",
+            hills(at[0], at[2])
+        );
+    }
+    assert_eq!(last_log(&runtime), "arrived");
+    let at = runtime.object_translation("walker").unwrap();
+    assert!((at[0] + 2.0).hypot(at[2]) < 0.15, "{at:?}");
+    assert!(
+        highest > 2.3,
+        "it went over the hill, not round it: {highest}"
+    );
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(last_log(&runtime), "unreachable", "the spire's top");
+    assert_eq!(runtime.object_translation("walker").unwrap(), at);
+}
