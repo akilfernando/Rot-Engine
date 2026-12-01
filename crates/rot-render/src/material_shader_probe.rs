@@ -24,8 +24,36 @@ const BY_TIME: &str =
     return vec3(fract(time), 0.25, 0.0);
 }";
 
+/// Half green light, whatever the material's own emission.
+const GLOW: &str = "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return vec3(0.0, 0.5, 0.0);
+}";
+/// Light of 1 and of 4 in every channel.
+const GLOW_ONE: &str =
+    "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return vec3(1.0);
+}";
+const GLOW_FOUR: &str =
+    "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return vec3(4.0);
+}";
+/// Both functions: a black base where the UVs are right of the middle, and the glow.
+const BOTH: &str = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return base * step(uv.x, 0.5);
+}
+fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return vec3(0.0, 0.5, 0.0);
+}";
+
 /// A plain Unlit plane on the left and one with `source` on the right.
 fn draws(source: Option<&str>) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
+    draws_with(source, MaterialResponse::Unlit)
+}
+
+fn draws_with(
+    source: Option<&str>,
+    response: MaterialResponse,
+) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
     let mesh = Arc::new(rot_assets::parse_obj(
         b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n",
     ).unwrap());
@@ -41,7 +69,7 @@ fn draws(source: Option<&str>) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
         scene.materials.insert(
             id.into(),
             OpaqueMaterial {
-                response: MaterialResponse::Unlit,
+                response,
                 tint: TINT,
                 surface_shader: surface_shader.map(Into::into),
                 ..Default::default()
@@ -108,8 +136,17 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
 
     // Left plane at u 0.5; right plane at u 0.25 and 0.75; with the time taken.
     let mut seconds = 0.0_f32;
+    // Lit planes for the emission cases; Unlit ignores emission.
+    let lit = std::cell::Cell::new(false);
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
-        let (groups, camera, view, projection) = draws(source);
+        let (groups, camera, view, projection) = draws_with(
+            source,
+            if lit.get() {
+                MaterialResponse::LegacyDiffuse
+            } else {
+                MaterialResponse::Unlit
+            },
+        );
         let groups_for_time = groups.clone();
         // One frame of the scene, with the time it took.
         let frame = |resources: &mut egui_wgpu::CallbackResources| {
@@ -278,6 +315,56 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     assert!(
         close(left, tint) && close(right, tint),
         "Legacy SDR draws the plain material: {left:?} {right:?}"
+    );
+    // Emission functions, on lit planes.
+    lit.set(true);
+    let linear = |pixel: [u8; 3]| pixel.map(egui::ecolor::linear_f32_from_gamma_u8);
+    let (plain, left, _, _, _, _) = render(hdr, None);
+    assert!(
+        close(plain, left),
+        "both lit planes match: {plain:?} {left:?}"
+    );
+    let (plain_now, glowing, _, _, _, _) = render(hdr, Some(GLOW));
+    assert!(close(plain_now, plain), "the plain plane does not glow");
+    let expected = {
+        let base = linear(plain);
+        [base[0], base[1] + 0.5, base[2]].map(|value| gamma(value.min(1.0)))
+    };
+    assert!(
+        close(glowing, expected),
+        "half green light is added to the lit colour {plain:?}: expected {expected:?}, got {glowing:?}"
+    );
+    // Above 1 is brighter than 1 where the exposure leaves room to see it.
+    let dim = DisplayProfile::SurfaceHdr {
+        exposure_stops: -3.,
+    };
+    let (_, one, _, _, _, _) = render(dim, Some(GLOW_ONE));
+    let (_, four, _, _, _, _) = render(dim, Some(GLOW_FOUR));
+    assert!(
+        (0..3).all(|i| i16::from(four[i]) - i16::from(one[i]) >= 60)
+            && four.iter().all(|&v| v < 250),
+        "emission 4 must exceed 1 below the clamp: {one:?} -> {four:?}"
+    );
+    // Both functions in one source: the base goes black right of the middle,
+    // the glow covers the whole plane.
+    let (_, lit_half, dark_half, _, _, _) = render(hdr, Some(BOTH));
+    assert!(
+        close(lit_half, expected),
+        "left of the middle: lit colour plus glow {expected:?}, got {lit_half:?}"
+    );
+    assert!(
+        close(dark_half, [0, gamma(0.5), 0]),
+        "right of the middle: only the glow, got {dark_half:?}"
+    );
+    // Unlit keeps ignoring emission.
+    lit.set(false);
+    let (_, unlit_glow, _, _, _, _) = render(hdr, Some(GLOW));
+    assert!(
+        close(unlit_glow, tint),
+        "Unlit ignores emission: {unlit_glow:?}"
+    );
+    eprintln!(
+        "GPU probe: material emission function passed; lit {plain:?} + glow -> {glowing:?}, 1 -> 4 at -3 stops {one:?} -> {four:?}"
     );
     eprintln!(
         "GPU probe: material surface function passed; the frame that starts a new function's compile {:.1} ms, a later frame {:.1} ms",

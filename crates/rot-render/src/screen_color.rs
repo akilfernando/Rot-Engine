@@ -258,15 +258,27 @@ fn validated_function(source: &str) -> Result<String, String> {
     validated_with(source, &SCREEN_COLOR).map(|(function, _)| function)
 }
 
-/// Check authored source against a contract and return the function
-/// re-emitted from Naga IR, so authored text never enters an engine module,
-/// with the index of the argument list it matched.
+/// Check authored source against one contract and return the function
+/// re-emitted from Naga IR, with the index of the argument list it matched.
 pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<(String, usize), String> {
-    let diagnostic =
-        |source: &str, span: Span, error: &str| located(contract.label, source, span, error);
+    let (functions, forms) = validated_set(source, contract.label, std::slice::from_ref(contract))?;
+    Ok((functions, forms[0].expect("the only contract matched")))
+}
+
+/// Check authored source that may declare one function for each of several
+/// contracts, at least one. Returns the functions re-emitted from Naga IR, so
+/// authored text never enters an engine module, and for each contract the
+/// index of the argument list its function matched, or `None` if absent.
+pub(super) fn validated_set(
+    source: &str,
+    label: &str,
+    contracts: &[Contract],
+) -> Result<(String, Vec<Option<usize>>), String> {
+    let diagnostic = |source: &str, span: Span, error: &str| located(label, source, span, error);
     let mut module =
         naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
-    if module.functions.len() != 1
+    if module.functions.is_empty()
+        || module.functions.len() > contracts.len()
         || !module.entry_points.is_empty()
         || !module.constants.is_empty()
         || !module.overrides.is_empty()
@@ -274,21 +286,38 @@ pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<(Strin
         || !module.global_expressions.is_empty()
         || !module.diagnostic_filters.is_empty()
     {
+        let names: Vec<_> = contracts.iter().map(|contract| contract.name).collect();
         return Err(format!(
-            "{} must declare only the {} function",
-            contract.label, contract.name
+            "{label} must declare only the {} function{}",
+            names.join(" and "),
+            if names.len() > 1 { "s" } else { "" }
         ));
     }
-    let (handle, function) = module.functions.iter().next().expect("one function");
-    let span = module.functions.get_span(handle);
-    let range = span.to_range().expect("WGSL function has a source span");
-    let tail = skip_trivia(&source[range.end..]);
-    let head = skip_trivia(&source[..range.start]);
-    let declaration = skip_trivia(&source[range]);
-    if !tail.is_empty() || !head.is_empty() || !declaration.starts_with("fn") {
+    // Only WGSL trivia may sit before, between and after the functions.
+    let mut spans: Vec<_> = module
+        .functions
+        .iter()
+        .map(|(handle, _)| module.functions.get_span(handle))
+        .collect();
+    spans.sort_by_key(|span| span.to_range().map_or(0, |range| range.start));
+    let mut cursor = 0;
+    for span in &spans {
+        let range = span.to_range().expect("WGSL function has a source span");
+        if !skip_trivia(&source[cursor..range.start]).is_empty()
+            || !skip_trivia(&source[range.clone()]).starts_with("fn")
+        {
+            return Err(diagnostic(
+                source,
+                *span,
+                "expected a plain function with no other declarations or directives",
+            ));
+        }
+        cursor = range.end;
+    }
+    if !skip_trivia(&source[cursor..]).is_empty() {
         return Err(diagnostic(
             source,
-            span,
+            *spans.last().expect("at least one function"),
             "expected a plain function with no other declarations or directives",
         ));
     }
@@ -303,72 +332,93 @@ pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<(Strin
         Argument::Scalar => module.types[ty].inner == TypeInner::Scalar(Scalar::F32),
         Argument::Vector(size) => is_vector(ty, size),
     };
-    let matched = contract.arguments.iter().position(|accepted| {
-        function.arguments.len() == accepted.len()
-            && function
-                .arguments
+    let mut forms = vec![None; contracts.len()];
+    let mut matched = Vec::new();
+    for (handle, function) in module.functions.iter() {
+        let span = module.functions.get_span(handle);
+        let Some(index) = contracts
+            .iter()
+            .position(|contract| function.name.as_deref() == Some(contract.name))
+        else {
+            let signatures: Vec<_> = contracts
                 .iter()
-                .zip(*accepted)
-                .all(|(argument, &wanted)| {
-                    argument.binding.is_none() && is_argument(argument.ty, wanted)
-                })
-    });
-    if function.name.as_deref() != Some(contract.name)
-        || matched.is_none()
-        || !function
-            .result
-            .as_ref()
-            .is_some_and(|result| result.binding.is_none() && is_vector(result.ty, VectorSize::Tri))
-    {
-        return Err(diagnostic(
-            source,
-            span,
-            &format!("expected {}", contract.signature),
-        ));
-    }
-    if !function.local_variables.is_empty() {
-        return Err(diagnostic(
-            source,
-            span,
-            "local variables must be immutable lets",
-        ));
-    }
-    if function.expressions.len() > MAX_EXPRESSIONS {
-        return Err(diagnostic(
-            source,
-            span,
-            &format!("{} exceeds 1,024 expressions", contract.name),
-        ));
-    }
-    let mut has_return = false;
-    for (statement, span) in function.body.span_iter() {
-        match statement {
-            Statement::Emit(_) if !has_return => {}
-            Statement::Return { value: Some(_) } if !has_return => has_return = true,
-            _ => {
-                return Err(diagnostic(
-                    source,
-                    *span,
-                    "expected straight-line lets and one value return",
-                ))
+                .map(|contract| contract.signature)
+                .collect();
+            return Err(diagnostic(
+                source,
+                span,
+                &format!("expected {}", signatures.join(" or ")),
+            ));
+        };
+        let contract = &contracts[index];
+        let form = contract.arguments.iter().position(|accepted| {
+            function.arguments.len() == accepted.len()
+                && function
+                    .arguments
+                    .iter()
+                    .zip(*accepted)
+                    .all(|(argument, &wanted)| {
+                        argument.binding.is_none() && is_argument(argument.ty, wanted)
+                    })
+        });
+        if form.is_none()
+            || !function.result.as_ref().is_some_and(|result| {
+                result.binding.is_none() && is_vector(result.ty, VectorSize::Tri)
+            })
+        {
+            return Err(diagnostic(
+                source,
+                span,
+                &format!("expected {}", contract.signature),
+            ));
+        }
+        if !function.local_variables.is_empty() {
+            return Err(diagnostic(
+                source,
+                span,
+                "local variables must be immutable lets",
+            ));
+        }
+        if function.expressions.len() > MAX_EXPRESSIONS {
+            return Err(diagnostic(
+                source,
+                span,
+                &format!("{} exceeds 1,024 expressions", contract.name),
+            ));
+        }
+        let mut has_return = false;
+        for (statement, span) in function.body.span_iter() {
+            match statement {
+                Statement::Emit(_) if !has_return => {}
+                Statement::Return { value: Some(_) } if !has_return => has_return = true,
+                _ => {
+                    return Err(diagnostic(
+                        source,
+                        *span,
+                        "expected straight-line lets and one value return",
+                    ))
+                }
             }
         }
-    }
-    if !has_return {
-        return Err(diagnostic(
-            source,
-            span,
-            &format!("{} must return a value", contract.name),
-        ));
-    }
-    // Local const and const_assert declarations are folded away by Naga.
-    // Check statement starts in the parsed span to cover those and phony assignments.
-    if !only_let_and_return(declaration) {
-        return Err(diagnostic(
-            source,
-            span,
-            "expected only let and return statements",
-        ));
+        if !has_return {
+            return Err(diagnostic(
+                source,
+                span,
+                &format!("{} must return a value", contract.name),
+            ));
+        }
+        // Local const and const_assert declarations are folded away by Naga.
+        // Check statement starts in the parsed span to cover those and phony assignments.
+        let range = span.to_range().expect("WGSL function has a source span");
+        if !only_let_and_return(skip_trivia(&source[range])) {
+            return Err(diagnostic(
+                source,
+                span,
+                "expected only let and return statements",
+            ));
+        }
+        forms[index] = form;
+        matched.push((handle, index));
     }
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
@@ -385,26 +435,36 @@ pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<(Strin
             ));
         }
     }
-    let function_info = &info[handle];
-    for (handle, expression) in function.expressions.iter() {
-        if !allowed_expression(expression)
-            || !allowed_type(function_info[handle].ty.inner_with(&module.types))
-        {
-            return Err(diagnostic(
-                source,
-                function.expressions.get_span(handle),
-                "expected a pure floating-point scalar or vector expression",
-            ));
+    for &(handle, _) in &matched {
+        let function = &module.functions[handle];
+        let function_info = &info[handle];
+        for (expression_handle, expression) in function.expressions.iter() {
+            if !allowed_expression(expression)
+                || !allowed_type(
+                    function_info[expression_handle]
+                        .ty
+                        .inner_with(&module.types),
+                )
+            {
+                return Err(diagnostic(
+                    source,
+                    function.expressions.get_span(expression_handle),
+                    "expected a pure floating-point scalar or vector expression",
+                ));
+            }
         }
     }
 
     // Re-emit the checked IR so authored text never enters the engine module.
-    if contract.emitted != contract.name {
-        module.functions[handle].name = Some(contract.emitted.into());
+    for (handle, index) in matched {
+        let contract = &contracts[index];
+        if contract.emitted != contract.name {
+            module.functions[handle].name = Some(contract.emitted.into());
+        }
     }
     naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map(|function| (function, matched.expect("checked above")))
-        .map_err(|error| format!("could not emit {}: {error}", contract.name))
+        .map(|functions| (functions, forms))
+        .map_err(|error| format!("could not emit {label}: {error}"))
 }
 
 fn allowed_type(ty: &TypeInner) -> bool {
