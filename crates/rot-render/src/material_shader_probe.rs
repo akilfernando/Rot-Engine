@@ -111,52 +111,75 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
         let (groups, camera, view, projection) = draws(source);
         let groups_for_time = groups.clone();
-        context
-            .run_pass(egui::RawInput::default(), |_| {})
-            .drop_without_applying_deltas();
-        material_probe::complete_submitted_assets(device, queue, &context, &mut resources);
-        let callback = SceneCallback {
-            particles: None,
-            background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
-            skin_matrices: Vec::new(),
-            sky: None,
-            sky_image: None,
-            fog: None,
-            post_process: Some(PostProcess {
-                grading: ColorGradingSettings {
-                    tonemapper: Tonemapper::None,
+        // One frame of the scene, with the time it took.
+        let mut frame = |resources: &mut egui_wgpu::CallbackResources| {
+            context
+                .run_pass(egui::RawInput::default(), |_| {})
+                .drop_without_applying_deltas();
+            material_probe::complete_submitted_assets(device, queue, &context, resources);
+            let callback = SceneCallback {
+                particles: None,
+                background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
+                skin_matrices: Vec::new(),
+                sky: None,
+                sky_image: None,
+                fog: None,
+                post_process: Some(PostProcess {
+                    grading: ColorGradingSettings {
+                        tonemapper: Tonemapper::None,
+                        ..Default::default()
+                    },
+                    anti_aliasing: AntiAliasing::Off,
                     ..Default::default()
+                }),
+                shading_mode: ShadingMode::Lit,
+                screen_color: None,
+                inv_camera: (projection * view).inverse().to_cols_array(),
+                show_editor_grid: false,
+                groups: groups.clone(),
+                camera: (projection * view).to_cols_array(),
+                cluster_camera: ClusterCamera::from_matrices(view, projection),
+                camera_view: view.to_cols_array(),
+                camera_projection: projection.to_cols_array(),
+                camera_eye_mode: camera.eye_mode(),
+                display,
+                lighting: {
+                    let mut lighting = PackedLighting::try_pack(&Lighting::default()).unwrap();
+                    material_shader::set_time(&mut lighting, &groups_for_time, seconds);
+                    lighting
                 },
-                anti_aliasing: AntiAliasing::Off,
-                ..Default::default()
-            }),
-            shading_mode: ShadingMode::Lit,
-            screen_color: None,
-            inv_camera: (projection * view).inverse().to_cols_array(),
-            show_editor_grid: false,
-            groups,
-            camera: (projection * view).to_cols_array(),
-            cluster_camera: ClusterCamera::from_matrices(view, projection),
-            camera_view: view.to_cols_array(),
-            camera_projection: projection.to_cols_array(),
-            camera_eye_mode: camera.eye_mode(),
-            display,
-            lighting: {
-                let mut lighting = PackedLighting::try_pack(&Lighting::default()).unwrap();
-                material_shader::set_time(&mut lighting, &groups_for_time, seconds);
-                lighting
-            },
-            size: egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
-            cpu_us: 0.,
-            culled_objects: 0,
-            shadow: None,
-            context: context.clone(),
-            receipt: FrameReceipt::default(),
-            prepared: std::sync::atomic::AtomicBool::new(false),
+                size: egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
+                cpu_us: 0.,
+                culled_objects: 0,
+                shadow: None,
+                context: context.clone(),
+                receipt: FrameReceipt::default(),
+                prepared: std::sync::atomic::AtomicBool::new(false),
+            };
+            let started = std::time::Instant::now();
+            let pixels = selection_probe::render(device, queue, resources, &callback, COLOR);
+            (pixels, started.elapsed())
         };
-        let started = std::time::Instant::now();
-        let pixels = selection_probe::render(device, queue, &mut resources, &callback, COLOR);
-        let took = started.elapsed();
+        let (mut pixels, took) = frame(&mut resources);
+        let at = |pixels: &[u8], center: f32, u: f32| {
+            let world = Vec3::new(center + (2. * u - 1.) * HALF_WIDTH, 0., 0.5);
+            let ndc = (projection * view).project_point3(world);
+            let x = ((ndc.x * 0.5 + 0.5) * SIZE[0] as f32) as usize;
+            let y = ((0.5 - ndc.y * 0.5) * SIZE[1] as f32) as usize;
+            let offset = (y * SIZE[0] as usize + x) * 4;
+            <[u8; 3]>::try_from(&pixels[offset..offset + 3]).unwrap()
+        };
+        // A new function compiles on a worker: that frame draws the plain
+        // material. Wait for the worker, then draw the frame that shows it.
+        let early = at(&pixels, CENTER, 0.25);
+        let waited = resources
+            .get_mut::<Resources>()
+            .unwrap()
+            .surface_banks
+            .finish_pending();
+        if waited {
+            pixels = frame(&mut resources).0;
+        }
         let pixel = |center: f32, u: f32| {
             let world = Vec3::new(center + (2. * u - 1.) * HALF_WIDTH, 0., 0.5);
             let ndc = (projection * view).project_point3(world);
@@ -180,6 +203,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             pixel(CENTER, 0.75),
             took,
             built,
+            waited.then_some(early),
         )
     };
     let mut render = |display, source: Option<&str>| render_at(display, source, 0.0);
@@ -191,12 +215,16 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     };
     let tint = TINT.map(egui::ecolor::gamma_u8_from_linear_f32);
 
-    let (plain, left, right, _, _) = render(hdr, None);
+    let (plain, left, right, _, _, _) = render(hdr, None);
     assert!(
         close(plain, tint) && close(left, tint) && close(right, tint),
         "without a function both planes show the tint {tint:?}: {plain:?} {left:?} {right:?}"
     );
-    let (plain, left, right, first, built) = render(hdr, Some(HALVES));
+    let (plain, left, right, first, built, early) = render(hdr, Some(HALVES));
+    assert!(
+        early.is_some_and(|early| close(early, tint)),
+        "the frame that starts a compile draws the plain material: {early:?}"
+    );
     assert!(
         close(plain, tint),
         "the plain plane is untouched: {plain:?}"
@@ -206,12 +234,12 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         "the function colours its plane by UV: {left:?} {right:?}"
     );
     assert_eq!(built, Some(1), "one variant compiled, not the whole bank");
-    let (_, again_left, again_right, second, built) = render(hdr, Some(HALVES));
+    let (_, again_left, again_right, second, built, _) = render(hdr, Some(HALVES));
     assert_eq!((again_left, again_right), (left, right));
     assert_eq!(built, Some(1), "and it is reused");
 
     // The base colour and the world position reach the function.
-    let (plain, left, right, _, _) = render(hdr, Some(BY_WORLD));
+    let (plain, left, right, _, _, _) = render(hdr, Some(BY_WORLD));
     assert!(close(plain, tint));
     assert!(
         close(left, [0; 3]) && close(right, tint),
@@ -220,7 +248,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
 
     // A source that fails the contract draws as the plain material.
     let invalid = "fn surface(base: vec3<f32>) -> vec3<f32> { return base; }";
-    let (plain, left, right, _, built) = render(hdr, Some(invalid));
+    let (plain, left, right, _, built, _) = render(hdr, Some(invalid));
     assert!(
         close(plain, tint) && close(left, tint) && close(right, tint),
         "an invalid function falls back: {left:?} {right:?}"
@@ -232,7 +260,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let gamma = egui::ecolor::gamma_u8_from_linear_f32;
     for at in [0.25_f32, 1.5, 7.75] {
         seconds = at;
-        let (plain, left, right, _, _) = render_at(hdr, Some(BY_TIME), seconds);
+        let (plain, left, right, _, _, _) = render_at(hdr, Some(BY_TIME), seconds);
         let expected = [gamma(at.fract()), gamma(0.25), 0];
         assert!(
             close(plain, tint),
@@ -246,13 +274,13 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let mut render = |display, source: Option<&str>| render_at(display, source, seconds);
 
     // Legacy SDR does not run surface functions.
-    let (_, left, right, _, _) = render(DisplayProfile::LegacySdr, Some(HALVES));
+    let (_, left, right, _, _, _) = render(DisplayProfile::LegacySdr, Some(HALVES));
     assert!(
         close(left, tint) && close(right, tint),
         "Legacy SDR draws the plain material: {left:?} {right:?}"
     );
     eprintln!(
-        "GPU probe: material surface function passed; first frame with a new function {:.1} ms, next {:.1} ms",
+        "GPU probe: material surface function passed; the frame that starts a new function's compile {:.1} ms, a later frame {:.1} ms",
         first.as_secs_f64() * 1e3,
         second.as_secs_f64() * 1e3
     );
