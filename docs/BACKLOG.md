@@ -49,7 +49,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Timeline next: editing keys while previewing, playing the preview in real time, a dope sheet, event parameters and marks on the preview slider, tracks for activation, audio and camera cuts, quaternion rotation, timeline assets. Deleting a tracked object drops its tracks without saying so; a Joint's connected body is not treated the same way.
 - Terrain next (P5B-16 left out): the menu-bar Terrain from Selected Image was not reached by the test driver; sculpting, layers, level of detail, a height field collider.
 - Navigation next (P5B-15 left out): ground under roofs and bridges, moving obstacles that are not agents, repathing round a standing crowd, velocity-based avoidance, an edit-time bake with a Scene overlay, MCP path queries. The agent has no Height because one layer cannot use it.
-- Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Tool keys (Q, W, E, R) still do nothing from a focused Hierarchy row.
+- Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
   Stock Canopy and a custom button scene presented zero buffers over 30 s idle on private KWin.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
@@ -120,15 +120,13 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-33](briefs/P5B-33.md) | Hierarchy: tool keys from a focused row | Editor | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean. P5B-13 adds the Game UI Slider. P5B-14 uses it in Canopy's options. P5B-15 adds the Nav Agent: an object walks to a destination around fixed colliders. P5B-16 makes a `.terrain` height file from an image and imports it as a mesh. P5B-17 gives AI apps the same through `terrain_create`. P5B-19 adds the Timeline: keyed transforms that play without a script. P5B-20 adds motors to Hinge and Slider joints. P5B-21 adds the UI Layout Group. P5B-22 adds a low-pass filter per audio bus. P5B-23 adds reverb per bus. P5B-24 scrubs a Timeline in the Scene view. P5B-25 keeps Nav Agents clear of each other. P5B-26 calls scripts from Timeline events. P5B-27 deletes tracked objects with their tracks. P5B-28 lets Delete, Duplicate and Frame act from a focused Hierarchy row. P5B-29 gives a material a WGSL surface function. P5B-30 gives it the seconds of Play. P5B-31 compiles it off the render thread. P5B-32 adds an emission function.
+- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean. P5B-13 adds the Game UI Slider. P5B-14 uses it in Canopy's options. P5B-15 adds the Nav Agent: an object walks to a destination around fixed colliders. P5B-16 makes a `.terrain` height file from an image and imports it as a mesh. P5B-17 gives AI apps the same through `terrain_create`. P5B-19 adds the Timeline: keyed transforms that play without a script. P5B-20 adds motors to Hinge and Slider joints. P5B-21 adds the UI Layout Group. P5B-22 adds a low-pass filter per audio bus. P5B-23 adds reverb per bus. P5B-24 scrubs a Timeline in the Scene view. P5B-25 keeps Nav Agents clear of each other. P5B-26 calls scripts from Timeline events. P5B-27 deletes tracked objects with their tracks. P5B-28 lets Delete, Duplicate and Frame act from a focused Hierarchy row. P5B-29 gives a material a WGSL surface function. P5B-30 gives it the seconds of Play. P5B-31 compiles it off the render thread. P5B-32 adds an emission function. P5B-33 lets the tool keys act from a focused Hierarchy row.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
