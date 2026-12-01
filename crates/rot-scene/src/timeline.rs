@@ -133,7 +133,6 @@ pub struct Timeline {
     pub speed: f32,
     pub tracks: Vec<TimelineTrack>,
     /// Moments that call scripts, in any order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<TimelineEvent>,
 }
 
@@ -325,7 +324,6 @@ mod tests {
         };
         let old: Timeline = serde_json::from_str(r#"{"duration":2.0}"#).unwrap();
         assert!(old.events.is_empty(), "an old file has no events");
-        assert!(!serde_json::to_string(&old).unwrap().contains("events"));
         let timeline = Timeline {
             events: vec![event(5.0, "end"), event(0.0, "start")],
             ..Timeline::default()
