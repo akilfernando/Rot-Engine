@@ -6,9 +6,11 @@ Use the **Basic 3D** project so you have a cube, ground and a sun to light.
 
 1. Select **Sun** in the **Hierarchy**. In its **Directional Light**
    component, use **Color** and **Intensity** to set the light.
-2. Turn on **Shadows** and choose a **Quality**. Open **Advanced Shadows**
-   to adjust **Depth Bias** and **Normal Offset** if the shadow has
-   speckles or separates from its object.
+2. The sun in a new project already casts **Shadows**; on another
+   Directional Light, turn them on. Choose a **Quality**. The defaults suit
+   flat ground and ordinary props. For an unusual scene, open **Advanced
+   Shadows** and adjust **Depth Bias** and **Normal Offset** if the shadow
+   has speckles or separates from its object.
 3. For a local light, use **Object → Light → Point Light** or **Spot
    Light** and position the new object with **Move**.
 
