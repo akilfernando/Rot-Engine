@@ -95,6 +95,9 @@ dialogue, choose **Add Event** under **Events**, set its time and give it
 a name. Scripts on the Timeline's object then get `on_animation_event`
 with that name when playback reaches it.
 
+Deleting an object also removes the tracks that move it. **Undo** brings
+both back.
+
 Give a moving platform a **Kinematic** Rigid Body so it carries what
 stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
