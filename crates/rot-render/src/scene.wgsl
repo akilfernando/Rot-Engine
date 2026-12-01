@@ -40,19 +40,31 @@ struct Vertex {
     @location(2) uv: vec2<f32>,
     @location(4) joints: vec4<u32>,
     @location(5) weights: vec4<f32>,
+    @location(6) vertex_color: vec4<f32>,
+};
+struct VertexWhite {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(4) joints: vec4<u32>,
+    @location(5) weights: vec4<f32>,
 };
 struct Output {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
-    @location(1) color: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) base_color: vec4<f32>,
     @location(4) world_position: vec3<f32>,
-    @location(5) @interpolate(flat) editor_selection: f32,
     @location(6) @interpolate(flat) emission_color: vec3<f32>,
     @location(7) @interpolate(flat) alpha_params: vec3<f32>,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
+    return emit_vertex(v, instance_index);
+}
+@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {
+    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.joints, v.weights, vec4<f32>(1.0)), instance_index);
+}
+fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     var o: Output;
     let inst = instances[instance_index];
     let skin_count = bitcast<u32>(inst.normal1.w);
@@ -81,13 +93,14 @@ struct Output {
     }
     o.position = camera.view_projection * vec4<f32>(world_pos, 1.0);
     o.normal = world_normal;
-    o.color = inst.color;
     // OBJ V grows upward; decoded PNG rows grow downward. Convert once here.
     o.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
-    o.base_color = inst.base_color;
-    o.editor_selection = inst.response.w;
+    // Instance tint and opacity are constant across the primitive. Fold
+    // them into the interpolated color and keep selection separate.
+    o.base_color = vec4<f32>(inst.base_color.rgb, inst.pbr_params.w) * v.vertex_color;
     o.emission_color = inst.emission_color.xyz;
-    o.alpha_params = vec3<f32>(inst.pbr_params.w, inst.pbr_maps.w, inst.response.x);
+    let selection = select(inst.base_color.a, 0.0, inst.response.w > 0.5);
+    o.alpha_params = vec3<f32>(selection, inst.pbr_maps.w, inst.response.x);
     o.world_position = world_pos;
     return o;
 }
@@ -99,14 +112,14 @@ struct Output {
 }
 fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let sampled_rgba = textureSample(base_color_texture, base_color_sampler, v.uv);
-    let alpha = clamp(sampled_rgba.a * v.alpha_params.x, 0.0, 1.0);
+    let alpha = clamp(sampled_rgba.a * v.base_color.a, 0.0, 1.0);
     if v.alpha_params.y >= 0.0 && alpha < v.alpha_params.y {
         discard;
     }
     let out_alpha = select(1.0, alpha, v.alpha_params.y < -1.5);
     let sampled = sampled_rgba.rgb;
     let albedo = sampled * v.base_color.rgb;
-    let highlighted = mix(albedo, vec3<f32>(1.0), select(v.base_color.a, 0.0, v.editor_selection > 0.5));
+    let highlighted = mix(albedo, vec3<f32>(1.0), v.alpha_params.x);
     if v.alpha_params.z == 2.0 {
         return vec4<f32>(highlighted, out_alpha);
     }

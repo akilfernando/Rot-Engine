@@ -594,6 +594,7 @@ mod tests {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
         };
         assert_eq!(
             indexed_bounds(&mesh).unwrap(),
@@ -628,6 +629,7 @@ mod tests {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
         };
         let (center, radius, minimum) = indexed_sphere(&mesh).unwrap();
         assert_eq!(center, [3.0, -0.5, 4.0]);

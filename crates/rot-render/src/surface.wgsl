@@ -260,11 +260,19 @@ struct Vertex {
     @location(3) tangent: vec4<f32>,
     @location(4) joints: vec4<u32>,
     @location(5) weights: vec4<f32>,
+    @location(6) vertex_color: vec4<f32>,
+};
+struct VertexWhite {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) tangent: vec4<f32>,
+    @location(4) joints: vec4<u32>,
+    @location(5) weights: vec4<f32>,
 };
 struct Output {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
-    @location(1) color: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) base_color: vec4<f32>,
     @location(4) world_position: vec3<f32>,
@@ -275,6 +283,12 @@ struct Output {
     @location(9) @interpolate(flat) pbr_maps: vec4<f32>,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
+    return emit_vertex(v, instance_index);
+}
+@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {
+    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index);
+}
+fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     var o: Output;
     let inst = instances[instance_index];
     let skin_count = bitcast<u32>(inst.normal1.w);
@@ -306,11 +320,12 @@ struct Output {
     }
     o.position = camera.view_projection * vec4<f32>(world_pos, 1.0);
     o.normal = world_normal;
-    o.color = inst.color;
     // OBJ V grows upward; decoded PNG rows grow downward. Convert once here.
     o.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
-    o.base_color = inst.base_color;
-    o.response = inst.response;
+    // Instance tint and opacity are constant across the primitive. Fold
+    // them into the interpolated color and keep selection separate.
+    o.base_color = vec4<f32>(inst.base_color.rgb, inst.pbr_params.w) * v.vertex_color;
+    o.response = vec4<f32>(inst.response.xyz, select(inst.base_color.a, 0.0, inst.response.w > 0.5));
     o.emission_color = inst.emission_color;
     o.world_position = world_pos;
     o.tangent = vec4<f32>(safe_unit(world_tangent), v.tangent.w);
@@ -412,7 +427,7 @@ fn hdr_storage(radiance: vec3<f32>) -> vec4<f32> {
 fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let sampled_rgba = textureSample(base_color_texture, base_color_sampler, v.uv);
     let sampled = sampled_rgba.rgb;
-    let alpha = clamp(sampled_rgba.a * v.pbr_params.w, 0.0, 1.0);
+    let alpha = clamp(sampled_rgba.a * v.base_color.a, 0.0, 1.0);
     // Explicit gradients are computed outside per-map branches.
     // No-map draws preserve scalar arithmetic and avoid extra texture fetches.
     let uv_dx = dpdx(v.uv);
@@ -423,7 +438,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     }
     let out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
     let albedo = sampled * v.base_color.rgb;
-    let highlighted = mix(albedo, vec3<f32>(1.0), select(v.base_color.a, 0.0, v.response.w > 0.5));
+    let highlighted = mix(albedo, vec3<f32>(1.0), v.response.w);
     let view_pos_all = (cluster_params.view * vec4<f32>(v.world_position, 1.0)).xyz;
     let sun_view_depth = max(-view_pos_all.z, 0.0);
     let shading_mode = u32(round(ibl.fog_extra.z));

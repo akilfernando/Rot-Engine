@@ -780,7 +780,10 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
         response: [0.; 4],
     };
 
-    let render_case = |r: &mut Resources, caster_mode: AlphaMode| -> (Vec<u8>, usize) {
+    let render_case = |r: &mut Resources,
+                       caster_mode: AlphaMode,
+                       caster_mesh: &Arc<rot_assets::Mesh>|
+     -> (Vec<u8>, usize) {
         let caster_pbr_map_w = match caster_mode {
             AlphaMode::Mask => 0.5,
             AlphaMode::Blend => -2.0,
@@ -834,7 +837,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 normal: None,
                 emissive: None,
                 occlusion: None,
-                mesh: Some(Arc::clone(&quad_mesh)),
+                mesh: Some(Arc::clone(caster_mesh)),
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances: vec![caster_instance],
@@ -981,7 +984,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
         bytes[offset..offset + 4].try_into().unwrap()
     };
 
-    let (mask_bytes, mask_draws) = render_case(&mut r, AlphaMode::Mask);
+    let (mask_bytes, mask_draws) = render_case(&mut r, AlphaMode::Mask, &quad_mesh);
     assert_eq!(mask_draws, 2, "Mask caster must participate in shadow pass");
     let under_opaque = sample(&mask_bytes, Vec3::new(-0.5, 0., -0.2));
     let under_cutout = sample(&mask_bytes, Vec3::new(0.5, 0., -0.2));
@@ -990,7 +993,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
         "Mask opaque half must cast shadow ({under_opaque:?}) while discarded half stays lit ({under_cutout:?})"
     );
 
-    let (blend_bytes, blend_draws) = render_case(&mut r, AlphaMode::Blend);
+    let (blend_bytes, blend_draws) = render_case(&mut r, AlphaMode::Blend, &quad_mesh);
     assert_eq!(
         blend_draws, 1,
         "Blend caster must be excluded from shadow pass"
@@ -1000,5 +1003,32 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
         under_blend[0].abs_diff(under_cutout[0]) <= 3,
         "Excluded Blend caster must leave floor lit ({under_blend:?} vs {under_cutout:?})"
     );
-    eprintln!("GPU probe: ShadowGpu Mask cutout shadows and Blend exclusion passed");
+    // The same opaque texel must stop casting once only the mesh alpha changes.
+    let mut faded = (*quad_mesh).clone();
+    faded.colors = Some(
+        faded
+            .vertices
+            .iter()
+            .map(|vertex| {
+                [
+                    u16::MAX,
+                    u16::MAX,
+                    u16::MAX,
+                    if vertex.position[0] < 0. { 32767 } else { 0 },
+                ]
+            })
+            .collect(),
+    );
+    let faded = Arc::new(faded);
+    assert!(prepare_mesh(device, &mut r.meshes, "cutout-quad", &faded).is_some());
+    let (faded_bytes, faded_draws) = render_case(&mut r, AlphaMode::Mask, &faded);
+    assert_eq!(faded_draws, 2);
+    let under_faded = sample(&faded_bytes, Vec3::new(-0.5, 0., -0.2));
+    assert!(
+        under_faded[0].abs_diff(under_cutout[0]) <= 3,
+        "Vertex alpha must remove the cutout shadow ({under_faded:?} vs {under_cutout:?})"
+    );
+    eprintln!(
+        "GPU probe: ShadowGpu texture and vertex alpha cutout shadows and Blend exclusion passed"
+    );
 }

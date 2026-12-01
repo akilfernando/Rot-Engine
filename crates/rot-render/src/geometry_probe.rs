@@ -79,6 +79,7 @@ fn mesh(uv: bool, vertices: usize, indices: usize) -> rot_assets::Mesh {
         tangents: None,
         skin_joints: None,
         skin_weights: None,
+        colors: None,
     };
     for (vertex, position) in
         mesh.vertices
@@ -106,6 +107,10 @@ fn verify_case(
         .map(|mesh| mesh.payload_bytes())
         .sum::<usize>();
     assert!(cpu_bytes <= rot_assets::MAX_RESOLVED_BYTES);
+    let gpu_bytes = meshes
+        .iter()
+        .map(|mesh| GpuMesh::upload_bytes(mesh))
+        .sum::<u64>();
     let groups = meshes
         .into_iter()
         .enumerate()
@@ -275,7 +280,7 @@ fn verify_case(
         count,
         "CPU-admitted visible geometry must retain its GPU closure"
     );
-    assert_eq!(metrics.asset_live_mesh_bytes, cpu_bytes as u64);
+    assert_eq!(metrics.asset_live_mesh_bytes, gpu_bytes);
     assert_eq!(r.zero_uv.size(), 8);
     assert_eq!(r.default_tangent.size(), 16);
     let actual_bytes = r
@@ -290,7 +295,7 @@ fn verify_case(
             bytes
         })
         .sum::<u64>();
-    assert_eq!(actual_bytes, cpu_bytes as u64);
+    assert_eq!(actual_bytes, gpu_bytes);
     assert_eq!(
         metrics.mesh_bytes,
         actual_bytes

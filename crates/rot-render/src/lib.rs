@@ -40,6 +40,8 @@ use surface_pick::pick;
 #[cfg(test)]
 use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
+mod scene_pipeline;
+use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
 mod shadow_gpu;
 mod shadow_math;
 pub use shadow_gpu::ShadowStatus;
@@ -3650,7 +3652,15 @@ pub fn frame_scene(
 struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
+    color: [u16; 4],
 }
+
+const MESH_POSITION_ATTRIBUTE: wgpu::VertexAttribute = wgpu::vertex_attr_array![0 => Float32x3][0];
+const MESH_COLOR_ATTRIBUTE: wgpu::VertexAttribute = wgpu::VertexAttribute {
+    format: wgpu::VertexFormat::Unorm16x4,
+    offset: std::mem::offset_of!(Vertex, color) as u64,
+    shader_location: 6,
+};
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct SkinVertex {
@@ -4427,29 +4437,6 @@ fn selection_pipelines(
         }),
     }
 }
-#[derive(Clone)]
-struct ScenePipelines {
-    // Indexed by [double_sided][has_uv][has_tangent][has_skin].
-    sided: [[[[wgpu::RenderPipeline; 2]; 2]; 2]; 2],
-    blend: [[[[wgpu::RenderPipeline; 2]; 2]; 2]; 2],
-}
-impl ScenePipelines {
-    fn for_mesh(
-        &self,
-        mesh: &GpuMesh,
-        double_sided: bool,
-        alpha_mode: rot_scene::AlphaMode,
-    ) -> &wgpu::RenderPipeline {
-        let bank = if alpha_mode == rot_scene::AlphaMode::Blend {
-            &self.blend
-        } else {
-            &self.sided
-        };
-        &bank[usize::from(double_sided)][usize::from(mesh.uvs.is_some())]
-            [usize::from(mesh.tangents.is_some())][usize::from(mesh.skin.is_some())]
-    }
-}
-
 fn validated_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -4491,156 +4478,6 @@ fn scene_pipeline_format(
         false,
     )
 }
-fn scene_pipeline_format_mode(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    source: &str,
-    sample_count: u32,
-    format: wgpu::TextureFormat,
-    polygon_mode: wgpu::PolygonMode,
-    force_no_cull: bool,
-) -> ScenePipelines {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("Rot Engine refreshable scene shader"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    // Old shaders keep their original input locations without feeding
-    // undeclared material attributes (which Vulkan reports as unused inputs).
-    let locations = wgpu::naga::front::wgsl::parse_str(source)
-        .ok()
-        .map(|module| {
-            let mut locations = std::collections::BTreeSet::new();
-            if let Some(entry) = module
-                .entry_points
-                .iter()
-                .find(|entry| entry.name == "vs" && entry.stage == wgpu::naga::ShaderStage::Vertex)
-            {
-                for argument in &entry.function.arguments {
-                    if let Some(wgpu::naga::Binding::Location { location, .. }) = argument.binding {
-                        locations.insert(location);
-                    } else if let wgpu::naga::TypeInner::Struct { ref members, .. } =
-                        module.types[argument.ty].inner
-                    {
-                        for member in members {
-                            if let Some(wgpu::naga::Binding::Location { location, .. }) =
-                                member.binding
-                            {
-                                locations.insert(location);
-                            }
-                        }
-                    }
-                }
-            }
-            locations
-        });
-    let used = |attributes: &[wgpu::VertexAttribute]| {
-        attributes
-            .iter()
-            .copied()
-            .filter(|attribute| {
-                locations
-                    .as_ref()
-                    .is_none_or(|locations| locations.contains(&attribute.shader_location))
-            })
-            .collect::<Vec<_>>()
-    };
-    let mesh_attributes = used(&wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3]);
-    let uv_attributes = used(&wgpu::vertex_attr_array![2=>Float32x2]);
-    let tangent_attributes = used(&wgpu::vertex_attr_array![3=>Float32x4]);
-    let skin_attributes = used(&wgpu::vertex_attr_array![4=>Uint16x4,5=>Float32x4]);
-    let builtin = source == default_shader() || source == surface_shader();
-    let create = |uv_stride, tangent_stride, skin_stride, double_sided, alpha_blend| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(if alpha_blend {
-                "Rot Engine blended depth-tested instanced meshes"
-            } else {
-                "Rot Engine shared depth-tested instanced meshes"
-            }),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &mesh_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: uv_stride,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &uv_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: tangent_stride,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &tangent_attributes,
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: skin_stride,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &skin_attributes,
-                    }),
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(if double_sided && builtin {
-                    "fs_double_sided"
-                } else {
-                    "fs"
-                }),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                cull_mode: (!double_sided && !force_no_cull).then_some(wgpu::Face::Back),
-                polygon_mode,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(!alpha_blend),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: sample_count,
-                ..Default::default()
-            },
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    let build_bank = |alpha_blend| {
-        [false, true].map(|double_sided| {
-            [0, size_of::<[f32; 2]>() as u64].map(|uv_stride| {
-                [0, size_of::<[f32; 4]>() as u64].map(|tangent_stride| {
-                    [0, size_of::<SkinVertex>() as u64].map(|skin_stride| {
-                        create(
-                            uv_stride,
-                            tangent_stride,
-                            skin_stride,
-                            double_sided,
-                            alpha_blend,
-                        )
-                    })
-                })
-            })
-        })
-    };
-    ScenePipelines {
-        sided: build_bank(false),
-        blend: build_bank(true),
-    }
-}
-
 /// Engine-owned geometry: fixed renderer overhead outside the imported asset
 /// admission total and the 64-asset closure.
 struct BuiltinMeshes {
@@ -4693,11 +4530,23 @@ struct GpuMesh {
     skin: Option<wgpu::Buffer>,
     indices: wgpu::Buffer,
     count: u32,
+    has_colors: bool,
     bytes: u64,
+    #[cfg(test)]
+    source_payload_bytes: u64,
     bounds: [Vec3; 2],
     joint_bounds: Vec<Option<(Vec3, Vec3)>>,
 }
 impl GpuMesh {
+    fn upload_bytes(mesh: &rot_assets::Mesh) -> u64 {
+        let white_defaults = if mesh.colors.is_none() {
+            mesh.vertices.len() * 8
+        } else {
+            0
+        };
+        (mesh.payload_bytes() + white_defaults) as u64
+    }
+
     fn matches(&self, mesh: &Arc<rot_assets::Mesh>) -> bool {
         self.source
             .as_ref()
@@ -4711,9 +4560,14 @@ impl GpuMesh {
         let vertices = mesh
             .vertices
             .iter()
-            .map(|vertex| Vertex {
+            .enumerate()
+            .map(|(index, vertex)| Vertex {
                 position: vertex.position,
                 normal: vertex.normal,
+                color: mesh
+                    .colors
+                    .as_ref()
+                    .map_or([u16::MAX; 4], |colors| colors[index]),
             })
             .collect::<Vec<_>>();
         // Cache bounds only when the existing GPU upload identity changes.
@@ -4783,7 +4637,10 @@ impl GpuMesh {
                 usage: wgpu::BufferUsages::INDEX,
             }),
             count: mesh.indices.len() as u32,
-            bytes: mesh.payload_bytes() as u64,
+            has_colors: mesh.colors.is_some(),
+            bytes: Self::upload_bytes(mesh),
+            #[cfg(test)]
+            source_payload_bytes: mesh.payload_bytes() as u64,
         }
     }
 }
@@ -4815,7 +4672,7 @@ fn prepare_mesh(
     let total_bytes = meshes
         .iter()
         .filter(|(key, _)| key.as_str() != id)
-        .map(|(_, gpu)| gpu.bytes)
+        .map(|(_, gpu)| gpu.source_payload_bytes)
         .try_fold(candidate_bytes, u64::checked_add);
     if total_bytes.is_none_or(|bytes| bytes > rot_assets::MAX_RESOLVED_BYTES as u64) {
         eprintln!(
@@ -7118,6 +6975,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 indices: vec![0, 1, 2],
                 vertices: positions
                     .map(|position| rot_assets::Vertex {
@@ -7361,6 +7219,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 vertices: [[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]]
                     .map(|point| rot_assets::Vertex {
                         position: point.map(|coordinate| coordinate * unit),
@@ -7572,6 +7431,7 @@ mod tests {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
             vertices: [[2.0, -1.0, 0.0], [4.0, -1.0, 0.0], [2.0, 1.0, 0.0]]
                 .into_iter()
                 .map(|position| rot_assets::Vertex {
@@ -7631,6 +7491,7 @@ mod tests {
                 tangents: None,
                 skin_joints: None,
                 skin_weights: None,
+                colors: None,
                 vertices: [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]]
                     .map(|point| rot_assets::Vertex {
                         position: point.map(|coordinate| coordinate * unit),

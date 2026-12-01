@@ -79,4 +79,16 @@ Use `sound_load_type` to change how the clip is loaded.
 A compatible GLB can bring in its own materials. Look in **Import Warnings**
 when a model's textures or finish differ from the source.
 
+Rot imports dense glTF and GLB vertex colors from `COLOR_0` as linear RGB
+or RGBA. Export them as floats or normalized unsigned 8-bit or 16-bit
+values. Vertex colors multiply the material tint and Base Color texture.
+Vertex alpha affects **Mask** and **Blend** materials. If your exporter
+uses sparse colors, export a dense color stream to retain the paint.
+
+If you imported the model before vertex color support, select it in **Assets**
+and choose **Reimport**. Existing placements pick up the paint and keep
+their scene edits and material assignments. To try it, import
+[`VertexPaint.gltf`](../../examples/vertex-colors/VertexPaint.gltf) and choose
+**Place in Scene**. You can Undo the placement in one step.
+
 Next, [set the look](look.md).

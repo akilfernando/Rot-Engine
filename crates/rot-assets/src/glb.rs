@@ -9,6 +9,9 @@ mod punctual;
 pub use punctual::ModelLight;
 #[path = "glb_camera.rs"]
 mod camera;
+
+#[path = "glb_color.rs"]
+mod color;
 pub use camera::{ModelCamera, ModelOrthographicCamera, ModelPerspectiveCamera};
 
 pub const MAX_GLB_SOURCE_BYTES: usize = 64 * 1024 * 1024;
@@ -83,6 +86,13 @@ pub struct ModelClip {
 }
 
 impl ModelInfo {
+    /// Whether the import predates support for vertex colors.
+    pub fn omitted_vertex_colors(&self) -> bool {
+        self.warnings
+            .iter()
+            .any(|warning| warning == VERTEX_COLORS_OMITTED)
+    }
+
     /// Refresh may change key times and values, never what a clip animates.
     pub(super) fn same_clip_structure(&self, other: &Self) -> bool {
         self.clips.len() == other.clips.len()
@@ -571,6 +581,8 @@ struct Accessor {
     _min: Option<Vec<f32>>,
     #[serde(rename = "max")]
     _max: Option<Vec<f32>>,
+    #[serde(default, deserialize_with = "present")]
+    sparse: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -1390,6 +1402,7 @@ struct Decoder<'a> {
     double_sided: bool,
     uv_transforms: bool,
     skeletal_skinning: bool,
+    vertex_colors: bool,
     required_uv_transform: bool,
     mesh_bytes: usize,
     texture_bytes: usize,
@@ -1401,7 +1414,8 @@ struct Decoder<'a> {
     omitted_skins: bool,
     skinned_meshes: Vec<(String, usize, String)>,
     has_morph_targets: bool,
-    has_vertex_colors: bool,
+    omitted_vertex_colors: bool,
+    omitted_sparse_vertex_colors: bool,
     light_definitions: Vec<punctual::AdmittedLight>,
     used_lights: BTreeSet<usize>,
     camera_definitions: Vec<camera::AdmittedCamera>,
@@ -1660,10 +1674,17 @@ impl Decoder<'_> {
         if !primitive.targets.is_empty() {
             self.has_morph_targets = true;
         }
-        if primitive.attributes.color.is_some() {
-            self.has_vertex_colors = true;
-        }
         let positions = self.vectors::<3>(primitive.attributes.positions, "VEC3")?;
+        let colors = match primitive.attributes.color {
+            Some(index) if self.vertex_colors => {
+                self.decode_vertex_colors(index, positions.len())?
+            }
+            Some(_) => {
+                self.omitted_vertex_colors = true;
+                None
+            }
+            None => None,
+        };
         let authored_tangents = if let Some(tangents) = primitive.attributes.tangents {
             let rows: Vec<[f32; 4]> = self
                 .rows(tangents, "VEC4", 4, 5126, MAX_MESH_VERTICES)?
@@ -1811,6 +1832,7 @@ impl Decoder<'_> {
             uv.is_some(),
             expect_tangents,
             expect_skinning,
+            false,
         )?;
         let mut mesh = Mesh {
             vertices: Vec::with_capacity(vertices),
@@ -1821,6 +1843,7 @@ impl Decoder<'_> {
                 .map(|_| Vec::with_capacity(vertices)),
             skin_joints: src_joints.as_ref().map(|_| Vec::with_capacity(vertices)),
             skin_weights: src_weights.as_ref().map(|_| Vec::with_capacity(vertices)),
+            colors: colors.as_ref().map(|_| Vec::with_capacity(vertices)),
         };
         const UNUSED: u32 = u32::MAX;
         let mut remap = normal.as_ref().map(|_| vec![UNUSED; positions.len()]);
@@ -1852,6 +1875,9 @@ impl Decoder<'_> {
                         target.push(source[index as usize]);
                     }
                     if let (Some(source), Some(target)) = (&src_weights, &mut mesh.skin_weights) {
+                        target.push(source[index as usize]);
+                    }
+                    if let (Some(source), Some(target)) = (&colors, &mut mesh.colors) {
                         target.push(source[index as usize]);
                     }
                 }
@@ -1906,6 +1932,9 @@ impl Decoder<'_> {
                 if let (Some(source), Some(target)) = (&src_weights, &mut mesh.skin_weights) {
                     target.push(source[index]);
                 }
+                if let (Some(source), Some(target)) = (&colors, &mut mesh.colors) {
+                    target.push(source[index]);
+                }
             }
             for index in &mut mesh.indices {
                 *index = remap[*index as usize];
@@ -1917,6 +1946,22 @@ impl Decoder<'_> {
             }
         }
         validate_mesh(&mesh)?;
+        // Discard a neutral stream after compaction or corner expansion.
+        // Unused vertices must not change the packaged mesh identity.
+        if let Some(colors) = &mesh.colors {
+            if colors.iter().all(|color| *color == [u16::MAX; 4]) {
+                mesh.colors = None;
+            } else {
+                binary_mesh_length(
+                    mesh.vertices.len(),
+                    mesh.indices.len(),
+                    mesh.texcoords.is_some(),
+                    mesh.tangents.is_some(),
+                    mesh.skin_joints.is_some(),
+                    true,
+                )?;
+            }
+        }
         Ok(ModelResource {
             bytes: None,
             payload: Payload::Mesh(mesh),
@@ -3040,10 +3085,13 @@ pub(super) struct ImportFeatures {
     pub double_sided: bool,
     pub uv_transforms: bool,
     pub skeletal_skinning: bool,
+    pub vertex_colors: bool,
 }
 
+const VERTEX_COLORS_OMITTED: &str = "Vertex colors omitted.";
+
 impl ImportFeatures {
-    const CURRENT: Self = Self {
+    pub(super) const CURRENT: Self = Self {
         packed_roughness: true,
         pbr_maps: true,
         alpha_transparency: true,
@@ -3053,6 +3101,7 @@ impl ImportFeatures {
         double_sided: true,
         uv_transforms: true,
         skeletal_skinning: true,
+        vertex_colors: true,
     };
 }
 
@@ -3076,6 +3125,7 @@ pub(super) fn decode_accepted(
         double_sided,
         uv_transforms,
         skeletal_skinning,
+        vertex_colors,
     } = features;
     let (json, bin) = chunks(bytes)?;
     let doc: Document<'_> = serde_json::from_slice(json)
@@ -3175,6 +3225,7 @@ pub(super) fn decode_accepted(
         double_sided,
         uv_transforms,
         skeletal_skinning,
+        vertex_colors,
         required_uv_transform,
         mesh_bytes: 0,
         texture_bytes: 0,
@@ -3186,7 +3237,8 @@ pub(super) fn decode_accepted(
         omitted_skins: false,
         skinned_meshes: Vec::new(),
         has_morph_targets: false,
-        has_vertex_colors: false,
+        omitted_vertex_colors: false,
+        omitted_sparse_vertex_colors: false,
         light_definitions,
         used_lights: BTreeSet::new(),
         camera_definitions,
@@ -3268,12 +3320,19 @@ pub(super) fn decode_accepted(
             .warnings
             .push("Morph targets omitted.".into());
     }
-    if decoder.has_vertex_colors {
+    if decoder.omitted_vertex_colors {
         decoder
             .model
             .info
             .warnings
-            .push("Vertex colors omitted.".into());
+            .push(VERTEX_COLORS_OMITTED.into());
+    }
+    if decoder.omitted_sparse_vertex_colors {
+        decoder
+            .model
+            .info
+            .warnings
+            .push("Sparse vertex colors omitted.".into());
     }
     if decoder.recomputed_normals {
         decoder
@@ -3874,6 +3933,7 @@ mod tests {
                 double_sided: false,
                 uv_transforms: false,
                 skeletal_skinning: true,
+                vertex_colors: true,
             },
         )
         .unwrap();

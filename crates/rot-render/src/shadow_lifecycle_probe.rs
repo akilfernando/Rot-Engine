@@ -1368,7 +1368,8 @@ fn verify_asset_submission_backpressure(
                 assert_eq!(pending.asset_epoch_phase, "armed");
                 assert!(
                     pending.asset_live_mesh_bytes + pending.asset_retired_mesh_bytes
-                        <= 2 * rot_assets::MAX_RESOLVED_BYTES as u64
+                        // Worst case is 8 white-default bytes per 24 source vertex bytes.
+                        <= 2 * (rot_assets::MAX_RESOLVED_BYTES as u64 * 4 / 3)
                 );
                 assert!(
                     pending.asset_live_texture_bytes + pending.asset_retired_texture_bytes

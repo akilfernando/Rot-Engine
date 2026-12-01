@@ -356,6 +356,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             tangents: None,
             skin_joints: None,
             skin_weights: None,
+            colors: None,
         })
     };
     let large = mesh(rot_assets::MAX_VERTICES);
@@ -393,7 +394,10 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
     let mut gpu = BTreeMap::new();
     let before = assets.plan_mesh(&gpu, &groups).apply(device, &mut gpu);
     assert_eq!(before.0, large_count as u64 + 1);
-    assert!(before.1 <= budget as u64);
+    assert_eq!(
+        before.1,
+        GpuMesh::upload_bytes(&small) + GpuMesh::upload_bytes(&large) * large_count as u64
+    );
     queue.submit(std::iter::empty());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     groups[0].mesh = Some(large.clone());
@@ -2968,6 +2972,92 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
         assert!(
             u16::from(layered_center[0]) > u16::from(layered_center[1]) + 15,
             "Front red Blend quad must dominate back green Blend quad ({display:?}): {layered_center:?}"
+        );
+        // Hold texture and opacity fixed and vary only the mesh color stream.
+        let mut render_vertex_alpha = |mode, vertex_alpha| {
+            let mut mesh = builtin_cube().clone();
+            mesh.colors = Some(vec![
+                [u16::MAX, u16::MAX, u16::MAX, vertex_alpha];
+                mesh.vertices.len()
+            ]);
+            let cutoff = match mode {
+                AlphaMode::Opaque => -1.,
+                AlphaMode::Mask => 0.5,
+                AlphaMode::Blend => -2.,
+            };
+            let pixels = render_groups(
+                vec![
+                    DrawGroup {
+                        alpha_mode: AlphaMode::Opaque,
+                        double_sided: false,
+                        key: None,
+                        primitive: None,
+                        binding: solid_binding.clone(),
+                        texture: None,
+                        roughness: None,
+                        metallic: None,
+                        normal: None,
+                        emissive: None,
+                        occlusion: None,
+                        lod_bounds: None,
+                        occluder_hint: Default::default(),
+                        mesh: None,
+                        instances: vec![bg_instance([0., 0., 1.])],
+                        range: 0..1,
+                        visible_range: 0..1,
+                    },
+                    DrawGroup {
+                        alpha_mode: mode,
+                        double_sided: false,
+                        key: Some("vertex-alpha".into()),
+                        primitive: None,
+                        binding: mask_binding.clone(),
+                        texture: Some(Arc::clone(&cutout_texture)),
+                        roughness: None,
+                        metallic: None,
+                        normal: None,
+                        emissive: None,
+                        occlusion: None,
+                        lod_bounds: None,
+                        occluder_hint: Default::default(),
+                        mesh: Some(Arc::new(mesh)),
+                        instances: vec![front_instance(0., [1.; 3], 0.8, cutoff)],
+                        range: 1..2,
+                        visible_range: 1..2,
+                    },
+                ],
+                display,
+            );
+            [pixel(&pixels, 96, 96), pixel(&pixels, 160, 96)]
+        };
+        assert_eq!(
+            render_vertex_alpha(AlphaMode::Opaque, 0),
+            render_vertex_alpha(AlphaMode::Opaque, u16::MAX),
+            "{display:?}: Opaque ignores vertex alpha"
+        );
+        let mask_half = render_vertex_alpha(AlphaMode::Mask, 32768);
+        let mask_full = render_vertex_alpha(AlphaMode::Mask, u16::MAX);
+        assert_eq!(
+            mask_half,
+            [right, right],
+            "{display:?}: vertex alpha × opacity must fail the mask"
+        );
+        assert_eq!(
+            mask_full,
+            [left, right],
+            "{display:?}: opaque vertex retains the texture mask"
+        );
+        let blend_zero = render_vertex_alpha(AlphaMode::Blend, 0);
+        let blend_half = render_vertex_alpha(AlphaMode::Blend, 32768);
+        let blend_full = render_vertex_alpha(AlphaMode::Blend, u16::MAX);
+        assert_eq!(blend_zero, [right, right]);
+        assert_eq!(blend_half[1], right);
+        assert_eq!(blend_full[1], right);
+        assert!(
+            blend_half[0][0] > 40
+                && u16::from(blend_full[0][0]) > u16::from(blend_half[0][0]) + 20
+                && u16::from(blend_half[0][2]) > u16::from(blend_full[0][2]) + 20,
+            "{display:?}: Blend coverage must include vertex alpha, {blend_zero:?} → {blend_half:?} → {blend_full:?}"
         );
     }
     eprintln!("GPU probe: AlphaMode Mask cutout and back-to-front Blend compositing passed");

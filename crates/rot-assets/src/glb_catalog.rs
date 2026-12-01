@@ -287,6 +287,7 @@ pub(super) fn decode_generation(
             double_sided,
             uv_transforms,
             skeletal_skinning,
+            vertex_colors: !info.omitted_vertex_colors(),
         },
     )?;
     if &decoded.info != info {
@@ -733,6 +734,144 @@ impl AssetStore {
 mod tests {
     use super::*;
 
+    #[test]
+    fn vertex_colors_upgrade_same_bytes_with_old_cooked_mesh_present() {
+        use crate::cook_cache::CookCache;
+        let root = tempfile::tempdir().unwrap();
+        let mut store = AssetStore::open(root.path()).unwrap();
+        let fixture = include_bytes!("../../../examples/vertex-colors/VertexPaint.gltf");
+        let source = root.path().join("paint.gltf");
+        fs::write(&source, fixture).unwrap();
+        let bytes = glb::pack_gltf(fixture, |_| unreachable!(), |_| unreachable!()).unwrap();
+        let decoded = glb::decode_accepted(
+            "paint",
+            "paint.gltf",
+            &bytes,
+            glb::ImportFeatures {
+                vertex_colors: false,
+                ..glb::ImportFeatures::CURRENT
+            },
+        )
+        .unwrap();
+        let previous = decoded.info.clone();
+        assert!(previous.omitted_vertex_colors());
+        let mesh_id = previous.nodes["VertexPaint"].mesh_id.clone().unwrap();
+        let mut registry = store.registry.clone();
+        registry.models.insert("paint".into(), previous.clone());
+        let registry = mutations::encode_registry(registry).unwrap();
+        let mut published = false;
+        store
+            .publish_model_if(
+                PreparedModel {
+                    bytes,
+                    decoded,
+                    registry: Some(registry),
+                },
+                &mut published,
+                || true,
+            )
+            .unwrap();
+        assert!(published);
+        drop(store);
+
+        let cache = CookCache(root.path());
+        let cook = |store: &AssetStore| {
+            let snapshot = store
+                .export_snapshot(&BTreeSet::from([mesh_id.clone()]))
+                .unwrap();
+            let mut package = None;
+            snapshot
+                .read_verified_build_payloads(&cache, |id, payload| {
+                    assert_eq!(id, mesh_id);
+                    let ExportPayload::Bytes(bytes) = payload else {
+                        panic!("expected mesh bytes")
+                    };
+                    package = Some(bytes);
+                    Ok(())
+                })
+                .unwrap();
+            package.unwrap()
+        };
+        let unpack = |bytes: &[u8]| {
+            decode_packaged_mesh(bytes, MeshNormalPolicy::AuthoredWhenComplete).unwrap()
+        };
+        let entry_count = || {
+            fs::read_dir(root.path().join(".rot-cache/cook"))
+                .unwrap()
+                .count()
+        };
+        let mut reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.model("paint"), Some(&previous));
+        assert_eq!(reopened.mesh(&mesh_id).unwrap().colors, None);
+        let white = cook(&reopened);
+        assert_eq!(unpack(&white).colors, None);
+        // Pin the pre-color package bytes, including the unchanged header and checksum.
+        assert_eq!(
+            digest(&white),
+            "376524eb1350ead33af361e2379cd827df33c5ddca352c4271d0eaac26a7b129"
+        );
+        assert_eq!(entry_count(), 1);
+        assert_eq!(cook(&reopened), white);
+        assert_eq!(encode_packaged_mesh(&unpack(&white)).unwrap(), white);
+
+        let upgraded = reopened
+            .refresh_glb_at(reopened.revision(), "paint")
+            .unwrap();
+        assert_eq!(upgraded.hash, previous.hash);
+        assert_eq!(upgraded.nodes, previous.nodes);
+        assert!(!upgraded.omitted_vertex_colors());
+        let colored = cook(&reopened);
+        assert_eq!(entry_count(), 2);
+        let colored_mesh = unpack(&colored);
+        assert_eq!(
+            u32::from_le_bytes(colored[12..16].try_into().unwrap()),
+            (1 << 28) | 3
+        );
+        let expected = [[255, 24, 20, 255], [20, 255, 35, 255], [25, 40, 255, 255]]
+            .map(|rgba| rgba.map(|value| value * 257));
+        assert_eq!(colored_mesh.colors.as_deref(), Some(expected.as_slice()));
+        assert_eq!(
+            colored_mesh.payload_bytes(),
+            unpack(&white).payload_bytes() + 24
+        );
+        assert!(decode_packaged_mesh(
+            &colored[..colored.len() - 1],
+            MeshNormalPolicy::AuthoredWhenComplete
+        )
+        .is_err());
+        let mut tampered = colored.clone();
+        tampered[CACHE_HEADER_BYTES + 24 * 3] ^= 1;
+        assert!(decode_packaged_mesh(&tampered, MeshNormalPolicy::AuthoredWhenComplete).is_err());
+        let mut incomplete = colored_mesh;
+        incomplete.colors.as_mut().unwrap().pop();
+        assert!(encode_packaged_mesh(&incomplete).is_err());
+
+        drop(reopened);
+        let mut reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.model("paint"), Some(&upgraded));
+        assert_eq!(cook(&reopened), colored);
+        let malformed = serde_json::to_vec(&{
+            let mut doc: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+            doc["accessors"][1]["count"] = serde_json::json!(2);
+            doc
+        })
+        .unwrap();
+        fs::write(&source, malformed).unwrap();
+        assert!(reopened
+            .refresh_glb_at(reopened.revision(), "paint")
+            .is_err());
+        assert_eq!(reopened.model("paint"), Some(&upgraded));
+        assert_eq!(
+            reopened.mesh(&mesh_id).unwrap().colors.as_deref(),
+            Some(expected.as_slice())
+        );
+        assert_eq!(cook(&reopened), colored);
+        let reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.model("paint"), Some(&upgraded));
+        assert_eq!(cook(&reopened), colored);
+        assert_eq!(entry_count(), 2);
+    }
+
     fn packed_fixture(
         pixels: &[u8; 12],
         edit: impl FnOnce(&mut serde_json::Value, &mut [u8]),
@@ -848,6 +987,7 @@ mod tests {
                 double_sided: false,
                 uv_transforms: false,
                 skeletal_skinning: false,
+                vertex_colors: true,
             },
         )
         .unwrap();
@@ -1353,6 +1493,7 @@ mod tests {
                 double_sided: true,
                 uv_transforms: true,
                 skeletal_skinning: false,
+                vertex_colors: true,
             },
         )
         .unwrap();
@@ -1463,6 +1604,7 @@ mod tests {
                 double_sided: false,
                 uv_transforms: false,
                 skeletal_skinning: false,
+                vertex_colors: true,
             },
         )
         .unwrap();
