@@ -121,7 +121,16 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             .collect(),
     );
     colored_groups[0].mesh = Some(Arc::new(colored_mesh));
-    let mut render = |display, intensity, colored| {
+    let mut mixed_groups = [groups[0].clone(), colored_groups[0].clone()];
+    mixed_groups[0].instances.truncate(1);
+    mixed_groups[0].range = 0..1;
+    mixed_groups[0].visible_range = 0..1;
+    mixed_groups[1].instances.remove(0);
+    mixed_groups[1].range = 1..2;
+    mixed_groups[1].visible_range = 1..2;
+    mixed_groups[1].key = Some("painted-plane".into());
+
+    let mut render = |display, intensity, draws: &[DrawGroup], expected_painted_variants| {
         let mut sun = Light::directional(None);
         sun.transform = Transform::default();
         sun.intensity = intensity;
@@ -154,11 +163,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             screen_color: None,
             inv_camera: (projection * view).inverse().to_cols_array(),
             show_editor_grid: false,
-            groups: if colored {
-                colored_groups.clone()
-            } else {
-                groups.clone()
-            },
+            groups: draws.to_vec(),
             camera: (projection * view).to_cols_array(),
             cluster_camera: ClusterCamera::from_matrices(view, projection),
             camera_view: view.to_cols_array(),
@@ -175,6 +180,21 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             prepared: std::sync::atomic::AtomicBool::new(false),
         };
         let pixels = selection_probe::render(device, queue, &mut resources, &callback, COLOR);
+        let r = resources.get::<Resources>().unwrap();
+        let metrics = r.metrics[ViewKey::Scene.index()].lock().unwrap();
+        assert_eq!(metrics.draw_calls, draws.len());
+        assert_eq!(metrics.color_submitted_instances, 2);
+        let bank = match display {
+            DisplayProfile::LegacySdr => {
+                assert_eq!(
+                    r.builtin_sdr.painted_variant_count(),
+                    expected_painted_variants
+                );
+                &r.pipeline
+            }
+            DisplayProfile::SurfaceHdr { .. } => &r.hdr_pipelines[&hdr_samples],
+        };
+        assert_eq!(bank.painted_variant_count(), expected_painted_variants);
         let pixel = |center: f32, u: f32, v: f32| {
             let world = Vec3::new(
                 center + (2. * u - 1.) * HALF_WIDTH,
@@ -198,8 +218,8 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         DisplayProfile::LegacySdr,
         DisplayProfile::SurfaceHdr { exposure_stops: 0. },
     ] {
-        let (off, unlit_off, _) = render(display, 0., false);
-        let (on, unlit_on, _) = render(display, 1., false);
+        let (off, unlit_off, _) = render(display, 0., &groups, 0);
+        let (on, unlit_on, _) = render(display, 1., &groups, 0);
         assert!(
             i16::from(on[0]) - i16::from(off[0]) >= 60,
             "{display:?}: lit red did not brighten: {off:?} -> {on:?}"
@@ -223,7 +243,16 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             }
             assert_eq!(pixels[2], [0; 3], "{display:?}: masked hole");
         }
-        let (colored_lit, _, colored_unlit) = render(display, 1., true);
+        let (mixed_lit, _, mixed_unlit) = render(display, 1., &mixed_groups, 1);
+        assert_eq!(
+            mixed_lit, on,
+            "{display:?}: unpainted draw in a mixed scene"
+        );
+        let (colored_lit, _, colored_unlit) = render(display, 1., &colored_groups, 1);
+        assert_eq!(
+            mixed_unlit, colored_unlit,
+            "{display:?}: cold painted draw in a mixed scene"
+        );
         assert!(
             colored_lit[0].abs_diff(on[0]) < 22
                 && u16::from(colored_lit[1]) + 10 < u16::from(on[1])

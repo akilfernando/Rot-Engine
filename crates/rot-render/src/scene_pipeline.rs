@@ -1,0 +1,266 @@
+use super::*;
+use rot_scene::AlphaMode;
+use std::sync::OnceLock;
+
+const VARIANT_COUNT: usize = 32;
+
+#[derive(Clone)]
+pub(super) struct ScenePipelines(Arc<PipelineBank>);
+
+struct PipelineBank {
+    eager: [wgpu::RenderPipeline; VARIANT_COUNT],
+    painted: Option<PaintedBank>,
+}
+
+struct PaintedBank {
+    factory: PipelineFactory,
+    attributes: VertexAttributes,
+    variants: [OnceLock<wgpu::RenderPipeline>; VARIANT_COUNT],
+}
+
+impl ScenePipelines {
+    pub(super) fn for_mesh(
+        &self,
+        mesh: &GpuMesh,
+        double_sided: bool,
+        alpha_mode: AlphaMode,
+    ) -> &wgpu::RenderPipeline {
+        let variant = PipelineVariant::new(mesh, double_sided, alpha_mode);
+        if mesh.has_colors {
+            if let Some(painted) = &self.0.painted {
+                return painted.variants[variant.0]
+                    .get_or_init(|| painted.factory.create(variant, "vs", &painted.attributes));
+            }
+        }
+        &self.0.eager[variant.0]
+    }
+
+    #[cfg(test)]
+    pub(super) fn painted_variant_count(&self) -> usize {
+        self.0.painted.as_ref().map_or(0, |painted| {
+            painted
+                .variants
+                .iter()
+                .filter(|slot| slot.get().is_some())
+                .count()
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PipelineVariant(usize);
+
+impl PipelineVariant {
+    const SKIN: usize = 1 << 0;
+    const TANGENT: usize = 1 << 1;
+    const UV: usize = 1 << 2;
+    const DOUBLE_SIDED: usize = 1 << 3;
+    const BLEND: usize = 1 << 4;
+
+    fn new(mesh: &GpuMesh, double_sided: bool, alpha_mode: AlphaMode) -> Self {
+        Self(
+            usize::from(mesh.skin.is_some()) * Self::SKIN
+                + usize::from(mesh.tangents.is_some()) * Self::TANGENT
+                + usize::from(mesh.uvs.is_some()) * Self::UV
+                + usize::from(double_sided) * Self::DOUBLE_SIDED
+                + usize::from(alpha_mode == AlphaMode::Blend) * Self::BLEND,
+        )
+    }
+
+    fn has(self, flag: usize) -> bool {
+        self.0 & flag != 0
+    }
+}
+
+struct VertexAttributes {
+    mesh: Vec<wgpu::VertexAttribute>,
+    uv: Vec<wgpu::VertexAttribute>,
+    tangent: Vec<wgpu::VertexAttribute>,
+    skin: Vec<wgpu::VertexAttribute>,
+}
+
+impl VertexAttributes {
+    fn for_entry(module: Option<&wgpu::naga::Module>, vertex_entry: &str) -> Self {
+        // Avoid feeding undeclared attributes to built-in and custom shaders.
+        let locations = module.map(|module| {
+            let mut locations = BTreeSet::new();
+            if let Some(entry) = module.entry_points.iter().find(|entry| {
+                entry.name == vertex_entry && entry.stage == wgpu::naga::ShaderStage::Vertex
+            }) {
+                for argument in &entry.function.arguments {
+                    if let Some(wgpu::naga::Binding::Location { location, .. }) = argument.binding {
+                        locations.insert(location);
+                    } else if let wgpu::naga::TypeInner::Struct { ref members, .. } =
+                        module.types[argument.ty].inner
+                    {
+                        for member in members {
+                            if let Some(wgpu::naga::Binding::Location { location, .. }) =
+                                member.binding
+                            {
+                                locations.insert(location);
+                            }
+                        }
+                    }
+                }
+            }
+            locations
+        });
+        let used = |attributes: &[wgpu::VertexAttribute]| {
+            attributes
+                .iter()
+                .copied()
+                .filter(|attribute| {
+                    locations
+                        .as_ref()
+                        .is_none_or(|locations| locations.contains(&attribute.shader_location))
+                })
+                .collect()
+        };
+        Self {
+            mesh: used(&[
+                MESH_POSITION_ATTRIBUTE,
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x3,
+                    offset: std::mem::offset_of!(Vertex, normal) as u64,
+                    shader_location: 1,
+                },
+                MESH_COLOR_ATTRIBUTE,
+            ]),
+            uv: used(&wgpu::vertex_attr_array![2=>Float32x2]),
+            tangent: used(&wgpu::vertex_attr_array![3=>Float32x4]),
+            skin: used(&wgpu::vertex_attr_array![4=>Uint16x4,5=>Float32x4]),
+        }
+    }
+}
+
+struct PipelineFactory {
+    device: wgpu::Device,
+    layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    sample_count: u32,
+    format: wgpu::TextureFormat,
+    polygon_mode: wgpu::PolygonMode,
+    force_no_cull: bool,
+    builtin: bool,
+}
+
+impl PipelineFactory {
+    fn create(
+        &self,
+        variant: PipelineVariant,
+        vertex_entry: &str,
+        attributes: &VertexAttributes,
+    ) -> wgpu::RenderPipeline {
+        let alpha_blend = variant.has(PipelineVariant::BLEND);
+        let double_sided = variant.has(PipelineVariant::DOUBLE_SIDED);
+        let stride = |flag, size| if variant.has(flag) { size as u64 } else { 0 };
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(if alpha_blend {
+                    "Rot Engine blended depth-tested instanced meshes"
+                } else {
+                    "Rot Engine shared depth-tested instanced meshes"
+                }),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some(vertex_entry),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: size_of::<Vertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attributes.mesh,
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: stride(PipelineVariant::UV, size_of::<[f32; 2]>()),
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attributes.uv,
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: stride(PipelineVariant::TANGENT, size_of::<[f32; 4]>()),
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attributes.tangent,
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: stride(PipelineVariant::SKIN, size_of::<SkinVertex>()),
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &attributes.skin,
+                        }),
+                    ],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some(if double_sided && self.builtin {
+                        "fs_double_sided"
+                    } else {
+                        "fs"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: (!double_sided && !self.force_no_cull).then_some(wgpu::Face::Back),
+                    polygon_mode: self.polygon_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(!alpha_blend),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: self.sample_count,
+                    ..Default::default()
+                },
+                multiview_mask: None,
+                cache: None,
+            })
+    }
+}
+
+pub(super) fn scene_pipeline_format_mode(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    source: &str,
+    sample_count: u32,
+    format: wgpu::TextureFormat,
+    polygon_mode: wgpu::PolygonMode,
+    force_no_cull: bool,
+) -> ScenePipelines {
+    let builtin = source == default_shader() || source == surface_shader();
+    let factory = PipelineFactory {
+        device: device.clone(),
+        layout: layout.clone(),
+        shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Rot Engine refreshable scene shader"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        }),
+        sample_count,
+        format,
+        polygon_mode,
+        force_no_cull,
+        builtin,
+    };
+    let module = wgpu::naga::front::wgsl::parse_str(source).ok();
+    let eager_entry = if builtin { "vs_white" } else { "vs" };
+    let eager_attributes = VertexAttributes::for_entry(module.as_ref(), eager_entry);
+    let eager = std::array::from_fn(|key| {
+        factory.create(PipelineVariant(key), eager_entry, &eager_attributes)
+    });
+    // Keep custom shaders fully eager so validation can reject a bad
+    // candidate before publication. Built-in painted variants are compiled
+    // at most once per stream/culling/blending key and shared across clones.
+    let painted = builtin.then(|| PaintedBank {
+        factory,
+        attributes: VertexAttributes::for_entry(module.as_ref(), "vs"),
+        variants: std::array::from_fn(|_| OnceLock::new()),
+    });
+    ScenePipelines(Arc::new(PipelineBank { eager, painted }))
+}

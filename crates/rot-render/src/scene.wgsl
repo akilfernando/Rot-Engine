@@ -42,6 +42,13 @@ struct Vertex {
     @location(5) weights: vec4<f32>,
     @location(6) vertex_color: vec4<f32>,
 };
+struct VertexWhite {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(4) joints: vec4<u32>,
+    @location(5) weights: vec4<f32>,
+};
 struct Output {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
@@ -52,6 +59,12 @@ struct Output {
     @location(7) @interpolate(flat) alpha_params: vec3<f32>,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
+    return emit_vertex(v, instance_index);
+}
+@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {
+    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.joints, v.weights, vec4<f32>(1.0)), instance_index);
+}
+fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     var o: Output;
     let inst = instances[instance_index];
     let skin_count = bitcast<u32>(inst.normal1.w);
