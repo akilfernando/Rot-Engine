@@ -113,7 +113,7 @@ impl GameUiPainter {
                             let color =
                                 changed.and_then(|entry| entry.color).unwrap_or(value.color);
                             paint_text(
-                                &painter,
+                                painter,
                                 rect,
                                 scale,
                                 value,
@@ -133,7 +133,7 @@ impl GameUiPainter {
                             }
                             let (visible, uv) = filled_rect(rect, fill, value.fill_direction);
                             if let Some(id) = value.texture.as_deref() {
-                                if let Some(texture) = self.texture(&painter, textures, id) {
+                                if let Some(texture) = self.texture(painter, textures, id) {
                                     painter.image(texture, visible, uv, color);
                                 }
                             } else {
