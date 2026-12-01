@@ -3088,6 +3088,116 @@ mod tests {
     }
 
     #[test]
+    fn nav_agent_is_added_and_edited_through_mcp_with_undo() {
+        use rot_scene::navigation::NavAgent;
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("nav")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let created = editor.ai_command(
+            "session",
+            "scene_create",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "object_id":"walker",
+                "name":"Walker",
+            }),
+        );
+        assert_eq!(created["ok"], true, "{created}");
+        let before = editor.session.scene().clone();
+
+        let edit = |editor: &mut ComponentWorkspace, edits: serde_json::Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":edits,
+                }),
+            )
+        };
+        let agent = |operation: &str, value: serde_json::Value| {
+            let mut component = json!({"id":"walker-nav", "enabled":true, "type":"nav_agent"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            json!([{"operation":operation, "object_id":"walker", "component":component}])
+        };
+        let added = edit(&mut editor, agent("add", json!({})));
+        assert_eq!(added["ok"], true, "{added}");
+        let stored = |editor: &ComponentWorkspace| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::NavAgent(agent) => Some(agent.clone()),
+                    _ => None,
+                })
+        };
+        assert_eq!(stored(&editor), Some(NavAgent::default()));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "one Undo step");
+        editor.command(Action::Redo);
+
+        let changed = edit(
+            &mut editor,
+            agent(
+                "replace",
+                json!({"speed":6, "stopping_distance":0.5, "radius":0.3}),
+            ),
+        );
+        assert_eq!(changed["ok"], true, "{changed}");
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"walker", "component_id":"walker-nav"}),
+        );
+        let component = &inspected["result"]["component"];
+        assert_eq!(component["type"], "nav_agent", "{inspected}");
+        assert_eq!(
+            (
+                &component["speed"],
+                &component["stopping_distance"],
+                &component["max_slope_degrees"]
+            ),
+            (&json!(6.0), &json!(0.5), &json!(45.0))
+        );
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"speed":-1}),
+            json!({"radius":0}),
+            json!({"max_slope_degrees":90}),
+            json!({"height":2}),
+        ] {
+            let refused = edit(&mut editor, agent("replace", invalid));
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        let second = edit(
+            &mut editor,
+            json!([{"operation":"add", "object_id":"walker", "component":{
+                "id":"walker-nav-2", "enabled":true, "type":"nav_agent"}}]),
+        );
+        assert_eq!(second["ok"], false, "one Nav Agent per object: {second}");
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        editor.command(Action::Undo);
+        assert_eq!(stored(&editor), Some(NavAgent::default()));
+    }
+
+    #[test]
     fn lua_asset_can_attach_to_an_empty_object() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();

@@ -1640,6 +1640,91 @@ mod tests {
     }
 
     #[test]
+    fn navigation_sample_patrols_between_its_goals_around_the_walls() {
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/navigation");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene =
+            ComponentScene::read_json(fs::File::open(example.join("patrol.scene.json")).unwrap())
+                .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let walls: Vec<([f32; 3], [f32; 3])> = scene
+            .objects
+            .iter()
+            .filter(|object| object.id.starts_with("wall-"))
+            .map(|object| (object.transform.translation, object.transform.scale))
+            .collect();
+        assert_eq!(walls.len(), 3);
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Navigation".into(),
+            Box::new(scene),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+
+        let at = |runtime: &rot_app::Runtime<PlayerApp>| {
+            runtime.app().object_translation("walker").unwrap()
+        };
+        assert_eq!(at(&runtime), [-6.0, 0.6, -6.0]);
+        let near = |point: [f32; 3], x: f32, z: f32| (point[0] - x).hypot(point[2] - z) < 0.2;
+        // There and back: about 19 units each way at 2.5 units a second.
+        let mut visits = Vec::new();
+        for _ in 0..1_200 {
+            runtime.step().unwrap();
+            let point = at(&runtime);
+            assert_eq!(point[1], 0.6, "the walker keeps its height above the floor");
+            for (center, scale) in &walls {
+                // Its centre stays out of each wall grown by its radius, less
+                // the one grid cell the bake can be out by.
+                let inside = (point[0] - center[0]).abs() < scale[0] / 2.0 + 0.2
+                    && (point[2] - center[2]).abs() < scale[2] / 2.0 + 0.2;
+                assert!(!inside, "{point:?} is inside a wall's clearance");
+            }
+            let goal = if near(point, 6.0, 6.0) {
+                'a'
+            } else if near(point, -6.0, -6.0) {
+                'b'
+            } else {
+                continue;
+            };
+            if visits.last() != Some(&goal) {
+                visits.push(goal);
+            }
+        }
+        assert_eq!(visits, ['b', 'a', 'b'], "one full patrol in 20 seconds");
+    }
+
+    #[test]
     fn canopy_options_sliders_set_bus_volume_and_label_while_paused() {
         use rot_scene::game_ui::UiInput;
         let (mut runtime, _, _assets) = canopy_runtime();

@@ -38,6 +38,30 @@ determines how it moves. A solid floor can use a Collider by itself.
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
 
+## Walk an object to a place
+
+1. Give the ground and every obstacle a **Collider**. Leave them without a
+   Rigid Body, or use a **Static** one.
+2. Select the object that should walk and choose **Add Component → Nav
+   Agent**. **Speed** is in units per second. **Radius** is the room it
+   keeps from walls and ledges, so an opening must be about 0.4 units
+   wider than the agent. **Slope Limit** is the steepest ground it climbs.
+3. In a [Lua script](scripting.md), send it somewhere and read how it is
+   doing:
+
+   ```lua
+   local agent = host.self:component("NavAgent")
+   agent:set_destination({4, 0, -5})
+   if agent.status == "arrived" then host.log("there") end
+   ```
+
+The agent walks on the highest solid surface under it, so it cannot go
+under a roof or a bridge yet. It does not avoid other agents or obstacles
+that move. Open the
+[navigation sample](../../examples/content/navigation/patrol.scene.json)
+for a patrol around three walls, and see the
+[NavAgent API](../LUA-API.md#navagent) for every field.
+
 ## Control which layers collide
 
 1. Open **Edit → Project Settings → Physics** and name the layers you need.
