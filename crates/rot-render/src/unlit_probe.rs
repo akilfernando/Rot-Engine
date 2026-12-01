@@ -20,6 +20,13 @@ const RIGHT_CENTER: f32 = 0.54;
 const SIZE: [u32; 2] = [256, 192];
 
 fn draws() -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
+    draws_with_emission([0.08, 0.04, 0.06], 1.)
+}
+
+fn draws_with_emission(
+    emission_color: [f32; 3],
+    emission_intensity: f32,
+) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
     let mesh = Arc::new(rot_assets::parse_obj(
         b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n",
     ).unwrap());
@@ -54,7 +61,8 @@ fn draws() -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
                 alpha_mode: AlphaMode::Mask,
                 filter: TextureFilter::Nearest,
                 address: TextureAddress::Clamp,
-                emission_color: [0.08, 0.04, 0.06],
+                emission_color,
+                emission_intensity,
                 ..Default::default()
             },
         );
@@ -92,7 +100,10 @@ fn unlit_packs_alongside_diffuse_with_shared_geometry_and_texture() {
         assert_eq!(instance.pbr_maps[3], 0.5);
         let expected = std::array::from_fn::<_, 3, _>(|i| MATERIAL_TINT[i] * OBJECT_TINT[i]);
         assert_eq!(instance.base_color[..3], expected);
+        assert_eq!(instance.emission_color, [0.08, 0.04, 0.06, 0.]);
     }
+    let (bright, _, _, _) = draws_with_emission([1., 0.5, 0.25], 4.);
+    assert_eq!(bright[0].instances[0].emission_color, [4., 2., 1., 0.]);
 }
 
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u32) {
@@ -286,4 +297,30 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         }
         eprintln!("GPU probe: {display:?} mixed Unlit and Diffuse passed {off:?} -> {on:?}, unlit={unlit_on:?}, vertex colors={colored_unlit:?}");
     }
+
+    // The painted pipeline variant created above stays cached.
+    // Emission Intensity: white emission already fills the SDR range, and
+    // three stops of headroom show the extra radiance in the HDR profile.
+    let (one, _, _, _) = draws_with_emission([1.; 3], 1.);
+    let (four, _, _, _) = draws_with_emission([1.; 3], 4.);
+    let (sdr_one, _, _) = render(DisplayProfile::LegacySdr, 0., &one, 1);
+    let (sdr_four, sdr_unlit, _) = render(DisplayProfile::LegacySdr, 0., &four, 1);
+    assert_eq!(sdr_one, [255; 3], "SDR white emission");
+    assert_eq!(sdr_four, sdr_one, "SDR clamps emission above white");
+    let dim = DisplayProfile::SurfaceHdr {
+        exposure_stops: -3.,
+    };
+    let (hdr_one, _, _) = render(dim, 0., &one, 1);
+    let (hdr_four, hdr_unlit, _) = render(dim, 0., &four, 1);
+    assert!(
+        (0..3).all(|i| i16::from(hdr_four[i]) - i16::from(hdr_one[i]) >= 60),
+        "HDR emission intensity 4 must exceed 1: {hdr_one:?} -> {hdr_four:?}"
+    );
+    assert!(
+        hdr_four.iter().all(|&value| value < 250),
+        "the brighter surface must stay below the clamp to be a comparison: {hdr_four:?}"
+    );
+    let (_, plain_unlit, _) = render(DisplayProfile::LegacySdr, 0., &groups, 1);
+    assert_eq!(sdr_unlit, plain_unlit, "Unlit ignores emission");
+    eprintln!("GPU probe: emission intensity passed SDR {sdr_one:?} = {sdr_four:?}, HDR {hdr_one:?} -> {hdr_four:?}, unlit {hdr_unlit:?}");
 }

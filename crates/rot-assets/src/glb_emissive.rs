@@ -166,3 +166,15 @@ fn generations_accepted_before_emissive_strength_replay_at_one() {
         "unsupported required GLB extension \"KHR_materials_emissive_strength\""
     );
 }
+
+/// The catalog entry the importer at `97d947c6`, before emissive strength,
+/// wrote for the shipped sample. It must keep opening exactly as recorded.
+#[test]
+fn catalog_written_before_emissive_strength_still_opens() {
+    let recorded = r#"{"id":"emissive-sign","source":"Assets/EmissiveSign.gltf","hash":"4df6fb8033bd93be19890d3b3263bfe159639757542392f9c32599b65e5f627b","nodes":{"Sign":{"name":"Sign","parent":null,"translation":[0.0,0.0,0.0],"rotation":[0.0,-0.0,0.0],"scale":[1.0,1.0,1.0],"mesh_id":"glb-mesh-ebe43bf4df3ef09b7cf8371d63f70bdb3101dd5fdecff32ae9911627b567c88d","material":"Neon"},"Wall":{"name":"Wall","parent":null,"translation":[0.0,0.0,0.0],"rotation":[0.0,-0.0,0.0],"scale":[1.0,1.0,1.0],"mesh_id":"glb-mesh-218776b65b779ec3cb24b3dc1f24c353bac7e15d4e7e2b55d6bf257acd53a243","material":"Plaster"}},"materials":{"Neon":{"base_color_factor":[0.05,0.05,0.05],"emission_color":[1.0,0.35,0.1],"roughness":0.6,"base_color_texture":null,"linear":true,"repeat":true},"Plaster":{"base_color_factor":[0.8,0.8,0.8],"roughness":0.8,"base_color_texture":null,"linear":true,"repeat":true}},"warnings":["Ignored optional glTF extension(s): KHR_materials_emissive_strength."]}"#;
+    let info: ModelInfo = serde_json::from_str(recorded).unwrap();
+    let bytes = pack(&sample());
+    let replayed = crate::glb_catalog::decode_generation(&info, &bytes).unwrap();
+    assert_eq!(replayed.info, info);
+    assert_eq!(serde_json::to_string(&replayed.info).unwrap(), recorded);
+}

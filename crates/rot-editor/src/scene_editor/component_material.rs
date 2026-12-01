@@ -1876,6 +1876,73 @@ mod tests {
     }
 
     #[test]
+    fn emission_intensity_mcp_edit_roundtrips_and_an_omitted_value_keeps_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let initial = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        let path = directory.path().join("compare.scene.json");
+        let mut editor = ComponentWorkspace::new(
+            path.clone(),
+            ComponentSession::new(initial.clone()).unwrap(),
+        );
+        editor.assets = Some(AssetStore::open(directory.path()).unwrap());
+        let request = |editor: &ComponentWorkspace, material: serde_json::Value| {
+            json!({
+                "expected_session_token": "scene",
+                "expected_revision": editor.session.revision().to_string(),
+                "expected_asset_revision": editor.material_asset_revision().to_string(),
+                "material_id": "lit",
+                "material": material,
+            })
+        };
+        let base = json!({
+            "name": "Lit", "tint": initial.materials["lit"].tint, "base_color_texture": null,
+            "filter": "linear", "address": "repeat", "response": initial.materials["lit"].response,
+        });
+        let mut glowing = base.clone();
+        glowing["emission_color"] = json!([1.0, 0.5, 0.0]);
+        glowing["emission_intensity"] = json!(4.0);
+        let args = request(&editor, glowing);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let read = |editor: &mut ComponentWorkspace| {
+            let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+            assert_eq!(inspect["result"]["materials"][0]["material_id"], "lit");
+            inspect["result"]["materials"][0]["material"]["emission_intensity"].clone()
+        };
+        assert_eq!(read(&mut editor), json!(4.0));
+
+        let mut renamed = base.clone();
+        renamed["name"] = json!("Lamp");
+        let args = request(&editor, renamed);
+        let reply = editor.ai_command("scene", "scene_material_set", &args);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(read(&mut editor), json!(4.0));
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene().materials["lit"].emission_intensity,
+            4.0
+        );
+
+        for invalid in [json!(-1.0), json!(1000.5), json!("4")] {
+            let mut bad = base.clone();
+            bad["emission_intensity"] = invalid;
+            let args = request(&editor, bad);
+            let reply = editor.ai_command("scene", "scene_material_set", &args);
+            assert_eq!(reply["error"]["code"], "invalid_arguments", "{reply}");
+        }
+        let revision = editor.session.revision();
+        editor.session.undo(revision).unwrap();
+        assert_eq!(read(&mut editor), json!(4.0));
+        let revision = editor.session.revision();
+        editor.session.undo(revision).unwrap();
+        assert_eq!(editor.session.scene(), &initial);
+        assert_eq!(read(&mut editor), json!(1.0));
+    }
+
+    #[test]
     fn unlit_material_mcp_edit_roundtrips_in_inspect_and_shares_one_undo() {
         let directory = tempfile::tempdir().unwrap();
         let initial = ComponentScene::read_json(

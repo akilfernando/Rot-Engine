@@ -744,6 +744,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn emissive_strength_upgrades_on_same_byte_reimport_and_keeps_resources() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = AssetStore::open(root.path()).unwrap();
+        let fixture = include_bytes!("../../../examples/vertex-colors/EmissiveSign.gltf");
+        fs::write(root.path().join("sign.gltf"), fixture).unwrap();
+        let bytes = glb::pack_gltf(fixture, |_| unreachable!(), |_| unreachable!()).unwrap();
+        let decoded = glb::decode_accepted(
+            "sign",
+            "sign.gltf",
+            &bytes,
+            glb::ImportFeatures {
+                emissive_strength: false,
+                ..glb::ImportFeatures::CURRENT
+            },
+        )
+        .unwrap();
+        let previous = decoded.info.clone();
+        assert!(previous.ignored_emissive_strength());
+        let mut registry = store.registry.clone();
+        registry.models.insert("sign".into(), previous.clone());
+        let registry = mutations::encode_registry(registry).unwrap();
+        let mut published = false;
+        store
+            .publish_model_if(
+                PreparedModel {
+                    bytes,
+                    decoded,
+                    registry: Some(registry),
+                },
+                &mut published,
+                || true,
+            )
+            .unwrap();
+        drop(store);
+
+        let catalog = fs::read(root.path().join(REGISTRY)).unwrap();
+        let mut reopened = AssetStore::open(root.path()).unwrap();
+        assert_eq!(reopened.model("sign"), Some(&previous));
+        assert_eq!(fs::read(root.path().join(REGISTRY)).unwrap(), catalog);
+        let upgraded = reopened
+            .refresh_glb_at(reopened.revision(), "sign")
+            .unwrap();
+        assert_eq!(upgraded.hash, previous.hash);
+        assert_eq!(upgraded.nodes, previous.nodes);
+        assert_eq!(upgraded.warnings, Vec::<String>::new());
+        assert_eq!(upgraded.materials["Neon"].emission_strength, 4.0);
+        assert_eq!(
+            upgraded.resources().collect::<Vec<_>>(),
+            previous.resources().collect::<Vec<_>>()
+        );
+        drop(reopened);
+
+        // A stored strength outside the safety range is refused on open.
+        let path = root.path().join(REGISTRY);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"emission_strength\": 4.0"));
+        fs::write(
+            &path,
+            text.replace(
+                "\"emission_strength\": 4.0",
+                "\"emission_strength\": 4000.0",
+            ),
+        )
+        .unwrap();
+        assert!(AssetStore::open(root.path()).is_err());
+    }
+
+    #[test]
     fn unlit_marker_upgrades_on_same_byte_reimport_and_keeps_resources() {
         let root = tempfile::tempdir().unwrap();
         let mut store = AssetStore::open(root.path()).unwrap();

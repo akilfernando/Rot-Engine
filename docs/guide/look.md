@@ -57,6 +57,15 @@ as a project to see a cool and warm split across an empty backdrop. Use
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
 
+## Make a surface glow
+
+Open **Edit Material…** and pick an **Emission Color**. The surface adds
+that color on top of its lighting. Raise **Emission Intensity** above 1 to
+make it brighter than white. Enable Surface HDR and **Bloom** in **Scene
+Display** to see the glow spread around a lamp, a screen or a sign. The
+Legacy display stops at white. AI apps set the same value as
+`emission_intensity`.
+
 ## Keep a material independent of lighting
 
 Open **Edit Material…** for a material on a **Mesh Renderer** and set
