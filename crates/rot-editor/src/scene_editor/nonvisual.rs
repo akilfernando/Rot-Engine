@@ -213,6 +213,11 @@ impl Host {
                     component.dispatch_asset_write(&token, op, &args, lease);
                     return;
                 }
+                #[cfg(target_os = "linux")]
+                if op == "terrain_create" {
+                    component.dispatch_terrain_create(&token, &args, lease);
+                    return;
+                }
                 let app = lease.client_display_name();
                 lease.run_immediate(|| {
                     if matches!(
