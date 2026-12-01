@@ -202,8 +202,11 @@ impl ComponentWorkspace {
 
     fn create_sibling(&mut self, filename: &str, save: bool) -> Result<OpenedScene, String> {
         let project = self.startup_project.as_ref().map_err(Clone::clone)?;
-        // Like Unity's New Scene: a sun, a sky and a finished-looking display.
-        let empty = Session::new(Scene::authored_empty(new_scene_id()))
+        // Like Unity's New Scene: a sun, a camera, a sky and a finished-looking display.
+        let mut empty = Session::new(Scene::authored_empty(new_scene_id()))
+            .map_err(|error| error.to_string())?;
+        let revision = empty.scene().revision;
+        super::project_picker::add_game_camera(&mut empty, revision)
             .map_err(|error| error.to_string())?;
         let mut scene = ComponentScene::from_legacy(&empty).map_err(|error| error.to_string())?;
         scene.apply_new_scene_look();
@@ -340,17 +343,28 @@ mod tests {
                 .join("Title Card – 夜.scene.json")
         );
         let created = session.scene().clone();
-        assert_eq!(created.objects.len(), 1, "only the sun");
-        assert!(matches!(
-            created.objects[0].components[..],
-            [rot_scene::component_scene::ComponentInstance {
-                kind: rot_scene::component_scene::Component::Light {
+        use rot_scene::component_scene::Component;
+        let kinds = |wanted: fn(&Component) -> bool| {
+            created
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .filter(|component| wanted(&component.kind))
+                .count()
+        };
+        assert_eq!(created.objects.len(), 2, "a sun and a camera");
+        assert_eq!(
+            kinds(|kind| matches!(
+                kind,
+                Component::Light {
                     kind: rot_scene::LightKind::Directional { .. },
                     ..
-                },
-                ..
-            }]
-        ));
+                }
+            )),
+            1
+        );
+        assert_eq!(kinds(|kind| matches!(kind, Component::Camera { .. })), 1);
+        assert!(created.designated_camera().is_some());
         assert_eq!(
             created.display,
             rot_scene::DisplayProfile::SurfaceHdr {
