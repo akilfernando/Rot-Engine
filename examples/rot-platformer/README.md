@@ -41,8 +41,9 @@ that the course results open.
 | **F4** | Change the first Jump control |
 | **M** | Toggle Music between full and quarter volume |
 
-**Options** is available from the title and pause menus. Use **−** and **+**
-beside Music or Effects to adjust each volume in 25% steps. Choose **Change
+**Options** is available from the title and pause menus. Drag the **Music**
+or **Effects** slider, or focus it and press left or right, to set each
+volume. Choose **Change
 Jump**, then press the key or gamepad button you want. **Esc** cancels a
 capture. South still activates menu buttons after rebinding Jump.
 

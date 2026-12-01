@@ -1450,8 +1450,8 @@
         ]
       },
       {
-        "id": "options-music-minus",
-        "name": "−",
+        "id": "options-music",
+        "name": "Music Volume",
         "enabled": true,
         "parent": "options-card",
         "transform": {
@@ -1473,9 +1473,9 @@
         },
         "components": [
           {
-            "id": "options-music-minus-ui_rect",
-            "type": "ui_rect",
+            "id": "options-music-ui_rect",
             "enabled": true,
+            "type": "ui_rect",
             "anchor_min": [
               0.5,
               0.5
@@ -1486,17 +1486,17 @@
             ],
             "offset_min": [
               -26,
-              85
+              101
             ],
             "offset_max": [
-              26,
-              137
+              92,
+              121
             ]
           },
           {
-            "id": "options-music-minus-ui_image",
-            "type": "ui_image",
+            "id": "options-music-ui_image",
             "enabled": true,
+            "type": "ui_image",
             "color": [
               0.21,
               0.4,
@@ -1505,9 +1505,22 @@
             ]
           },
           {
-            "id": "options-music-minus-ui_button",
-            "type": "ui_button",
+            "id": "options-music-ui_slider",
             "enabled": true,
+            "type": "ui_slider",
+            "value": 1,
+            "fill_color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ],
+            "handle_color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
             "normal": [
               0.65,
               0.78,
@@ -1520,66 +1533,6 @@
               1.0,
               1.0
             ]
-          }
-        ]
-      },
-      {
-        "id": "options-music-minus-label",
-        "name": "− Label",
-        "enabled": true,
-        "parent": "options-music-minus",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "options-music-minus-label-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              1,
-              1
-            ],
-            "offset_min": [
-              0,
-              0
-            ],
-            "offset_max": [
-              0,
-              0
-            ]
-          },
-          {
-            "id": "options-music-minus-label-ui_text",
-            "type": "ui_text",
-            "enabled": true,
-            "text": "−",
-            "font_size": 29,
-            "color": [
-              0.97,
-              0.95,
-              0.86,
-              1
-            ],
-            "wrap": false
           }
         ]
       },
@@ -1619,11 +1572,11 @@
               0.5
             ],
             "offset_min": [
-              30,
+              100,
               83
             ],
             "offset_max": [
-              122,
+              179,
               139
             ]
           },
@@ -1637,140 +1590,6 @@
               0.71,
               0.83,
               0.81,
-              1
-            ],
-            "wrap": false
-          }
-        ]
-      },
-      {
-        "id": "options-music-plus",
-        "name": "+",
-        "enabled": true,
-        "parent": "options-card",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "options-music-plus-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0.5,
-              0.5
-            ],
-            "anchor_max": [
-              0.5,
-              0.5
-            ],
-            "offset_min": [
-              127,
-              85
-            ],
-            "offset_max": [
-              179,
-              137
-            ]
-          },
-          {
-            "id": "options-music-plus-ui_image",
-            "type": "ui_image",
-            "enabled": true,
-            "color": [
-              0.21,
-              0.4,
-              0.43,
-              1.0
-            ]
-          },
-          {
-            "id": "options-music-plus-ui_button",
-            "type": "ui_button",
-            "enabled": true,
-            "normal": [
-              0.65,
-              0.78,
-              0.78,
-              1.0
-            ],
-            "highlighted": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
-          }
-        ]
-      },
-      {
-        "id": "options-music-plus-label",
-        "name": "+ Label",
-        "enabled": true,
-        "parent": "options-music-plus",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "options-music-plus-label-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              1,
-              1
-            ],
-            "offset_min": [
-              0,
-              0
-            ],
-            "offset_max": [
-              0,
-              0
-            ]
-          },
-          {
-            "id": "options-music-plus-label-ui_text",
-            "type": "ui_text",
-            "enabled": true,
-            "text": "+",
-            "font_size": 29,
-            "color": [
-              0.97,
-              0.95,
-              0.86,
               1
             ],
             "wrap": false
@@ -1839,8 +1658,8 @@
         ]
       },
       {
-        "id": "options-effects-minus",
-        "name": "−",
+        "id": "options-effects",
+        "name": "Effects Volume",
         "enabled": true,
         "parent": "options-card",
         "transform": {
@@ -1862,9 +1681,9 @@
         },
         "components": [
           {
-            "id": "options-effects-minus-ui_rect",
-            "type": "ui_rect",
+            "id": "options-effects-ui_rect",
             "enabled": true,
+            "type": "ui_rect",
             "anchor_min": [
               0.5,
               0.5
@@ -1875,17 +1694,17 @@
             ],
             "offset_min": [
               -26,
-              15
+              31
             ],
             "offset_max": [
-              26,
-              67
+              92,
+              51
             ]
           },
           {
-            "id": "options-effects-minus-ui_image",
-            "type": "ui_image",
+            "id": "options-effects-ui_image",
             "enabled": true,
+            "type": "ui_image",
             "color": [
               0.21,
               0.4,
@@ -1894,9 +1713,22 @@
             ]
           },
           {
-            "id": "options-effects-minus-ui_button",
-            "type": "ui_button",
+            "id": "options-effects-ui_slider",
             "enabled": true,
+            "type": "ui_slider",
+            "value": 1,
+            "fill_color": [
+              0.96,
+              0.76,
+              0.34,
+              1
+            ],
+            "handle_color": [
+              0.97,
+              0.95,
+              0.86,
+              1
+            ],
             "normal": [
               0.65,
               0.78,
@@ -1909,66 +1741,6 @@
               1.0,
               1.0
             ]
-          }
-        ]
-      },
-      {
-        "id": "options-effects-minus-label",
-        "name": "− Label",
-        "enabled": true,
-        "parent": "options-effects-minus",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "options-effects-minus-label-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              1,
-              1
-            ],
-            "offset_min": [
-              0,
-              0
-            ],
-            "offset_max": [
-              0,
-              0
-            ]
-          },
-          {
-            "id": "options-effects-minus-label-ui_text",
-            "type": "ui_text",
-            "enabled": true,
-            "text": "−",
-            "font_size": 29,
-            "color": [
-              0.97,
-              0.95,
-              0.86,
-              1
-            ],
-            "wrap": false
           }
         ]
       },
@@ -2008,11 +1780,11 @@
               0.5
             ],
             "offset_min": [
-              30,
+              100,
               13
             ],
             "offset_max": [
-              122,
+              179,
               69
             ]
           },
@@ -2026,140 +1798,6 @@
               0.71,
               0.83,
               0.81,
-              1
-            ],
-            "wrap": false
-          }
-        ]
-      },
-      {
-        "id": "options-effects-plus",
-        "name": "+",
-        "enabled": true,
-        "parent": "options-card",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "options-effects-plus-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0.5,
-              0.5
-            ],
-            "anchor_max": [
-              0.5,
-              0.5
-            ],
-            "offset_min": [
-              127,
-              15
-            ],
-            "offset_max": [
-              179,
-              67
-            ]
-          },
-          {
-            "id": "options-effects-plus-ui_image",
-            "type": "ui_image",
-            "enabled": true,
-            "color": [
-              0.21,
-              0.4,
-              0.43,
-              1.0
-            ]
-          },
-          {
-            "id": "options-effects-plus-ui_button",
-            "type": "ui_button",
-            "enabled": true,
-            "normal": [
-              0.65,
-              0.78,
-              0.78,
-              1.0
-            ],
-            "highlighted": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
-          }
-        ]
-      },
-      {
-        "id": "options-effects-plus-label",
-        "name": "+ Label",
-        "enabled": true,
-        "parent": "options-effects-plus",
-        "transform": {
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "options-effects-plus-label-ui_rect",
-            "type": "ui_rect",
-            "enabled": true,
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              1,
-              1
-            ],
-            "offset_min": [
-              0,
-              0
-            ],
-            "offset_max": [
-              0,
-              0
-            ]
-          },
-          {
-            "id": "options-effects-plus-label-ui_text",
-            "type": "ui_text",
-            "enabled": true,
-            "text": "+",
-            "font_size": 29,
-            "color": [
-              0.97,
-              0.95,
-              0.86,
               1
             ],
             "wrap": false

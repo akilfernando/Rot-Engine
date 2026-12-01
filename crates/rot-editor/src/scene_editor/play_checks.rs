@@ -1628,6 +1628,11 @@ mod tests {
             panic!("expected to capture the current Level 1 identity");
         };
         assert_eq!(case.identity, identity);
+        // The recorded input must still reach the flag with this content.
+        let Completion::Ran(report) = run(Work::Run) else {
+            panic!("expected the Level 1 Play Check to run");
+        };
+        assert_eq!(report.status, check::Status::Passed);
     }
 
     #[test]
