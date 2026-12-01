@@ -372,8 +372,10 @@ impl Default for SunShadow {
         Self {
             enabled: false,
             quality: ShadowQuality::Standard,
-            depth_bias_texels: 0.15,
-            normal_bias_texels: 0.0,
+            // The smallest pair that leaves flat ground clean under the
+            // default sun; see `sun_shadow_default_bias_gpu_probe`.
+            depth_bias_texels: 0.5,
+            normal_bias_texels: 1.0,
         }
     }
 }
@@ -426,6 +428,46 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn sun_shadow_stored_before_the_default_changed_keeps_its_values() {
+        // Scenes saved with shadows on wrote the whole object, old biases included.
+        let stored = json!({"type":"directional","shadow":{
+            "enabled":true,"quality":"standard","depth_bias_texels":0.15,"normal_bias_texels":0.0}});
+        let kind: LightKind = serde_json::from_value(stored).unwrap();
+        assert_eq!(
+            kind,
+            LightKind::Directional {
+                shadow: SunShadow {
+                    enabled: true,
+                    quality: ShadowQuality::Standard,
+                    depth_bias_texels: 0.15,
+                    normal_bias_texels: 0.0,
+                }
+            }
+        );
+        let written = serde_json::to_value(&kind).unwrap();
+        assert!(written.get("shadow").is_some());
+        assert_eq!(serde_json::from_value::<LightKind>(written).unwrap(), kind);
+        // A sun without shadows stores nothing and picks up the current default.
+        let plain: LightKind = serde_json::from_value(json!({"type":"directional"})).unwrap();
+        assert_eq!(
+            plain,
+            LightKind::Directional {
+                shadow: SunShadow::default()
+            }
+        );
+        let stock = SunShadow::default();
+        assert!(!stock.enabled);
+        assert_eq!(
+            (stock.depth_bias_texels, stock.normal_bias_texels),
+            (0.5, 1.0)
+        );
+        assert_eq!(
+            serde_json::to_value(plain).unwrap(),
+            json!({"type":"directional"})
+        );
+    }
 
     #[test]
     fn wire_roundtrip_keeps_modes_and_rejects_unknown_variant_payloads() {
