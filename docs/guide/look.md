@@ -86,7 +86,11 @@ stripes, checks, gradients or a grid in world space.
    the same arguments. Its `base` is the material's own emission and its
    result is the light given off; values above 1 bloom. A source may have
    `surface`, `emission` or both. Unlit materials ignore emission.
-5. To make the surface move, add a fourth argument, `time: f32`. It is the
+5. To vary how rough or how metallic the surface is, add functions named
+   `roughness` and `metallic`. Each takes `base: f32`, the material's own
+   value, with `uv` and `world`, and returns a number. They apply to the
+   PBR surface; Unlit and Legacy Diffuse materials ignore them.
+6. To make the surface move, add a fourth argument, `time: f32`. It is the
    seconds of Play, the same clock scripts read with `host.time()`: it
    pauses with **Pause** and is 0 while you edit, so press **Play** to see
    the motion.
