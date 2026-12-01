@@ -120,7 +120,9 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-No package is ready. The next one needs a brief.
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-30](briefs/P5B-30.md) | Material shaders: time, so a surface can move | Rendering | in progress — Claude Fable 5.2, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
