@@ -14,6 +14,7 @@ use kira::{
 };
 use kira::{
     effect::filter::{FilterBuilder, FilterHandle},
+    effect::reverb::{ReverbBuilder, ReverbHandle},
     Mix,
 };
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
@@ -251,14 +252,28 @@ struct BusTrack {
     /// A low-pass filter that is always on the track and mixed in when the
     /// bus has a cutoff.
     filter: FilterHandle,
+    /// A reverb after the filter, mixed in by the bus's reverb amount.
+    reverb: ReverbHandle,
     spatial_pages: Vec<TrackHandle>,
     volume: f32,
-    low_pass: Option<f32>,
+    effects: BusEffects,
     paused: bool,
 }
 
-/// A bus track with its low-pass filter, silent until a cutoff is set.
-fn bus_track_builder(volume: f32, low_pass: Option<f32>) -> (TrackBuilder, FilterHandle) {
+/// The effect settings of one bus.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct BusEffects {
+    low_pass: Option<f32>,
+    reverb: f32,
+}
+
+/// A bus track with its low-pass filter and its reverb, each unheard until
+/// the bus asks for it.
+fn bus_track_builder(
+    volume: f32,
+    effects: BusEffects,
+) -> (TrackBuilder, FilterHandle, ReverbHandle) {
+    let low_pass = effects.low_pass;
     let mut builder = TrackBuilder::new()
         .volume(db(volume))
         .sound_capacity(MAX_ACTIVE_VOICES * 2)
@@ -272,39 +287,47 @@ fn bus_track_builder(volume: f32, low_pass: Option<f32>) -> (TrackBuilder, Filte
                 Mix::DRY
             }),
     );
-    (builder, filter)
+    let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
+    (builder, filter, reverb)
 }
 
 impl BusTrack {
     fn new(
         track: TrackHandle,
         filter: FilterHandle,
+        reverb: ReverbHandle,
         volume: f32,
-        low_pass: Option<f32>,
+        effects: BusEffects,
         paused: bool,
     ) -> Self {
         let mut bus = Self {
             track,
             filter,
+            reverb,
             spatial_pages: Vec::new(),
             volume,
-            low_pass,
+            effects,
             paused: false,
         };
-        bus.configure(volume, low_pass, paused);
+        bus.configure(volume, effects, paused);
         bus
     }
 
-    fn configure(&mut self, volume: f32, low_pass: Option<f32>, paused: bool) {
+    fn configure(&mut self, volume: f32, effects: BusEffects, paused: bool) {
+        let low_pass = effects.low_pass;
+        if self.effects.reverb != effects.reverb {
+            self.reverb.set_mix(Mix(effects.reverb), VOLUME_TWEEN);
+            self.effects.reverb = effects.reverb;
+        }
         if self.volume != volume {
             self.volume = volume;
             self.track.set_volume(db(volume), VOLUME_TWEEN);
         }
-        if self.low_pass != low_pass {
+        if self.effects.low_pass != low_pass {
             // Fade the filter in and out so a change does not click; a new
             // cutoff on a filter that is already heard glides to it.
             if let Some(cutoff) = low_pass {
-                let tween = if self.low_pass.is_some() {
+                let tween = if self.effects.low_pass.is_some() {
                     VOLUME_TWEEN
                 } else {
                     IMMEDIATE
@@ -314,7 +337,7 @@ impl BusTrack {
             } else {
                 self.filter.set_mix(Mix::DRY, VOLUME_TWEEN);
             }
-            self.low_pass = low_pass;
+            self.effects.low_pass = low_pass;
         }
         if self.paused != paused {
             self.paused = paused;
@@ -369,13 +392,16 @@ impl BusTrack {
     }
 }
 
-fn bus_low_pass(mixer: &AudioMixerState, id: &str) -> Option<f32> {
+fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
     mixer
         .settings
         .buses
         .iter()
         .find(|bus| bus.id == id)
-        .and_then(|bus| bus.low_pass_hz)
+        .map_or_else(BusEffects::default, |bus| BusEffects {
+            low_pass: bus.low_pass_hz,
+            reverb: bus.reverb,
+        })
 }
 
 fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
@@ -492,7 +518,7 @@ impl<B: Backend> Device<B> {
             };
             bus.configure(
                 volume,
-                bus_low_pass(mixer, id),
+                bus_effects(mixer, id),
                 bus_paused(hard_paused, game_paused, id),
             );
         }
@@ -507,15 +533,15 @@ impl<B: Backend> Device<B> {
         } else {
             bus_volume(&self.mixer, id)
         };
-        let low_pass = bus_low_pass(&self.mixer, id);
-        let (builder, filter) = bus_track_builder(volume, low_pass);
+        let effects = bus_effects(&self.mixer, id);
+        let (builder, filter, reverb) = bus_track_builder(volume, effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
         let paused = bus_paused(self.hard_paused, self.game_paused, id);
         self.buses.insert(
             id.into(),
-            BusTrack::new(track, filter, volume, low_pass, paused),
+            BusTrack::new(track, filter, reverb, volume, effects, paused),
         );
         true
     }
@@ -851,6 +877,74 @@ mod tests {
                 looping: managed.is_some(),
             },
         }
+    }
+
+    #[test]
+    fn a_bus_reverb_rings_on_after_a_sound_ends_on_that_bus_only() {
+        // A tenth of a second of tone on one channel, then silence.
+        let burst = |channel: usize| {
+            ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+                channels: 2,
+                sample_rate: 8_000,
+                frames: (0..800)
+                    .map(|frame| {
+                        let mut stereo = [0.0; 2];
+                        stereo[channel] = (frame as f32 * 0.6).sin() * 0.3;
+                        stereo
+                    })
+                    .collect(),
+            }))
+        };
+        // Energy in the quarter second after the burst has ended.
+        let tail_with = |amount: f32| {
+            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut mixer = Arc::new(AudioMixerState::default());
+            Arc::make_mut(&mut mixer)
+                .settings
+                .buses
+                .iter_mut()
+                .find(|bus| bus.id == MUSIC_BUS)
+                .unwrap()
+                .reverb = amount;
+            device.set_mixer(&mixer, false, false);
+            for (id, channel, bus) in [("music", 0, MUSIC_BUS), ("ui", 1, UI_BUS)] {
+                assert_eq!(
+                    device.play(id, &burst(channel), request(bus, None, Route::Flat(None))),
+                    OutputStatus::Ready
+                );
+            }
+            // 1,024 frames cover the 800-frame burst.
+            let during = device.manager.backend_mut().stereo_energy();
+            let mut tail = [0.0; 4096];
+            device.manager.backend_mut().record(&mut tail);
+            (during, energy(&tail), device, mixer)
+        };
+        let (during, dry, _, _) = tail_with(0.0);
+        assert!(during.iter().all(|energy| *energy > 1.0), "{during:?}");
+        assert!(dry.iter().all(|energy| *energy < 1e-6), "no tail: {dry:?}");
+        let (_, wet, mut device, mut mixer) = tail_with(0.6);
+        // The reverb spreads its tail over both channels of the bus's sound;
+        // the dry UI burst adds nothing after it ends.
+        let ringing = wet[0] + wet[1];
+        assert!(ringing > 0.05, "Music rings on: {wet:?}");
+
+        // Clearing the reverb while the tail rings fades it out.
+        Arc::make_mut(&mut mixer)
+            .settings
+            .buses
+            .iter_mut()
+            .find(|bus| bus.id == MUSIC_BUS)
+            .unwrap()
+            .reverb = 0.0;
+        device.set_mixer(&mixer, false, false);
+        device.manager.backend_mut().stereo_energy();
+        let mut later = [0.0; 4096];
+        device.manager.backend_mut().record(&mut later);
+        let faded = energy(&later);
+        assert!(
+            faded[0] + faded[1] < ringing * 0.01,
+            "{faded:?} after {wet:?}"
+        );
     }
 
     #[test]

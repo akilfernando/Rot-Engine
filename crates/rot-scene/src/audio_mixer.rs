@@ -18,6 +18,13 @@ pub struct AudioBus {
     /// Cutoff of a low-pass filter on the bus, in hertz. `None` is no filter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low_pass_hz: Option<f32>,
+    /// Share of the bus that is reverberated, 0 to 1. 0 is no reverb.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reverb: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 /// The cutoffs a bus's low-pass filter accepts, in hertz.
@@ -50,6 +57,7 @@ impl Default for AudioMixerSettings {
             name: name.into(),
             volume: 1.0,
             low_pass_hz: None,
+            reverb: 0.0,
         })
         .collect();
         Self { buses }
@@ -94,6 +102,17 @@ impl AudioMixerSettings {
                     )));
                 }
             }
+            if !(0.0..=1.0).contains(&bus.reverb) {
+                return Err(SceneError::Invalid(format!(
+                    "Audio bus {:?} reverb must be between 0 and 1.",
+                    bus.name
+                )));
+            }
+            if bus.reverb > 0.0 && bus.id == MASTER_BUS {
+                return Err(SceneError::Invalid(
+                    "Master cannot have reverb; add it to the other buses.".into(),
+                ));
+            }
             if !(0.0..=1.0).contains(&bus.volume) {
                 return Err(SceneError::Invalid(format!(
                     "Audio bus {:?} volume must be between 0 and 1.",
@@ -121,6 +140,36 @@ impl AudioMixerSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reverb_is_left_out_at_zero_ranged_and_not_for_master() {
+        let defaults = AudioMixerSettings::default();
+        assert!(!serde_json::to_string(&defaults).unwrap().contains("reverb"));
+        let with = |bus: usize, amount| {
+            let mut settings = defaults.clone();
+            settings.buses[bus].reverb = amount;
+            settings
+        };
+        for amount in [0.0, 0.35, 1.0] {
+            let settings = with(1, amount);
+            settings.validate().unwrap();
+            let text = serde_json::to_string(&settings).unwrap();
+            assert_eq!(text.contains("reverb"), amount > 0.0);
+            assert_eq!(
+                serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+                settings
+            );
+        }
+        for amount in [-0.1, 1.01, f32::NAN, f32::INFINITY] {
+            assert!(with(1, amount).validate().is_err(), "{amount}");
+        }
+        assert!(with(0, 0.5)
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("Master"));
+        with(0, 0.0).validate().unwrap();
+    }
 
     #[test]
     fn low_pass_is_optional_ranged_and_not_for_master() {

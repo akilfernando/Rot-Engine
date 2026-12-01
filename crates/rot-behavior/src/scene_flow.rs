@@ -250,6 +250,10 @@ impl SceneFlow {
                 .bus_low_pass
                 .get(&bus.id)
                 .is_some_and(|cutoff| *cutoff != bus.low_pass_hz)
+                || writes
+                    .bus_reverb
+                    .get(&bus.id)
+                    .is_some_and(|amount| *amount != bus.reverb)
         });
         if changes_volume || changes_filter || paused != self.session.mixer.paused {
             let mixer = Arc::make_mut(&mut self.session.mixer);
@@ -260,6 +264,9 @@ impl SceneFlow {
                 }
                 if let Some(cutoff) = writes.bus_low_pass.get(&bus.id) {
                     bus.low_pass_hz = *cutoff;
+                }
+                if let Some(amount) = writes.bus_reverb.get(&bus.id) {
+                    bus.reverb = *amount;
                 }
             }
         }
@@ -278,6 +285,7 @@ pub(super) struct SceneWrites {
     bus_volume: HashMap<String, f32>,
     /// A bus's new low-pass cutoff, or `None` to clear it.
     bus_low_pass: HashMap<String, Option<f32>>,
+    bus_reverb: HashMap<String, f32>,
     mixer_paused: Option<bool>,
     saves: SaveUpdates,
 }
@@ -380,6 +388,30 @@ impl SceneCallback {
             .borrow_mut()
             .bus_volume
             .insert(id, volume as f32);
+        Ok(())
+    }
+
+    pub(super) fn bus_reverb(&self, name: &str) -> mlua::Result<f32> {
+        Ok(self.bus(name)?.reverb)
+    }
+
+    pub(super) fn set_bus_reverb(&self, name: &str, amount: f64) -> mlua::Result<()> {
+        if !(0.0..=1.0).contains(&amount) {
+            return Err(mlua::Error::runtime(
+                "Audio bus reverb must be finite and between 0 and 1",
+            ));
+        }
+        let bus = self.bus(name)?;
+        if bus.id == rot_scene::audio_mixer::MASTER_BUS {
+            return Err(mlua::Error::runtime(
+                "Master cannot have reverb; add it to the other buses",
+            ));
+        }
+        let id = bus.id.clone();
+        self.writes
+            .borrow_mut()
+            .bus_reverb
+            .insert(id, amount as f32);
         Ok(())
     }
 

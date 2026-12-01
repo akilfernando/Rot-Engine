@@ -66,7 +66,9 @@ an **Audio Source** chooses where it plays. Renaming a bus preserves its
 assignments. Sources assigned to a removed bus route to Master. Tick
 **Low Pass** on a bus to muffle it above a cutoff, or do it from a script
 with `host.audio.set_bus_low_pass("Music", 600)` when a menu opens and
-`host.audio.set_bus_low_pass("Music", nil)` when it closes.
+`host.audio.set_bus_low_pass("Music", nil)` when it closes. **Reverb**
+from 0 to 1 makes a bus ring on, as in a cave or a hall;
+`host.audio.set_bus_reverb("SFX", 0.4)` does the same from a script.
 
 Choose **Add Component → Audio Source** on the emitting object and select
 the imported sound in **Audio Clip**. Use **Preview**
