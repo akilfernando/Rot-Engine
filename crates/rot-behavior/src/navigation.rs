@@ -710,10 +710,11 @@ impl NavRuntime {
     }
 }
 
-/// `from` turned toward `to` (radians) by at most `limit`, the short way.
+/// `from` turned toward `to` (radians) by at most `limit`, the short way,
+/// kept within half a turn of zero.
 fn turned(from: f64, to: f64, limit: f64) -> f64 {
     let delta = (to - from + PI).rem_euclid(TAU) - PI;
-    from + delta.clamp(-limit, limit)
+    (from + delta.clamp(-limit, limit) + PI).rem_euclid(TAU) - PI
 }
 
 #[cfg(test)]
@@ -822,6 +823,17 @@ mod tests {
         assert!(end[2] < -0.9 && end[1] == 0.0, "{end:?}");
         // The top of the wall is ground, but nothing joins it to the floor.
         assert!(grid.path([0.0, 3.0, 0.0], [0.0, 0.0, 5.0]).is_none());
+    }
+
+    #[test]
+    fn turning_takes_the_short_way_and_stays_within_half_a_turn() {
+        let close = |left: f64, right: f64| (left - right).abs() < 1e-9;
+        assert!(close(turned(0.0, 1.0, 0.25), 0.25));
+        assert!(close(turned(0.0, 1.0, 2.0), 1.0));
+        // From just short of half a turn to just past it: across, not back round.
+        assert!(close(turned(3.0, -3.0, 0.1), 3.1));
+        assert!(close(turned(3.1, -3.0, 0.1), 3.2 - TAU));
+        assert!(close(turned(-3.1, 3.0, 1.0), 3.0));
     }
 
     #[test]
