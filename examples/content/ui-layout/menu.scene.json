@@ -913,6 +913,438 @@
             "fill_direction": "right"
           }
         ]
+      },
+      {
+        "id": "slots",
+        "name": "Slots",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slots-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              1.0,
+              0.5
+            ],
+            "anchor_max": [
+              1.0,
+              0.5
+            ],
+            "offset_min": [
+              -250.0,
+              -75.0
+            ],
+            "offset_max": [
+              -30.0,
+              75.0
+            ]
+          },
+          {
+            "id": "slots-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.1,
+              0.11,
+              0.13,
+              0.92
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "slots-ui_layout",
+            "enabled": true,
+            "type": "ui_layout",
+            "direction": "grid",
+            "spacing": 10.0,
+            "padding": [
+              10.0,
+              10.0,
+              10.0,
+              10.0
+            ],
+            "child_align": "center",
+            "columns": 3,
+            "cell_size": [
+              60.0,
+              60.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "slot-1",
+        "name": "Slot 1",
+        "enabled": true,
+        "parent": "slots",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slot-1-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "slot-1-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.35,
+              0.6,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "slot-2",
+        "name": "Slot 2",
+        "enabled": true,
+        "parent": "slots",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slot-2-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "slot-2-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.45,
+              0.55,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "slot-3",
+        "name": "Slot 3",
+        "enabled": true,
+        "parent": "slots",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slot-3-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "slot-3-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.55,
+              0.5,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "slot-4",
+        "name": "Slot 4",
+        "enabled": true,
+        "parent": "slots",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slot-4-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "slot-4-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.65,
+              0.45,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "slot-5",
+        "name": "Slot 5",
+        "enabled": true,
+        "parent": "slots",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slot-5-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "slot-5-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.75,
+              0.4,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "slot-6",
+        "name": "Slot 6",
+        "enabled": true,
+        "parent": "slots",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "slot-6-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "slot-6-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.85,
+              0.35,
+              0.3,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
       }
     ],
     "background": [

@@ -43,9 +43,9 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Decision for the user: should a gray PNG import as a gray Base Color, as Unity and Unreal do? Today it is refused on purpose and offered Import as Roughness, with a failed Base Color reservation and Clear Failed Base Color built on that. P5B-18 tried the change on 2026-12-01 and was withdrawn: it would leave that flow unreachable for PNG.
 - Decision for the user: a joint's limits and motor are measured as the connected body relative to the owning object, so with a world anchor a positive value moves the owning object the negative way. Should both flip to follow the owning object? It would change existing scenes with limits. Found in P5B-20; the motor follows the existing limits.
 - Audio effects next (P5B-22 and P5B-23 left out): reverb size, decay and damping, delay, EQ, effects on Master, effect chains with a mixer panel, snapshots. The bus low-pass and reverb are measured in rendered audio by tests but have not been listened to, and a build with an authored effect was not captured.
-- Material shaders next: Animate Materials for the Game view's edit preview and remembering the setting, a normal output, emission on Unlit, texture sampling, Legacy SDR, a graph. A new function compiles on a worker (the starting frame took 1.7 ms in a debug build, 97 to 237 ms before); until it is ready the material draws plain, also in a build's first frames, and a pipeline for a mesh kind that appears later still compiles on first draw. The repaint an idle editor gets when the worker finishes was not checked on its own. Material thumbnails were not checked with a function. The material editor's shader box was driven by injected keys only.
+- Material shaders next: Animate Materials for the Game view's edit preview and remembering the setting, a normal output, emission on Unlit, texture sampling, Legacy SDR, a graph. A new function compiles on a worker (the starting frame took 1.7 ms in a debug build, 97 to 237 ms before); until it is ready the material draws plain, also in a build's first frames, and a pipeline for a mesh kind that appears later still compiles on first draw. The repaint an idle editor gets when the worker finishes was not checked on its own. Material thumbnails are drawn by a software rasteriser (`asset_thumbnails/render.rs`) and show the material without its functions. The material editor's shader box was driven by injected keys only.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
-- UI layout next (P5B-21 left out): grid and wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
+- UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
 - Timeline next: editing keys while previewing, playing the preview in real time, a dope sheet, event parameters and marks on the preview slider, tracks for activation, audio and camera cuts, quaternion rotation, timeline assets. Deleting a tracked object drops its tracks without saying so; a Joint's connected body is not treated the same way.
 - Terrain next (P5B-16 left out): the menu-bar Terrain from Selected Image was not reached by the test driver; sculpting, layers, level of detail, a height field collider.
@@ -121,15 +121,13 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-38](briefs/P5B-38.md) | Game UI: a grid in the Layout Group | UI | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, Play time, background compile, Animate Materials): 29 to 32, 34, 35. Game UI (Slider, Layout Group, Input Field): 13, 14, 21, 36, 37. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, Play time, background compile, Animate Materials): 29 to 32, 34, 35. Game UI (Slider, Layout Group and its grid, Input Field): 13, 14, 21, 36 to 38. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
