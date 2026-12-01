@@ -2318,6 +2318,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiButton(_) => "ui_button",
         Component::UiSlider(_) => "ui_slider",
         Component::NavAgent(_) => "nav_agent",
+        Component::Timeline(_) => "timeline",
         Component::Script { .. } => "script",
     }
 }

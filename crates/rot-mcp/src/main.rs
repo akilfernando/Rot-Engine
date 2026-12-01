@@ -1104,6 +1104,9 @@ fn listed() -> Value {
             component["state_machine"] = json!({"type":["object","null"]});
             component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
             component.as_object_mut().unwrap().remove("start_playback");
+            // The list of component types grows with the engine; the tool
+            // list names where to read it instead of repeating it.
+            component["type"] = json!({"type":"string","description":"rot_tools describe topic:components lists the types."});
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),

@@ -39,6 +39,7 @@ use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
+use super::timeline::TimelineRuntime;
 use super::{
     audio, lifecycle, same_transform, BindingOutput, Diagnostic, DiagnosticCode, Engine, HostInput,
     Phase, ResolveSnapshot, Runtime, RuntimeState, GROUP_ROTATION_HOST_API_VERSION,
@@ -119,6 +120,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
     pub(super) particles: ParticleRuntime,
     pub(crate) nav: NavRuntime,
+    pub(crate) timeline: TimelineRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -256,6 +258,7 @@ impl RebuiltPopulation {
         }
         world.lifecycle_pending = false;
         world.scene = self.scene;
+        world.timeline.sync(&world.scene);
         world.hierarchy = self.hierarchy;
         world.object_indices = self.object_indices;
         if let Some(layers) = &mut world.layer_overrides {
@@ -284,6 +287,7 @@ impl ComponentWorld {
     pub(crate) fn is_static(&self) -> bool {
         self.scripts.is_empty()
             && self.animations.is_empty()
+            && self.timeline.is_empty()
             && !self
                 .physics
                 .as_ref()
@@ -1579,6 +1583,7 @@ impl Engine {
                         }
                     }
                     Component::NavAgent(_)
+                    | Component::Timeline(_)
                     | Component::Skin { .. }
                     | Component::UiRect(_)
                     | Component::UiCanvas(_)
@@ -1827,6 +1832,7 @@ impl Engine {
         let colliders_changed = staged_colliders.is_some();
         if let Some(next_scene) = staged_scene {
             world_mut.scene = Arc::new(next_scene);
+            world_mut.timeline.sync(&world_mut.scene);
         }
         if let Some(next_hierarchy) = staged_hierarchy {
             world_mut.lifecycle_pending |=
@@ -2196,6 +2202,7 @@ impl Engine {
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
                 nav: Arc::clone(&world.nav.states),
+                timelines: Arc::clone(&world.timeline.states),
                 audio: audio_cues
                     .as_ref()
                     .map(|trial| trial.context(&runtime.authoring)),
@@ -2430,6 +2437,7 @@ impl Engine {
                 ));
             }
             world.scene = scene;
+            world.timeline.sync(&world.scene);
             world.visual_overrides = Arc::new(overrides);
             world.draw_plan = draw_plan;
             if let Some(presentation) = presentation {
@@ -2939,6 +2947,7 @@ impl Engine {
                         audio_sources: Arc::default(),
                         playing_particles: particles.playing(),
                         nav: Arc::default(),
+                        timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
                         coroutines: coroutines_sched.as_ref().map(Rc::clone),
@@ -3236,6 +3245,7 @@ impl Engine {
                         .unwrap_or_default(),
                     ..NavRuntime::default()
                 },
+                timeline: TimelineRuntime::default(),
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -3248,6 +3258,10 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("Reset constructed component world");
+            world.timeline = TimelineRuntime::new(&world.scene);
+            if let Some(writes) = reset_writes.as_ref() {
+                world.timeline.pending = writes.timeline_commands.clone();
+            }
             if !topology.is_empty() || scene_with_enabled.is_some() {
                 let module_set = world
                     .modules
@@ -3430,6 +3444,7 @@ impl Engine {
                 .is_some_and(|p| p.borrow().has_simulation())
             && world.scripts.is_empty()
             && world.animations.is_empty()
+            && world.timeline.is_empty()
         {
             self.check_cancelled()?;
             runtime.audio_batch = None;
@@ -3541,6 +3556,23 @@ impl Engine {
             runtime.kinematic_owner.as_ref(),
         )?;
         let mut staged_transforms: Option<Vec<Transform>> = None;
+        // Timelines pose their targets first; animators and scripts may then
+        // move the same objects.
+        let staged_timeline = world.timeline.step(
+            &world.scene,
+            &world.object_indices,
+            &world.local_transforms,
+            if simulate { dt } else { 0.0 },
+            |owner| {
+                world
+                    .visual_overrides
+                    .object_enabled
+                    .get(&owner)
+                    .copied()
+                    .unwrap_or(world.hierarchy.effectively_enabled[owner])
+            },
+            &mut staged_transforms,
+        );
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
         let mut single_clip_times = if world.animations.is_empty() {
@@ -3674,6 +3706,7 @@ impl Engine {
                     audio_sources: Arc::clone(&runtime.source_audio.states),
                     playing_particles: world.particles.playing(),
                     nav: Arc::clone(&world.nav.states),
+                    timelines: Arc::clone(&world.timeline.states),
                     audio: audio_cues
                         .as_ref()
                         .map(|trial| trial.context(&runtime.authoring)),
@@ -4496,6 +4529,15 @@ impl Engine {
             .expect("component world checked above");
         if let Some(nav) = staged_nav {
             world_mut.nav = nav;
+        }
+        if let Some(timeline) = staged_timeline {
+            world_mut.timeline = timeline;
+        }
+        if let Some(writes) = writes.as_ref() {
+            world_mut
+                .timeline
+                .pending
+                .extend(writes.timeline_commands.iter().cloned());
         }
         let topology_changed = rebuilt.is_some();
         let had_pre_physics_transforms = staged_transforms.is_some();

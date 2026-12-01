@@ -726,6 +726,7 @@ pub fn project_editor_with_world(
                 | Component::UiButton(_)
                 | Component::UiSlider(_)
                 | Component::NavAgent(_)
+                | Component::Timeline(_)
                 | Component::UiImage(_)
                 | Component::Script { .. } => {}
             }

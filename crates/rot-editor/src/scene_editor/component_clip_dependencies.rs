@@ -118,6 +118,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::UiButton(_)
         | Component::UiSlider(_)
         | Component::NavAgent(_)
+        | Component::Timeline(_)
         | Component::Light { .. }
         | Component::Collider { .. }
         | Component::RigidBody { .. }

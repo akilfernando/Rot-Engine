@@ -636,6 +636,9 @@ impl ComponentScene {
                     | Component::UiSlider(_)
                     | Component::NavAgent(_)
                     | Component::UiImage(_) => {}
+                    Component::Timeline(timeline) => {
+                        timeline.validate(&component.id, |id| object_indices.contains_key(id))?
+                    }
 
                     Component::MeshRenderer {
                         geometry,
@@ -2001,6 +2004,7 @@ pub enum Component {
     UiButton(crate::game_ui::UiButton),
     UiSlider(crate::game_ui::UiSlider),
     NavAgent(crate::navigation::NavAgent),
+    Timeline(crate::timeline::Timeline),
 
     Camera {
         view: CameraView,
@@ -2403,6 +2407,81 @@ mod tests {
     use crate::{
         AnimatorCondition, AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition,
     };
+
+    #[test]
+    fn timeline_roundtrips_and_validates_against_the_scene() {
+        use crate::timeline::{Timeline, TimelineEase, TimelineKey, TimelineTrack};
+        let scene_with = |timeline: Timeline| {
+            let session = crate::Session::new(crate::Scene::empty("timeline")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut director = object("director".into(), None, true);
+            director.components.push(ComponentInstance {
+                id: "director-timeline".into(),
+                enabled: true,
+                kind: Component::Timeline(timeline),
+            });
+            scene
+                .objects
+                .extend([object("door".into(), None, true), director]);
+            scene
+        };
+        let key = |time: f32, ease| TimelineKey {
+            time,
+            translation: [time, 0.0, 0.0],
+            rotation: [0.0, 0.5, 0.0],
+            scale: [1.0; 3],
+            ease,
+        };
+        let timeline = Timeline {
+            duration: 2.0,
+            looping: true,
+            tracks: vec![
+                TimelineTrack {
+                    target: "door".into(),
+                    keys: vec![
+                        key(0.0, TimelineEase::Smooth),
+                        key(2.0, TimelineEase::Linear),
+                    ],
+                },
+                TimelineTrack {
+                    target: "director".into(),
+                    keys: vec![key(1.0, TimelineEase::Step)],
+                },
+            ],
+            ..Timeline::default()
+        };
+        let good = scene_with(timeline.clone());
+        good.validate().unwrap();
+        let mut bytes = Vec::new();
+        good.write_json(&mut bytes).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("\"type\": \"timeline\""));
+        assert!(text.contains("\"ease\": \"smooth\"") && !text.contains("\"linear\""));
+        assert_eq!(ComponentScene::read_json(text.as_bytes()).unwrap(), good);
+        // A key may leave its pose and ease out.
+        let bare = ComponentScene::read_json(
+            text.replacen("\"ease\": \"smooth\"", "\"ease\": \"linear\"", 1)
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_ne!(bare, good);
+        assert!(
+            ComponentScene::read_json(text.replacen("\"looping\"", "\"loop\"", 1).as_bytes())
+                .is_err()
+        );
+        scene_with(Timeline::default()).validate().unwrap();
+
+        let mut missing = timeline.clone();
+        missing.tracks[0].target = "gate".into();
+        let error = scene_with(missing).validate().unwrap_err().to_string();
+        assert!(
+            error.contains("director-timeline") && error.contains("gate"),
+            "{error}"
+        );
+        let mut backwards = timeline;
+        backwards.tracks[0].keys.swap(0, 1);
+        assert!(scene_with(backwards).validate().is_err());
+    }
 
     #[test]
     fn nav_agent_roundtrips_and_validates_its_fields_and_its_object() {
