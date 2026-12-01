@@ -960,6 +960,17 @@ impl ComponentScene {
         Ok(hierarchy)
     }
 
+    /// The look a scene the editor creates starts with: a daylight sky that
+    /// lights it, Surface HDR and neutral tone mapping. Scene Display can
+    /// change all of it. Scenes that already exist are never given this.
+    pub fn apply_new_scene_look(&mut self) {
+        self.display = DisplayProfile::SurfaceHdr {
+            exposure_stops: 0.0,
+        };
+        self.sky = Some(Sky::daylight());
+        self.post_process = Some(PostProcess::default());
+    }
+
     /// Convert a supported legacy session in memory. The caller retains the
     /// original document and decides where to publish the converted scene.
     pub fn from_legacy(session: &Session) -> Result<Self, SceneError> {
@@ -2380,6 +2391,33 @@ mod tests {
     use crate::{
         AnimatorCondition, AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition,
     };
+
+    #[test]
+    fn new_scene_look_is_valid_roundtrips_and_leaves_content_alone() {
+        let session = crate::Session::new(crate::Scene::authored_empty("fresh")).unwrap();
+        let legacy = ComponentScene::from_legacy(&session).unwrap();
+        assert_eq!(legacy.display, DisplayProfile::LegacySdr);
+        let mut fresh = legacy.clone();
+        fresh.apply_new_scene_look();
+        fresh.validate().unwrap();
+        assert_eq!(
+            fresh.display,
+            DisplayProfile::SurfaceHdr {
+                exposure_stops: 0.0
+            }
+        );
+        assert_eq!(fresh.sky, Some(Sky::daylight()));
+        assert_eq!(fresh.post_process, Some(PostProcess::default()));
+        let mut bytes = Vec::new();
+        fresh.write_json(&mut bytes).unwrap();
+        assert_eq!(ComponentScene::read_json(&bytes[..]).unwrap(), fresh);
+        // Nothing but the three look settings differs from the plain scene.
+        let mut plain = fresh.clone();
+        plain.display = legacy.display;
+        plain.sky = None;
+        plain.post_process = None;
+        assert_eq!(plain, legacy);
+    }
 
     fn object(id: String, parent: Option<String>, enabled: bool) -> ObjectNode {
         ObjectNode {

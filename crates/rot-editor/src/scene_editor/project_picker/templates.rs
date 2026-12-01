@@ -33,15 +33,12 @@ impl Template {
     /// The first scene of a new project made from this template.
     pub(in crate::scene_editor) fn save_new(self, path: &Path) -> Result<(), SceneError> {
         let mut session = Session::new(Scene::authored_empty("main"))?;
-        match self {
-            Self::Empty => {
-                rot_scene::component_scene::ComponentScene::from_legacy(&session)?.save_new(path)
-            }
-            Self::Basic3d => {
-                basic_3d(&mut session)?;
-                rot_scene::component_scene::ComponentScene::from_legacy(&session)?.save_new(path)
-            }
+        if self == Self::Basic3d {
+            basic_3d(&mut session)?;
         }
+        let mut scene = rot_scene::component_scene::ComponentScene::from_legacy(&session)?;
+        scene.apply_new_scene_look();
+        scene.save_new(path)
     }
 }
 

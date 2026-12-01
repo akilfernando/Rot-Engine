@@ -924,6 +924,17 @@ mod tests {
             rot_scene::component_scene::Component::Light { .. }
         ));
         assert!(reopened.scene().gameplay_camera.is_none());
+        assert_eq!(
+            reopened.scene().display,
+            rot_scene::DisplayProfile::SurfaceHdr {
+                exposure_stops: 0.0
+            }
+        );
+        assert_eq!(reopened.scene().sky, Some(rot_scene::Sky::daylight()));
+        assert_eq!(
+            reopened.scene().post_process,
+            Some(rot_scene::PostProcess::default())
+        );
         assert_eq!(fs::read(reopened_path).unwrap(), bytes);
     }
 
@@ -972,6 +983,14 @@ mod tests {
             .map(|object| object.name.as_str())
             .collect();
         assert!(names.contains(&"Ground") && names.contains(&"Cube"));
+        assert_eq!(
+            scene.display,
+            rot_scene::DisplayProfile::SurfaceHdr {
+                exposure_stops: 0.0
+            }
+        );
+        assert_eq!(scene.sky, Some(rot_scene::Sky::daylight()));
+        assert_eq!(scene.post_process, Some(rot_scene::PostProcess::default()));
         let lights: Vec<_> = scene
             .objects
             .iter()

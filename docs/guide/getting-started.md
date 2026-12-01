@@ -33,7 +33,8 @@ before switching.
    connect an AI app, choose **Not Now** to continue on your own.
 4. Select **Cube** in the **Hierarchy** and look at its **Transform** in
    the **Inspector**. The template also includes **Ground**, **Sun**, and
-   **Gameplay Camera**.
+   **Gameplay Camera**. A new project starts with a daylight sky and the
+   **Surface HDR** display; [Set the look](look.md) shows how to change them.
 
 ## Find your way around
 
@@ -48,7 +49,8 @@ before switching.
 
 1. Choose **File → Save**. The project's first scene is `scene.json`.
 2. Choose **File → New Scene** to work on another scene in the same project.
-   Enter a **Scene Name**, check the filename, and click **Create**.
+   Enter a **Scene Name**, check the filename, and click **Create**. The
+   new scene has a **Sun** and the same sky and display as a new project.
 3. Use **File → Save As…** and **Save Scene As** to save a scene under a new
    name. Both scenes use the project's **Assets** folder.
 
