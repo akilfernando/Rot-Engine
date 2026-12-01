@@ -2464,6 +2464,144 @@ mod tests {
     };
 
     #[test]
+    fn a_scrolling_layout_group_marks_its_content_and_what_it_clips() {
+        use crate::game_ui::{UiCanvas, UiDrawPlan, UiLayout, UiLayoutDirection, UiRect, UiScroll};
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let node = |id: &str, parent: &str, layout: Option<UiLayout>, height: f32| {
+            let mut node = object(id.into(), Some(parent.into()), true);
+            node.components = vec![part(
+                &format!("{id}-rect"),
+                Component::UiRect(UiRect::anchored(
+                    [0.5; 2],
+                    [0.5; 2],
+                    [0.0; 2],
+                    [100.0, height],
+                )),
+            )];
+            node.components.extend(
+                layout.map(|layout| part(&format!("{id}-layout"), Component::UiLayout(layout))),
+            );
+            node
+        };
+        let build = |list: UiLayout, inner: Option<UiLayout>| {
+            let session = crate::Session::new(crate::Scene::empty("ui")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut canvas = object("canvas".into(), None, true);
+            canvas
+                .components
+                .push(part("canvas-ui", Component::UiCanvas(UiCanvas::default())));
+            scene.objects.push(canvas);
+            scene
+                .objects
+                .push(node("list", "canvas", Some(list), 200.0));
+            for index in 0..8 {
+                scene
+                    .objects
+                    .push(node(&format!("item-{index}"), "list", None, 40.0));
+            }
+            // A group inside the last item, with two rows of its own.
+            scene.objects.push(node("inner", "item-7", inner, 30.0));
+            scene.objects.push(node("leaf-a", "inner", None, 10.0));
+            scene.objects.push(node("leaf-b", "inner", None, 10.0));
+            let hierarchy = scene.validate().unwrap();
+            UiDrawPlan::new(&scene, &hierarchy).unwrap()
+        };
+        let column = UiLayout {
+            spacing: 10.0,
+            padding: [4.0, 6.0, 4.0, 6.0],
+            scroll: true,
+            ..UiLayout::default()
+        };
+        let plan = build(column.clone(), None);
+        let rows = &plan.layers[0].rows;
+        // Row 0 is the list; rows 1 to 8 its items; 9 the inner box; 10, 11 its leaves.
+        assert_eq!(
+            rows[0].scroll,
+            Some(UiScroll {
+                id: "list".into(),
+                horizontal: false,
+                padding: [4.0, 6.0, 4.0, 6.0],
+                // Eight 40-high items with 10 between them.
+                content: 390.0,
+            })
+        );
+        assert_eq!(rows[0].clip, None, "nothing clips the list itself");
+        assert!(
+            rows[1..].iter().all(|row| row.clip == Some(0)),
+            "everything under it"
+        );
+        assert!(rows[1..].iter().all(|row| row.scroll.is_none()));
+        assert_eq!(rows[0].scroll.as_ref().unwrap().limit(188.0), 202.0);
+        assert_eq!(
+            rows[0].scroll.as_ref().unwrap().limit(500.0),
+            0.0,
+            "it fits: no scrolling"
+        );
+
+        // Without Scroll nothing is marked.
+        let plain = build(
+            UiLayout {
+                scroll: false,
+                ..column.clone()
+            },
+            None,
+        );
+        assert!(plain.layers[0]
+            .rows
+            .iter()
+            .all(|row| row.scroll.is_none() && row.clip.is_none()));
+
+        // A scrolling row inside it: the leaves are clipped by the inner one,
+        // which is itself clipped by the list.
+        let nested = build(
+            column.clone(),
+            Some(UiLayout {
+                direction: UiLayoutDirection::Horizontal,
+                spacing: 5.0,
+                scroll: true,
+                ..UiLayout::default()
+            }),
+        );
+        let rows = &nested.layers[0].rows;
+        assert_eq!(rows[9].clip, Some(0));
+        let inner = rows[9].scroll.as_ref().unwrap();
+        assert_eq!(
+            (inner.id.as_str(), inner.horizontal, inner.content),
+            ("inner", true, 205.0)
+        );
+        assert_eq!((rows[10].clip, rows[11].clip), (Some(9), Some(9)));
+
+        // A grid's content is its rows of cells.
+        let grid = UiLayout {
+            direction: UiLayoutDirection::Grid,
+            columns: 3,
+            cell_size: [50.0, 20.0],
+            spacing: 5.0,
+            scroll: true,
+            ..UiLayout::default()
+        };
+        // Eight children in three columns: three rows of 20 with 5 between.
+        assert_eq!(
+            build(grid, None).layers[0].rows[0]
+                .scroll
+                .as_ref()
+                .unwrap()
+                .content,
+            70.0
+        );
+        // An old file has no Scroll.
+        assert!(
+            !serde_json::from_str::<UiLayout>(r#"{"spacing":4.0}"#)
+                .unwrap()
+                .scroll
+        );
+    }
+
+    #[test]
     fn a_grid_layout_fills_equal_cells_left_to_right_then_down() {
         use crate::game_ui::{UiLayout, UiLayoutDirection, UiRect};
         let grid = UiLayout {

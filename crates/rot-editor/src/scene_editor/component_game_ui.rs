@@ -680,6 +680,13 @@ pub(in crate::scene_editor) fn layout_fields(
     {
         number(ui, label, side, 1.0, 0.0..=UiLayout::LIMIT);
     }
+    if ui
+        .checkbox(&mut value.scroll, Text::UiLayoutScroll.plain())
+        .on_hover_text(Text::UiLayoutScrollHelp.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::UiLayoutScroll);
+    }
     // Every grid cell is the same size, so there is nothing to align.
     if !grid {
         selection(

@@ -87,7 +87,8 @@ pub fn catalog() -> Value {
             "padding": optional("number[4]", [0; 4], "[left, top, right, bottom] inside the group's rect. 0..10000 each."),
             "child_align": optional("enum", "stretch", "Across the direction: stretch fills the padded width or height; start, center and end keep each child's own size. Needs ui_rect on the same object. A child keeps its size along the direction from its own offsets; its anchors and position are ignored. Disabled children leave no gap. Not used by a grid."),
             "columns": optional("integer", 3, "Cells across in a grid. 1..64."),
-            "cell_size": optional("number[2]", [100, 100], "[width, height] of each grid cell in reference units; every child takes it. Above 0, up to 10000.")
+            "cell_size": optional("number[2]", [100, 100], "[width, height] of each grid cell in reference units; every child takes it. Above 0, up to 10000."),
+            "scroll": optional("boolean", false, "Clip the children to the group's padded rect and scroll them along the direction when they do not fit: by mouse wheel, or to keep the focused control in view.")
         },
         "ui_input_field": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits."),

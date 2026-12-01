@@ -910,6 +910,8 @@ editor_text! {
     UiLayoutVertical => "Vertical",
     UiLayoutHorizontal => "Horizontal",
     UiLayoutGrid => "Grid",
+    UiLayoutScroll => "Scroll",
+    UiLayoutScrollHelp => "Clip the children to this box and scroll them when they do not fit.",
     UiLayoutColumns => "Columns",
     UiLayoutCellWidth => "Cell Width",
     UiLayoutCellHeight => "Cell Height",
