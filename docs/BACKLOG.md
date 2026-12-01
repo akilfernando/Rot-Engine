@@ -110,7 +110,9 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-No package is ready. The next one needs a brief.
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-11](briefs/P5B-11.md) | New scenes cast sun shadows; a missing sky panorama warns | Look | open |
 
 - **Phase 6 — High end and reach.**
 
