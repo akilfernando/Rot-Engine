@@ -1,0 +1,933 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "ui-layout",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.2,
+            9.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.436332,
+            -0.436332,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.85,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "canvas-ui_canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 720.0
+          }
+        ]
+      },
+      {
+        "id": "panel",
+        "name": "Panel",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "panel-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -180.0,
+              -180.0
+            ],
+            "offset_max": [
+              180.0,
+              260.0
+            ]
+          },
+          {
+            "id": "panel-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.1,
+              0.11,
+              0.13,
+              0.92
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "component-18ed247dd4a63f40-21",
+            "enabled": true,
+            "type": "ui_layout",
+            "direction": "vertical",
+            "spacing": 14.0,
+            "padding": [
+              40.0,
+              24.0,
+              40.0,
+              24.0
+            ],
+            "child_align": "stretch"
+          }
+        ]
+      },
+      {
+        "id": "title",
+        "name": "Title",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -100.0,
+              -35.0
+            ],
+            "offset_max": [
+              100.0,
+              35.0
+            ]
+          },
+          {
+            "id": "title-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Paused",
+            "font_size": 44.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "resume",
+        "name": "Resume",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "resume-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -100.0,
+              -30.0
+            ],
+            "offset_max": [
+              100.0,
+              30.0
+            ]
+          },
+          {
+            "id": "resume-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.24,
+              0.42,
+              0.34,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "resume-ui_button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true,
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "resume-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Resume",
+            "font_size": 28.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "options",
+        "name": "Options",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "options-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -100.0,
+              -30.0
+            ],
+            "offset_max": [
+              100.0,
+              30.0
+            ]
+          },
+          {
+            "id": "options-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.24,
+              0.42,
+              0.34,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "options-ui_button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true,
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "options-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Options",
+            "font_size": 28.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "restart",
+        "name": "Restart",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "restart-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -100.0,
+              -30.0
+            ],
+            "offset_max": [
+              100.0,
+              30.0
+            ]
+          },
+          {
+            "id": "restart-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.24,
+              0.42,
+              0.34,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "restart-ui_button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true,
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "restart-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Restart",
+            "font_size": 28.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "quit",
+        "name": "Quit",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "quit-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -100.0,
+              -30.0
+            ],
+            "offset_max": [
+              100.0,
+              30.0
+            ]
+          },
+          {
+            "id": "quit-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.24,
+              0.42,
+              0.34,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "quit-ui_button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true,
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "quit-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Quit",
+            "font_size": 28.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "icons",
+        "name": "Icons",
+        "enabled": true,
+        "parent": "canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "icons-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.0
+            ],
+            "anchor_max": [
+              0.5,
+              0.0
+            ],
+            "offset_min": [
+              -150.0,
+              22.0
+            ],
+            "offset_max": [
+              150.0,
+              118.0
+            ]
+          },
+          {
+            "id": "icons-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.1,
+              0.11,
+              0.13,
+              0.92
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "icons-ui_layout",
+            "enabled": true,
+            "type": "ui_layout",
+            "direction": "horizontal",
+            "spacing": 22.0,
+            "padding": [
+              32.0,
+              16.0,
+              32.0,
+              16.0
+            ],
+            "child_align": "center"
+          }
+        ]
+      },
+      {
+        "id": "icon-a",
+        "name": "icon-a",
+        "enabled": true,
+        "parent": "icons",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "icon-a-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "icon-a-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.85,
+              0.35,
+              0.25,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "icon-b",
+        "name": "icon-b",
+        "enabled": true,
+        "parent": "icons",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "icon-b-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "icon-b-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.95,
+              0.75,
+              0.25,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "icon-c",
+        "name": "icon-c",
+        "enabled": true,
+        "parent": "icons",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "icon-c-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -32.0,
+              -32.0
+            ],
+            "offset_max": [
+              32.0,
+              32.0
+            ]
+          },
+          {
+            "id": "icon-c-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.3,
+              0.6,
+              0.9,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.08
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

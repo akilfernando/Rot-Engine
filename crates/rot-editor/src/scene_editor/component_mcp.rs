@@ -3090,6 +3090,106 @@ mod tests {
     }
 
     #[test]
+    fn layout_group_is_added_and_edited_through_mcp_with_undo() {
+        use rot_scene::game_ui::{UiChildAlign, UiLayout, UiLayoutDirection};
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("menu")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        // A Canvas with a Button under it; the Button's object becomes the panel.
+        editor.command(Action::CreateUiButton);
+        let panel = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.parent.is_some())
+            .unwrap()
+            .id
+            .clone();
+        let before = editor.session.scene().clone();
+        let edit = |editor: &mut ComponentWorkspace, edits: serde_json::Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":edits,
+                }),
+            )
+        };
+        let group = |value: serde_json::Value| {
+            let mut component = json!({"id":"panel-layout", "enabled":true, "type":"ui_layout"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            component
+        };
+        let added = edit(
+            &mut editor,
+            json!([{"operation":"add", "object_id":panel, "component":group(json!({
+                "direction":"horizontal", "spacing":12, "padding":[4, 8, 4, 8],
+                "child_align":"center"}))}]),
+        );
+        assert_eq!(added["ok"], true, "{added}");
+        let stored = |editor: &ComponentWorkspace| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::UiLayout(layout) => Some(layout.clone()),
+                    _ => None,
+                })
+        };
+        assert_eq!(
+            stored(&editor),
+            Some(UiLayout {
+                direction: UiLayoutDirection::Horizontal,
+                spacing: 12.0,
+                padding: [4.0, 8.0, 4.0, 8.0],
+                child_align: UiChildAlign::Center,
+            })
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "one Undo step");
+        editor.command(Action::Redo);
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"direction":"diagonal"}),
+            json!({"spacing":20000}),
+            json!({"padding":[0, -1, 0, 0]}),
+            json!({"padding":[0, 0, 0]}),
+            json!({"wrap":true}),
+        ] {
+            let refused = edit(
+                &mut editor,
+                json!([{"operation":"replace", "object_id":panel, "component":group(invalid)}]),
+            );
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        let second = edit(
+            &mut editor,
+            json!([{"operation":"add", "object_id":panel, "component":{
+                "id":"panel-layout-2", "enabled":true, "type":"ui_layout"}}]),
+        );
+        assert_eq!(second["ok"], false, "one group per object: {second}");
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
+
+    #[test]
     fn joint_motor_is_added_and_edited_through_mcp_with_undo() {
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("scene.json");
