@@ -2166,13 +2166,46 @@ mod tests {
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &scene);
 
-        // While a row is being renamed, Delete edits the text, not the scene.
+        // The tool keys act from a focused row as they do from the Scene.
+        editor.select(Some(first.clone()));
+        editor.hierarchy_focus = Some((0, false));
+        rig.frame(&mut editor, vec![]);
+        assert!(rig.ctx.egui_wants_keyboard_input(), "the row has focus");
+        let tool = |editor: &ComponentWorkspace| {
+            editor
+                .transform_tool
+                .enabled
+                .then_some(editor.transform_tool.tool)
+        };
+        for (key, expected) in [
+            (egui::Key::W, Some(Tool::Translate)),
+            (egui::Key::E, Some(Tool::Rotate)),
+            (egui::Key::R, Some(Tool::Scale)),
+            (egui::Key::Q, None),
+            (egui::Key::W, Some(Tool::Translate)),
+        ] {
+            rig.frame(&mut editor, chord(key, egui::Modifiers::NONE));
+            assert_eq!(tool(&editor), expected, "{key:?} from a focused row");
+        }
+        // Frame from a focused row runs and reports nothing wrong.
+        editor.error = None;
+        rig.frame(&mut editor, chord(egui::Key::F, egui::Modifiers::NONE));
+        assert_eq!(editor.error, None);
+        assert_eq!(
+            editor.session.scene(),
+            &scene,
+            "none of these edit the scene"
+        );
+
+        // While a row is being renamed, keys edit the text, not the scene or the tool.
         editor.select(Some(first.clone()));
         editor.begin_hierarchy_rename(0, false);
         rig.frame(&mut editor, vec![]);
         assert!(rig.ctx.text_edit_focused());
         rig.frame(&mut editor, chord(egui::Key::Delete, egui::Modifiers::NONE));
+        rig.frame(&mut editor, chord(egui::Key::E, egui::Modifiers::NONE));
         assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(tool(&editor), Some(Tool::Translate), "E typed text");
     }
 
     #[test]
