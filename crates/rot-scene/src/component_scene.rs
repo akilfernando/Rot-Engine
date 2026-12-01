@@ -2405,6 +2405,138 @@ mod tests {
     };
 
     #[test]
+    fn nav_agent_roundtrips_and_validates_its_fields_and_its_object() {
+        use crate::navigation::NavAgent;
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let scene_with = |components: Vec<ComponentInstance>| {
+            let session = crate::Session::new(crate::Scene::empty("nav")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut walker = object("walker".into(), None, true);
+            walker.components = components;
+            scene.objects.push(walker);
+            scene
+        };
+        let agent = |id: &str, value: NavAgent| part(id, Component::NavAgent(value));
+        let body = |body_type| {
+            part(
+                "body",
+                Component::RigidBody {
+                    body_type,
+                    mass: 1.0,
+                    linear_damping: 0.0,
+                    angular_damping: 0.05,
+                    gravity_scale: 1.0,
+                    lock_translation: [false; 3],
+                    lock_rotation: [false; 3],
+                    ccd: false,
+                },
+            )
+        };
+
+        let good = scene_with(vec![
+            agent(
+                "nav",
+                NavAgent {
+                    speed: 6.0,
+                    stopping_distance: 0.0,
+                    radius: 0.05,
+                    max_slope_degrees: 89.0,
+                },
+            ),
+            body(RigidBodyType::Kinematic),
+        ]);
+        good.validate().unwrap();
+        let mut bytes = Vec::new();
+        good.write_json(&mut bytes).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("\"type\": \"nav_agent\""));
+        assert_eq!(ComponentScene::read_json(&bytes[..]).unwrap(), good);
+        // A scene file may leave every field out.
+        let text = String::from_utf8(bytes).unwrap();
+        let start = text.find("\"type\": \"nav_agent\"").unwrap();
+        let end = start + text[start..].find('}').unwrap();
+        let bare = format!(
+            "{}\"type\": \"nav_agent\"\n{}",
+            &text[..start],
+            &text[end..]
+        );
+        let read = ComponentScene::read_json(bare.as_bytes()).unwrap();
+        assert!(read.objects.iter().any(|object| object
+            .components
+            .iter()
+            .any(|component| component.kind == Component::NavAgent(NavAgent::default()))));
+        let unknown = text.replacen("\"speed\"", "\"pace\"", 1);
+        assert!(ComponentScene::read_json(unknown.as_bytes()).is_err());
+
+        for bad in [
+            NavAgent {
+                speed: -1.0,
+                ..NavAgent::default()
+            },
+            NavAgent {
+                speed: 1000.5,
+                ..NavAgent::default()
+            },
+            NavAgent {
+                speed: f32::NAN,
+                ..NavAgent::default()
+            },
+            NavAgent {
+                stopping_distance: -0.1,
+                ..NavAgent::default()
+            },
+            NavAgent {
+                radius: 0.01,
+                ..NavAgent::default()
+            },
+            NavAgent {
+                radius: f32::INFINITY,
+                ..NavAgent::default()
+            },
+            NavAgent {
+                max_slope_degrees: 90.0,
+                ..NavAgent::default()
+            },
+        ] {
+            assert!(
+                scene_with(vec![agent("nav", bad.clone())])
+                    .validate()
+                    .is_err(),
+                "{bad:?}"
+            );
+        }
+        let two = scene_with(vec![
+            agent("nav", NavAgent::default()),
+            agent("nav-2", NavAgent::default()),
+        ]);
+        assert!(two.validate().is_err());
+        let falling = scene_with(vec![
+            agent("nav", NavAgent::default()),
+            body(RigidBodyType::Dynamic),
+        ]);
+        assert!(falling.validate().is_err());
+        let controlled = scene_with(vec![
+            agent("nav", NavAgent::default()),
+            part(
+                "cc",
+                Component::CharacterController {
+                    radius: default_cc_radius(),
+                    height: default_cc_height(),
+                    offset: [0.0; 3],
+                    slope_limit_degrees: default_cc_slope_limit(),
+                    step_height: default_cc_step_height(),
+                    skin_width: default_cc_skin_width(),
+                    snap_to_ground: default_cc_snap_to_ground(),
+                },
+            ),
+        ]);
+        assert!(controlled.validate().is_err());
+    }
+
+    #[test]
     fn ui_slider_roundtrips_and_validates_its_range_and_its_object() {
         use crate::game_ui::{UiButton, UiCanvas, UiRect, UiSlider};
         let part = |id: &str, kind| ComponentInstance {

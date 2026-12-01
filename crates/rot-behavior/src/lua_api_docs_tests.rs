@@ -114,6 +114,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     check_handle!(RigidBodyHandle, "RigidBody");
     check_handle!(CharacterControllerHandle, "CharacterController");
     check_handle!(AnimatorHandle, "Animator");
+    check_handle!(NavAgentHandle, "NavAgent");
     check_userdata(
         lua.create_userdata(super::source_audio::AudioSourceHandle {
             session: Weak::new(),

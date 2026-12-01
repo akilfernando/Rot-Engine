@@ -19,7 +19,6 @@ pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAg
             0.0..=1000.0,
         ),
         (Text::ComponentRadius, &mut value.radius, 0.01, 0.05..=100.0),
-        (Text::ComponentHeight, &mut value.height, 0.01, 0.1..=200.0),
         (
             Text::ComponentSlopeLimit,
             &mut value.max_slope_degrees,

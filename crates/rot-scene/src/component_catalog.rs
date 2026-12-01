@@ -66,7 +66,6 @@ pub fn catalog() -> Value {
             "speed": optional("number", 3.5, "Units per second along the path. 0..1000."),
             "stopping_distance": optional("number", 0.1, "Distance from the destination at which the agent stops. 0..1000."),
             "radius": optional("number", 0.4, "Clearance kept from obstacles. 0.05..100."),
-            "height": optional("number", 1.8, "Room needed above the ground. 0.1..200."),
             "max_slope_degrees": optional("number", 45, "Steepest walkable ground. 0..89. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body.")
         },
         "ui_slider": {

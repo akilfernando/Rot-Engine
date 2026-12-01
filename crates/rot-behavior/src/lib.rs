@@ -65,6 +65,7 @@ mod save_settings;
 pub mod script_profile;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
+mod navigation;
 mod physics;
 pub mod physics_debug;
 mod physics_mesh;
@@ -2269,6 +2270,8 @@ mod group_rotation_tests;
 mod kinematic_tests;
 #[cfg(test)]
 mod lua_component_tests;
+#[cfg(test)]
+mod navigation_tests;
 #[cfg(test)]
 mod spatial_tests;
 #[cfg(test)]

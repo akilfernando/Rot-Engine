@@ -304,7 +304,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `CharacterController`, `NavAgent`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage` or `UiButton`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -520,6 +520,22 @@ restores the saved priorities.
 | `CharacterController.step_height` | Authored maximum step height in `[0, 10]`. |
 | `CharacterController.enabled` | Authored component enabled flag. |
 | `CharacterController:move(delta)` | Stages motion from a finite world-space displacement. Returns `{translation, grounded, sliding, hits}` with the actual displacement and hit Object handles. Requires an enabled controller with a writable pose. |
+
+### NavAgent
+
+A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is the highest fixed, solid surface under each point, sampled when an agent first asks for a path. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `NavAgent.status` | `"idle"` before any request and after `stop`, `"moving"` on a path, `"arrived"` within the stopping distance, or `"unreachable"` when no path joins the agent to the destination. |
+| `NavAgent.destination` | The last requested `{x, y, z}`, or `nil` when idle. |
+| `NavAgent.remaining_distance` | Distance left along the path, measured across the ground. `0` without a path. |
+| `NavAgent.speed` | Units per second: the authored Speed, or the value from `set_speed`. |
+| `NavAgent.stopping_distance` | Authored Stopping Distance. |
+| `NavAgent.enabled` | Authored component enabled flag. A disabled agent keeps its path and does not move. |
+| `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height is ignored. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
+| `NavAgent:stop()` | Drops the path and the destination. |
+| `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
 
 ### Animator
 

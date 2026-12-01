@@ -995,6 +995,63 @@ impl PhysicsState {
         )
     }
 
+    /// Whether navigation treats a collider as fixed ground or obstacle:
+    /// solid, not owned by a skipped object, and not on a moving body.
+    fn nav_solid(&self, collider: &rapier3d_f64::geometry::Collider, skip: &[bool]) -> bool {
+        !collider.is_sensor()
+            && !skip
+                .get(collider.user_data as usize)
+                .copied()
+                .unwrap_or(false)
+            && collider.parent().is_none_or(|body| {
+                self.world
+                    .bodies
+                    .get(body)
+                    .is_none_or(|body| body.is_fixed())
+            })
+    }
+
+    /// World bounds of every collider navigation bakes from.
+    pub(crate) fn nav_bounds(&self, skip: &[bool]) -> Option<([f64; 3], [f64; 3])> {
+        let mut bounds: Option<([f64; 3], [f64; 3])> = None;
+        for (_, collider) in self.world.colliders.iter() {
+            if !self.nav_solid(collider, skip) {
+                continue;
+            }
+            let aabb = collider.compute_aabb();
+            let (low, high) = (
+                [aabb.mins.x, aabb.mins.y, aabb.mins.z],
+                [aabb.maxs.x, aabb.maxs.y, aabb.maxs.z],
+            );
+            if !low.iter().chain(&high).all(|value| value.is_finite()) {
+                continue;
+            }
+            bounds = Some(match bounds {
+                None => (low, high),
+                Some((min, max)) => (
+                    std::array::from_fn(|axis| min[axis].min(low[axis])),
+                    std::array::from_fn(|axis| max[axis].max(high[axis])),
+                ),
+            });
+        }
+        bounds
+    }
+
+    /// The first fixed surface straight below a point: its height and the Y
+    /// of its normal. A point inside a solid reports that point itself.
+    pub(crate) fn nav_ground(&self, skip: &[bool], x: f64, top: f64, z: f64) -> Option<(f64, f64)> {
+        let ray = Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0));
+        let predicate =
+            |_, collider: &rapier3d_f64::geometry::Collider| self.nav_solid(collider, skip);
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .predicate(&predicate);
+        let (_, hit) = self
+            .queries(filter)
+            .cast_ray_and_get_normal(&ray, 1.0e6, true)?;
+        Some((top - hit.time_of_impact, hit.normal.y))
+    }
+
     pub(crate) fn mesh_sensor(&self, owner: usize) -> Option<(Pose, SharedShape)> {
         self.mesh_colliders
             .iter()
@@ -1990,7 +2047,7 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 mod mesh_tests;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::time::Instant;
 
@@ -2006,7 +2063,7 @@ mod tests {
 
     use crate::{Engine, Limits, LiveComponentPatch};
 
-    pub(super) fn base_scene() -> ComponentScene {
+    pub(crate) fn base_scene() -> ComponentScene {
         ComponentScene {
             id: "physics-test".into(),
             objects: Vec::new(),
@@ -2031,7 +2088,7 @@ mod tests {
         }
     }
 
-    pub(super) fn box_object(
+    pub(crate) fn box_object(
         id: &str,
         translation: [f32; 3],
         half_extents: [f32; 3],
@@ -2079,7 +2136,7 @@ mod tests {
         }
     }
 
-    pub(super) fn rb_component(id: &str, body_type: RigidBodyType) -> ComponentInstance {
+    pub(crate) fn rb_component(id: &str, body_type: RigidBodyType) -> ComponentInstance {
         ComponentInstance {
             id: id.into(),
             enabled: true,
