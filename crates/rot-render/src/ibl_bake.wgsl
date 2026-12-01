@@ -9,6 +9,8 @@ struct BakeParams {
 };
 
 @group(0) @binding(0) var<uniform> bake: BakeParams;
+@group(0) @binding(1) var panorama: texture_2d<f32>;
+@group(0) @binding(2) var panorama_sampler: sampler;
 
 struct Output {
     @builtin(position) position: vec4<f32>,
@@ -43,9 +45,39 @@ fn cube_dir(face: u32, uv: vec2<f32>) -> vec3<f32> {
     }
 }
 
-fn sky_radiance(dir: vec3<f32>, include_disc: bool) -> vec3<f32> {
+
+const INV_TAU: f32 = 0.15915494;
+const INV_PI: f32 = 0.31830989;
+const CUBE_SIZE: f32 = 64.0;
+
+// Equirectangular coordinates; matches `panorama_uv` in ibl_gpu.rs.
+fn panorama_uv(d: vec3<f32>, turns: f32) -> vec2<f32> {
+    return vec2<f32>(
+        atan2(d.z, d.x) * INV_TAU + 0.5 + turns,
+        acos(clamp(d.y, -1.0, 1.0)) * INV_PI,
+    );
+}
+
+// The panorama level whose texels cover about `solid_angle` steradians.
+fn panorama_lod(solid_angle: f32) -> f32 {
+    let size = vec2<f32>(textureDimensions(panorama, 0));
+    let texel = 4.0 * PI / (size.x * size.y);
+    return max(0.5 * log2(solid_angle / texel), 0.0);
+}
+
+fn sky_radiance(dir: vec3<f32>, include_disc: bool, solid_angle: f32) -> vec3<f32> {
     let d = safe_unit(dir);
     let intensity = max(bake.params.z, 0.0);
+    // zenith.w marks a panorama; horizon.w is its turn about +Y.
+    if bake.zenith.w > 0.5 {
+        let texel = textureSampleLevel(
+            panorama,
+            panorama_sampler,
+            panorama_uv(d, bake.horizon.w),
+            panorama_lod(solid_angle),
+        ).rgb;
+        return clamp(texel * intensity, vec3<f32>(0.0), vec3<f32>(65504.0));
+    }
     var color: vec3<f32>;
     if d.y >= 0.0 {
         color = mix(bake.horizon.rgb, bake.zenith.rgb, pow(clamp(d.y, 0.0, 1.0), 0.55));
@@ -128,9 +160,12 @@ fn geometry_smith_ibl(nv: f32, nl: f32, roughness: f32) -> f32 {
     let face = u32(round(bake.params.x));
     let n = cube_dir(face, v.uv);
     let roughness = clamp(bake.params.y, 0.0, 1.0);
+    // One texel of the mirror level of the cube.
+    let face_texel = 4.0 * PI / (6.0 * CUBE_SIZE * CUBE_SIZE);
     if roughness <= 0.001 {
-        return vec4<f32>(sky_radiance(n, true), 1.0);
+        return vec4<f32>(sky_radiance(n, true, face_texel), 1.0);
     }
+    let a = roughness * roughness;
     var prefiltered = vec3<f32>(0.0);
     var total_weight = 0.0;
     const SAMPLES: u32 = 64u;
@@ -140,7 +175,13 @@ fn geometry_smith_ibl(nv: f32, nl: f32, roughness: f32) -> f32 {
         let l = safe_unit(2.0 * dot(n, h) * h - n);
         let nl = max(dot(n, l), 0.0);
         if nl > 0.0 {
-            prefiltered += sky_radiance(l, true) * nl;
+            // With V = N the GGX sample density is D / 4. A sparse sample
+            // reads a wider level so a bright sun does not sparkle.
+            let nh = max(dot(n, h), 0.0);
+            let denom = nh * nh * (a * a - 1.0) + 1.0;
+            let pdf = a * a / (PI * denom * denom) * 0.25 + 1e-4;
+            let footprint = max(1.0 / (f32(SAMPLES) * pdf), face_texel);
+            prefiltered += sky_radiance(l, true, footprint) * nl;
             total_weight += nl;
         }
     }

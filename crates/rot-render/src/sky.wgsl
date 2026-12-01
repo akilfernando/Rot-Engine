@@ -18,6 +18,19 @@ struct IblUniform {
 };
 
 @group(0) @binding(0) var<uniform> sky_camera: SkyCamera;
+@group(0) @binding(1) var panorama: texture_2d<f32>;
+@group(0) @binding(2) var panorama_sampler: sampler;
+
+const INV_TAU: f32 = 0.15915494;
+const INV_PI: f32 = 0.31830989;
+
+// Equirectangular coordinates; matches `panorama_uv` in ibl_gpu.rs.
+fn panorama_uv(d: vec3<f32>, turns: f32) -> vec2<f32> {
+    return vec2<f32>(
+        atan2(d.z, d.x) * INV_TAU + 0.5 + turns,
+        acos(clamp(d.y, -1.0, 1.0)) * INV_PI,
+    );
+}
 @group(1) @binding(4) var<uniform> ibl: IblUniform;
 
 struct Output {
@@ -42,13 +55,18 @@ fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
     let d = safe_unit(dir);
     let intensity = max(ibl.params.z, 0.0);
     var color: vec3<f32>;
-    if d.y >= 0.0 {
+    // zenith.w marks a panorama; horizon.w is its turn about +Y.
+    let image = ibl.zenith.w > 0.5;
+    if image {
+        // An explicit level avoids a seam where the longitude wraps.
+        color = textureSampleLevel(panorama, panorama_sampler, panorama_uv(d, ibl.horizon.w), 0.0).rgb;
+    } else if d.y >= 0.0 {
         color = mix(ibl.horizon.rgb, ibl.zenith.rgb, pow(clamp(d.y, 0.0, 1.0), 0.55));
     } else {
         color = mix(ibl.horizon.rgb, ibl.ground.rgb, pow(clamp(-d.y, 0.0, 1.0), 0.45));
     }
     var radiance = color * intensity;
-    if ibl.params.w > 0.5 {
+    if !image && ibl.params.w > 0.5 {
         let mu = max(dot(d, safe_unit(ibl.sun_dir.xyz)), 0.0);
         let glow = pow(mu, 16.0) * 0.35
             + pow(mu, 128.0) * 1.2

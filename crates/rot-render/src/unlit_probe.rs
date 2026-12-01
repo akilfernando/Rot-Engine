@@ -161,6 +161,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
             skin_matrices: Vec::new(),
             sky: None,
+            sky_image: None,
             fog: None,
             post_process: Some(PostProcess {
                 grading: ColorGradingSettings {

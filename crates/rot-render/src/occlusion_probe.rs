@@ -177,6 +177,7 @@ fn frame(
         display: rot_scene::DisplayProfile::LegacySdr,
         background: None,
         sky: None,
+        sky_image: None,
         fog: None,
         post_process: None,
         shading_mode: ShadingMode::Lit,

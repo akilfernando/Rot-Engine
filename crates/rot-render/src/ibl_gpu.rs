@@ -1,4 +1,4 @@
-//! Procedural sky backdrop, L2 Spherical Harmonics irradiance, and GPU GGX prefiltering.
+//! Procedural or panorama sky backdrop, L2 Spherical Harmonics irradiance, and GPU GGX prefiltering.
 use super::lighting_gpu::LightingPacket;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -79,8 +79,81 @@ struct SkyCameraUniform {
     eye_mode: [f32; 4],
 }
 
+/// A resolved HDRI sky: the equirectangular texture and its turn about +Y in degrees.
+pub(super) type SkyPanorama = (std::sync::Arc<rot_assets::Texture>, f32);
+
+/// CPU lookup into the panorama mip used for diffuse lighting.
+struct PanoramaLookup<'a> {
+    mip: &'a rot_assets::TextureMip,
+    turns: f32,
+    intensity: f32,
+}
+
+fn half_to_f32(bits: u16) -> f32 {
+    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exponent = i32::from((bits >> 10) & 0x1f);
+    let mantissa = f32::from(bits & 0x3ff);
+    sign * match exponent {
+        0 => mantissa * 2f32.powi(-24),
+        31 => {
+            if mantissa == 0.0 {
+                f32::INFINITY
+            } else {
+                f32::NAN
+            }
+        }
+        _ => (1.0 + mantissa / 1024.0) * 2f32.powi(exponent - 15),
+    }
+}
+
+/// Equirectangular coordinates shared with `sky.wgsl` and `ibl_bake.wgsl`.
+fn panorama_uv(dir: Vec3, turns: f32) -> (f32, f32) {
+    let d = dir.normalize_or_zero();
+    let u = (d.z.atan2(d.x) / (2.0 * PI) + 0.5 + turns).rem_euclid(1.0);
+    let v = d.y.clamp(-1.0, 1.0).acos() / PI;
+    (u, v)
+}
+
+impl<'a> PanoramaLookup<'a> {
+    /// The first level no wider than the diffuse integration grid.
+    fn new(texture: &'a rot_assets::Texture, degrees: f32, intensity: f32) -> Option<Self> {
+        let mip = texture
+            .mips
+            .iter()
+            .find(|mip| mip.width <= 32)
+            .or(texture.mips.last())?;
+        (mip.bytes.len() == mip.width as usize * mip.height as usize * 8).then_some(Self {
+            mip,
+            turns: degrees / 360.0,
+            intensity: intensity.max(0.0),
+        })
+    }
+
+    fn radiance(&self, dir: Vec3) -> Vec3 {
+        let (u, v) = panorama_uv(dir, self.turns);
+        let x = ((u * self.mip.width as f32) as usize).min(self.mip.width as usize - 1);
+        let y = ((v * self.mip.height as f32) as usize).min(self.mip.height as usize - 1);
+        let at = (y * self.mip.width as usize + x) * 8;
+        let channel = |index: usize| {
+            let bits = u16::from_le_bytes([
+                self.mip.bytes[at + index * 2],
+                self.mip.bytes[at + index * 2 + 1],
+            ]);
+            let value = half_to_f32(bits);
+            if value.is_finite() {
+                value.clamp(0.0, 65504.0)
+            } else {
+                0.0
+            }
+        };
+        Vec3::new(channel(0), channel(1), channel(2)) * self.intensity
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct IblKey {
+    /// Identity of the uploaded panorama and its rotation bits.
+    image: Option<(usize, u32)>,
     sky: rot_scene::Sky,
     sun_enabled: bool,
     sun_dir: [f32; 3],
@@ -109,10 +182,22 @@ impl IblKey {
             [0.0; 3]
         };
         Self {
+            image: None,
             sky,
             sun_enabled,
             sun_dir,
             sun_color,
+        }
+    }
+
+    /// A panorama carries its own sun, so the analytic one is left out.
+    fn with_image(sky: rot_scene::Sky, image: &SkyPanorama) -> Self {
+        Self {
+            image: Some((std::sync::Arc::as_ptr(&image.0) as usize, image.1.to_bits())),
+            sky,
+            sun_enabled: false,
+            sun_dir: [0.0; 3],
+            sun_color: [0.0; 3],
         }
     }
 }
@@ -159,6 +244,10 @@ fn sh_basis_constants(d: Vec3) -> [f32; 9] {
 }
 
 fn integrate_sky_sh(key: &IblKey) -> [[f32; 4]; 9] {
+    integrate_sh(|dir| eval_sky_diffuse(dir, key))
+}
+
+fn integrate_sh(radiance: impl Fn(Vec3) -> Vec3) -> [[f32; 4]; 9] {
     const N_THETA: usize = 16;
     const N_PHI: usize = 32;
     let d_theta = PI / N_THETA as f32;
@@ -172,7 +261,7 @@ fn integrate_sky_sh(key: &IblKey) -> [[f32; 4]; 9] {
         for pi in 0..N_PHI {
             let phi = (pi as f32 + 0.5) * d_phi;
             let dir = Vec3::new(sin_theta * phi.cos(), cos_theta, sin_theta * phi.sin());
-            let rad = eval_sky_diffuse(dir, key) * d_omega;
+            let rad = radiance(dir) * d_omega;
             let basis = sh_basis_constants(dir);
             for k in 0..9 {
                 accum[k] += rad * basis[k];
@@ -246,6 +335,8 @@ struct SkyPipelines {
 struct SkyRenderResources {
     camera_buffer: wgpu::Buffer,
     camera_bind: wgpu::BindGroup,
+    /// The panorama identity the bind group was built with.
+    image: Option<usize>,
     pipeline: wgpu::RenderPipeline,
 }
 
@@ -258,6 +349,75 @@ pub(super) struct IblGpuShared {
     bake: std::sync::OnceLock<BakePipelines>,
     brdf_view: Option<wgpu::TextureView>,
     sky: Option<SkyPipelines>,
+    panorama_sampler: wgpu::Sampler,
+    /// The one uploaded panorama; scenes use a single sky image at a time.
+    panorama: Option<(std::sync::Arc<rot_assets::Texture>, wgpu::TextureView)>,
+}
+
+impl IblGpuShared {
+    /// Upload an `Rgba16Float` equirectangular texture with its mips, once.
+    fn panorama_view(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &std::sync::Arc<rot_assets::Texture>,
+    ) -> Option<wgpu::TextureView> {
+        if let Some((cached, view)) = &self.panorama {
+            if std::sync::Arc::ptr_eq(cached, texture) {
+                return Some(view.clone());
+            }
+        }
+        let limit = device.limits().max_texture_dimension_2d;
+        if texture.format != rot_assets::TextureFormat::Rgba16Float
+            || texture.mips.is_empty()
+            || texture.width > limit
+            || texture.height > limit
+            || texture
+                .mips
+                .iter()
+                .any(|mip| mip.bytes.len() != mip.width as usize * mip.height as usize * 8)
+        {
+            return None;
+        }
+        let gpu = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sky panorama"),
+            size: wgpu::Extent3d {
+                width: texture.width,
+                height: texture.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: texture.mips.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, mip) in texture.mips.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &gpu,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &mip.bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(mip.width * 8),
+                    rows_per_image: Some(mip.height),
+                },
+                wgpu::Extent3d {
+                    width: mip.width,
+                    height: mip.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let view = gpu.create_view(&Default::default());
+        self.panorama = Some((std::sync::Arc::clone(texture), view.clone()));
+        Some(view)
+    }
 }
 
 pub(super) struct IblGpu {
@@ -271,6 +431,8 @@ pub(super) struct IblGpu {
     baked: Option<BakedResources>,
     sky_render: Option<SkyRenderResources>,
     last_key: Option<IblKey>,
+    /// The panorama the current key was baked from.
+    panorama: Option<(usize, wgpu::TextureView)>,
 }
 
 impl IblGpu {
@@ -360,6 +522,17 @@ impl IblGpu {
             ..Default::default()
         });
 
+        let panorama_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sky panorama sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+
         IblGpuShared {
             dummy_cube,
             dummy_cube_view,
@@ -369,6 +542,8 @@ impl IblGpu {
             bake: std::sync::OnceLock::new(),
             brdf_view: None,
             sky: None,
+            panorama_sampler,
+            panorama: None,
         }
     }
     pub fn new_view(device: &wgpu::Device, shared: &IblGpuShared) -> Self {
@@ -395,6 +570,7 @@ impl IblGpu {
             baked: None,
             sky_render: None,
             last_key: None,
+            panorama: None,
         }
     }
 
@@ -414,16 +590,34 @@ impl IblGpu {
         let shader = device.create_shader_module(wgpu::include_wgsl!("ibl_bake.wgsl"));
         let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ibl bake params layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(size_of::<BakeUniform>() as u64),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(size_of::<BakeUniform>() as u64),
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ibl bake pipeline layout"),
@@ -521,6 +715,7 @@ impl IblGpu {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         environment: (Option<rot_scene::Sky>, Option<rot_scene::Fog>),
+        image: Option<&SkyPanorama>,
         shading_mode: (f32, f32),
         lighting: &LightingPacket,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
@@ -542,6 +737,13 @@ impl IblGpu {
             return false;
         };
 
+        // A texture the GPU cannot take falls back to the sky's own colors.
+        let image = image.and_then(|image| {
+            let view = shared.panorama_view(device, queue, &image.0)?;
+            Some((image, view))
+        });
+        let panorama_sampler = shared.panorama_sampler.clone();
+        let dummy_panorama = shared.dummy_lut_view.clone();
         let pipelines = shared.bake.get_or_init(|| Self::bake_pipelines(device));
         if shared.brdf_view.is_none() {
             let brdf_lut = device.create_texture(&wgpu::TextureDescriptor {
@@ -582,10 +784,20 @@ impl IblGpu {
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("ibl brdf params bind"),
                 layout: &pipelines.bake_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: zero_params.as_entire_binding(),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: zero_params.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&dummy_panorama),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&panorama_sampler),
+                    },
+                ],
             });
             pass.set_pipeline(&pipelines.bake_brdf_pipeline);
             pass.set_bind_group(0, &bind, &[]);
@@ -606,11 +818,27 @@ impl IblGpu {
 
         let views_upgraded =
             self.ensure_baked(device, shared.brdf_view.as_ref().expect("baked BRDF LUT"));
-        let key = IblKey::from_inputs(sky, lighting);
+        let key = match &image {
+            Some((image, _)) => IblKey::with_image(sky, image),
+            None => IblKey::from_inputs(sky, lighting),
+        };
         let baked = self.baked.as_mut().expect("ensured baked");
 
         if self.last_key.as_ref() != Some(&key) {
-            let sh = integrate_sky_sh(&key);
+            let lookup = image
+                .as_ref()
+                .and_then(|(image, _)| PanoramaLookup::new(&image.0, image.1, sky.intensity));
+            let sh = match &lookup {
+                Some(lookup) => integrate_sh(|dir| lookup.radiance(dir)),
+                None => integrate_sky_sh(&key),
+            };
+            let (image_flag, turns) = image
+                .as_ref()
+                .map_or((0.0, 0.0), |(image, _)| (1.0, image.1 / 360.0));
+            self.panorama = image
+                .as_ref()
+                .map(|(_, view)| (key.image.expect("panorama key").0, view.clone()));
+            let panorama_view = image.as_ref().map_or(&dummy_panorama, |(_, view)| view);
             let next_uniform = IblUniform {
                 params: [
                     1.0,
@@ -618,8 +846,9 @@ impl IblGpu {
                     sky.intensity,
                     f32::from(u8::from(key.sun_enabled)),
                 ],
-                zenith: [sky.zenith[0], sky.zenith[1], sky.zenith[2], 0.0],
-                horizon: [sky.horizon[0], sky.horizon[1], sky.horizon[2], 0.0],
+                // w: 1 when a panorama replaces the colors; horizon.w: its turn about +Y.
+                zenith: [sky.zenith[0], sky.zenith[1], sky.zenith[2], image_flag],
+                horizon: [sky.horizon[0], sky.horizon[1], sky.horizon[2], turns],
                 ground: [sky.ground[0], sky.ground[1], sky.ground[2], 0.0],
                 sun_dir: [key.sun_dir[0], key.sun_dir[1], key.sun_dir[2], 0.0],
                 sun_color: [key.sun_color[0], key.sun_color[1], key.sun_color[2], 0.0],
@@ -655,10 +884,20 @@ impl IblGpu {
                     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("ibl prefilter params bind"),
                         layout: &pipelines.bake_layout,
-                        entries: &[wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: buf.as_entire_binding(),
-                        }],
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(panorama_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&panorama_sampler),
+                            },
+                        ],
                     });
                     let view = &baked.specular_face_mips[(mip * 6 + face) as usize];
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -724,22 +963,41 @@ impl IblGpu {
     ) {
         let (format, samples) = target;
         let (inv_view_projection, eye_mode) = camera;
+        let shared_sampler = shared.panorama_sampler.clone();
         let sky = shared.sky.get_or_insert_with(|| {
             let shader = device.create_shader_module(wgpu::include_wgsl!("sky.wgsl"));
             let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("sky camera uniform layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(
-                            size_of::<SkyCameraUniform>() as u64
-                        ),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: wgpu::BufferSize::new(
+                                size_of::<SkyCameraUniform>() as u64
+                            ),
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
             });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("sky backdrop pipeline layout"),
@@ -791,6 +1049,31 @@ impl IblGpu {
             .entry(target)
             .or_insert_with(|| create_sky_pipeline(format, samples))
             .clone();
+        let image = self.panorama.as_ref().map(|(id, _)| *id);
+        let panorama_view = self
+            .panorama
+            .as_ref()
+            .map_or(&self.dummy_lut_view, |(_, view)| view);
+        let bind = |camera_buffer: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sky camera bind"),
+                layout: &sky.camera_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: camera_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(panorama_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&shared_sampler),
+                    },
+                ],
+            })
+        };
         let render = self.sky_render.get_or_insert_with(|| {
             let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sky camera uniform"),
@@ -798,20 +1081,18 @@ impl IblGpu {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let camera_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("sky camera bind"),
-                layout: &sky.camera_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera_buffer.as_entire_binding(),
-                }],
-            });
+            let camera_bind = bind(&camera_buffer);
             SkyRenderResources {
                 camera_buffer,
                 camera_bind,
+                image,
                 pipeline: pipeline.clone(),
             }
         });
+        if render.image != image {
+            render.camera_bind = bind(&render.camera_buffer);
+            render.image = image;
+        }
         render.pipeline = pipeline;
         let camera_packet = SkyCameraUniform {
             inv_view_projection,
@@ -842,6 +1123,7 @@ mod tests {
     #[test]
     fn sh_irradiance_integrates_uniform_white_sky_accurately() {
         let key = IblKey {
+            image: None,
             sky: rot_scene::Sky {
                 zenith: [1.0, 1.0, 1.0],
                 horizon: [1.0, 1.0, 1.0],
@@ -874,6 +1156,7 @@ mod tests {
     #[test]
     fn sh_irradiance_distinguishes_bright_zenith_from_dark_ground() {
         let key = IblKey {
+            image: None,
             sky: rot_scene::Sky {
                 zenith: [0.2, 0.5, 1.0],
                 horizon: [0.2, 0.3, 0.5],
@@ -988,6 +1271,7 @@ mod tests {
                 background: Some(BackgroundColor::new([0.05, 0.05, 0.08]).unwrap()),
                 skin_matrices: Vec::new(),
                 sky,
+                sky_image: None,
                 fog,
                 post_process: None,
                 shading_mode: ShadingMode::Lit,

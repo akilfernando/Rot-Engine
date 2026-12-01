@@ -325,6 +325,7 @@ pub(super) fn scene_packet(
         display: scene.display,
         background: scene.background,
         sky: scene.sky,
+        sky_image: resolve_sky_image(scene, textures),
         fog: scene.fog,
         post_process: scene.post_process,
         shading_mode: navigation.shading_mode,
