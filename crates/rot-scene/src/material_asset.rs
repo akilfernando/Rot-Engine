@@ -203,6 +203,40 @@ mod tests {
     }
 
     #[test]
+    fn emission_intensity_defaults_to_one_and_stays_in_range() {
+        let plain = MaterialSource::new(OpaqueMaterial::default()).unwrap();
+        let bytes = plain.write_json().unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(value["material"].get("emission_intensity").is_none());
+        assert_eq!(
+            MaterialSource::read_json(&bytes)
+                .unwrap()
+                .material()
+                .emission_intensity,
+            1.0
+        );
+        let scene_json = serde_json::to_value(OpaqueMaterial::default()).unwrap();
+        assert!(scene_json.get("emission_intensity").is_none());
+        let bright = OpaqueMaterial {
+            emission_intensity: 1000.0,
+            ..Default::default()
+        };
+        assert!(bright.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(&bright).unwrap()["emission_intensity"],
+            serde_json::json!(1000.0)
+        );
+        for invalid in [-0.1, 1000.5, f32::NAN, f32::INFINITY] {
+            let material = OpaqueMaterial {
+                emission_intensity: invalid,
+                ..Default::default()
+            };
+            assert!(material.validate().is_err(), "{invalid}");
+            assert!(MaterialSource::new(material).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn unlit_material_source_roundtrips_and_denies_roughness() {
         let source = MaterialSource::new(OpaqueMaterial {
             response: MaterialResponse::Unlit,

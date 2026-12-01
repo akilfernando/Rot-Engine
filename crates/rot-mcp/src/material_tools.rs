@@ -434,6 +434,19 @@ mod tests {
         let mut emission = set.clone();
         emission["material"]["emission_color"] = json!([0.25, 0, 1]);
         assert!(valid("scene_material_set", &emission));
+        for (intensity, accepted) in [
+            (json!(0), true),
+            (json!(4.5), true),
+            (json!(1000), true),
+            (json!(1000.5), false),
+            (json!(-1), false),
+            (json!("4"), false),
+            (Value::Null, false),
+        ] {
+            let mut args = emission.clone();
+            args["material"]["emission_intensity"] = intensity.clone();
+            assert_eq!(valid("scene_material_set", &args), accepted, "{intensity}");
+        }
         for color in [Value::Null, json!([0.]), json!([0, 1.0000000001, 0])] {
             emission["material"]["emission_color"] = color;
             assert!(!valid("scene_material_set", &emission));

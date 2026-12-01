@@ -97,6 +97,12 @@ color, Base Color map, vertex paint, opacity and sidedness, and ignores
 the lights. Other materials on the same model stay lit. Try it with
 [`UnlitPaint.gltf`](../../examples/vertex-colors/UnlitPaint.gltf).
 
+A glTF material with `KHR_materials_emissive_strength` sets
+[Emission Intensity](look.md#make-a-surface-glow) on the placed material.
+Try it with [`EmissiveSign.gltf`](../../examples/vertex-colors/EmissiveSign.gltf).
+Models imported before this support keep an intensity of 1 until you
+choose **Reimport** and place them again.
+
 If you imported the model before Unlit support, **Reimport** updates the
 model and its thumbnail. Copies already in the scene belong to the scene
 and stay lit, with any edits you made. Place the model again to get the
