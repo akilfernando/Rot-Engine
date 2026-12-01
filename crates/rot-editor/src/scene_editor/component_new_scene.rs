@@ -205,7 +205,8 @@ impl ComponentWorkspace {
         // Like Unity's New Scene: a sun, a camera, a sky and a finished-looking display.
         let mut empty = Session::new(Scene::authored_empty(new_scene_id()))
             .map_err(|error| error.to_string())?;
-        let revision = empty.scene().revision;
+        let revision = super::project_picker::enable_sun_shadow(&mut empty)
+            .map_err(|error| error.to_string())?;
         super::project_picker::add_game_camera(&mut empty, revision)
             .map_err(|error| error.to_string())?;
         let mut scene = ComponentScene::from_legacy(&empty).map_err(|error| error.to_string())?;
@@ -357,11 +358,14 @@ mod tests {
             kinds(|kind| matches!(
                 kind,
                 Component::Light {
-                    kind: rot_scene::LightKind::Directional { .. },
+                    kind: rot_scene::LightKind::Directional {
+                        shadow: rot_scene::SunShadow { enabled: true, .. }
+                    },
                     ..
                 }
             )),
-            1
+            1,
+            "one sun that casts shadows"
         );
         assert_eq!(kinds(|kind| matches!(kind, Component::Camera { .. })), 1);
         assert!(created.designated_camera().is_some());

@@ -4,8 +4,8 @@ use crate::strings::Text;
 use std::{fs, path::Path};
 
 mod templates;
-pub(super) use templates::add_game_camera;
 use templates::Template;
+pub(super) use templates::{add_game_camera, enable_sun_shadow};
 
 /// The project hub, shown at launch and by File → Open Project…. Laid out like
 /// Unity Hub's Projects page: New Project and Open Project at the top right,
@@ -922,7 +922,12 @@ mod tests {
         assert_eq!(reopened.scene().objects.len(), 1, "only the default sun");
         assert!(matches!(
             reopened.scene().objects[0].components[0].kind,
-            rot_scene::component_scene::Component::Light { .. }
+            rot_scene::component_scene::Component::Light {
+                kind: rot_scene::LightKind::Directional {
+                    shadow: rot_scene::SunShadow { enabled: true, .. }
+                },
+                ..
+            }
         ));
         assert!(reopened.scene().gameplay_camera.is_none());
         assert_eq!(
@@ -1002,10 +1007,16 @@ mod tests {
             })
             .collect();
         assert_eq!(lights.len(), 1);
-        assert!(matches!(
-            lights[0],
-            rot_scene::LightKind::Directional { .. }
-        ));
+        assert!(
+            matches!(
+                lights[0],
+                rot_scene::LightKind::Directional {
+                    shadow: rot_scene::SunShadow { enabled: true, .. }
+                }
+            ),
+            "the template sun casts shadows: {:?}",
+            lights[0]
+        );
         let (_, _, camera) = scene.designated_camera().expect("game camera");
         match camera {
             CameraView::Orbit(view) => assert_eq!(

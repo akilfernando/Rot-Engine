@@ -33,6 +33,7 @@ impl Template {
     /// The first scene of a new project made from this template.
     pub(in crate::scene_editor) fn save_new(self, path: &Path) -> Result<(), SceneError> {
         let mut session = Session::new(Scene::authored_empty("main"))?;
+        enable_sun_shadow(&mut session)?;
         if self == Self::Basic3d {
             basic_3d(&mut session)?;
         }
@@ -68,6 +69,25 @@ fn basic_3d(session: &mut Session) -> Result<(), SceneError> {
         revision = session.set_light(revision, &id, light)?;
     }
     add_game_camera(session, revision)
+}
+
+/// A new scene's sun casts shadows, as the default directional light does
+/// in Unity and Unreal. Lights a creator adds later keep the plain default.
+pub(in crate::scene_editor) fn enable_sun_shadow(session: &mut Session) -> Result<u64, SceneError> {
+    let revision = session.scene().revision;
+    let sun = session
+        .scene()
+        .lighting
+        .lights()
+        .find(|(_, light)| matches!(light.kind, rot_scene::LightKind::Directional { .. }))
+        .map(|(id, light)| (id.to_owned(), light.clone()));
+    let Some((id, mut light)) = sun else {
+        return Ok(revision);
+    };
+    if let rot_scene::LightKind::Directional { shadow } = &mut light.kind {
+        shadow.enabled = true;
+    }
+    session.set_light(revision, &id, light)
 }
 
 /// The Gameplay Camera of a new scene: in front of the origin and a little
