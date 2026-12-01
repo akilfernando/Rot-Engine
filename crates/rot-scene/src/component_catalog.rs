@@ -82,10 +82,12 @@ pub fn catalog() -> Value {
             "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name.")
         },
         "ui_layout": {
-            "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left."),
+            "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down."),
             "spacing": optional("number", 0, "Gap between children in reference units. -10000..10000."),
             "padding": optional("number[4]", [0; 4], "[left, top, right, bottom] inside the group's rect. 0..10000 each."),
-            "child_align": optional("enum", "stretch", "Across the direction: stretch fills the padded width or height; start, center and end keep each child's own size. Needs ui_rect on the same object. A child keeps its size along the direction from its own offsets; its anchors and position are ignored. Disabled children leave no gap.")
+            "child_align": optional("enum", "stretch", "Across the direction: stretch fills the padded width or height; start, center and end keep each child's own size. Needs ui_rect on the same object. A child keeps its size along the direction from its own offsets; its anchors and position are ignored. Disabled children leave no gap. Not used by a grid."),
+            "columns": optional("integer", 3, "Cells across in a grid. 1..64."),
+            "cell_size": optional("number[2]", [100, 100], "[width, height] of each grid cell in reference units; every child takes it. Above 0, up to 10000.")
         },
         "ui_input_field": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits."),

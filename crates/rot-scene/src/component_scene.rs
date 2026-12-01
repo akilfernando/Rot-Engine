@@ -2464,6 +2464,93 @@ mod tests {
     };
 
     #[test]
+    fn a_grid_layout_fills_equal_cells_left_to_right_then_down() {
+        use crate::game_ui::{UiLayout, UiLayoutDirection, UiRect};
+        let grid = UiLayout {
+            direction: UiLayoutDirection::Grid,
+            spacing: 10.0,
+            padding: [20.0, 30.0, 0.0, 0.0],
+            columns: 3,
+            cell_size: [80.0, 60.0],
+            ..UiLayout::default()
+        };
+        assert!(grid.is_valid());
+        // A child's own size and anchors are ignored: every cell is 80 by 60.
+        let child = UiRect::anchored([0.5, 0.5], [0.5, 0.5], [-200.0, -5.0], [200.0, 5.0]);
+        let mut offset = 0.0;
+        let mut cells = Vec::new();
+        for _ in 0..7 {
+            let (rect, next) = grid.place(offset, &child);
+            cells.push(rect);
+            offset = next;
+        }
+        let cell = |column: f32, row: f32| {
+            let (x, y) = (20.0 + column * 90.0, 30.0 + row * 70.0);
+            UiRect::anchored([0.0, 1.0], [0.0, 1.0], [x, -y - 60.0], [x + 80.0, -y])
+        };
+        assert_eq!(
+            cells,
+            [
+                cell(0.0, 0.0),
+                cell(1.0, 0.0),
+                cell(2.0, 0.0),
+                cell(0.0, 1.0),
+                cell(1.0, 1.0),
+                cell(2.0, 1.0),
+                cell(0.0, 2.0),
+            ],
+            "rows of 3, 3 and 1"
+        );
+        // One column is a stack.
+        let stack = UiLayout {
+            columns: 1,
+            ..grid.clone()
+        };
+        let (first, next) = stack.place(0.0, &child);
+        let (second, _) = stack.place(next, &child);
+        assert_eq!((first.offset_min[0], second.offset_min[0]), (20.0, 20.0));
+        assert_eq!(second.offset_max[1], first.offset_max[1] - 70.0);
+
+        for bad in [
+            UiLayout {
+                columns: 0,
+                ..grid.clone()
+            },
+            UiLayout {
+                columns: UiLayout::MAX_COLUMNS + 1,
+                ..grid.clone()
+            },
+            UiLayout {
+                cell_size: [0.0, 60.0],
+                ..grid.clone()
+            },
+            UiLayout {
+                cell_size: [80.0, f32::NAN],
+                ..grid.clone()
+            },
+            UiLayout {
+                cell_size: [80.0, 10_001.0],
+                ..grid.clone()
+            },
+        ] {
+            assert!(!bad.is_valid(), "{bad:?}");
+        }
+        // A file from before the grid reads with the defaults and is a column.
+        let old: UiLayout =
+            serde_json::from_str(r#"{"direction":"horizontal","spacing":4.0}"#).unwrap();
+        assert_eq!(
+            (old.direction, old.columns, old.cell_size),
+            (UiLayoutDirection::Horizontal, 3, [100.0, 100.0])
+        );
+        assert_eq!(
+            serde_json::from_str::<UiLayout>(r#"{"direction":"grid"}"#)
+                .unwrap()
+                .direction,
+            UiLayoutDirection::Grid
+        );
+    }
+
+    #[test]
     fn layout_group_places_its_children_and_validates() {
         use crate::game_ui::{
             UiCanvas, UiChildAlign, UiDrawPlan, UiLayout, UiLayoutDirection, UiRect,
