@@ -40,7 +40,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
-- Terrain next (P5B-16 left out): a gray PNG shows an import error as a texture although Create Terrain reads it; the menu-bar Terrain from Selected Image was not reached by the test driver; sculpting, layers, level of detail, a height field collider.
+- Decision for the user: should a gray PNG import as a gray Base Color, as Unity and Unreal do? Today it is refused on purpose and offered Import as Roughness, with a failed Base Color reservation and Clear Failed Base Color built on that. P5B-18 tried the change on 2026-12-01 and was withdrawn: it would leave that flow unreachable for PNG.
+- Terrain next (P5B-16 left out): the menu-bar Terrain from Selected Image was not reached by the test driver; sculpting, layers, level of detail, a height field collider.
 - Navigation next (P5B-15 left out): ground under roofs and bridges, agents avoiding each other, moving obstacles, an edit-time bake with a Scene overlay, MCP path queries. The agent has no Height because one layer cannot use it.
 - P5B-15 native check: an injected Ctrl+Z on the hidden test window did not undo a Speed edit; Edit > Undo Speed did. Not checked in a focused window.
   Stock Canopy and a custom button scene presented zero buffers over 30 s idle on private KWin.
@@ -113,9 +114,7 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-18](briefs/P5B-18.md) | Gray PNG images import as textures | Assets | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
