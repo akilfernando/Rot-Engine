@@ -3403,10 +3403,36 @@ mod tests {
                 spacing: 12.0,
                 padding: [4.0, 8.0, 4.0, 8.0],
                 child_align: UiChildAlign::Center,
+                ..UiLayout::default()
             })
         );
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &before, "one Undo step");
+        editor.command(Action::Redo);
+        // The same group as a grid, in one more Undo step.
+        let row = editor.session.scene().clone();
+        let gridded = edit(
+            &mut editor,
+            json!([{"operation":"replace", "object_id":panel, "component":group(json!({
+                "direction":"grid", "columns":4, "cell_size":[64, 48], "spacing":6}))}]),
+        );
+        assert_eq!(gridded["ok"], true, "{gridded}");
+        assert_eq!(
+            stored(&editor),
+            Some(UiLayout {
+                direction: UiLayoutDirection::Grid,
+                spacing: 6.0,
+                columns: 4,
+                cell_size: [64.0, 48.0],
+                ..UiLayout::default()
+            })
+        );
+        editor.command(Action::Undo);
+        assert_eq!(
+            editor.session.scene(),
+            &row,
+            "the grid edit is one Undo step"
+        );
         editor.command(Action::Redo);
         let revision = editor.session.revision();
         for invalid in [
@@ -3415,6 +3441,10 @@ mod tests {
             json!({"padding":[0, -1, 0, 0]}),
             json!({"padding":[0, 0, 0]}),
             json!({"wrap":true}),
+            json!({"direction":"grid", "columns":0}),
+            json!({"direction":"grid", "columns":65}),
+            json!({"direction":"grid", "cell_size":[0, 40]}),
+            json!({"direction":"grid", "cell_size":[40]}),
         ] {
             let refused = edit(
                 &mut editor,

@@ -68,6 +68,8 @@ pub enum UiLayoutDirection {
     Vertical,
     /// From the left.
     Horizontal,
+    /// Equal cells in a set number of columns, left to right, then down.
+    Grid,
 }
 
 /// How a Layout Group places a child across its direction.
@@ -84,8 +86,9 @@ pub enum UiChildAlign {
     End,
 }
 
-/// Stacks the direct children that have a Rect Transform in a column or a row.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Arranges the direct children that have a Rect Transform in a column, a
+/// row or a grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiLayout {
     pub direction: UiLayoutDirection,
@@ -94,10 +97,29 @@ pub struct UiLayout {
     /// Left, top, right, bottom, in reference units.
     pub padding: [f32; 4],
     pub child_align: UiChildAlign,
+    /// Cells across, for a grid.
+    pub columns: u32,
+    /// Width and height of each cell in reference units, for a grid.
+    pub cell_size: [f32; 2],
+}
+
+impl Default for UiLayout {
+    fn default() -> Self {
+        Self {
+            direction: UiLayoutDirection::default(),
+            spacing: 0.0,
+            padding: [0.0; 4],
+            child_align: UiChildAlign::default(),
+            columns: 3,
+            cell_size: [100.0; 2],
+        }
+    }
 }
 
 impl UiLayout {
     pub const LIMIT: f32 = 10_000.0;
+    /// Most columns a grid may have.
+    pub const MAX_COLUMNS: u32 = 64;
 
     pub fn is_valid(&self) -> bool {
         (-Self::LIMIT..=Self::LIMIT).contains(&self.spacing)
@@ -105,12 +127,34 @@ impl UiLayout {
                 .padding
                 .iter()
                 .all(|side| (0.0..=Self::LIMIT).contains(side))
+            && (1..=Self::MAX_COLUMNS).contains(&self.columns)
+            && self
+                .cell_size
+                .iter()
+                .all(|side| *side > 0.0 && *side <= Self::LIMIT)
     }
 
     /// The rect a child gets `offset` units along the direction, keeping its
-    /// own size along it, and how far the next child starts.
+    /// own size along it, and how far the next child starts. For a grid the
+    /// offset counts the children placed and each takes the cell size.
     pub fn place(&self, offset: f32, child: &UiRect) -> (UiRect, f32) {
         let [left, top, right, bottom] = self.padding;
+        if self.direction == UiLayoutDirection::Grid {
+            let index = offset.max(0.0) as u32;
+            let columns = self.columns.max(1);
+            let [cell_width, cell_height] = self.cell_size;
+            let x = left + (index % columns) as f32 * (cell_width + self.spacing);
+            let y = top + (index / columns) as f32 * (cell_height + self.spacing);
+            return (
+                UiRect::anchored(
+                    [0.0, 1.0],
+                    [0.0, 1.0],
+                    [x, -y - cell_height],
+                    [x + cell_width, -y],
+                ),
+                offset + 1.0,
+            );
+        }
         let width = (child.offset_max[0] - child.offset_min[0]).max(0.0);
         let height = (child.offset_max[1] - child.offset_min[1]).max(0.0);
         // Anchors and offsets along one axis: (anchor min, anchor max,
@@ -138,6 +182,7 @@ impl UiLayout {
                     offset + height + self.spacing,
                 )
             }
+            UiLayoutDirection::Grid => unreachable!("placed above"),
             UiLayoutDirection::Horizontal => {
                 // Start is the top, so the near side across is the bottom
                 // only once the axis is flipped.

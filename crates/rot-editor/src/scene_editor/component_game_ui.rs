@@ -643,8 +643,25 @@ pub(in crate::scene_editor) fn layout_fields(
         &[
             (UiLayoutDirection::Vertical, Text::UiLayoutVertical),
             (UiLayoutDirection::Horizontal, Text::UiLayoutHorizontal),
+            (UiLayoutDirection::Grid, Text::UiLayoutGrid),
         ],
     );
+    let grid = value.direction == UiLayoutDirection::Grid;
+    if grid {
+        number(
+            ui,
+            Text::UiLayoutColumns,
+            &mut value.columns,
+            1.0,
+            1..=UiLayout::MAX_COLUMNS,
+        );
+        for (label, side) in [Text::UiLayoutCellWidth, Text::UiLayoutCellHeight]
+            .into_iter()
+            .zip(&mut value.cell_size)
+        {
+            number(ui, label, side, 1.0, 1.0..=UiLayout::LIMIT);
+        }
+    }
     number(
         ui,
         Text::UiLayoutSpacing,
@@ -663,17 +680,20 @@ pub(in crate::scene_editor) fn layout_fields(
     {
         number(ui, label, side, 1.0, 0.0..=UiLayout::LIMIT);
     }
-    selection(
-        ui,
-        Text::UiLayoutChildAlign,
-        &mut value.child_align,
-        &[
-            (UiChildAlign::Stretch, Text::UiLayoutStretch),
-            (UiChildAlign::Start, Text::UiLayoutStart),
-            (UiChildAlign::Center, Text::UiLayoutCenter),
-            (UiChildAlign::End, Text::UiLayoutEnd),
-        ],
-    );
+    // Every grid cell is the same size, so there is nothing to align.
+    if !grid {
+        selection(
+            ui,
+            Text::UiLayoutChildAlign,
+            &mut value.child_align,
+            &[
+                (UiChildAlign::Stretch, Text::UiLayoutStretch),
+                (UiChildAlign::Start, Text::UiLayoutStart),
+                (UiChildAlign::Center, Text::UiLayoutCenter),
+                (UiChildAlign::End, Text::UiLayoutEnd),
+            ],
+        );
+    }
 }
 
 pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInputField) {
