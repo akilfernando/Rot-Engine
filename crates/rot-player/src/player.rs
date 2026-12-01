@@ -1640,6 +1640,98 @@ mod tests {
     }
 
     #[test]
+    fn joint_motor_sample_spins_its_wheel_and_shuttles_its_piston() {
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/joint-motor");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene = ComponentScene::read_json(
+            fs::File::open(example.join("wheel-and-piston.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let wheel = scene
+            .objects
+            .iter()
+            .position(|object| object.id == "wheel")
+            .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Joint Motor".into(),
+            Box::new(scene),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+
+        // The wheel's angle about Z, from where its local X axis points.
+        let angle = |runtime: &rot_app::Runtime<PlayerApp>| {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            // A transform turns about X, then Y, then Z, so its X axis ends
+            // at (cos z cos y, sin z cos y, -sin y).
+            let [_, y, z] = game.component_transforms().unwrap()[wheel]
+                .rotation
+                .map(f64::from);
+            (z.sin() * y.cos()).atan2(z.cos() * y.cos())
+        };
+        let mut turned = 0.0;
+        let mut previous = angle(&runtime);
+        let mut piston = Vec::new();
+        for _ in 0..900 {
+            runtime.step().unwrap();
+            let now = angle(&runtime);
+            turned += (now - previous + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+            previous = now;
+            piston.push(runtime.app().object_translation("piston").unwrap());
+        }
+        // Fifteen seconds at 2 radians a second, the positive way for the wheel.
+        assert!((turned - 30.0).abs() < 1.5, "the wheel turned {turned} rad");
+        let wheel_at = runtime.app().object_translation("wheel").unwrap();
+        assert!((wheel_at[0] + 4.0).abs() < 0.02 && (wheel_at[1] - 3.0).abs() < 0.02);
+        // The piston stays on its rail and runs its whole travel both ways.
+        let (mut low, mut high, mut reversals) = (f32::MAX, f32::MIN, 0);
+        for pair in piston.windows(3) {
+            low = low.min(pair[1][0]);
+            high = high.max(pair[1][0]);
+            let (before, after) = (pair[1][0] - pair[0][0], pair[2][0] - pair[1][0]);
+            if before * after < 0.0 && before.abs() > 1e-4 {
+                reversals += 1;
+            }
+            assert!((pair[1][1] - 1.0).abs() < 0.02 && pair[1][2].abs() < 0.02);
+        }
+        assert!(low < 1.3 && high > 4.7, "travel {low}..{high}");
+        assert!(reversals >= 3, "{reversals} reversals in fifteen seconds");
+    }
+
+    #[test]
     fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
         use std::{fs, path::Path};
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");

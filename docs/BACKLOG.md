@@ -41,6 +41,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
 - Decision for the user: should a gray PNG import as a gray Base Color, as Unity and Unreal do? Today it is refused on purpose and offered Import as Roughness, with a failed Base Color reservation and Clear Failed Base Color built on that. P5B-18 tried the change on 2026-12-01 and was withdrawn: it would leave that flow unreachable for PNG.
+- Decision for the user: a joint's limits and motor are measured as the connected body relative to the owning object, so with a world anchor a positive value moves the owning object the negative way. Should both flip to follow the owning object? It would change existing scenes with limits. Found in P5B-20; the motor follows the existing limits.
+- Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
 - Timeline next (P5B-19 left out): scrubbing and a dope sheet in the editor, tracks for activation, audio, events and camera cuts, quaternion rotation, timeline assets. Add Track picks the first object without a track, which is often the camera. Deleting a targeted object is refused by scene validation with a generic message.
 - Terrain next (P5B-16 left out): the menu-bar Terrain from Selected Image was not reached by the test driver; sculpting, layers, level of detail, a height field collider.
 - Navigation next (P5B-15 left out): ground under roofs and bridges, agents avoiding each other, moving obstacles, an edit-time bake with a Scene overlay, MCP path queries. The agent has no Height because one layer cannot use it.
@@ -115,15 +117,13 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-20](briefs/P5B-20.md) | Joint motors: powered hinges and sliders | Motion | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean. P5B-13 adds the Game UI Slider. P5B-14 uses it in Canopy's options. P5B-15 adds the Nav Agent: an object walks to a destination around fixed colliders. P5B-16 makes a `.terrain` height file from an image and imports it as a mesh. P5B-17 gives AI apps the same through `terrain_create`. P5B-19 adds the Timeline: keyed transforms that play without a script.
+- **Phase 5B.** P5B-01 adds shared Point and Spot Light editing. P5B-02 previews WGSL screen color in the renderer CLI. P5B-03 authors it in Scene Display or MCP and ships it in builds. P5B-04 adds authorable Unlit materials. P5B-05 imports and renders glTF vertex colors. P5B-06 imports glTF Unlit materials. P5B-07 adds Emission Intensity and glTF emissive strength. P5B-08 starts new scenes with sky, sun and Surface HDR. P5B-09 gives New Scene a Game Camera. P5B-10 adds HDRI skies. P5B-11 gives new scenes sun shadows. P5B-12 makes default sun shadows clean. P5B-13 adds the Game UI Slider. P5B-14 uses it in Canopy's options. P5B-15 adds the Nav Agent: an object walks to a destination around fixed colliders. P5B-16 makes a `.terrain` height file from an image and imports it as a mesh. P5B-17 gives AI apps the same through `terrain_create`. P5B-19 adds the Timeline: keyed transforms that play without a script. P5B-20 adds motors to Hinge and Slider joints.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
