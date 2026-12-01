@@ -242,7 +242,18 @@ pub(in crate::scene_editor) fn timeline_fields(
     ui.label(Text::TimelineEvents.plain());
     let mut remove_event = None;
     for (index, event) in value.events.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
+        // Laid out like an Animator's events: a name row, then a time row.
+        ui_kit::property_row_with_label(ui, Text::TimelineEventName.plain(), |ui, label| {
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut event.name)
+                    .id_salt(format!("timeline_event_{component_id}_{index}"))
+                    .char_limit(MAX_TIMELINE_EVENT_NAME)
+                    .desired_width(ui.available_width()),
+            );
+            component_field::remember_input(&edit);
+            edit.labelled_by(label);
+        });
+        ui_kit::property_row_with_label(ui, Text::TimelineEventTime.plain(), |ui, label| {
             component_field::number_with_suffix(
                 ui,
                 &mut event.time,
@@ -250,26 +261,12 @@ pub(in crate::scene_editor) fn timeline_fields(
                 0.05,
                 0.0..=duration,
                 " s",
-            );
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut event.name)
-                    .id_salt(format!("timeline_event_{component_id}_{index}"))
-                    .char_limit(MAX_TIMELINE_EVENT_NAME)
-                    .desired_width(110.0)
-                    .hint_text(Text::TimelineEventName.plain()),
-            );
-            edit.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::Role::TextInput,
-                    true,
-                    Text::TimelineEventName.plain(),
-                )
-            });
-            component_field::remember_input(&edit);
-            if ui.button(Text::TimelineRemoveEvent.plain()).clicked() {
-                remove_event = Some(index);
-            }
+            )
+            .labelled_by(label);
         });
+        if ui.button(Text::TimelineRemoveEvent.plain()).clicked() {
+            remove_event = Some(index);
+        }
     }
     if let Some(index) = remove_event {
         value.events.remove(index);
