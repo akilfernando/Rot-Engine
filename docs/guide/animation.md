@@ -90,11 +90,16 @@ key, with no script.
 6. Press **Play**. A timeline plays from the start unless **Play On
    Start** is off.
 
+To make something happen at a moment, such as a sound or a line of
+dialogue, choose **Add Event** under **Events**, set its time and give it
+a name. Scripts on the Timeline's object then get `on_animation_event`
+with that name when playback reaches it.
+
 Give a moving platform a **Kinematic** Rigid Body so it carries what
 stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
-for a lift that carries a ball and a door that opens. Keys hold position,
-rotation and scale only.
+for a lift that carries a ball, a door that opens and a script that
+hears two events. Keys hold position, rotation and scale only.
 
 Next, [play and build](play-and-build.md).

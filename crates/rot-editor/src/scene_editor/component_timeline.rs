@@ -7,8 +7,9 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::ObjectNode;
 use rot_scene::timeline::{
-    Timeline, TimelineEase, TimelineKey, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_KEYS,
-    MAX_TIMELINE_SPEED, MAX_TIMELINE_TRACKS,
+    Timeline, TimelineEase, TimelineEvent, TimelineKey, TimelineTrack, MAX_TIMELINE_DURATION,
+    MAX_TIMELINE_EVENTS, MAX_TIMELINE_EVENT_NAME, MAX_TIMELINE_KEYS, MAX_TIMELINE_SPEED,
+    MAX_TIMELINE_TRACKS,
 };
 
 fn ease_label(ease: TimelineEase) -> Text {
@@ -236,6 +237,56 @@ pub(in crate::scene_editor) fn timeline_fields(
                 keys: vec![key_from_target(objects, &object.id, 0.0)],
             });
         }
+    }
+    ui.separator();
+    ui.label(Text::TimelineEvents.plain());
+    let mut remove_event = None;
+    for (index, event) in value.events.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            component_field::number_with_suffix(
+                ui,
+                &mut event.time,
+                Text::TimelineEventTime,
+                0.05,
+                0.0..=duration,
+                " s",
+            );
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut event.name)
+                    .id_salt(format!("timeline_event_{component_id}_{index}"))
+                    .char_limit(MAX_TIMELINE_EVENT_NAME)
+                    .desired_width(110.0)
+                    .hint_text(Text::TimelineEventName.plain()),
+            );
+            edit.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::TextInput,
+                    true,
+                    Text::TimelineEventName.plain(),
+                )
+            });
+            component_field::remember_input(&edit);
+            if ui.button(Text::TimelineRemoveEvent.plain()).clicked() {
+                remove_event = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove_event {
+        value.events.remove(index);
+    }
+    if ui
+        .add_enabled(
+            value.events.len() < MAX_TIMELINE_EVENTS,
+            egui::Button::new(Text::TimelineAddEvent.plain()),
+        )
+        .on_hover_text(Text::TimelineAddEventHelp.plain())
+        .clicked()
+    {
+        // Named so the timeline stays valid until the creator renames it.
+        value.events.push(TimelineEvent {
+            time: 0.0,
+            name: format!("event_{}", value.events.len() + 1),
+        });
     }
 }
 

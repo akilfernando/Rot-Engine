@@ -3560,6 +3560,7 @@ impl Engine {
         let mut staged_transforms: Option<Vec<Transform>> = None;
         // Timelines pose their targets first; animators and scripts may then
         // move the same objects.
+        let mut timeline_events = Vec::new();
         let staged_timeline = world.timeline.step(
             &world.scene,
             &world.object_indices,
@@ -3574,6 +3575,8 @@ impl Engine {
                     .unwrap_or(world.hierarchy.effectively_enabled[owner])
             },
             &mut staged_transforms,
+            simulate,
+            &mut timeline_events,
         );
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
@@ -3866,6 +3869,16 @@ impl Engine {
                         }
                     }
                 }
+            }
+        }
+        // Timeline events follow the Animators', on the Timeline's object.
+        for (owner, component, event) in timeline_events {
+            let object = &world.scene.objects[owner];
+            if let Component::Timeline(timeline) = &object.components[component].kind {
+                animation_events.push(animator::AnimationEvent::named(
+                    &object.id,
+                    &timeline.events[event].name,
+                ));
             }
         }
         let mut had_animation_event_writes = false;

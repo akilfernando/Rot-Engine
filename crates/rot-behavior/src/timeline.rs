@@ -29,7 +29,15 @@ pub(crate) struct TimelineState {
     pub(crate) speed: Option<f32>,
     /// The pose must be applied once although the timeline is not playing.
     dirty: bool,
+    /// The time last shown while playing; events up to it have fired. `None`
+    /// at the start and after a jump.
+    shown: Option<f64>,
+    /// A loop passed its end since `shown`.
+    wrapped: bool,
 }
+
+/// An event reached this tick: object index, component index, event index.
+pub(crate) type FiredEvent = (usize, usize, usize);
 
 /// A Timeline component as the runtime addresses it.
 #[derive(Clone, Debug)]
@@ -102,6 +110,8 @@ impl TimelineRuntime {
                         playing: timeline.play_on_start,
                         speed: None,
                         dirty: false,
+                        shown: None,
+                        wrapped: false,
                     });
                 states.insert(instance.id.clone(), state);
                 slots.push(Slot {
@@ -127,7 +137,9 @@ impl TimelineRuntime {
 
     /// Apply the requests waiting from the last tick, advance every playing
     /// timeline by `dt`, and write its poses into `staged`. Returns the state
-    /// to install when the tick commits, or `None` when nothing changed.
+    /// to install when the tick commits, or `None` when nothing changed. With
+    /// `fire`, the events playback reached are added to `fired` in time order.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &self,
         scene: &Arc<ComponentScene>,
@@ -136,6 +148,8 @@ impl TimelineRuntime {
         dt: f64,
         enabled: impl Fn(usize) -> bool,
         staged: &mut Option<Vec<Transform>>,
+        fire: bool,
+        fired: &mut Vec<FiredEvent>,
     ) -> Option<Self> {
         let synced = std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene));
         if synced && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty())) {
@@ -156,10 +170,12 @@ impl TimelineRuntime {
                     state.playing = false;
                     state.time = 0.0;
                     state.dirty = true;
+                    (state.shown, state.wrapped) = (None, false);
                 }
                 TimelineCommand::Time(time) => {
                     state.time = f64::from(time);
                     state.dirty = true;
+                    (state.shown, state.wrapped) = (None, false);
                 }
                 TimelineCommand::Speed(speed) => state.speed = Some(speed),
             }
@@ -197,6 +213,38 @@ impl TimelineRuntime {
             if !state.playing {
                 continue;
             }
+            if fire {
+                // Events between the time last shown and this one. After a
+                // wrap: those up to the end, then those from the start.
+                let now = state.time;
+                let mut reached: Vec<(u8, f64, usize)> = timeline
+                    .events
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, event)| {
+                        let at = f64::from(event.time);
+                        let rank = match state.shown {
+                            None => (at == now).then_some(0),
+                            Some(shown) if state.wrapped => {
+                                if at > shown {
+                                    Some(0)
+                                } else {
+                                    (at <= now).then_some(1)
+                                }
+                            }
+                            Some(shown) => (at > shown && at <= now).then_some(0),
+                        };
+                        rank.map(|rank| (rank, at, index))
+                    })
+                    .collect();
+                reached.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+                fired.extend(
+                    reached
+                        .into_iter()
+                        .map(|(_, _, index)| (slot.owner, slot.component, index)),
+                );
+                (state.shown, state.wrapped) = (Some(now), false);
+            }
             if state.time >= duration && !timeline.looping {
                 // The last pose has now been shown.
                 state.playing = false;
@@ -208,6 +256,7 @@ impl TimelineRuntime {
                 // A loop carries the remainder over, so its period is exactly
                 // its duration. A one-shot stops on its last key.
                 state.time = if timeline.looping {
+                    state.wrapped = true;
                     state.time % duration
                 } else {
                     duration

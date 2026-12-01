@@ -76,7 +76,8 @@ pub fn catalog() -> Value {
             "play_on_start": optional("boolean", true, "Start playing when Play starts."),
             "looping": optional("boolean", false, "Wrap to the start at the end instead of holding the last pose."),
             "speed": optional("number", 1, "Seconds of timeline per second of game time. 0..100."),
-            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle.")
+            "tracks": optional("array", json!([]), "At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle."),
+            "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name.")
         },
         "ui_layout": {
             "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left."),

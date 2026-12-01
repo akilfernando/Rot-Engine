@@ -644,7 +644,29 @@
                   }
                 ]
               }
+            ],
+            "events": [
+              {
+                "time": 2.5,
+                "name": "lift_up"
+              },
+              {
+                "time": 6.0,
+                "name": "lift_down"
+              }
             ]
+          },
+          {
+            "id": "director-signal",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "director",
+              "source_id": "asset-5b26e7a1c0d94f3e8a71b2c4",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
           }
         ]
       }

@@ -3470,7 +3470,8 @@ mod tests {
             &mut editor,
             "scene_components_edit",
             json!({"edits":[{"operation":"add", "object_id":"director",
-                "component":timeline(json!({"duration":2, "looping":true, "tracks":tracks}))}]}),
+                "component":timeline(json!({"duration":2, "looping":true, "tracks":tracks,
+                    "events":[{"time":2, "name":"shut"}, {"time":0.5, "name":"creak"}]}))}]}),
         );
         assert_eq!(added["ok"], true, "{added}");
         let stored = |editor: &ComponentWorkspace| {
@@ -3491,6 +3492,12 @@ mod tests {
             (2.0, true, 2)
         );
         assert_eq!(made.tracks[0].keys[1].translation, [0.0, 3.0, 0.0]);
+        let events: Vec<_> = made
+            .events
+            .iter()
+            .map(|event| (event.time, event.name.as_str()))
+            .collect();
+        assert_eq!(events, [(2.0, "shut"), (0.5, "creak")], "in authored order");
         assert_eq!(made.tracks[1].keys[0].scale, [2.0; 3]);
         assert_eq!(
             made.tracks[0].keys[0].scale, [1.0; 3],
@@ -3509,6 +3516,10 @@ mod tests {
         assert_eq!(component["type"], "timeline", "{inspected}");
         assert_eq!(component["tracks"][0]["keys"][1]["ease"], "smooth");
         assert_eq!(component["tracks"][1]["target"], "lift");
+        assert_eq!(
+            component["events"],
+            json!([{"time":2.0, "name":"shut"}, {"time":0.5, "name":"creak"}])
+        );
 
         let revision = editor.session.revision();
         for invalid in [
@@ -3521,6 +3532,10 @@ mod tests {
                 {"target":"door", "keys":[{"time":0}]}, {"target":"door", "keys":[{"time":1}]}]}),
             json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"bounce"}]}]}),
             json!({"curve":"linear"}),
+            json!({"duration":2, "events":[{"time":2.5, "name":"late"}]}),
+            json!({"duration":2, "events":[{"time":1, "name":""}]}),
+            json!({"duration":2, "events":[{"time":1}]}),
+            json!({"duration":2, "events":[{"time":1, "name":"a", "volume":1}]}),
         ] {
             let refused = call(
                 &mut editor,

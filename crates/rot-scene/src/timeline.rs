@@ -7,6 +7,8 @@ pub const MAX_TIMELINE_DURATION: f32 = 3600.0;
 pub const MAX_TIMELINE_SPEED: f32 = 100.0;
 pub const MAX_TIMELINE_TRACKS: usize = 64;
 pub const MAX_TIMELINE_KEYS: usize = 256;
+pub const MAX_TIMELINE_EVENTS: usize = 64;
+pub const MAX_TIMELINE_EVENT_NAME: usize = 128;
 
 /// How a key's value turns into the next key's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +112,15 @@ impl TimelineTrack {
     }
 }
 
+/// A named moment: scripts on the Timeline's object hear it when playback
+/// reaches its time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineEvent {
+    pub time: f32,
+    pub name: String,
+}
+
 /// Keyed motion for objects in the scene, played in Play and in builds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -121,6 +132,9 @@ pub struct Timeline {
     /// Seconds of timeline per second of game time.
     pub speed: f32,
     pub tracks: Vec<TimelineTrack>,
+    /// Moments that call scripts, in any order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<TimelineEvent>,
 }
 
 impl Default for Timeline {
@@ -131,6 +145,7 @@ impl Default for Timeline {
             looping: false,
             speed: 1.0,
             tracks: Vec::new(),
+            events: Vec::new(),
         }
     }
 }
@@ -194,6 +209,27 @@ impl Timeline {
                 key.pose().validate().map_err(|error| {
                     invalid(format!("track {number} key at {}: {error}", key.time))
                 })?;
+            }
+        }
+        if self.events.len() > MAX_TIMELINE_EVENTS {
+            return Err(invalid(format!(
+                "has more than {MAX_TIMELINE_EVENTS} events"
+            )));
+        }
+        for (number, event) in self.events.iter().enumerate() {
+            let number = number + 1;
+            if !(0.0..=self.duration).contains(&event.time) {
+                return Err(invalid(format!(
+                    "event {number} time must be within 0..=duration"
+                )));
+            }
+            if event.name.is_empty()
+                || event.name.len() > MAX_TIMELINE_EVENT_NAME
+                || event.name.chars().any(char::is_control)
+            {
+                return Err(invalid(format!(
+                    "event {number} name must be 1..={MAX_TIMELINE_EVENT_NAME} bytes without control characters"
+                )));
             }
         }
         Ok(())
@@ -279,5 +315,43 @@ mod tests {
             t.tracks = vec![t.tracks[0].clone(); MAX_TIMELINE_TRACKS + 1];
         })
         .contains("tracks"));
+    }
+
+    #[test]
+    fn events_round_trip_default_to_none_and_are_validated() {
+        let event = |time: f32, name: &str| TimelineEvent {
+            time,
+            name: name.into(),
+        };
+        let old: Timeline = serde_json::from_str(r#"{"duration":2.0}"#).unwrap();
+        assert!(old.events.is_empty(), "an old file has no events");
+        assert!(!serde_json::to_string(&old).unwrap().contains("events"));
+        let timeline = Timeline {
+            events: vec![event(5.0, "end"), event(0.0, "start")],
+            ..Timeline::default()
+        };
+        let text = serde_json::to_string(&timeline).unwrap();
+        assert_eq!(serde_json::from_str::<Timeline>(&text).unwrap(), timeline);
+        timeline.validate("t", |_| true).unwrap();
+        let broken = |events: Vec<TimelineEvent>| {
+            Timeline {
+                events,
+                ..Timeline::default()
+            }
+            .validate("t", |_| true)
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(broken(vec![event(5.5, "late")]).contains("event 1 time"));
+        assert!(broken(vec![event(0.0, "ok"), event(-0.1, "early")]).contains("event 2 time"));
+        assert!(broken(vec![event(f32::NAN, "nan")]).contains("event 1 time"));
+        assert!(broken(vec![event(1.0, "")]).contains("event 1 name"));
+        assert!(broken(vec![event(1.0, "a\nb")]).contains("event 1 name"));
+        assert!(broken(vec![event(1.0, &"x".repeat(129))]).contains("event 1 name"));
+        assert!(broken(vec![event(1.0, "x"); MAX_TIMELINE_EVENTS + 1]).contains("events"));
+        assert!(
+            serde_json::from_str::<Timeline>(r#"{"events":[{"time":1,"name":"a","x":1}]}"#)
+                .is_err()
+        );
     }
 }
