@@ -1779,7 +1779,8 @@ pub(crate) mod tests {
         // Use the owning capability inventory, not a second hand-maintained
         // matrix. All v23 operations cross the same gate.
         let operations: Vec<_> = crate::scene_editor::SCENE_CAPABILITIES.to_vec();
-        assert_eq!(operations.len(), 64);
+        assert_eq!(operations.len(), 65);
+        assert!(operations.contains(&"terrain_create"));
         assert!(operations.contains(&"project_audio_edit"));
         assert!(operations.contains(&"project_player_edit"));
         assert!(operations.contains(&"scene_copy_local_transform"));
