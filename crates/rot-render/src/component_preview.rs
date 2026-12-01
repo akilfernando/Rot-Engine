@@ -314,6 +314,7 @@ impl ComponentPreview {
                 .and_then(|cameras| cameras.outputs.as_deref())
                 .unwrap_or_default(),
             excluded_objects: &[],
+            shader_time: 0.0,
         }
     }
 
@@ -1142,6 +1143,7 @@ mod tests {
             transform_camera: None,
             camera_outputs: &[],
             excluded_objects: &[],
+            shader_time: 0.0,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

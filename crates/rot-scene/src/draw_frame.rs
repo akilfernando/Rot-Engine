@@ -61,6 +61,8 @@ pub struct SceneDrawFrame {
     ui: Option<crate::game_ui::UiFrame>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
+    /// Seconds of Play for material shaders; 0 outside Play.
+    shader_time: f32,
 }
 
 impl SceneDrawFrame {
@@ -81,6 +83,7 @@ impl SceneDrawFrame {
             ui: None,
             audio: None,
             particles: None,
+            shader_time: 0.0,
         }
     }
 
@@ -102,6 +105,7 @@ impl SceneDrawFrame {
             ui: None,
             audio: None,
             particles: None,
+            shader_time: 0.0,
         }
     }
 
@@ -111,6 +115,14 @@ impl SceneDrawFrame {
 
     pub fn set_particles(&mut self, particles: Option<Arc<crate::particles::ParticleFrame>>) {
         self.particles = particles;
+    }
+
+    pub fn shader_time(&self) -> f32 {
+        self.shader_time
+    }
+
+    pub fn set_shader_time(&mut self, seconds: f32) {
+        self.shader_time = seconds;
     }
 
     pub fn audio(&self) -> Option<&Arc<crate::component_audio::AudioFrame>> {

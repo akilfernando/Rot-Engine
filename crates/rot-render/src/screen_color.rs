@@ -144,8 +144,17 @@ pub(super) struct Contract {
     /// How messages refer to the source.
     pub label: &'static str,
     pub signature: &'static str,
-    /// Argument types in order; the result is a vec3<f32>.
-    pub arguments: &'static [VectorSize],
+    /// Each accepted list of argument types; the result is a vec3<f32>.
+    pub arguments: &'static [&'static [Argument]],
+}
+
+/// The type of one argument a contract accepts.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Argument {
+    /// An f32.
+    Scalar,
+    /// A vector of f32.
+    Vector(VectorSize),
 }
 
 const SCREEN_COLOR: Contract = Contract {
@@ -153,7 +162,10 @@ const SCREEN_COLOR: Contract = Contract {
     emitted: "screen_color",
     label: "screen color shader",
     signature: "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>",
-    arguments: &[VectorSize::Tri, VectorSize::Bi],
+    arguments: &[&[
+        Argument::Vector(VectorSize::Tri),
+        Argument::Vector(VectorSize::Bi),
+    ]],
 };
 
 // Naga's IR omits directives such as enable and declarations such as
@@ -243,12 +255,13 @@ pub fn validate_screen_color(source: &str) -> Result<(), String> {
 }
 
 fn validated_function(source: &str) -> Result<String, String> {
-    validated_with(source, &SCREEN_COLOR)
+    validated_with(source, &SCREEN_COLOR).map(|(function, _)| function)
 }
 
 /// Check authored source against a contract and return the function
-/// re-emitted from Naga IR, so authored text never enters an engine module.
-pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<String, String> {
+/// re-emitted from Naga IR, so authored text never enters an engine module,
+/// with the index of the argument list it matched.
+pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<(String, usize), String> {
     let diagnostic =
         |source: &str, span: Span, error: &str| located(contract.label, source, span, error);
     let mut module =
@@ -286,13 +299,22 @@ pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<String
                 scalar: Scalar::F32,
             }
     };
+    let is_argument = |ty: naga::Handle<naga::Type>, wanted: Argument| match wanted {
+        Argument::Scalar => module.types[ty].inner == TypeInner::Scalar(Scalar::F32),
+        Argument::Vector(size) => is_vector(ty, size),
+    };
+    let matched = contract.arguments.iter().position(|accepted| {
+        function.arguments.len() == accepted.len()
+            && function
+                .arguments
+                .iter()
+                .zip(*accepted)
+                .all(|(argument, &wanted)| {
+                    argument.binding.is_none() && is_argument(argument.ty, wanted)
+                })
+    });
     if function.name.as_deref() != Some(contract.name)
-        || function.arguments.len() != contract.arguments.len()
-        || !function
-            .arguments
-            .iter()
-            .zip(contract.arguments)
-            .all(|(argument, &size)| argument.binding.is_none() && is_vector(argument.ty, size))
+        || matched.is_none()
         || !function
             .result
             .as_ref()
@@ -381,6 +403,7 @@ pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<String
         module.functions[handle].name = Some(contract.emitted.into());
     }
     naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
+        .map(|function| (function, matched.expect("checked above")))
         .map_err(|error| format!("could not emit {}: {error}", contract.name))
 }
 

@@ -1375,6 +1375,8 @@ struct DrawScene<'a> {
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     camera_outputs: &'a [rot_scene::camera_output::CameraOutputView],
     excluded_objects: &'a [String],
+    /// Seconds of Play for material shaders.
+    shader_time: f32,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1391,6 +1393,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             transform_camera: None,
             camera_outputs: &[],
             excluded_objects: &[],
+            shader_time: 0.0,
         }
     }
 }
@@ -1407,6 +1410,7 @@ impl<'a> DrawScene<'a> {
                 .map(rot_scene::HierarchyDraw::lod_rows)
                 .filter(|rows| !rows.is_empty()),
             particles: frame.particles(),
+            shader_time: frame.shader_time(),
             camera_outputs: frame.camera_outputs(),
             ..frame.scene().into()
         }
@@ -2856,6 +2860,10 @@ fn render_draw_scene(
                 .iter()
                 .any(|group| group.binding.render_texture.is_some()),
         );
+        // Material surface functions read the seconds of Play from the
+        // ambient colour's spare lane. Scenes without one upload nothing new.
+        let mut lighting = lighting;
+        material_shader::set_time(&mut lighting, &groups, draw.shader_time);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
