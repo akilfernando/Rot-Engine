@@ -1197,7 +1197,18 @@ pub(super) fn components(
                     &component.id,
                     value,
                     scene_objects,
-                )
+                );
+                // Scrub the tracks in the Scene view without Play.
+                if let Some(edit) = component_animation_preview::controls(
+                    ui,
+                    &component.id,
+                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                    None,
+                    None,
+                ) {
+                    preview_edit = Some(edit);
+                }
             }
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);

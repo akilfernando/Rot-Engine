@@ -82,7 +82,12 @@ key, with no script.
    into a key you already have.
 4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
    **Smooth** to start and stop gently, or **Step** to hold and jump.
-5. Press **Play**. A timeline plays from the start unless **Play On
+5. Choose **Preview** under the tracks and drag **Preview Time** to see
+   the objects at any moment in the Scene view. **Previous Key** and
+   **Next Key** jump between keys. The scene is not changed, and physics
+   does not run, so only the timeline's targets and their children move.
+   Choose **Exit Preview** before editing keys.
+6. Press **Play**. A timeline plays from the start unless **Play On
    Start** is off.
 
 Give a moving platform a **Kinematic** Rigid Body so it carries what
@@ -90,6 +95,6 @@ stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
 for a lift that carries a ball and a door that opens. Keys hold position,
-rotation and scale only, and there is no scrubbing in the editor yet.
+rotation and scale only.
 
 Next, [play and build](play-and-build.md).
