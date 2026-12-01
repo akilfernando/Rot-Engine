@@ -13,6 +13,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "joint",
     "light",
     "mesh_renderer",
+    "nav_agent",
     "particle_system",
     "rigid_body",
     "script",
@@ -60,6 +61,13 @@ pub fn catalog() -> Value {
             "highlighted": optional("RGBA", button.highlighted, "Tint when hovered or focused. Channels 0..1."),
             "pressed": optional("RGBA", button.pressed, "Tint while pressed. Channels 0..1."),
             "disabled": optional("RGBA", button.disabled, "Tint when Interactable is off. Channels 0..1.")
+        },
+        "nav_agent": {
+            "speed": optional("number", 3.5, "Units per second along the path. 0..1000."),
+            "stopping_distance": optional("number", 0.1, "Distance from the destination at which the agent stops. 0..1000."),
+            "radius": optional("number", 0.4, "Clearance kept from obstacles. 0.05..100."),
+            "height": optional("number", 1.8, "Room needed above the ground. 0.1..200."),
+            "max_slope_degrees": optional("number", 45, "Steepest walkable ground. 0..89. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body.")
         },
         "ui_slider": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
@@ -239,6 +247,7 @@ mod tests {
             Component::UiImage(_) => "ui_image",
             Component::UiButton(_) => "ui_button",
             Component::UiSlider(_) => "ui_slider",
+            Component::NavAgent(_) => "nav_agent",
         };
         ComponentInstance {
             id: id.into(),
@@ -266,6 +275,7 @@ mod tests {
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
+            Component::NavAgent(Default::default()),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

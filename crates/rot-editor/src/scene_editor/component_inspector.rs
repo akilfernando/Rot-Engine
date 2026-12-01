@@ -32,6 +32,7 @@ pub(super) enum AddComponent {
     UiImage,
     UiButton,
     UiSlider,
+    NavAgent,
     MeshRenderer,
     Collider,
     RigidBody,
@@ -56,6 +57,7 @@ impl AddComponent {
             Self::UiImage => Text::UiImage,
             Self::UiButton => Text::UiButton,
             Self::UiSlider => Text::UiSlider,
+            Self::NavAgent => Text::NavAgent,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
             Self::Collider => Text::ComponentCollider,
             Self::RigidBody => Text::ComponentRigidBody,
@@ -83,6 +85,7 @@ impl AddComponent {
                 Self::UiImage => Component::UiImage(Default::default()),
                 Self::UiButton => Component::UiButton(Default::default()),
                 Self::UiSlider => Component::UiSlider(Default::default()),
+                Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
@@ -333,6 +336,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiImage(_) => Text::UiImage,
         Component::UiButton(_) => Text::UiButton,
         Component::UiSlider(_) => Text::UiSlider,
+        Component::NavAgent(_) => Text::NavAgent,
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::Script { .. } => Text::ComponentScript,
@@ -502,6 +506,7 @@ pub(super) fn components(
                 | Component::UiImage(_)
                 | Component::UiButton(_)
                 | Component::UiSlider(_)
+                | Component::NavAgent(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1151,6 +1156,11 @@ pub(super) fn components(
             Component::UiImage(value) => component_game_ui::image_fields(ui, value, assets),
             Component::UiButton(value) => component_game_ui::button_fields(ui, value),
             Component::UiSlider(value) => component_game_ui::slider_fields(ui, value),
+            Component::NavAgent(value) => {
+                crate::scene_editor::component_workspace::component_navigation::agent_fields(
+                    ui, value,
+                )
+            }
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
             }
@@ -3127,6 +3137,7 @@ impl ComponentPicker {
                 AddComponent::RigidBody,
                 AddComponent::Joint,
                 AddComponent::CharacterController,
+                AddComponent::NavAgent,
                 AddComponent::Camera,
                 AddComponent::Light,
                 AddComponent::DirectionalLight,
@@ -3148,6 +3159,16 @@ impl ComponentPicker {
                     continue;
                 }
                 if matches!(kind, AddComponent::RigidBody) && (has_rigid_body || has_cc) {
+                    continue;
+                }
+                // One Nav Agent per object, and not beside a Character Controller.
+                if matches!(kind, AddComponent::NavAgent)
+                    && (has_cc
+                        || owner
+                            .components
+                            .iter()
+                            .any(|component| matches!(component.kind, Component::NavAgent(_))))
+                {
                     continue;
                 }
                 if matches!(kind, AddComponent::CharacterController) && (has_cc || has_rigid_body) {

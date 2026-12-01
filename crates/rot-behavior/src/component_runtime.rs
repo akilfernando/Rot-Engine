@@ -1576,7 +1576,8 @@ impl Engine {
                             }
                         }
                     }
-                    Component::Skin { .. }
+                    Component::NavAgent(_)
+                    | Component::Skin { .. }
                     | Component::UiRect(_)
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
