@@ -193,6 +193,53 @@ mod tests {
     }
 
     #[test]
+    fn vertex_colors_drop_neutral_emitted_streams_but_keep_alpha() {
+        let set_colors = |doc: &Value, colors: &mut [u8], translucent: bool| {
+            let stride = doc["bufferViews"][3]["byteStride"].as_u64().unwrap() as usize;
+            for row in colors.chunks_exact_mut(stride) {
+                row[4..8].fill(u8::MAX);
+            }
+            colors[stride + 4] = 0; // Only the degenerate triangle references this vertex.
+            if translucent {
+                colors[2 * stride + 7] = 254;
+            }
+        };
+        for authored_normals in [true, false] {
+            let import = |bytes: Vec<u8>| decode("paint", "paint.glb", &bytes).unwrap();
+            let without_colors = import(color_glb(5121, 4, authored_normals, |doc, _| {
+                doc["meshes"][0]["primitives"][0]["attributes"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("COLOR_0");
+            }));
+            let white = import(color_glb(5121, 4, authored_normals, |doc, colors| {
+                set_colors(doc, colors, false);
+            }));
+            assert!(white
+                .info
+                .warnings
+                .iter()
+                .all(|warning| !warning.contains("colors")));
+            assert_eq!(mesh(&white), mesh(&without_colors));
+            let alpha = import(color_glb(5121, 4, authored_normals, |doc, colors| {
+                set_colors(doc, colors, true);
+            }));
+            for (vertex, color) in mesh(&alpha)
+                .vertices
+                .iter()
+                .zip(mesh(&alpha).colors.as_ref().unwrap())
+            {
+                let alpha = if vertex.position == POSITIONS[2] {
+                    254 * 257
+                } else {
+                    u16::MAX
+                };
+                assert_eq!(*color, [u16::MAX, u16::MAX, u16::MAX, alpha]);
+            }
+        }
+    }
+
+    #[test]
     fn sparse_vertex_colors_leave_the_rest_of_the_model_importable() {
         let glb = color_glb(5121, 4, true, |doc, _| {
             let mut sparse = doc["accessors"][3].clone();

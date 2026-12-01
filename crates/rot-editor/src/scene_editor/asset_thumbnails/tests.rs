@@ -75,22 +75,21 @@ fn canopy_thumbnail_uses_actual_models_and_materials() {
     let find = |path| store.models().find(|model| model.source == path).unwrap();
     let runner = find(paths[0]);
     assert!(!runner.skins.is_empty());
-    let painted_vertices: usize = runner
+    let skinned_meshes: Vec<_> = runner
         .nodes
         .values()
+        .filter(|node| node.skin.is_some())
         .filter_map(|node| node.mesh_id.as_ref())
-        .filter_map(|id| meshes.get(id))
-        .filter_map(|mesh| {
-            let colors = mesh.colors.as_ref()?;
-            assert!(mesh.has_complete_skinning());
-            assert!(colors.iter().all(|color| *color == [u16::MAX; 4]));
-            Some(colors.len())
-        })
-        .sum();
-    assert!(
-        painted_vertices > 0,
-        "the skinned runner lost its white vertex stream"
-    );
+        .map(|id| &meshes[id])
+        .collect();
+    assert!(!skinned_meshes.is_empty());
+    for mesh in skinned_meshes {
+        assert!(mesh.has_complete_skinning());
+        assert!(
+            mesh.colors.is_none(),
+            "white RGBA uses the original mesh payload"
+        );
+    }
     let images = paths.map(|path| {
         let recipe = Recipe::model(&TextureRevisions::new(&store), find(path), None).unwrap();
         draw(&recipe, &meshes, &textures)

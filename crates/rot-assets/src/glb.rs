@@ -1832,7 +1832,7 @@ impl Decoder<'_> {
             uv.is_some(),
             expect_tangents,
             expect_skinning,
-            colors.is_some(),
+            false,
         )?;
         let mut mesh = Mesh {
             vertices: Vec::with_capacity(vertices),
@@ -1946,6 +1946,22 @@ impl Decoder<'_> {
             }
         }
         validate_mesh(&mesh)?;
+        // Discard a neutral stream after compaction or corner expansion.
+        // Unused vertices must not change the packaged mesh identity.
+        if let Some(colors) = &mesh.colors {
+            if colors.iter().all(|color| *color == [u16::MAX; 4]) {
+                mesh.colors = None;
+            } else {
+                binary_mesh_length(
+                    mesh.vertices.len(),
+                    mesh.indices.len(),
+                    mesh.texcoords.is_some(),
+                    mesh.tangents.is_some(),
+                    mesh.skin_joints.is_some(),
+                    true,
+                )?;
+            }
+        }
         Ok(ModelResource {
             bytes: None,
             payload: Payload::Mesh(mesh),
