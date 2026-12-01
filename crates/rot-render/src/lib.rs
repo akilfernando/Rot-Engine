@@ -41,7 +41,9 @@ use surface_pick::pick;
 use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
 mod material_shader;
-pub use material_shader::{validate_surface_shader, MAX_SURFACE_SHADER_BYTES};
+pub use material_shader::{
+    surface_shaders_pending, validate_surface_shader, MAX_SURFACE_SHADER_BYTES,
+};
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
 mod shadow_gpu;

@@ -91,8 +91,8 @@ The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
 It cannot change transparency, normals or shape, so shadows and cutouts
 stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
-the plain material. The first frame that uses a new function pauses
-briefly while it compiles.
+the plain material. A new function compiles in the background: for a
+moment the material shows without it, then switches.
 
 Open the [material shader sample](../../examples/content/material-shader/crates.scene.json)
 for a crate whose stripes scroll in Play beside a plain one. Its source is also in
