@@ -77,7 +77,7 @@ small projects need. **4** parity for the common jobs.
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, Lua controls and editor preview | Collision, trails, sub-emitters, GPU simulation and deeper authoring | 5B |
 | Terrain, foliage, water | 0 | | Everything | 5B |
-| Navigation and AI | 0 | | Everything | 5B |
+| Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders | Ground under roofs, agents avoiding each other, moving obstacles, links, an edit-time bake and overlay, behaviour tools | 5B |
 | Timeline and cinematics | 0 | | Everything | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Native Windows export and editor, clean shipping presentation, cooked assets and build settings | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | Profiler, frame debugger | 5A |
@@ -284,6 +284,7 @@ engines.
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.646 ms p50, 1.555 ms p95 in the same five runs (P4-EXIT) |
 | 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
 | 100,000 live particles | 2 ms CPU, 1 ms GPU | Release p50/p95 CPU step and extraction 1.125/1.346 ms. Offscreen Vulkan GPU scene pass 0.160/0.160 ms across three runs, 1080p at 1× MSAA on RTX 4060 Laptop GPU, one system with two-pixel billboards (`P4-10b`) |
+| 100 Nav Agents | 0.5 ms CPU | Whole tick with 100 scripted agents on a 50 by 50 floor with 40 boxes: median 0.209 ms, p99 0.368 ms; the one-off bake with 100 paths took 5.72 ms (release, 2026-12-01) |
 | 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
 
 How to stay inside them:

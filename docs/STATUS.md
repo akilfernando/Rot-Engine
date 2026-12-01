@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Next: Navigation agent. Windows checks wait.
+Phase 5B needs a brief. Windows checks wait.
 
 ## What a creator can do today
 
@@ -26,15 +26,15 @@ coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, j
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animations. Export Windows and Linux builds.
 Undo History attributes edits. AI Connection lists approved apps.
-Use `rot_tools` for [Lua](LUA-API.md) and component docs. Help → Documentation
+`rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [creator guide](guide/README.md).
-Inspector fields commit on Enter, Tab, focus loss or drag release. Component
+Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Scenes in Build sets startup
+Canvas menus and sliders take mouse, keys and gamepad. Nav Agents path. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
-Preview models and materials in Assets. Profiler records frame and Lua timings.
+Preview models and materials in Assets. Profiler times frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
 Mesh Renderers support LODs and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview. Split Game or show camera feeds on materials.
