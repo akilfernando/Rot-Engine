@@ -594,3 +594,176 @@ fn bench_largest_terrain_collider() {
         samples[60]
     );
 }
+
+/// Open ground 40 by 40 with agents that each walk to a goal; `None` stands.
+fn crowd(agents: &[([f32; 2], Option<[f32; 2]>)], avoidance: bool) -> (Engine, crate::Runtime) {
+    let mut scene = base_scene();
+    scene.objects.push(box_object(
+        "floor",
+        [0.0, -0.5, 0.0],
+        [20.0, 0.5, 20.0],
+        None,
+    ));
+    for (index, (start, goal)) in agents.iter().enumerate() {
+        let script = match goal {
+            Some([x, z]) => format!(
+                "return {{ on_start = function(o, props, host)\n\
+                 host.self:component(\"NavAgent\"):set_destination({{{x}, 0, {z}}})\n\
+                 end, on_update = function() end }}"
+            ),
+            None => "return { on_update = function() end }".to_owned(),
+        };
+        let mut object = agent(
+            &mut scene,
+            &format!("agent-{index:02}"),
+            [start[0], 0.5, start[1]],
+            &script,
+        );
+        for component in &mut object.components {
+            if let Component::NavAgent(agent) = &mut component.kind {
+                agent.avoidance = avoidance;
+            }
+        }
+        scene.objects.push(object);
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    (engine, runtime)
+}
+
+fn places(runtime: &crate::Runtime, count: usize) -> Vec<[f32; 3]> {
+    (0..count)
+        .map(|index| {
+            runtime
+                .object_translation(&format!("agent-{index:02}"))
+                .unwrap()
+        })
+        .collect()
+}
+
+fn closest(places: &[[f32; 3]]) -> f32 {
+    let mut least = f32::MAX;
+    for (index, a) in places.iter().enumerate() {
+        for b in &places[index + 1..] {
+            least = least.min((a[0] - b[0]).hypot(a[2] - b[2]));
+        }
+    }
+    least
+}
+
+fn status(runtime: &crate::Runtime, index: usize) -> crate::navigation::NavStatus {
+    runtime
+        .component_world
+        .as_ref()
+        .unwrap()
+        .nav
+        .states
+        .get(&format!("agent-{index:02}-nav"))
+        .map_or(crate::navigation::NavStatus::Idle, |state| state.status)
+}
+
+/// Two default agents' radii: the distance at which they touch.
+const TOUCH: f32 = 0.8;
+
+#[test]
+fn two_agents_swapping_places_pass_each_other() {
+    let (mut engine, mut runtime) = crowd(
+        &[
+            ([-5.0, 0.0], Some([5.0, 0.0])),
+            ([5.0, 0.0], Some([-5.0, 0.0])),
+        ],
+        true,
+    );
+    let mut least = f32::MAX;
+    for _ in 0..600 {
+        engine.step(&mut runtime).unwrap();
+        least = least.min(closest(&places(&runtime, 2)));
+    }
+    assert!(least >= TOUCH * 0.75, "they came within {least}");
+    let ended = places(&runtime, 2);
+    assert!(
+        (ended[0][0] - 5.0).abs() < 0.2 && ended[0][2].abs() < 0.2,
+        "{ended:?}"
+    );
+    assert!(
+        (ended[1][0] + 5.0).abs() < 0.2 && ended[1][2].abs() < 0.2,
+        "{ended:?}"
+    );
+    for index in 0..2 {
+        assert_eq!(
+            status(&runtime, index),
+            crate::navigation::NavStatus::Arrived
+        );
+    }
+}
+
+#[test]
+fn a_crowd_sent_to_one_point_gathers_round_it_and_stops() {
+    let agents: Vec<_> = (0..12)
+        .map(|index| {
+            let angle = index as f32 / 12.0 * std::f32::consts::TAU;
+            ([angle.cos() * 8.0, angle.sin() * 8.0], Some([0.0, 0.0]))
+        })
+        .collect();
+    let (mut engine, mut runtime) = crowd(&agents, true);
+    for _ in 0..900 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let ended = places(&runtime, 12);
+    for (index, at) in ended.iter().enumerate() {
+        assert_eq!(
+            status(&runtime, index),
+            crate::navigation::NavStatus::Arrived,
+            "agent {index} at {at:?}"
+        );
+        assert!(at[0].hypot(at[2]) < 3.0, "agent {index} stopped at {at:?}");
+        assert_eq!(at[1], 0.5, "agent {index} is on the floor");
+    }
+    let least = closest(&ended);
+    assert!(least >= TOUCH * 0.7, "two ended {least} apart: {ended:?}");
+    // They are still: nothing moves in the next second.
+    for _ in 0..60 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(places(&runtime, 12), ended);
+}
+
+#[test]
+fn a_moving_agent_walks_round_a_standing_one() {
+    let (mut engine, mut runtime) =
+        crowd(&[([-5.0, 0.0], Some([5.0, 0.0])), ([0.0, 0.0], None)], true);
+    let mut least = f32::MAX;
+    for _ in 0..600 {
+        engine.step(&mut runtime).unwrap();
+        least = least.min(closest(&places(&runtime, 2)));
+    }
+    assert!(least >= TOUCH * 0.75, "it came within {least}");
+    let ended = places(&runtime, 2);
+    assert!((ended[0][0] - 5.0).abs() < 0.2, "{ended:?}");
+    assert_eq!(
+        ended[1],
+        [0.0, 0.5, 0.0],
+        "the standing agent is not pushed"
+    );
+}
+
+#[test]
+fn agents_with_avoidance_off_cross_through_each_other() {
+    let (mut engine, mut runtime) = crowd(
+        &[
+            ([-5.0, 0.0], Some([5.0, 0.0])),
+            ([5.0, 0.0], Some([-5.0, 0.0])),
+        ],
+        false,
+    );
+    let mut least = f32::MAX;
+    let mut off_line: f32 = 0.0;
+    for _ in 0..600 {
+        engine.step(&mut runtime).unwrap();
+        let now = places(&runtime, 2);
+        least = least.min(closest(&now));
+        off_line = off_line.max(now[0][2].abs()).max(now[1][2].abs());
+    }
+    assert!(least < 0.2, "they kept {least} apart");
+    assert_eq!(off_line, 0.0, "neither left its straight line");
+}
