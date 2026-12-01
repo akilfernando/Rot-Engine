@@ -450,10 +450,12 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     if response.z > 0.5 {
         response.y = clamp(response.y * textureSampleGrad(roughness_texture, base_color_sampler, v.uv, uv_dx, uv_dy).r, 0.08, 1.0);
     }
+    // Material roughness hook
     var metallic = clamp(v.pbr_params.x, 0.0, 1.0);
     if v.pbr_maps.x > 0.5 {
         metallic = clamp(metallic * textureSampleGrad(metallic_texture, base_color_sampler, v.uv, uv_dx, uv_dy).r, 0.0, 1.0);
     }
+    // Material metallic hook
     var n = safe_unit(normal);
     if v.pbr_maps.y > 0.5 {
         let ortho_t = v.tangent.xyz - n * dot(v.tangent.xyz, n);

@@ -144,8 +144,9 @@ pub(super) struct Contract {
     /// How messages refer to the source.
     pub label: &'static str,
     pub signature: &'static str,
-    /// Each accepted list of argument types; the result is a vec3<f32>.
+    /// Each accepted list of argument types.
     pub arguments: &'static [&'static [Argument]],
+    pub result: Argument,
 }
 
 /// The type of one argument a contract accepts.
@@ -166,6 +167,7 @@ const SCREEN_COLOR: Contract = Contract {
         Argument::Vector(VectorSize::Tri),
         Argument::Vector(VectorSize::Bi),
     ]],
+    result: Argument::Vector(VectorSize::Tri),
 };
 
 // Naga's IR omits directives such as enable and declarations such as
@@ -289,7 +291,7 @@ pub(super) fn validated_set(
         let names: Vec<_> = contracts.iter().map(|contract| contract.name).collect();
         return Err(format!(
             "{label} must declare only the {} function{}",
-            names.join(" and "),
+            names.join(", "),
             if names.len() > 1 { "s" } else { "" }
         ));
     }
@@ -363,7 +365,7 @@ pub(super) fn validated_set(
         });
         if form.is_none()
             || !function.result.as_ref().is_some_and(|result| {
-                result.binding.is_none() && is_vector(result.ty, VectorSize::Tri)
+                result.binding.is_none() && is_argument(result.ty, contract.result)
             })
         {
             return Err(diagnostic(

@@ -54,11 +54,24 @@ fn draws_with(
     source: Option<&str>,
     response: MaterialResponse,
 ) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
+    draws_pair(source, (response, 0.), (response, 0.))
+}
+
+/// The two planes with their own response and metallic value; `source`
+/// goes on the right one.
+fn draws_pair(
+    source: Option<&str>,
+    plain: (MaterialResponse, f32),
+    shaded: (MaterialResponse, f32),
+) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
     let mesh = Arc::new(rot_assets::parse_obj(
         b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n",
     ).unwrap());
     let mut scene = Scene::empty("material-shader");
-    for (id, x, surface_shader) in [("plain", -CENTER, None), ("shaded", CENTER, source)] {
+    for (id, x, surface_shader, (response, metallic)) in [
+        ("plain", -CENTER, None, plain),
+        ("shaded", CENTER, source, shaded),
+    ] {
         let mut object = Object::cube(id, None);
         object.mesh = Some("plane".into());
         object.material = Some(id.into());
@@ -70,6 +83,7 @@ fn draws_with(
             id.into(),
             OpaqueMaterial {
                 response,
+                metallic,
                 tint: TINT,
                 surface_shader: surface_shader.map(Into::into),
                 ..Default::default()
@@ -138,15 +152,26 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let mut seconds = 0.0_f32;
     // Lit planes for the emission cases; Unlit ignores emission.
     let lit = std::cell::Cell::new(false);
+    // PBR planes under a sun: the left one authored with this roughness and
+    // metallic, the right one with 0.5 and 0 and the function under test.
+    let pbr = std::cell::Cell::new(None::<[f32; 2]>);
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
-        let (groups, camera, view, projection) = draws_with(
-            source,
-            if lit.get() {
-                MaterialResponse::LegacyDiffuse
-            } else {
-                MaterialResponse::Unlit
-            },
-        );
+        let (groups, camera, view, projection) = if let Some([roughness, metallic]) = pbr.get() {
+            draws_pair(
+                source,
+                (MaterialResponse::Dielectric { roughness }, metallic),
+                (MaterialResponse::Dielectric { roughness: 0.5 }, 0.),
+            )
+        } else {
+            draws_with(
+                source,
+                if lit.get() {
+                    MaterialResponse::LegacyDiffuse
+                } else {
+                    MaterialResponse::Unlit
+                },
+            )
+        };
         let groups_for_time = groups.clone();
         // One frame of the scene, with the time it took.
         let frame = |resources: &mut egui_wgpu::CallbackResources| {
@@ -181,7 +206,21 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                 camera_eye_mode: camera.eye_mode(),
                 display,
                 lighting: {
-                    let mut lighting = PackedLighting::try_pack(&Lighting::default()).unwrap();
+                    let authored = if pbr.get().is_some() {
+                        let mut sun = rot_scene::Light::directional(None);
+                        sun.transform = rot_scene::Transform::default();
+                        sun.intensity = 1.;
+                        Lighting::Authored {
+                            ambient: rot_scene::Ambient {
+                                color: [1.; 3],
+                                intensity: 0.05,
+                            },
+                            lights: BTreeMap::from([("sun".into(), sun)]),
+                        }
+                    } else {
+                        Lighting::default()
+                    };
+                    let mut lighting = PackedLighting::try_pack(&authored).unwrap();
                     material_shader::set_time(&mut lighting, &groups_for_time, seconds);
                     lighting
                 },
@@ -362,6 +401,37 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     assert!(
         close(unlit_glow, tint),
         "Unlit ignores emission: {unlit_glow:?}"
+    );
+    // Roughness and metallic functions: a function returning a value must
+    // look like a material authored with that value.
+    let far = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).any(|(&a, b)| a.abs_diff(b) >= 12);
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 6);
+    let metal =
+        "fn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base + 1.0; }";
+    let rough =
+        "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base + 0.4; }";
+    pbr.set(Some([0.5, 1.0]));
+    let (metal_authored, plain_right, _, _, _, _) = render(hdr, None);
+    assert!(
+        far(metal_authored, plain_right),
+        "metallic 1 and 0 must look different to be a test: {metal_authored:?} {plain_right:?}"
+    );
+    let (metal_authored, metal_function, _, _, _, _) = render(hdr, Some(metal));
+    assert!(
+        near(metal_authored, metal_function),
+        "a metallic function returning 1 matches metallic 1: {metal_authored:?} {metal_function:?}"
+    );
+    pbr.set(Some([0.9, 0.0]));
+    let (rough_authored, plain_right, _, _, _, _) = render(hdr, None);
+    let (_, rough_function, _, _, _, _) = render(hdr, Some(rough));
+    assert!(
+        near(rough_authored, rough_function),
+        "a roughness function returning 0.9 matches roughness 0.9: {rough_authored:?} {rough_function:?}"
+    );
+    let rough_differs = far(rough_authored, plain_right);
+    pbr.set(None);
+    eprintln!(
+        "GPU probe: material roughness and metallic functions passed; metallic 1 {metal_authored:?} = {metal_function:?}, roughness 0.9 {rough_authored:?} = {rough_function:?} (0.5 reads {plain_right:?}, distinguishable: {rough_differs})"
     );
     eprintln!(
         "GPU probe: material emission function passed; lit {plain:?} + glow -> {glowing:?}, 1 -> 4 at -3 stops {one:?} -> {four:?}"
