@@ -230,35 +230,18 @@ impl GameUiPainter {
             }
             // A scrolling group shows where it is with a thin bar on its
             // trailing edge, when there is something to scroll.
-            for ((row, rect), view) in layer.rows.iter().zip(&self.rects).zip(&self.views) {
-                let (Some(scroll), Some(view)) = (&row.scroll, view) else {
+            for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
+                let Some((bar, thick)) = row
+                    .scroll
+                    .as_ref()
+                    .and_then(|scroll| scroll_bar(scroll, *rect, scale, position(scroll)))
+                else {
                     continue;
                 };
-                let (viewport, shift, limit) = scroll_view(scroll, *rect, scale, position(scroll));
-                if limit <= 0.0 || !view.is_positive() {
-                    continue;
-                }
-                let thick = 4.0 * scale;
-                let (length, moved) = if scroll.horizontal {
-                    (viewport.width(), -shift.x)
-                } else {
-                    (viewport.height(), -shift.y)
-                };
-                let thumb = (length * length / (length + limit * scale)).max(thick * 2.0);
-                let start = (length - thumb) * moved / (limit * scale);
-                let bar = if scroll.horizontal {
-                    Rect::from_min_size(
-                        pos2(viewport.left() + start, viewport.bottom() - thick),
-                        vec2(thumb, thick),
-                    )
-                } else {
-                    Rect::from_min_size(
-                        pos2(viewport.right() - thick, viewport.top() + start),
-                        vec2(thick, thumb),
-                    )
-                };
+                // Within the group's own box, and whatever clips the group.
+                let bounds = clip.map_or(*rect, |clip| rect.intersect(clip));
                 painter
-                    .with_clip_rect(view.intersect(painter.clip_rect()))
+                    .with_clip_rect(bounds.intersect(painter.clip_rect()))
                     .rect_filled(bar, thick * 0.5, Color32::from_white_alpha(140));
             }
             if let Some(navigation) = navigation {
@@ -276,17 +259,24 @@ impl GameUiPainter {
                             ui.interactable(button) && navigation.focused(button)
                         })
                     {
+                        // Inside the control when a viewport clips it, so
+                        // the ring of an item at the list's edge is whole.
+                        let kind = if clip.is_some() {
+                            egui::StrokeKind::Inside
+                        } else {
+                            egui::StrokeKind::Outside
+                        };
                         painter.rect_stroke(
                             *rect,
                             2.0,
                             egui::Stroke::new(4.0, Color32::BLACK),
-                            egui::StrokeKind::Outside,
+                            kind,
                         );
                         painter.rect_stroke(
                             *rect,
                             2.0,
                             egui::Stroke::new(2.0, Color32::WHITE),
-                            egui::StrokeKind::Outside,
+                            kind,
                         );
                     }
                 }
@@ -383,6 +373,48 @@ pub(crate) fn scroll_view(
         vec2(0.0, -moved)
     };
     (viewport, shift, limit)
+}
+
+/// The position bar of a scrolling group and its thickness, or nothing
+/// when everything fits. It sits in the trailing padding when that has
+/// room, clear of the children; otherwise over the viewport's edge.
+pub(crate) fn scroll_bar(
+    scroll: &rot_scene::game_ui::UiScroll,
+    rect: Rect,
+    scale: f32,
+    position: f32,
+) -> Option<(Rect, f32)> {
+    let (viewport, shift, limit) = scroll_view(scroll, rect, scale, position);
+    if limit <= 0.0 || !viewport.is_positive() {
+        return None;
+    }
+    let thick = 4.0 * scale;
+    let (length, moved, padding) = if scroll.horizontal {
+        (viewport.width(), -shift.x, scroll.padding[3] * scale)
+    } else {
+        (viewport.height(), -shift.y, scroll.padding[2] * scale)
+    };
+    let thumb = (length * length / (length + limit * scale)).max(thick * 2.0);
+    let start = (length - thumb) * moved / (limit * scale);
+    // Past the viewport's trailing edge by this much: centred in the padding
+    // when it fits there with a unit to spare each side, else just inside.
+    let across = if padding >= thick + 2.0 * scale {
+        (padding - thick) * 0.5
+    } else {
+        -thick
+    };
+    let bar = if scroll.horizontal {
+        Rect::from_min_size(
+            pos2(viewport.left() + start, viewport.bottom() + across),
+            vec2(thumb, thick),
+        )
+    } else {
+        Rect::from_min_size(
+            pos2(viewport.right() + across, viewport.top() + start),
+            vec2(thick, thumb),
+        )
+    };
+    Some((bar, thick))
 }
 
 pub(crate) fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
@@ -678,5 +710,63 @@ mod tests {
             paint_samples[p95] < 0.5,
             "Canvas layout and paint exceeded 0.5 ms at p95"
         );
+    }
+
+    #[test]
+    fn the_scroll_bar_sits_in_the_padding_when_there_is_room() {
+        use rot_scene::game_ui::UiScroll;
+        let group = Rect::from_min_size(pos2(100.0, 50.0), vec2(200.0, 120.0));
+        let scroll = |horizontal, padding: f32, content| UiScroll {
+            id: "list".into(),
+            horizontal,
+            padding: [padding; 4],
+            content,
+        };
+        // A column padded by 10: a 100-high viewport over 300 of content.
+        let column = scroll(false, 10.0, 300.0);
+        let viewport = scroll_view(&column, group, 1.0, 0.0).0;
+        let (bar, thick) = scroll_bar(&column, group, 1.0, 0.0).unwrap();
+        assert_eq!(thick, 4.0);
+        assert!(
+            bar.left() >= viewport.right(),
+            "clear of the items: {bar:?}"
+        );
+        assert!(bar.right() <= group.right(), "inside the group: {bar:?}");
+        assert_eq!(
+            (bar.left(), bar.right()),
+            (293.0, 297.0),
+            "centred in the padding"
+        );
+        assert_eq!(bar.top(), viewport.top(), "at the start");
+        // A third of the content shows, so the thumb is a third of the track.
+        assert!(
+            (bar.height() - 100.0 / 3.0).abs() < 1e-3,
+            "{}",
+            bar.height()
+        );
+        let (end, _) = scroll_bar(&column, group, 1.0, 200.0).unwrap();
+        assert!(
+            (end.bottom() - viewport.bottom()).abs() < 1e-3,
+            "at the end"
+        );
+        let (middle, _) = scroll_bar(&column, group, 1.0, 100.0).unwrap();
+        assert!(middle.top() > bar.top() && middle.bottom() < end.bottom());
+
+        // A row keeps it in the bottom padding.
+        let row = scroll(true, 10.0, 500.0);
+        let viewport = scroll_view(&row, group, 1.0, 0.0).0;
+        let (bar, _) = scroll_bar(&row, group, 1.0, 0.0).unwrap();
+        assert!(bar.top() >= viewport.bottom() && bar.bottom() <= group.bottom());
+        assert_eq!(bar.left(), viewport.left());
+
+        // Without padding it overlays the viewport's edge.
+        let tight = scroll(false, 0.0, 300.0);
+        let (bar, _) = scroll_bar(&tight, group, 1.0, 0.0).unwrap();
+        assert_eq!((bar.left(), bar.right()), (296.0, 300.0));
+        // Twice the scale, twice the size.
+        let (big, thick) = scroll_bar(&column, group, 2.0, 0.0).unwrap();
+        assert_eq!((thick, big.width()), (8.0, 8.0));
+        // Everything fits: no bar.
+        assert!(scroll_bar(&scroll(false, 10.0, 100.0), group, 1.0, 0.0).is_none());
     }
 }
