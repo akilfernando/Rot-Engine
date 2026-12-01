@@ -111,6 +111,13 @@ fn shape(field: &str) -> Value {
         "background" => json!({"anyOf":[vector_schema(0.0, 1.0), {"type":"null"}],
             "description":"v23 linear RGB clear, or null for Engine Default."}),
         "sky" => sky_schema(),
+        "sky_image" => json!({"anyOf":[
+            {"type":"object","additionalProperties":false,"required":["texture"],"properties":{
+                "texture":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$",
+                    "description":"Asset ID of an imported .hdr panorama."},
+                "rotation_degrees":{"type":"number","minimum":0,"maximum":360}}},
+            {"type":"null"}],
+            "description":"HDRI sky used while sky is set, or null for the sky colors."}),
         "fog" => fog_schema(),
         "post_process" => post_process_schema(),
         "screen_color" => {
@@ -134,6 +141,7 @@ pub fn list() -> Vec<Value> {
                     "display",
                     "background",
                     "sky",
+                    "sky_image",
                     "fog",
                     "post_process",
                     "screen_color",
@@ -145,6 +153,7 @@ pub fn list() -> Vec<Value> {
                 {"required":["display"]},
                 {"required":["background"]},
                 {"required":["sky"]},
+                {"required":["sky_image"]},
                 {"required":["fog"]},
                 {"required":["post_process"]},
                 {"required":["screen_color"]}
@@ -313,6 +322,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
     if !args.contains_key("display")
         && !args.contains_key("background")
         && !args.contains_key("sky")
+        && !args.contains_key("sky_image")
         && !args.contains_key("fog")
         && !args.contains_key("post_process")
         && !args.contains_key("screen_color")
@@ -326,6 +336,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
             "display",
             "background",
             "sky",
+            "sky_image",
             "fog",
             "post_process",
             "screen_color",
@@ -338,6 +349,21 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
         "display" => valid_display(value),
         "background" => value.is_null() || vector(value, 0.0, 1.0),
         "sky" => valid_sky(value),
+        "sky_image" => {
+            value.is_null()
+                || value.as_object().is_some_and(|image| {
+                    image
+                        .keys()
+                        .all(|key| matches!(key.as_str(), "texture" | "rotation_degrees"))
+                        && image
+                            .get("texture")
+                            .is_some_and(super::material_tools::valid_id)
+                        && image.get("rotation_degrees").is_none_or(|turn| {
+                            turn.as_f64()
+                                .is_some_and(|turn| (0.0..=360.0).contains(&turn))
+                        })
+                })
+        }
         "fog" => valid_fog(value),
         "post_process" => valid_post_process(value),
         "screen_color" => {
@@ -389,6 +415,21 @@ mod tests {
             "scene_display_set",
             &json!({"expected_session_token":"scene","expected_revision":"0","display":{"type":"legacy_sdr"}})
         ));
+        for (image, accepted) in [
+            (Value::Null, true),
+            (json!({"texture":"harbor"}), true),
+            (json!({"texture":"harbor","rotation_degrees":360}), true),
+            (json!({"texture":"harbor","rotation_degrees":360.5}), false),
+            (json!({"texture":"harbor","rotation_degrees":"90"}), false),
+            (json!({"texture":"folder/harbor"}), false),
+            (json!({"rotation_degrees":90}), false),
+            (json!({"texture":"harbor","extra":1}), false),
+            (json!("harbor"), false),
+        ] {
+            let args =
+                json!({"expected_session_token":"scene","expected_revision":"0","sky_image":image});
+            assert_eq!(valid("scene_display_set", &args), accepted, "{args}");
+        }
         for exposure in [-8.0, 8.0] {
             let mut args = display.clone();
             args["display"]["exposure_stops"] = json!(exposure);

@@ -154,7 +154,7 @@ pub fn list() -> Vec<Value> {
         .collect()
 }
 
-fn valid_id(value: &Value) -> bool {
+pub(super) fn valid_id(value: &Value) -> bool {
     value.as_str().is_some_and(|id| {
         !id.is_empty()
             && id.len() <= 128

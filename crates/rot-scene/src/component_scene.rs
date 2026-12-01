@@ -2400,6 +2400,54 @@ mod tests {
     };
 
     #[test]
+    fn sky_image_roundtrips_validates_and_is_absent_from_older_scenes() {
+        let session = crate::Session::new(crate::Scene::authored_empty("sky")).unwrap();
+        let plain = ComponentScene::from_legacy(&session).unwrap();
+        let mut bytes = Vec::new();
+        plain.write_json(&mut bytes).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("sky_image"));
+        assert_eq!(
+            ComponentScene::read_json(&bytes[..]).unwrap().sky_image,
+            None
+        );
+
+        let mut scene = plain.clone();
+        scene.sky = Some(Sky::daylight());
+        scene.sky_image = Some(SkyImage {
+            texture: "harbor".into(),
+            rotation_degrees: 0.0,
+        });
+        scene.validate().unwrap();
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(text.contains("\"sky_image\"") && !text.contains("rotation_degrees"));
+        assert_eq!(ComponentScene::read_json(&bytes[..]).unwrap(), scene);
+
+        scene.sky_image.as_mut().unwrap().rotation_degrees = 212.5;
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        assert_eq!(ComponentScene::read_json(&bytes[..]).unwrap(), scene);
+        for (texture, degrees) in [
+            ("harbor", -1.0),
+            ("harbor", 360.5),
+            ("harbor", f32::NAN),
+            ("bad id", 0.0),
+            ("", 0.0),
+        ] {
+            let mut invalid = scene.clone();
+            invalid.sky_image = Some(SkyImage {
+                texture: texture.into(),
+                rotation_degrees: degrees,
+            });
+            assert!(invalid.validate().is_err(), "{texture:?} {degrees}");
+        }
+        assert_eq!(SkyImage::wrap_degrees(-90.0), 270.0);
+        assert_eq!(SkyImage::wrap_degrees(725.0), 5.0);
+        assert_eq!(SkyImage::wrap_degrees(f32::INFINITY), 0.0);
+    }
+
+    #[test]
     fn new_scene_look_is_valid_roundtrips_and_leaves_content_alone() {
         let session = crate::Session::new(crate::Scene::authored_empty("fresh")).unwrap();
         let legacy = ComponentScene::from_legacy(&session).unwrap();
