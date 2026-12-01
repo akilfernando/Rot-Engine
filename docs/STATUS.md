@@ -20,9 +20,7 @@ Phase 5B production tools proceed. Windows hardware checks are deferred.
 
 ## What a creator can do today
 
-Create scenes and prefabs. Copy, cut and paste objects, including self-contained
-hierarchies across scenes. Import OBJ, glTF, PNG, JPEG, TGA,
-Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR and Unlit materials, lights, sky, fog and post-processing.
+Create scenes and prefabs. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR and Unlit materials, lights, sky, fog and post-processing.
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
@@ -49,7 +47,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Checked through 2026-12-01
 
 - The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
-- 1,017 Rust and 28 Python checks. Split cameras passed in the Linux editor,
+- 1,023 Rust and 28 Python checks. Split cameras passed in the Linux editor,
   relocated builds and hosted Windows. Vulkan passed 18 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
   Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.

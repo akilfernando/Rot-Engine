@@ -59,7 +59,7 @@ small projects need. **4** parity for the common jobs.
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for common components including Point and Spot Lights, declared script fields and reference pickers | Broader multi-object component editing | 5B |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | Consistent camera and light icons, camera preview and surface snap | 5A |
 | Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | Simultaneous Scene and Game views, Stats placement clear of game HUDs | 5A |
-| Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips and skins, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | Standalone JPEG/TGA/HDR, compression, import controls and model/material thumbnails. FBX, morph targets, vertex colors and second UVs remain later work | 5A, 5B |
+| Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins and vertex colors, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | Standalone JPEG/TGA/HDR, compression, import controls and model/material thumbnails. FBX, morph targets and second UVs remain later work | 5A, 5B |
 | Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, a prefab edit mode, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview, the glTF material extensions | 5B |
 | Shaders | 1 | Author a scene WGSL screen color function in Scene Display or through MCP. Shared Undo, Save and standalone builds preserve it | Material shaders, a material graph and per-camera shader settings | 5B |
@@ -153,8 +153,7 @@ holds 60 fps; a creator finds a slow script with the profiler.
 - **Look.** Custom shaders and a material graph, material instances, HDRI
   skies, reflection probes, light probes and baked lighting, area lights,
   soft shadow options, decals, volumetric fog, depth of field, motion blur,
-  TAA, auto exposure, post-process volumes, vertex colors and a second UV
-  set, deeper particles.
+  TAA, auto exposure, post-process volumes, vertex painting, a second UV set, deeper particles.
 - **Motion.** Animation layers and masks, 2D blend trees, root motion, IK,
   retargeting, morph targets, a timeline with a curve editor, camera rigs,
   joint motors, ragdolls, vehicles.
