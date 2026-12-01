@@ -37,6 +37,28 @@ fn key_from_target(objects: &[ObjectNode], target: &str, time: f32) -> TimelineK
     TimelineKey::at(time, &pose)
 }
 
+/// The object a new track starts on: one without a track that is not the
+/// Timeline's own object, a camera or a light; failing that, any without one.
+fn first_track_target<'a>(
+    objects: &'a [ObjectNode],
+    component_id: &str,
+    taken: &[String],
+) -> Option<&'a ObjectNode> {
+    use rot_scene::component_scene::Component;
+    let free = || objects.iter().filter(|object| !taken.contains(&object.id));
+    free()
+        .find(|object| {
+            !object.components.iter().any(|component| {
+                component.id == component_id
+                    || matches!(
+                        component.kind,
+                        Component::Camera { .. } | Component::Light { .. }
+                    )
+            })
+        })
+        .or_else(|| free().next())
+}
+
 pub(in crate::scene_editor) fn timeline_fields(
     ui: &mut egui::Ui,
     component_id: &str,
@@ -222,7 +244,7 @@ pub(in crate::scene_editor) fn timeline_fields(
         value.tracks.remove(index);
     }
     ui.separator();
-    let free = objects.iter().find(|object| !taken.contains(&object.id));
+    let free = first_track_target(objects, component_id, &taken);
     if ui
         .add_enabled(
             free.is_some() && value.tracks.len() < MAX_TIMELINE_TRACKS,
@@ -295,4 +317,64 @@ pub(in crate::scene_editor) fn timeline_play_fields(ui: &mut egui::Ui, value: &T
     ui_kit::property_row(ui, Text::TimelineTracks.plain(), |ui| {
         ui.label(value.tracks.len().to_string());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene};
+    use rot_scene::{Scene, Session};
+
+    #[test]
+    fn a_new_track_starts_on_a_plain_object_before_the_camera_or_the_owner() {
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let mut objects = scene.objects.clone();
+        let special = |object: &ObjectNode| {
+            object.components.iter().any(|component| {
+                matches!(
+                    component.kind,
+                    Component::Camera { .. } | Component::Light { .. }
+                )
+            })
+        };
+        // A sun, as a new scene has.
+        let mut sun = objects[0].clone();
+        sun.id = "sun".into();
+        sun.components = vec![serde_json::from_value(
+            serde_json::json!({"id":"sun-light", "enabled":true, "type":"light",
+                "color":[1.0, 1.0, 1.0], "intensity":0.85, "kind":{"type":"directional"}}),
+        )
+        .unwrap()];
+        objects.push(sun);
+        let camera = objects.iter().position(special).expect("a camera or light");
+        let plain = objects
+            .iter()
+            .position(|object| !special(object))
+            .expect("a plain object");
+        // The Timeline sits on a copy of the plain object, placed first.
+        let mut owner = objects[plain].clone();
+        owner.id = "director".into();
+        owner.components.push(ComponentInstance {
+            id: "director-timeline".into(),
+            enabled: true,
+            kind: Component::Timeline(Timeline::default()),
+        });
+        objects.insert(0, owner);
+        // The camera or light comes before the plain object.
+        let moved = objects.remove(camera + 1);
+        objects.insert(1, moved);
+
+        let picked = first_track_target(&objects, "director-timeline", &[]).unwrap();
+        assert!(!special(picked) && picked.id != "director", "{}", picked.id);
+        // With every plain object tracked, the rest are offered in order.
+        let taken: Vec<String> = objects
+            .iter()
+            .filter(|object| !special(object) && object.id != "director")
+            .map(|object| object.id.clone())
+            .collect();
+        let picked = first_track_target(&objects, "director-timeline", &taken).unwrap();
+        assert_eq!(picked.id, "director", "the first object without a track");
+        let all: Vec<String> = objects.iter().map(|object| object.id.clone()).collect();
+        assert!(first_track_target(&objects, "director-timeline", &all).is_none());
+    }
 }
