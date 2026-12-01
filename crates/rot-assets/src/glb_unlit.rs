@@ -249,3 +249,15 @@ fn generations_accepted_before_unlit_import_replay_lit() {
         "unsupported required GLB extension \"KHR_materials_unlit\""
     );
 }
+
+/// The catalog entry the importer at `6e046f4e`, before Unlit import, wrote
+/// for the shipped sample. It must keep opening exactly as recorded.
+#[test]
+fn catalog_written_before_unlit_import_still_opens() {
+    let recorded = r#"{"id":"unlit-paint","source":"Assets/UnlitPaint.gltf","hash":"66b46f942221c68189533d3243f9c85659b5a7077862729f1f23a5332c57b9d7","nodes":{"Lit":{"name":"Lit","parent":null,"translation":[0.0,0.0,0.0],"rotation":[0.0,-0.0,0.0],"scale":[1.0,1.0,1.0],"mesh_id":"glb-mesh-0c21d39be1b4d6e5d538a86b4d253aae5d4fcb7aa4729dfc15514d661425642d","material":"Plaster"},"Painted":{"name":"Painted","parent":null,"translation":[0.0,0.0,0.0],"rotation":[0.0,-0.0,0.0],"scale":[1.0,1.0,1.0],"mesh_id":"glb-mesh-cffac37b007f3c69cc667ac8105fec075ac8c9322d628f0bccba4926a8290314","material":"Painted Sign"}},"materials":{"Painted Sign":{"base_color_factor":[1.0,0.8,0.6],"opacity":0.75,"alpha_mode":"blend","double_sided":true,"roughness":0.9,"base_color_texture":"glb-base-color-f829adef015cbaa65d3485543de77ad4ff8fd33b00563e86747daf549a53372e","linear":true,"repeat":false},"Plaster":{"base_color_factor":[0.8,0.8,0.8],"roughness":0.8,"base_color_texture":null,"linear":true,"repeat":true}},"warnings":["Ignored optional glTF extension(s): KHR_materials_unlit."]}"#;
+    let info: ModelInfo = serde_json::from_str(recorded).unwrap();
+    let bytes = pack(&sample());
+    let replayed = crate::glb_catalog::decode_generation(&info, &bytes).unwrap();
+    assert_eq!(replayed.info, info);
+    assert_eq!(serde_json::to_string(&replayed.info).unwrap(), recorded);
+}
