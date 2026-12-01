@@ -1015,7 +1015,7 @@ impl ExportSnapshot {
                     match cache.read(MeshArtifact, key, MAX_PACKAGED_MESH_BYTES) {
                         Some(cooked) => cooked,
                         None => {
-                            let mesh = parse_obj_with_normal_policy(&bytes, policy)?;
+                            let mesh = parse_mesh_source(&source.source, &bytes, policy)?;
                             let cooked = encode_binary_mesh(
                                 PACKAGE_MESH_MAGIC,
                                 &source.hash,
@@ -2228,15 +2228,8 @@ fn parse_source(
     bytes: &[u8],
 ) -> Result<Payload, AssetError> {
     match kind {
-        // A terrain's normals come from its heights; the policy is stored
-        // with every mesh and does not apply.
-        AssetKind::Mesh if source.ends_with(".terrain") => terrain::Terrain::parse(bytes)
-            .and_then(|terrain| terrain.to_mesh())
+        AssetKind::Mesh => parse_mesh_source(source, bytes, policy.expect("validated mesh policy"))
             .map(Payload::Mesh),
-        AssetKind::Mesh => {
-            parse_obj_with_normal_policy(bytes, policy.expect("validated mesh policy"))
-                .map(Payload::Mesh)
-        }
         AssetKind::Texture => {
             let format = TextureSourceFormat::from_path(Path::new(source))
                 .ok_or_else(|| error("unsupported texture source extension"))?;
@@ -2654,6 +2647,21 @@ fn triangle_normal([a, b, c]: [[f32; 3]; 3]) -> Option<[f32; 3]> {
 
 /// Authored mode accepts either no face-corner normals (flat fallback) or a complete
 /// per-corner set. Partial/mixed sets reject rather than silently faceting a surface.
+/// Parse a mesh source file by its extension: a `.terrain` height file, or
+/// OBJ. A terrain's normals come from its heights, so the policy, which is
+/// stored with every mesh, does not apply to it.
+pub fn parse_mesh_source(
+    source: &str,
+    bytes: &[u8],
+    policy: MeshNormalPolicy,
+) -> Result<Mesh, AssetError> {
+    if source.ends_with(".terrain") {
+        terrain::Terrain::parse(bytes).and_then(|terrain| terrain.to_mesh())
+    } else {
+        parse_obj_with_normal_policy(bytes, policy)
+    }
+}
+
 pub fn parse_obj_with_normal_policy(
     bytes: &[u8],
     policy: MeshNormalPolicy,

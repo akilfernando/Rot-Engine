@@ -525,3 +525,72 @@ return {
     assert_eq!(last_log(&runtime), "unreachable", "the spire's top");
     assert_eq!(runtime.object_translation("walker").unwrap(), at);
 }
+
+#[test]
+#[ignore = "release timing: cook the largest terrain as a Mesh collider"]
+fn bench_largest_terrain_collider() {
+    use rot_scene::component_scene::Geometry;
+    let side = rot_assets::MAX_TERRAIN_SAMPLES;
+    let mesh = rot_assets::Terrain {
+        size: [256.0, 256.0],
+        height: 40.0,
+        columns: side,
+        rows: side,
+        heights: (0..side * side)
+            .map(|index| {
+                let (x, z) = ((index % side) as f32, (index / side) as f32);
+                (((x * 0.05).sin() * (z * 0.07).cos() * 0.5 + 0.5) * 65_535.0) as u16
+            })
+            .collect(),
+    }
+    .to_mesh()
+    .unwrap();
+    let mut scene = base_scene();
+    let mut ground = box_object("terrain", [0.0; 3], [0.5; 3], None);
+    for component in &mut ground.components {
+        match &mut component.kind {
+            Component::MeshRenderer { geometry, .. } => {
+                *geometry = Geometry::Imported {
+                    asset: "hills".into(),
+                }
+            }
+            Component::Collider { shape, .. } => {
+                *shape = rot_scene::ColliderShape::Mesh { convex: false }
+            }
+            _ => {}
+        }
+    }
+    scene.objects.push(ground);
+    let walker = agent(
+        &mut scene,
+        "walker",
+        [0.0, 60.0, 0.0],
+        r#"return { on_start = function(o, props, host)
+            host.self:component("NavAgent"):set_destination({40, 0, 40})
+        end, on_update = function() end }"#,
+    );
+    scene.objects.push(walker);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_collision_meshes(std::sync::Arc::new(BTreeMap::from([(
+        "hills".to_owned(),
+        std::sync::Arc::new(mesh),
+    )])));
+    let start = Instant::now();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let reset_ms = start.elapsed().as_secs_f64() * 1_000.0;
+    let start = Instant::now();
+    engine.step(&mut runtime).unwrap();
+    let bake_ms = start.elapsed().as_secs_f64() * 1_000.0;
+    let mut samples = Vec::new();
+    for _ in 0..120 {
+        let start = Instant::now();
+        engine.step(&mut runtime).unwrap();
+        samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
+    samples.sort_by(f64::total_cmp);
+    println!(
+        "terrain collider: Play start with a 131,072-triangle Mesh collider {reset_ms:.1} ms; \
+         first tick with a 512 by 512 navigation bake {bake_ms:.1} ms; later ticks median {:.3} ms",
+        samples[60]
+    );
+}

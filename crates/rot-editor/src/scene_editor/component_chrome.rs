@@ -124,6 +124,20 @@ impl ComponentWorkspace {
                                         .open_new_material(self.asset_browser.import_folder());
                                     ui.close();
                                 }
+                                let image = self.asset_browser.terrain_image();
+                                if ui
+                                    .add_enabled(
+                                        image.is_some(),
+                                        egui::Button::new(Text::AssetTerrainFromImage.plain()),
+                                    )
+                                    .on_disabled_hover_text(Text::AssetTerrainNeedsImage.plain())
+                                    .clicked()
+                                {
+                                    if let Some(image) = image {
+                                        self.asset_browser.create_terrain(image);
+                                    }
+                                    ui.close();
+                                }
                             });
                         },
                     );

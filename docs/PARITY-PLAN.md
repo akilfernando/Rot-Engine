@@ -76,7 +76,7 @@ small projects need. **4** parity for the common jobs.
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, Lua controls and editor preview | Collision, trails, sub-emitters, GPU simulation and deeper authoring | 5B |
-| Terrain, foliage, water | 0 | | Everything | 5B |
+| Terrain, foliage, water | 1 | A height image becomes a `.terrain` file that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent | Sculpting, painting, texture layers, level of detail, large worlds, foliage, water | 5B |
 | Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders | Ground under roofs, agents avoiding each other, moving obstacles, links, an edit-time bake and overlay, behaviour tools | 5B |
 | Timeline and cinematics | 0 | | Everything | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Native Windows export and editor, clean shipping presentation, cooked assets and build settings | 5A |
@@ -87,8 +87,8 @@ small projects need. **4** parity for the common jobs.
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | | Everything | 5B, 6 |
 
-Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 4 at level 1
-and 5 at level 0.
+Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 5 at level 1
+and 4 at level 0.
 
 The Phase 4 review reproduced 905 Rust tests, 28 Python tests and 11 native
 Vulkan probes. In a fresh relocated folder, Level 1 completed with 10/10

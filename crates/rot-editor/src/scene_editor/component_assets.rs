@@ -321,6 +321,20 @@ impl Browser {
         });
     }
 
+    /// The selected image, when a terrain can be made from it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn terrain_image(&self) -> Option<PathBuf> {
+        let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
+        row.can_import_roughness.then(|| PathBuf::from(&row.source))
+    }
+
+    /// Queue Create Terrain for an image, as its context menu does.
+    #[cfg(target_os = "linux")]
+    pub(super) fn create_terrain(&mut self, image: PathBuf) {
+        self.open = true;
+        self.context_action = Some(ContextAction::File(FileAction::CreateTerrain(image)));
+    }
+
     pub(super) fn take_edit_material(&mut self) -> Option<String> {
         self.edit_material.take()
     }

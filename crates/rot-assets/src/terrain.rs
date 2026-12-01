@@ -383,6 +383,36 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release timing: parse and mesh the largest terrain"]
+    fn bench_largest_terrain_import() {
+        let side = MAX_TERRAIN_SAMPLES;
+        let terrain = Terrain {
+            size: [256.0, 256.0],
+            height: 40.0,
+            columns: side,
+            rows: side,
+            heights: (0..side * side)
+                .map(|index| ((index % side) * 200 + (index / side) * 50) as u16)
+                .collect(),
+        };
+        let bytes = terrain.to_bytes().unwrap();
+        let mut samples = Vec::new();
+        for _ in 0..20 {
+            let start = std::time::Instant::now();
+            let mesh = Terrain::parse(&bytes).unwrap().to_mesh().unwrap();
+            samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+            assert_eq!(mesh.vertices.len(), side * side);
+        }
+        samples.sort_by(f64::total_cmp);
+        println!(
+            "terrain import: {} KiB file, 257 by 257, parse and mesh median {:.2} ms, worst {:.2} ms",
+            bytes.len() / 1024,
+            samples[10],
+            samples[19]
+        );
+    }
+
+    #[test]
     fn heights_come_from_an_image_with_its_top_row_first() {
         let image = |format, bytes: Vec<u8>| Texture {
             role: TextureRole::BaseColor,
@@ -453,6 +483,33 @@ mod store_tests {
         drop(store);
         let reopened = AssetStore::open(root.path()).unwrap();
         assert_eq!(reopened.mesh_snapshots()["hills"], peaked);
+
+        // A build packages the same mesh, and so does a second, cached build.
+        let export = reopened
+            .export_snapshot(&std::collections::BTreeSet::from(["hills".into()]))
+            .unwrap();
+        let policy = reopened
+            .asset_info("hills")
+            .unwrap()
+            .mesh_normal_policy
+            .unwrap();
+        let cache = crate::cook_cache::CookCache(root.path());
+        for _ in 0..2 {
+            let mut packaged = Vec::new();
+            export
+                .read_verified_build_payloads(&cache, |_, payload| {
+                    let crate::ExportPayload::Bytes(bytes) = payload else {
+                        unreachable!()
+                    };
+                    packaged = bytes;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                crate::decode_packaged_mesh(&packaged, policy).unwrap(),
+                *peaked
+            );
+        }
 
         // A broken file is refused and the last good mesh stays.
         std::fs::write(&path, b"{\"format\":\"rot-terrain\"}").unwrap();
