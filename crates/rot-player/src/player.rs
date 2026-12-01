@@ -1644,7 +1644,7 @@ mod tests {
         use rot_scene::game_ui::UiInput;
         let (mut runtime, _, _assets) = canopy_runtime();
         let devices = rot_scene::input::InputDevices::default;
-        let mut send = |runtime: &mut rot_app::Runtime<PlayerApp>, event: UiInput| {
+        let send = |runtime: &mut rot_app::Runtime<PlayerApp>, event: UiInput| {
             runtime
                 .app_mut()
                 .dispatch_game_ui(event, devices())
