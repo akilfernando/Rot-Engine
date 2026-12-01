@@ -932,6 +932,7 @@ mod tests {
                 background: Some(BackgroundColor::new(bg).unwrap()),
                 skin_matrices: Vec::new(),
                 sky: None,
+                sky_image: None,
                 fog: None,
                 post_process: post,
                 shading_mode: crate::ShadingMode::Lit,

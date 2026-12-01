@@ -544,6 +544,7 @@ mod tests {
                 background: Some(rot_scene::BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),
                 sky: None,
+                sky_image: None,
                 fog: None,
                 post_process: None,
                 shading_mode: ShadingMode::Lit,

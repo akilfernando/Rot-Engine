@@ -448,6 +448,18 @@ pub fn install(render: &egui_wgpu::RenderState) -> MetricsHandle {
     install_with_sample_limit(render, None)
 }
 
+/// The scene's HDRI sky with its texture, when that texture is loaded.
+fn resolve_sky_image(
+    scene: &Scene,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+) -> Option<ibl_gpu::SkyPanorama> {
+    let image = scene.sky_image.as_ref()?;
+    Some((
+        Arc::clone(textures.get(&image.texture)?),
+        image.rotation_degrees,
+    ))
+}
+
 /// An authored sample count takes precedence over the developer environment.
 pub fn install_with_sample_limit(
     render: &egui_wgpu::RenderState,
@@ -2853,6 +2865,7 @@ fn render_draw_scene(
             display: scene.display,
             background: scene.background,
             sky: scene.sky,
+            sky_image: resolve_sky_image(scene, textures),
             fog: scene.fog,
             post_process: scene.post_process,
             shading_mode: navigation.shading_mode,
@@ -4765,6 +4778,8 @@ struct SceneCallback {
     display: rot_scene::DisplayProfile,
     background: Option<rot_scene::BackgroundColor>,
     sky: Option<rot_scene::Sky>,
+    /// The scene's HDRI sky, resolved to its texture.
+    sky_image: Option<ibl_gpu::SkyPanorama>,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     shading_mode: ShadingMode,
@@ -5059,6 +5074,7 @@ impl SceneCallback {
             queue,
             encoder,
             (self.sky, self.fog),
+            self.sky_image.as_ref(),
             (
                 effective_mode.id() as f32,
                 f32::from(u8::from(wireframe_fallback)),
