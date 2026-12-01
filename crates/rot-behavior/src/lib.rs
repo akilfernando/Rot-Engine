@@ -2216,6 +2216,9 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
             Value::Table(value)
         }
         PropertyValue::SensorRef(id) => Value::String(lua.create_string(id)?),
+        PropertyValue::TextList(entries) => {
+            Value::Table(lua.create_sequence_from(entries.iter().map(String::as_str))?)
+        }
         PropertyValue::ObjectRef(id)
         | PropertyValue::AssetRef(id)
         | PropertyValue::PrefabRef(id) => match id {

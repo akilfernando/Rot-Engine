@@ -35,6 +35,26 @@ pub(super) fn defaults(module: &Table) -> mlua::Result<Option<Defaults>> {
                         }),
                         value => PropertyValue::Text(value.into()),
                     },
+                    // A table of strings, indexed from 1 without gaps, is a list.
+                    Value::Table(table)
+                        if matches!(table.raw_get::<Value>(1)?, Value::String(_)) =>
+                    {
+                        let length = table.raw_len();
+                        let mut entries = Vec::with_capacity(length);
+                        for pair in table.pairs::<Value, Value>() {
+                            let (Value::Integer(index), Value::String(entry)) = pair? else {
+                                return Err(invalid(&name));
+                            };
+                            if index != entries.len() as i64 + 1 {
+                                return Err(invalid(&name));
+                            }
+                            entries.push(entry.to_str()?.to_owned());
+                        }
+                        if entries.len() != length {
+                            return Err(invalid(&name));
+                        }
+                        PropertyValue::TextList(entries)
+                    }
                     Value::Table(table) => {
                         let mut vector = [0.0; 3];
                         let mut count = 0;
@@ -69,7 +89,7 @@ pub(super) fn defaults(module: &Table) -> mlua::Result<Option<Defaults>> {
 
 fn invalid(name: &str) -> mlua::Error {
     mlua::Error::runtime(format!(
-        "script property {name:?} needs a number, Boolean, string or three-number vector"
+        "script property {name:?} needs a number, Boolean, string, three-number vector or list of strings"
     ))
 }
 
@@ -256,5 +276,54 @@ mod tests {
                 ("b".into(), PropertyValue::AssetRef(None)),
             ]
         );
+    }
+
+    fn inspect(properties: &str) -> Result<Vec<(String, PropertyValue)>, String> {
+        let file = ScriptFile {
+            asset_id: "list".into(),
+            path: "Assets/list.lua".into(),
+            text: format!(
+                "return {{ properties = {{ {properties} }}, on_start = function() end }}"
+            ),
+        };
+        inspect_script_properties(&file, BTreeMap::new())
+            .map(Option::unwrap)
+            .map_err(|error| error.message)
+    }
+
+    #[test]
+    fn a_table_of_strings_declares_a_text_list_and_three_numbers_stay_a_vector() {
+        let list = |entries: &[&str]| {
+            PropertyValue::TextList(entries.iter().map(|entry| (*entry).to_owned()).collect())
+        };
+        assert_eq!(
+            inspect(r#"lines = { "Hello", "Mind the gap", "object" }, one = { "solo" }, offset = { 1, 2, 3 }"#)
+                .unwrap(),
+            [
+                // Inside a list "object" is only a word.
+                ("lines".into(), list(&["Hello", "Mind the gap", "object"])),
+                ("one".into(), list(&["solo"])),
+                ("offset".into(), PropertyValue::Vec3([1.0, 2.0, 3.0])),
+            ]
+        );
+        for refused in [
+            r#"mixed = { "a", 2 }"#,
+            r#"keyed = { "a", extra = "b" }"#,
+            r#"gap = { [1] = "a", [3] = "c" }"#,
+            "empty = {}",
+            "four = { 1, 2, 3, 4 }",
+            r#"nested = { { "a" } }"#,
+        ] {
+            let error = inspect(refused).unwrap_err();
+            assert!(
+                error.contains("three-number vector or list of strings"),
+                "{refused}: {error}"
+            );
+        }
+        let long = format!(
+            "long = {{ \"{}\" }}",
+            "x".repeat(rot_scene::MAX_PROPERTY_TEXT_BYTES + 1)
+        );
+        assert!(inspect(&long).unwrap_err().contains("entry exceeds"));
     }
 }

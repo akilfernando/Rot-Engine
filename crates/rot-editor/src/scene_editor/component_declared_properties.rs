@@ -348,6 +348,7 @@ fn unused_value(value: &PropertyValue) -> String {
         PropertyValue::Text(value) => value.clone(),
         PropertyValue::Vec3([x, y, z]) => format!("({x}, {y}, {z})"),
         PropertyValue::SensorRef(id) => id.clone(),
+        PropertyValue::TextList(entries) => entries.join(", "),
         _ => {
             let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
             id.unwrap_or_else(|| kind.empty().plain()).to_owned()
@@ -416,6 +417,66 @@ fn field(
             }
         }
         PropertyValue::SensorRef(_) => {}
+        PropertyValue::TextList(entries) => list_field(ui, name, entries),
+    }
+}
+
+/// A list of text: a row per entry with its text, Move Up, Move Down and
+/// Remove Entry, then Add Entry.
+fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
+    // A small button whose name for assistive tools is its action.
+    let action = |ui: &mut egui::Ui, enabled: bool, glyph: &str, label: Text| {
+        let response = ui
+            .add_enabled(enabled, egui::Button::new(glyph).small())
+            .on_hover_text(label.plain());
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.plain()));
+        response.clicked()
+    };
+    let count = entries.len();
+    let mut change = None;
+    for (index, entry) in entries.iter_mut().enumerate() {
+        let title = format!("{name} {}", index + 1);
+        ui_kit::property_row_with_label(ui, &title, |ui, label| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if action(ui, true, "\u{00d7}", Text::ListRemoveEntry) {
+                    change = Some((index, None));
+                }
+                if action(ui, index + 1 < count, "\u{2193}", Text::ListMoveDown) {
+                    change = Some((index, Some(index + 1)));
+                }
+                if action(ui, index > 0, "\u{2191}", Text::ListMoveUp) {
+                    change = Some((index, Some(index - 1)));
+                }
+                let width = ui.available_width();
+                component_field::text(ui, entry, |edit| {
+                    edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
+                        .desired_width(width)
+                })
+                .labelled_by(label);
+            });
+        });
+    }
+    match change {
+        Some((index, Some(other))) => entries.swap(index, other),
+        Some((index, None)) => {
+            entries.remove(index);
+        }
+        None => {}
+    }
+    let room = count < rot_scene::MAX_PROPERTY_LIST_ENTRIES;
+    if ui
+        .add_enabled(
+            room,
+            egui::Button::new(format!("{} ({name})", Text::ListAddEntry.plain())),
+        )
+        .on_disabled_hover_text(Text::ListFull.plain())
+        .clicked()
+    {
+        entries.push(String::new());
+    }
+    if change.is_some() || entries.len() != count {
+        component_field::note(ui, Text::Value);
     }
 }
 

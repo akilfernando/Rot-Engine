@@ -195,6 +195,8 @@ impl From<&PropertyValue> for ValueDraft {
             PropertyValue::Number(n) => Self::Number(n.to_string()),
             PropertyValue::Bool(b) => Self::Bool(*b),
             PropertyValue::Text(s) => Self::Text(s.clone()),
+            // The legacy draft has no list editor: shown joined, read as text.
+            PropertyValue::TextList(entries) => Self::Text(entries.join("\n")),
             PropertyValue::Vec3(v) => Self::Vec3(v.map(|n| n.to_string())),
             PropertyValue::ObjectRef(id) => Self::ObjectRef(id.clone()),
             PropertyValue::SensorRef(id) => Self::ObjectRef(Some(id.clone())),
@@ -1848,6 +1850,7 @@ fn property_summary(value: &PropertyValue) -> String {
         PropertyValue::Bool(b) => format!("Bool: {b}"),
         PropertyValue::Text(s) => format!("Text: {}", s.chars().take(48).collect::<String>()),
         PropertyValue::Vec3(v) => format!("Vec3: {}, {}, {}", v[0], v[1], v[2]),
+        PropertyValue::TextList(entries) => format!("List: {} entries", entries.len()),
         PropertyValue::SensorRef(id) => format!("Sensor: {id}"),
         PropertyValue::ObjectRef(id) => format!("Object: {}", id.as_deref().unwrap_or("None")),
         PropertyValue::PrefabRef(id) | PropertyValue::AssetRef(id) => {
