@@ -4,7 +4,7 @@ local page, options_return, next_course
 local default_focus = {
     title = "title-play",
     pause = "pause-resume",
-    options = "options-music-minus",
+    options = "options-music",
     game_over = "game-over-retry",
     complete = "complete-continue",
 }
@@ -41,25 +41,27 @@ local function volume_label(host, control, gain)
     label(host, "options-" .. control .. "-value", string.format("%d%%", math.floor(gain * 100 + 0.5)))
 end
 
+local function slider(host, control)
+    return assert(host.find("options-" .. control)):component("UiSlider")
+end
+
+-- Show a bus volume on its Slider and its percentage label.
+local function show_volume(host, control, gain)
+    slider(host, control):set_value(gain)
+    volume_label(host, control, gain)
+end
+
 local function open_options(host)
     options_return = page
     binding_label(host, host.bindings("jump")[1])
     for control, bus in pairs(buses) do
-        volume_label(host, control, host.audio.bus_volume(bus))
+        show_volume(host, control, host.audio.bus_volume(bus))
     end
     show(host, "options")
 end
 
 local function close_options(host)
     show(host, options_return, options_return .. "-options")
-end
-
-local function adjust_volume(host, control, step)
-    local bus = buses[control]
-    local current = math.floor(host.audio.bus_volume(bus) * 4 + 0.5)
-    local gain = math.max(0, math.min(4, current + step)) / 4
-    host.audio.set_bus_volume(bus, gain)
-    volume_label(host, control, gain)
 end
 
 local function resume(host)
@@ -106,7 +108,16 @@ return {
             end
         end)
         host.on("music_changed", function(gain, h)
-            if page == "options" then volume_label(h, "music", gain) end
+            if page == "options" then show_volume(h, "music", gain) end
+        end)
+        host.on("ui_value_changed", function(target, h)
+            local control = target.id:match("^options%-(%a+)$")
+            local bus = buses[control]
+            if bus then
+                local gain = target:component("UiSlider").value
+                h.audio.set_bus_volume(bus, gain)
+                volume_label(h, control, gain)
+            end
         end)
         host.on("game_over", function(_, h)
             h.ui.pause(true)
@@ -137,14 +148,6 @@ return {
                 h.capture_binding("jump", 1)
             elseif id == "options-back" then
                 close_options(h)
-            elseif id == "options-music-minus" then
-                adjust_volume(h, "music", -1)
-            elseif id == "options-music-plus" then
-                adjust_volume(h, "music", 1)
-            elseif id == "options-effects-minus" then
-                adjust_volume(h, "effects", -1)
-            elseif id == "options-effects-plus" then
-                adjust_volume(h, "effects", 1)
             elseif id == "pause-resume" then
                 resume(h)
             elseif id == "game-over-retry" then

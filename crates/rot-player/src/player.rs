@@ -1640,6 +1640,69 @@ mod tests {
     }
 
     #[test]
+    fn canopy_options_sliders_set_bus_volume_and_label_while_paused() {
+        use rot_scene::game_ui::UiInput;
+        let (mut runtime, _, _assets) = canopy_runtime();
+        let devices = rot_scene::input::InputDevices::default;
+        let mut send = |runtime: &mut rot_app::Runtime<PlayerApp>, event: UiInput| {
+            runtime
+                .app_mut()
+                .dispatch_game_ui(event, devices())
+                .unwrap();
+        };
+        send(&mut runtime, UiInput::Menu);
+        send(&mut runtime, UiInput::Click("pause-options".into()));
+        let tick = runtime.app().runtime_tick();
+        let shown = |runtime: &rot_app::Runtime<PlayerApp>, control: &str| {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let ui = game.draw_frame().ui().unwrap();
+            let (entry, _) = ui
+                .slider(&format!("options-{control}"))
+                .unwrap_or_else(|| panic!("{control} slider is on screen"));
+            let label = ui
+                .overrides
+                .get(&format!("options-{control}-value-ui_text"))
+                .and_then(|change| change.text.clone())
+                .map(|text| text.to_string());
+            let bus = game
+                .audio_mixer()
+                .settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == if control == "music" { "music" } else { "sfx" })
+                .unwrap()
+                .volume;
+            (ui.slider_value(entry).unwrap(), label, bus)
+        };
+        assert_eq!(shown(&runtime, "music"), (1.0, Some("100%".into()), 1.0));
+        send(
+            &mut runtime,
+            UiInput::ValueChanged("options-music".into(), 0.3),
+        );
+        assert_eq!(shown(&runtime, "music"), (0.3, Some("30%".into()), 0.3));
+        send(
+            &mut runtime,
+            UiInput::ValueChanged("options-effects".into(), 0.0),
+        );
+        assert_eq!(shown(&runtime, "effects"), (0.0, Some("0%".into()), 0.0));
+        assert_eq!(
+            shown(&runtime, "music").2,
+            0.3,
+            "the other bus is untouched"
+        );
+        assert_eq!(
+            runtime.app().runtime_tick(),
+            tick,
+            "paused menus do not step"
+        );
+
+        // Leaving and reopening Options shows the stored volumes again.
+        send(&mut runtime, UiInput::Click("options-back".into()));
+        send(&mut runtime, UiInput::Click("pause-options".into()));
+        assert_eq!(shown(&runtime, "music"), (0.3, Some("30%".into()), 0.3));
+    }
+
+    #[test]
     fn platformer_replays_a_jump_onto_the_second_platform() {
         let (mut runtime, route_coins, _assets) = canopy_runtime();
         use rot_scene::{component_audio::SourceAction, particles::ParticleBlend};
