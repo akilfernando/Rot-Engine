@@ -27,8 +27,25 @@ impl ScenePipelines {
         double_sided: bool,
         alpha_mode: AlphaMode,
     ) -> &wgpu::RenderPipeline {
-        let variant = PipelineVariant::new(mesh, double_sided, alpha_mode);
-        if mesh.has_colors {
+        self.pipeline(Self::warm_key(mesh, double_sided, alpha_mode))
+    }
+
+    /// Which pipeline a draw of this mesh uses, for preparing it ahead.
+    pub(super) fn warm_key(mesh: &GpuMesh, double_sided: bool, alpha_mode: AlphaMode) -> WarmKey {
+        WarmKey {
+            variant: PipelineVariant::new(mesh, double_sided, alpha_mode).0,
+            painted: mesh.has_colors,
+        }
+    }
+
+    /// Compile a pipeline before the first draw that needs it.
+    pub(super) fn warm(&self, key: WarmKey) {
+        self.pipeline(key);
+    }
+
+    fn pipeline(&self, key: WarmKey) -> &wgpu::RenderPipeline {
+        let variant = PipelineVariant(key.variant);
+        if key.painted {
             if let Some(painted) = &self.0.painted {
                 return painted.variants[variant.0]
                     .get_or_init(|| painted.factory.create(variant, "vs", &painted.attributes));
@@ -64,6 +81,13 @@ impl ScenePipelines {
                 .count()
         })
     }
+}
+
+/// One pipeline of a bank: its variant bits and whether the mesh is painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct WarmKey {
+    variant: usize,
+    painted: bool,
 }
 
 #[derive(Clone, Copy)]

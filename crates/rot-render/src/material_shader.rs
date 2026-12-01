@@ -2,10 +2,11 @@
 //! material's base colour, under the same contract rules as the screen
 //! colour function, and is called from a hook in the surface shader.
 use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 
 use wgpu::naga::VectorSize;
 
-use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines};
+use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines, WarmKey};
 use crate::screen_color::{on_compiler_stack, validated_with, Argument, Contract};
 use crate::{surface_shader, HDR_COLOR};
 
@@ -76,41 +77,117 @@ pub(crate) fn set_time(
     }
 }
 
+/// A source's bank: still compiling on its worker, or settled. `None`
+/// marks a source that failed, which draws as built in.
+enum Slot {
+    /// The worker fills the cell and drops its handle to it.
+    Pending(Arc<OnceLock<Option<ScenePipelines>>>),
+    Ready(Option<ScenePipelines>),
+}
+
 /// Pipelines for materials that carry a surface function, per sample count
-/// and source. `None` marks a source that failed, which draws as built in.
+/// and source. A new source compiles on a worker thread, so the frame that
+/// first uses it is not held up; until it is ready the material draws as
+/// built in.
 #[derive(Default)]
-pub(crate) struct SurfaceBanks(BTreeMap<u32, BTreeMap<String, Option<ScenePipelines>>>);
+pub(crate) struct SurfaceBanks(BTreeMap<u32, BTreeMap<String, Slot>>);
+
+/// Validate, compose and compile a source, with the pipelines it needs first.
+fn compile(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    source: &str,
+    warm: &[WarmKey],
+) -> Option<ScenePipelines> {
+    match composed(source) {
+        Ok(shader) => {
+            let bank = scene_pipeline_lazy(device, layout, &shader, samples, HDR_COLOR);
+            for &key in warm {
+                bank.warm(key);
+            }
+            Some(bank)
+        }
+        Err(error) => {
+            log::warn!("{error}");
+            None
+        }
+    }
+}
 
 impl SurfaceBanks {
-    /// Make the bank for a source if it is new. Variants compile on first use.
+    /// Start compiling a source if it is new, and collect one that finished.
+    /// `warm` lists the pipelines this frame draws with it. The worker asks
+    /// `repaint` for a frame when it is done.
     pub(crate) fn ensure(
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
         samples: u32,
         source: &str,
+        warm: Vec<WarmKey>,
+        repaint: &eframe::egui::Context,
     ) {
         let banks = self.0.entry(samples).or_default();
-        if banks.contains_key(source) {
+        if let Some(slot) = banks.get_mut(source) {
+            if let Slot::Pending(cell) = slot {
+                if let Some(bank) = cell.get() {
+                    *slot = Slot::Ready(bank.clone());
+                } else if Arc::strong_count(cell) == 1 {
+                    // The worker ended without a result: draw as built in.
+                    *slot = Slot::Ready(None);
+                }
+            }
             return;
         }
         if banks.len() >= MAX_BANKS {
             banks.clear();
         }
-        let bank = match composed(source) {
-            Ok(shader) => Some(scene_pipeline_lazy(
-                device, layout, &shader, samples, HDR_COLOR,
-            )),
-            Err(error) => {
-                log::warn!("{error}");
-                None
-            }
+        let cell = Arc::new(OnceLock::new());
+        let worker = {
+            let cell = Arc::clone(&cell);
+            let (device, layout) = (device.clone(), layout.clone());
+            let (source, warm, repaint) = (source.to_owned(), warm.clone(), repaint.clone());
+            std::thread::Builder::new()
+                .name("rot-surface-shader".into())
+                .spawn(move || {
+                    let bank = compile(&device, &layout, samples, &source, &warm);
+                    // The store may have dropped this source meanwhile.
+                    let _ = cell.set(bank);
+                    drop(cell);
+                    repaint.request_repaint();
+                })
         };
-        banks.insert(source.to_owned(), bank);
+        let slot = match worker {
+            Ok(_) => Slot::Pending(cell),
+            // No thread to spare: compile here, as before.
+            Err(_) => Slot::Ready(compile(device, layout, samples, source, &warm)),
+        };
+        banks.insert(source.to_owned(), slot);
     }
 
+    /// The bank for a source, once it has compiled.
     pub(crate) fn get(&self, samples: u32, source: &str) -> Option<&ScenePipelines> {
-        self.0.get(&samples)?.get(source)?.as_ref()
+        match self.0.get(&samples)?.get(source)? {
+            Slot::Ready(bank) => bank.as_ref(),
+            Slot::Pending(_) => None,
+        }
+    }
+
+    /// Wait for every worker. Returns whether any source was still compiling.
+    #[cfg(test)]
+    pub(crate) fn finish_pending(&mut self) -> bool {
+        let mut waited = false;
+        for slot in self.0.values_mut().flat_map(BTreeMap::values_mut) {
+            if let Slot::Pending(cell) = slot {
+                while cell.get().is_none() && Arc::strong_count(cell) > 1 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                *slot = Slot::Ready(cell.get().cloned().flatten());
+                waited = true;
+            }
+        }
+        waited
     }
 }
 
