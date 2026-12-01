@@ -42,6 +42,7 @@ pub use glb::{
 };
 #[doc(hidden)]
 pub mod fixtures;
+mod terrain;
 mod texture;
 pub use mutations::{
     AssetAdoption, AssetCompletion, AssetMutation, AssetOutcome, AssetRequest, AssetStateIdentity,
@@ -52,6 +53,7 @@ pub use project_files::{
     verify_project_prefab, watched_project_source, MaterialFile, PrefabFile, ProjectFileIssue,
     MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
+pub use terrain::{Terrain, MAX_TERRAIN_SAMPLES, TERRAIN_EXTENT};
 pub use texture::cooked as cooked_texture;
 pub use texture::{
     decode_png, decode_png_with_role, decode_texture_source, display_rgba8, validate_texture,
@@ -274,7 +276,7 @@ pub enum AssetKind {
 }
 impl AssetKind {
     fn from_source(source: &str) -> Result<Self, AssetError> {
-        if source.ends_with(".obj") {
+        if source.ends_with(".obj") || source.ends_with(".terrain") {
             Ok(Self::Mesh)
         } else if TextureSourceFormat::from_path(Path::new(source)).is_some() {
             Ok(Self::Texture)
@@ -284,7 +286,7 @@ impl AssetKind {
             Ok(Self::Script)
         } else {
             Err(error(
-                "source must use a supported .obj, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac or .lua extension",
+                "source must use a supported .obj, .terrain, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac or .lua extension",
             ))
         }
     }
@@ -2226,6 +2228,11 @@ fn parse_source(
     bytes: &[u8],
 ) -> Result<Payload, AssetError> {
     match kind {
+        // A terrain's normals come from its heights; the policy is stored
+        // with every mesh and does not apply.
+        AssetKind::Mesh if source.ends_with(".terrain") => terrain::Terrain::parse(bytes)
+            .and_then(|terrain| terrain.to_mesh())
+            .map(Payload::Mesh),
         AssetKind::Mesh => {
             parse_obj_with_normal_policy(bytes, policy.expect("validated mesh policy"))
                 .map(Payload::Mesh)
