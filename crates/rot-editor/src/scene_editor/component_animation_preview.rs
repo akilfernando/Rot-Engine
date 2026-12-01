@@ -1,4 +1,5 @@
-//! Scene-only sampling of an Animator clip, with authored event markers.
+//! Scene-only sampling of an Animator clip, with authored event markers, or
+//! of a Timeline's tracks.
 use super::super::component_animator_motion::{option, picker};
 use super::ComponentWorkspace;
 use crate::{strings::Text, ui_kit};
@@ -6,7 +7,9 @@ use eframe::egui;
 use glam::{DMat4, DQuat, EulerRot};
 use rot_render::component_preview::ComponentPreview;
 use rot_scene::{
-    component_scene::Component, AnimatorEvent, AnimatorStateMachine, Clip, LightKind, Transform,
+    component_scene::Component,
+    timeline::{Timeline, TimelineTrack},
+    AnimatorEvent, AnimatorStateMachine, Clip, LightKind, Transform,
 };
 use std::{
     cell::Cell,
@@ -28,10 +31,18 @@ struct AdjacentKeys {
 }
 
 impl AdjacentKeys {
+    #[cfg(test)]
     fn at(clip: &Clip, seconds: f32) -> Self {
+        Self::around(
+            clip.tracks().iter().map(|track| track.times.as_slice()),
+            seconds,
+        )
+    }
+
+    /// The nearest key before and after a time, over every track's rising times.
+    fn around<'a>(tracks: impl Iterator<Item = &'a [f32]>, seconds: f32) -> Self {
         let mut adjacent = Self::default();
-        for track in clip.tracks() {
-            let times = &track.times;
+        for times in tracks {
             let index = times.partition_point(|&time| time < seconds);
             if let Some(previous) = index.checked_sub(1).map(|index| times[index]) {
                 adjacent.previous = Some(
@@ -118,14 +129,69 @@ pub(super) struct AnimationPreview {
     events: Vec<AnimatorEvent>,
     #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
     model_hash: String,
-    clip: Clip,
-    channels: Vec<(usize, usize)>,
+    poses: Poses,
     has_spots: bool,
     nodes: Vec<Node>,
     pub(super) projection: ComponentPreview,
     pub(super) seconds: f32,
     adjacent: AdjacentKeys,
     reveal_controls: Cell<bool>,
+}
+
+/// What poses the previewed objects.
+enum Poses {
+    /// An imported clip; each channel drives a node.
+    Clip {
+        clip: Clip,
+        channels: Vec<(usize, usize)>,
+    },
+    /// A Timeline; each track drives a node with the pose Play will use.
+    Timeline {
+        tracks: Vec<(TimelineTrack, usize)>,
+        key_times: Vec<Vec<f32>>,
+        duration: f32,
+    },
+}
+
+impl Poses {
+    fn duration(&self) -> f32 {
+        match self {
+            Self::Clip { clip, .. } => clip.duration(),
+            Self::Timeline { duration, .. } => *duration,
+        }
+    }
+
+    fn adjacent(&self, seconds: f32) -> AdjacentKeys {
+        match self {
+            Self::Clip { clip, .. } => AdjacentKeys::around(
+                clip.tracks().iter().map(|track| track.times.as_slice()),
+                seconds,
+            ),
+            Self::Timeline { key_times, .. } => {
+                AdjacentKeys::around(key_times.iter().map(Vec::as_slice), seconds)
+            }
+        }
+    }
+
+    /// Write each driven node's local transform at a time.
+    fn sample(&self, seconds: f32, nodes: &mut [Node]) -> Result<(), Error> {
+        match self {
+            Self::Clip { clip, channels } => {
+                for &(channel, node) in channels {
+                    clip.sample_channel(channel, seconds, &mut nodes[node].local)
+                        .map_err(|error| ("invalid_clip", error.to_string()))?;
+                }
+            }
+            Self::Timeline { tracks, .. } => {
+                for (track, node) in tracks {
+                    if let Some(pose) = track.sample(seconds) {
+                        nodes[*node].local = pose;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 struct Node {
@@ -177,18 +243,10 @@ impl AnimationPreview {
                 "component_not_found",
                 "Choose an exact Animator component.".into(),
             ))?;
-        let Component::Animator {
-            binding,
-            state_machine,
-            ..
-        } = &component.kind
-        else {
-            return Err(("invalid_arguments", "Choose an Animator component.".into()));
-        };
         if !component.enabled || !owner.enabled {
             return Err((
                 "animation_disabled",
-                "Enable the Animator and its owner to preview.".into(),
+                "Enable the component and its owner to preview.".into(),
             ));
         }
 
@@ -197,47 +255,95 @@ impl AnimationPreview {
             if !scene.objects[index].enabled {
                 return Err((
                     "animation_disabled",
-                    "Enable the Animator's ancestors to preview.".into(),
+                    "Enable the owner's ancestors to preview.".into(),
                 ));
             }
             ancestor = editor.parents[index];
         }
-
-        let store = editor
-            .assets
-            .as_ref()
-            .ok_or(("assets_loading", "Wait for project assets.".into()))?;
-        let (clip_id, events) = source
-            .resolve(&binding.clip, state_machine.as_ref())
-            .ok_or((
-                "stale_preview",
-                Text::AnimatorPreviewSourceUnavailable.plain().into(),
-            ))?;
-        let (model, _) = store.clip_owner(clip_id).ok_or((
-            "clip_unavailable",
-            Text::AnimatorClipUnavailable.plain().into(),
-        ))?;
-        let bytes = store.clip(clip_id).ok_or((
-            "clip_unavailable",
-            Text::AnimatorClipUnavailable.plain().into(),
-        ))?;
-        let clip = Clip::decode(bytes).map_err(|error| ("clip_unavailable", error.to_string()))?;
         let base = editor
             .preview
             .as_ref()
             .map_err(|error| ("preview_unavailable", error.to_string()))?;
 
-        let tracked = clip
-            .tracks()
-            .iter()
-            .map(|track| {
-                binding
-                    .targets
-                    .get(&track.node)
-                    .map(String::as_str)
-                    .ok_or(("invalid_clip", Text::AnimatorMissingTargets.plain().into()))
-            })
-            .collect::<Result<HashSet<_>, _>>()?;
+        // What will pose the objects, and which objects it names.
+        enum Prepared<'a> {
+            Clip {
+                clip: Clip,
+                clip_id: &'a str,
+                events: Vec<AnimatorEvent>,
+                model_hash: String,
+                asset_revision: u64,
+                targets: &'a std::collections::BTreeMap<String, String>,
+            },
+            Timeline(&'a Timeline),
+        }
+        let prepared = match &component.kind {
+            Component::Animator {
+                binding,
+                state_machine,
+                ..
+            } => {
+                let store = editor
+                    .assets
+                    .as_ref()
+                    .ok_or(("assets_loading", "Wait for project assets.".into()))?;
+                let (clip_id, events) = source
+                    .resolve(&binding.clip, state_machine.as_ref())
+                    .ok_or((
+                        "stale_preview",
+                        Text::AnimatorPreviewSourceUnavailable.plain().into(),
+                    ))?;
+                let (model, _) = store.clip_owner(clip_id).ok_or((
+                    "clip_unavailable",
+                    Text::AnimatorClipUnavailable.plain().into(),
+                ))?;
+                let bytes = store.clip(clip_id).ok_or((
+                    "clip_unavailable",
+                    Text::AnimatorClipUnavailable.plain().into(),
+                ))?;
+                Prepared::Clip {
+                    clip: Clip::decode(bytes)
+                        .map_err(|error| ("clip_unavailable", error.to_string()))?,
+                    clip_id,
+                    events,
+                    model_hash: model.hash.clone(),
+                    asset_revision: store.revision(),
+                    targets: &binding.targets,
+                }
+            }
+            Component::Timeline(timeline) => {
+                if timeline.tracks.is_empty() {
+                    return Err((
+                        "animation_disabled",
+                        "Add a track to the Timeline to preview it.".into(),
+                    ));
+                }
+                Prepared::Timeline(timeline)
+            }
+            _ => {
+                return Err((
+                    "invalid_arguments",
+                    "Choose an Animator or a Timeline component.".into(),
+                ))
+            }
+        };
+        let tracked: HashSet<&str> = match &prepared {
+            Prepared::Clip { clip, targets, .. } => clip
+                .tracks()
+                .iter()
+                .map(|track| {
+                    targets
+                        .get(&track.node)
+                        .map(String::as_str)
+                        .ok_or(("invalid_clip", Text::AnimatorMissingTargets.plain().into()))
+                })
+                .collect::<Result<_, _>>()?,
+            Prepared::Timeline(timeline) => timeline
+                .tracks
+                .iter()
+                .map(|track| track.target.as_str())
+                .collect(),
+        };
         let mut nodes = Vec::<Node>::new();
         let mut indexed = HashMap::new();
         for &(index, _) in &editor.rows {
@@ -300,29 +406,68 @@ impl AnimationPreview {
                 }
             }
         }
-        let channels = clip
-            .tracks()
-            .iter()
-            .enumerate()
-            .map(|(channel, track)| {
-                indexed
-                    .get(binding.targets[&track.node].as_str())
-                    .copied()
-                    .map(|node| (channel, node))
-                    .ok_or(("invalid_clip", Text::AnimatorMissingTargets.plain().into()))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let (poses, clip_id, events, model_hash, asset_revision) = match prepared {
+            Prepared::Clip {
+                clip,
+                clip_id,
+                events,
+                model_hash,
+                asset_revision,
+                targets,
+            } => {
+                let channels = clip
+                    .tracks()
+                    .iter()
+                    .enumerate()
+                    .map(|(channel, track)| {
+                        indexed
+                            .get(targets[&track.node].as_str())
+                            .copied()
+                            .map(|node| (channel, node))
+                            .ok_or(("invalid_clip", Text::AnimatorMissingTargets.plain().into()))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                (
+                    Poses::Clip { clip, channels },
+                    clip_id.to_owned(),
+                    events,
+                    model_hash,
+                    asset_revision,
+                )
+            }
+            Prepared::Timeline(timeline) => (
+                Poses::Timeline {
+                    // A target that is hidden has no node and is left alone.
+                    tracks: timeline
+                        .tracks
+                        .iter()
+                        .filter_map(|track| {
+                            Some((track.clone(), *indexed.get(track.target.as_str())?))
+                        })
+                        .collect(),
+                    key_times: timeline
+                        .tracks
+                        .iter()
+                        .map(|track| track.keys.iter().map(|key| key.time).collect())
+                        .collect(),
+                    duration: timeline.duration,
+                },
+                String::new(),
+                Vec::new(),
+                String::new(),
+                0,
+            ),
+        };
         Ok(Self {
             revision: editor.session.revision(),
-            asset_revision: store.revision(),
+            asset_revision,
             owner_id: owner_id.into(),
             component_id: component_id.into(),
-            clip_id: clip_id.into(),
+            clip_id,
             source,
             events,
-            model_hash: model.hash.clone(),
-            clip,
-            channels,
+            model_hash,
+            poses,
             has_spots,
             nodes,
             projection: base.clone(),
@@ -333,18 +478,20 @@ impl AnimationPreview {
     }
 
     fn matches(&self, editor: &ComponentWorkspace) -> bool {
+        // A Timeline's poses are in the scene; only a clip depends on assets.
         self.revision == editor.session.revision()
-            && editor
-                .assets
-                .as_ref()
-                .is_some_and(|store| store.revision() == self.asset_revision)
+            && (matches!(self.poses, Poses::Timeline { .. })
+                || editor
+                    .assets
+                    .as_ref()
+                    .is_some_and(|store| store.revision() == self.asset_revision))
     }
 
     fn seek(&mut self, seconds: f64) -> Result<bool, Error> {
-        if !(0.0..=f64::from(self.clip.duration())).contains(&seconds) {
+        if !(0.0..=f64::from(self.poses.duration())).contains(&seconds) {
             return Err((
                 "invalid_arguments",
-                "Enter a time from zero through the clip duration.".into(),
+                "Enter a time from zero through the duration.".into(),
             ));
         }
         let seconds = seconds as f32;
@@ -354,11 +501,7 @@ impl AnimationPreview {
         for node in &mut self.nodes {
             node.local.clone_from(&node.authored);
         }
-        for &(channel, node) in &self.channels {
-            self.clip
-                .sample_channel(channel, seconds, &mut self.nodes[node].local)
-                .map_err(|error| ("invalid_clip", error.to_string()))?;
-        }
+        self.poses.sample(seconds, &mut self.nodes)?;
         for index in 0..self.nodes.len() {
             let node = &self.nodes[index];
             let (parent_world, parent_rotation) =
@@ -405,7 +548,7 @@ impl AnimationPreview {
                 .map_err(|error| ("preview_unavailable", error.to_string()))?;
         }
         self.seconds = seconds;
-        self.adjacent = AdjacentKeys::at(&self.clip, seconds);
+        self.adjacent = self.poses.adjacent(seconds);
         Ok(true)
     }
 
@@ -413,7 +556,7 @@ impl AnimationPreview {
         PreviewControls {
             component_id: &self.component_id,
             seconds: self.seconds,
-            duration: self.clip.duration(),
+            duration: self.poses.duration(),
             adjacent: self.adjacent,
             source: &self.source,
             events: &self.events,
@@ -427,7 +570,7 @@ impl AnimationPreview {
             "owner_id":self.owner_id, "component_id":self.component_id,
             "clip_id":self.clip_id, "model_hash":self.model_hash,
             "asset_revision":self.asset_revision.to_string(),
-            "seconds":self.seconds, "duration":self.clip.duration(),
+            "seconds":self.seconds, "duration":self.poses.duration(),
             "previous_key_seconds":self.adjacent.previous, "next_key_seconds":self.adjacent.next,
         })
     }
@@ -762,13 +905,13 @@ impl ComponentWorkspace {
         if active.source == source {
             return Ok(false);
         }
-        let phase = if active.clip.duration() > 0.0 {
-            f64::from(active.seconds) / f64::from(active.clip.duration())
+        let phase = if active.poses.duration() > 0.0 {
+            f64::from(active.seconds) / f64::from(active.poses.duration())
         } else {
             0.0
         };
         let mut preview = AnimationPreview::prepare(self, owner, component, source)?;
-        preview.seek(phase * f64::from(preview.clip.duration()))?;
+        preview.seek(phase * f64::from(preview.poses.duration()))?;
         self.animation_preview = Some(preview);
         #[cfg(any(unix, windows))]
         self.invalidate_display_capture();
@@ -806,6 +949,209 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The timeline sample with a rider parented to its lift, opened in an editor.
+    fn timeline_editor(
+        edit: impl FnOnce(&mut rot_scene::component_scene::ComponentScene),
+    ) -> (tempfile::TempDir, ComponentWorkspace, String, Timeline) {
+        use rot_scene::component_scene::{ComponentScene, ComponentSession};
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/timeline/lift-and-door.scene.json");
+        let mut scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let mut rider = scene
+            .objects
+            .iter()
+            .find(|object| object.id == "post-a")
+            .unwrap()
+            .clone();
+        rider.id = "rider".into();
+        rider.name = "Rider".into();
+        rider.parent = Some("lift".into());
+        rider.transform.translation = [0.0, 2.0, 0.0];
+        rider.transform.scale = [1.0; 3];
+        for (index, component) in rider.components.iter_mut().enumerate() {
+            component.id = format!("rider-part-{index}");
+        }
+        scene.objects.push(rider);
+        edit(&mut scene);
+        let (component, timeline) = scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find_map(|component| match &component.kind {
+                Component::Timeline(timeline) => Some((component.id.clone(), timeline.clone())),
+                _ => None,
+            })
+            .unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        scene.save_new(&path).unwrap();
+        let editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        (project, editor, component, timeline)
+    }
+
+    /// World height of an object's first draw in a projection.
+    fn height(projection: &ComponentPreview, id: &str) -> f64 {
+        let row = projection
+            .scene()
+            .objects
+            .iter()
+            .position(|object| object.id == id)
+            .unwrap();
+        f64::from(projection.draw_matrices()[row].w_axis.y)
+    }
+
+    #[test]
+    fn a_timeline_preview_poses_its_targets_and_their_children_without_editing_the_scene() {
+        let (_project, mut editor, component, timeline) = timeline_editor(|_| {});
+        let original = editor.session.scene().clone();
+        let revision = editor.session.revision();
+        let committed = editor.preview.as_ref().unwrap().clone();
+        let track = |target: &str| {
+            timeline
+                .tracks
+                .iter()
+                .find(|track| track.target == target)
+                .unwrap()
+        };
+        for seconds in [0.0, 1.25, 2.5, 3.0, 4.9, 6.0] {
+            assert!(editor
+                .seek_animation_preview("director", &component, f64::from(seconds))
+                .is_ok());
+            let preview = editor.current_animation_preview().unwrap();
+            assert_eq!(preview.seconds, seconds);
+            for target in ["lift", "door"] {
+                let expected = f64::from(track(target).sample(seconds).unwrap().translation[1]);
+                let shown = height(&preview.projection, target);
+                assert!(
+                    (shown - expected).abs() < 1e-4,
+                    "{target} at {seconds}: {shown} for {expected}"
+                );
+            }
+            // The rider sits 2 units up in the lift's space, which is 0.4 high.
+            let lift = height(&preview.projection, "lift");
+            let rider = height(&preview.projection, "rider");
+            assert!((rider - lift - 0.8).abs() < 1e-4, "{rider} over {lift}");
+            // Objects without a track stay where they are.
+            assert_eq!(
+                height(&preview.projection, "post-a"),
+                height(&committed, "post-a")
+            );
+        }
+        assert_eq!(editor.session.scene(), &original);
+        assert_eq!(editor.session.revision(), revision);
+        assert!(!editor.session.is_dirty());
+        // The scene's own projection never moved.
+        assert_eq!(
+            editor.preview.as_ref().unwrap().draw_matrices(),
+            committed.draw_matrices()
+        );
+
+        // Keys of both tracks, in order, forwards then back.
+        editor
+            .seek_animation_preview("director", &component, 0.0)
+            .unwrap();
+        let mut visited = Vec::new();
+        while editor
+            .step_animation_preview_key("director", &component, PreviewKey::Next)
+            .unwrap()
+        {
+            visited.push(editor.current_animation_preview().unwrap().seconds);
+        }
+        assert_eq!(visited, [1.0, 2.5, 3.5, 4.5, 6.0]);
+        editor
+            .step_animation_preview_key("director", &component, PreviewKey::Previous)
+            .unwrap();
+        assert_eq!(editor.current_animation_preview().unwrap().seconds, 4.5);
+        let controls = editor.current_animation_preview().unwrap().controls();
+        assert_eq!((controls.seconds, controls.duration), (4.5, 6.0));
+
+        assert!(editor
+            .seek_animation_preview("director", &component, 6.5)
+            .is_err());
+        assert!(editor.clear_animation_preview());
+        assert!(editor.current_animation_preview().is_none());
+    }
+
+    #[test]
+    fn a_timeline_preview_ends_on_a_scene_edit_and_refuses_what_cannot_play() {
+        let (_project, mut editor, component, _) = timeline_editor(|_| {});
+        editor
+            .seek_animation_preview("director", &component, 2.5)
+            .unwrap();
+        assert!(editor.current_animation_preview().is_some());
+        editor.command(crate::workspace::Action::CreateEmpty);
+        assert!(
+            editor.current_animation_preview().is_none(),
+            "an edit drops the preview"
+        );
+        editor.validate_animation_preview();
+
+        let refused = |edit: &dyn Fn(&mut rot_scene::component_scene::ComponentScene)| {
+            let (_project, mut editor, component, _) = timeline_editor(edit);
+            editor
+                .seek_animation_preview("director", &component, 1.0)
+                .unwrap_err()
+                .0
+        };
+        fn timeline_of(
+            scene: &mut rot_scene::component_scene::ComponentScene,
+        ) -> &mut rot_scene::component_scene::ComponentInstance {
+            scene
+                .objects
+                .iter_mut()
+                .flat_map(|object| &mut object.components)
+                .find(|component| matches!(component.kind, Component::Timeline(_)))
+                .unwrap()
+        }
+        assert_eq!(
+            refused(&|scene| {
+                if let Component::Timeline(timeline) = &mut timeline_of(scene).kind {
+                    timeline.tracks.clear();
+                }
+            }),
+            "animation_disabled",
+            "no tracks"
+        );
+        assert_eq!(
+            refused(&|scene| timeline_of(scene).enabled = false),
+            "animation_disabled",
+            "a disabled Timeline"
+        );
+        // A hidden target is left alone and the rest still previews.
+        let (_project, mut editor, component, _) = timeline_editor(|scene| {
+            scene
+                .objects
+                .iter_mut()
+                .find(|object| object.id == "door")
+                .unwrap()
+                .enabled = false;
+        });
+        editor
+            .seek_animation_preview("director", &component, 2.5)
+            .unwrap();
+        let preview = editor.current_animation_preview().unwrap();
+        assert!((height(&preview.projection, "lift") - 3.2).abs() < 1e-4);
+        // A mesh on the same object is not a Timeline.
+        let (_project, mut editor, _, _) = timeline_editor(|_| {});
+        let mesh = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == "lift")
+            .unwrap()
+            .components[0]
+            .id
+            .clone();
+        assert_eq!(
+            editor
+                .seek_animation_preview("lift", &mesh, 0.0)
+                .unwrap_err()
+                .0,
+            "invalid_arguments"
+        );
+    }
 
     #[test]
     fn animator_preview_source_selects_only_shared_and_selected_clip_events() {
