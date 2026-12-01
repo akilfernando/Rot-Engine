@@ -16,6 +16,9 @@ pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
 const HOOK: &str = "// Material surface hook";
 /// Where it calls the emission function. `emission` is in scope.
 const EMISSION_HOOK: &str = "// Material emission hook";
+/// Where it calls the roughness and metallic functions.
+const ROUGHNESS_HOOK: &str = "// Material roughness hook";
+const METALLIC_HOOK: &str = "// Material metallic hook";
 /// How messages refer to a material's source.
 const LABEL: &str = "surface shader";
 /// Distinct sources kept per sample count before the oldest are dropped.
@@ -36,8 +39,23 @@ const ARGUMENTS: &[&[Argument]] = &[
     ],
 ];
 
-/// What a material's source may declare: either function or both.
-const CONTRACTS: [Contract; 2] = [
+/// The same for the functions of one number.
+const SCALAR_ARGUMENTS: &[&[Argument]] = &[
+    &[
+        Argument::Scalar,
+        Argument::Vector(VectorSize::Bi),
+        Argument::Vector(VectorSize::Tri),
+    ],
+    &[
+        Argument::Scalar,
+        Argument::Vector(VectorSize::Bi),
+        Argument::Vector(VectorSize::Tri),
+        Argument::Scalar,
+    ],
+];
+
+/// What a material's source may declare: any of these, at least one.
+const CONTRACTS: [Contract; 4] = [
     // The base colour, from the texture colour times the tint.
     Contract {
         name: "surface",
@@ -46,6 +64,7 @@ const CONTRACTS: [Contract; 2] = [
         signature:
             "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
         arguments: ARGUMENTS,
+        result: Argument::Vector(VectorSize::Tri),
     },
     // The light given off, from the material's own emission.
     Contract {
@@ -55,7 +74,43 @@ const CONTRACTS: [Contract; 2] = [
         signature:
             "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
         arguments: ARGUMENTS,
+        result: Argument::Vector(VectorSize::Tri),
     },
+    // How rough the surface is, from the material's roughness and its texture.
+    Contract {
+        name: "roughness",
+        emitted: "rot_material_roughness",
+        label: LABEL,
+        signature:
+            "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
+        arguments: SCALAR_ARGUMENTS,
+        result: Argument::Scalar,
+    },
+    // How metallic it is, from the material's metallic and its texture.
+    Contract {
+        name: "metallic",
+        emitted: "rot_material_metallic",
+        label: LABEL,
+        signature: "fn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
+        arguments: SCALAR_ARGUMENTS,
+        result: Argument::Scalar,
+    },
+];
+
+/// Where each contract's function is called: its hook, the value it
+/// replaces, and the range the result is clamped to.
+const HOOKS: [(&str, &str, &str, &str); 4] = [
+    (HOOK, "albedo", "vec3<f32>(0.0)", "vec3<f32>(1.0)"),
+    // The same safety limit as Emission Intensity.
+    (
+        EMISSION_HOOK,
+        "emission",
+        "vec3<f32>(0.0)",
+        "vec3<f32>(1000.0)",
+    ),
+    // The ranges the shader already keeps these values in.
+    (ROUGHNESS_HOOK, "response.y", "0.08", "1.0"),
+    (METALLIC_HOOK, "metallic", "0.0", "1.0"),
 ];
 
 /// Check a surface function without a renderer.
@@ -67,30 +122,28 @@ pub fn validate_surface_shader(source: &str) -> Result<(), String> {
 fn composed(source: &str) -> Result<String, String> {
     rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
     let (functions, forms) = on_compiler_stack(|| validated_set(source, LABEL, &CONTRACTS))?;
-    // A call to a function the source declares, or nothing. The renderer
-    // keeps the seconds of Play in the ambient colour's spare lane.
-    let call = |index: usize, value: &str, limit: &str| {
-        forms[index].map_or_else(String::new, |form| {
-            let time = if form == 1 { ", lighting.ambient.w" } else { "" };
+    // Each hook becomes a call to the function the source declares for it,
+    // or nothing. The renderer keeps the seconds of Play in the ambient
+    // colour's spare lane.
+    let mut shader = surface_shader().to_owned();
+    for (index, (hook, value, low, high)) in HOOKS.into_iter().enumerate() {
+        let call = forms[index].map_or_else(String::new, |form| {
+            let time = if form == 1 {
+                ", lighting.ambient.w"
+            } else {
+                ""
+            };
             format!(
-                "{value} = clamp({}({value}, v.uv, v.world_position{time}), vec3<f32>(0.0), vec3<f32>({limit}));",
+                "{value} = clamp({}({value}, v.uv, v.world_position{time}), {low}, {high});",
                 CONTRACTS[index].emitted
             )
-        })
-    };
-    let base = surface_shader();
-    let (before, rest) = base
-        .split_once(HOOK)
-        .expect("the surface shader has a material hook");
-    let (between, after) = rest
-        .split_once(EMISSION_HOOK)
-        .expect("the surface shader has an emission hook");
-    Ok(format!(
-        "{before}{}{between}{}{after}\n{functions}",
-        call(0, "albedo", "1.0"),
-        // The same safety limit as Emission Intensity.
-        call(1, "emission", "1000.0"),
-    ))
+        });
+        assert!(shader.contains(hook), "the surface shader has every hook");
+        shader = shader.replacen(hook, &call, 1);
+    }
+    shader.push('\n');
+    shader.push_str(&functions);
+    Ok(shader)
 }
 
 /// Whether a material surface function is still compiling, so a view drawn
@@ -357,7 +410,7 @@ mod tests {
             (format!("{surface}\n{surface}"), "error"),
             (
                 format!("{surface}\n{glow}\nfn extra() {{}}"),
-                "must declare only the surface and emission functions",
+                "surface shader at 3:1: expected fn surface(",
             ),
             (
                 format!("{surface}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return surface(base, uv, world); }}"),
@@ -370,6 +423,57 @@ mod tests {
             (
                 format!("{surface}\nconst K = 1.0;\n{glow}"),
                 "no other declarations",
+            ),
+        ] {
+            let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(error.contains(expected), "expected {expected:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_source_may_declare_roughness_and_metallic() {
+        let rough = "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return mix(base, 0.1, step(0.5, uv.x)); }";
+        let metal = "fn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32) -> f32 { return fract(time); }";
+        let rough_call = "response.y = clamp(rot_material_roughness(response.y, v.uv, v.world_position), 0.08, 1.0);";
+        let metal_call = "metallic = clamp(rot_material_metallic(metallic, v.uv, v.world_position, lighting.ambient.w), 0.0, 1.0);";
+        let all = format!(
+            "{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\n{rough}\n{metal}"
+        );
+        for (source, calls) in [
+            (rough.to_owned(), vec![rough_call]),
+            (metal.to_owned(), vec![metal_call]),
+            (
+                all,
+                vec![
+                    rough_call,
+                    metal_call,
+                    "rot_material_surface(albedo",
+                    "rot_material_emission(emission",
+                ],
+            ),
+        ] {
+            validate_surface_shader(&source).unwrap();
+            let shader = composed(&source).unwrap();
+            for call in calls {
+                assert!(shader.contains(call), "{source}: missing {call}");
+            }
+            for hook in [HOOK, EMISSION_HOOK, ROUGHNESS_HOOK, METALLIC_HOOK] {
+                assert!(!shader.contains(hook));
+            }
+            wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        }
+        for (source, expected) in [
+            (
+                "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(base); }".to_owned(),
+                "surface shader at 1:1: expected fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
+            ),
+            (
+                "fn metallic(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base.x; }".to_owned(),
+                "expected fn metallic(base: f32,",
+            ),
+            (
+                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn fifth() {{}}"),
+                "must declare only the surface, emission, roughness, metallic functions",
             ),
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);
