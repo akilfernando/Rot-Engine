@@ -31,6 +31,8 @@ struct MaterialFields {
     alpha_cutoff: f32,
     #[serde(default)]
     emission_color: [f32; 3],
+    #[serde(default = "default_one")]
+    emission_intensity: f32,
     #[serde(default)]
     metallic: f32,
     #[serde(default = "default_one")]
@@ -86,6 +88,7 @@ impl From<MaterialFields> for OpaqueMaterial {
             alpha_mode: fields.alpha_mode,
             alpha_cutoff: fields.alpha_cutoff,
             emission_color: fields.emission_color,
+            emission_intensity: fields.emission_intensity,
             metallic: fields.metallic,
             normal_scale: fields.normal_scale,
             occlusion_strength: fields.occlusion_strength,
@@ -174,6 +177,7 @@ mod tests {
             alpha_mode: AlphaMode::Mask,
             alpha_cutoff: 0.42,
             emission_color: [0.05, 0.02, 0.0],
+            emission_intensity: 3.5,
             metallic: 0.85,
             normal_scale: 1.4,
             occlusion_strength: 0.75,

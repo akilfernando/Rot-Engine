@@ -108,6 +108,7 @@ pub(super) fn material(
                     "emissive_texture",
                     "occlusion_texture",
                     "emission_color",
+                    "emission_intensity",
                     "metallic",
                     "normal_scale",
                     "occlusion_strength",
@@ -177,6 +178,13 @@ pub(super) fn material(
             Some(value) => rgb(value, "Emission Color")?,
             None => prior.map_or([0.0; 3], |prior| prior.emission_color),
         },
+        emission_intensity: scalar(
+            "emission_intensity",
+            0.0,
+            f64::from(rot_scene::MAX_EMISSION_INTENSITY),
+            prior.map_or(1.0, |prior| prior.emission_intensity),
+            "Emission Intensity",
+        )?,
         metallic: scalar(
             "metallic",
             0.0,

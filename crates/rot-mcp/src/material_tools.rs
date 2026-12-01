@@ -111,6 +111,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "alpha_mode":{"enum":["opaque","mask","blend"]},
                 "alpha_cutoff":{"type":"number","minimum":0,"maximum":1},
                 "emission_color":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":1}},
+                "emission_intensity":{"type":"number","minimum":0,"maximum":1000},
                 "metallic":{"type":"number","minimum":0,"maximum":1},
                 "normal_scale":{"type":"number","minimum":0,"maximum":2},
                 "occlusion_strength":{"type":"number","minimum":0,"maximum":1},
@@ -190,6 +191,7 @@ fn valid_material(value: &Value) -> bool {
             "emissive_texture",
             "occlusion_texture",
             "emission_color",
+            "emission_intensity",
             "metallic",
             "normal_scale",
             "occlusion_strength",
@@ -226,6 +228,10 @@ fn valid_material(value: &Value) -> bool {
             material
                 .get(key)
                 .is_none_or(|value| value.is_null() || valid_id(value))
+        })
+        && material.get("emission_intensity").is_none_or(|v| {
+            v.as_f64()
+                .is_some_and(|n| n.is_finite() && (0.0..=1000.0).contains(&n))
         })
         && material.get("metallic").is_none_or(|v| {
             v.as_f64()

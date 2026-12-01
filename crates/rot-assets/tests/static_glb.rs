@@ -961,7 +961,7 @@ fn blender_and_cc0_real_world_gltf_features_import_with_warnings() {
 
     for snippet in [
         "additional scene(s) ignored",
-        "Ignored optional glTF extension(s): KHR_materials_emissive_strength, KHR_materials_ior",
+        "Ignored optional glTF extension(s): KHR_materials_ior.",
         "Skeletal skinning omitted",
         "Morph targets omitted",
         "Generated default UVs",

@@ -129,6 +129,7 @@ fn same_material_structure(old: &ModelInfo, new: &ModelInfo) -> bool {
                 upgraded.alpha_cutoff = next.alpha_cutoff;
                 upgraded.double_sided = next.double_sided;
                 upgraded.unlit = next.unlit;
+                upgraded.emission_strength = next.emission_strength;
                 upgraded.uv_tiling = next.uv_tiling;
                 upgraded.uv_offset = next.uv_offset;
                 if prior.roughness_texture.is_none()
@@ -290,6 +291,7 @@ pub(super) fn decode_generation(
             skeletal_skinning,
             vertex_colors: !info.omitted_vertex_colors(),
             unlit_materials: !info.ignored_unlit_materials(),
+            emissive_strength: !info.ignored_emissive_strength(),
         },
     )?;
     if &decoded.info != info {
@@ -374,6 +376,11 @@ impl Registry {
                     .all(|value| (0.0..=1.0).contains(&value))
             }) {
                 return Err(error("invalid static model emission color"));
+            }
+            if model.materials.values().any(|material| {
+                !(0.0..=glb::MAX_EMISSION_STRENGTH).contains(&material.emission_strength)
+            }) {
+                return Err(error("invalid static model emission strength"));
             }
             if model.materials.values().any(|material| {
                 !material
@@ -1071,6 +1078,7 @@ mod tests {
                 skeletal_skinning: false,
                 vertex_colors: true,
                 unlit_materials: true,
+                emissive_strength: true,
             },
         )
         .unwrap();
@@ -1578,6 +1586,7 @@ mod tests {
                 skeletal_skinning: false,
                 vertex_colors: true,
                 unlit_materials: true,
+                emissive_strength: true,
             },
         )
         .unwrap();
@@ -1690,6 +1699,7 @@ mod tests {
                 skeletal_skinning: false,
                 vertex_colors: true,
                 unlit_materials: true,
+                emissive_strength: true,
             },
         )
         .unwrap();
