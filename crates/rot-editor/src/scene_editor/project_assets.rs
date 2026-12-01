@@ -84,6 +84,8 @@ struct AssetJob {
 pub(super) enum FileAction {
     Reimport(PathBuf),
     InterpretRoughness(PathBuf),
+    /// Write a `.terrain` beside an image, with heights from its pixels.
+    CreateTerrain(PathBuf),
     ClearFailedBaseColor {
         source: PathBuf,
         id: String,
@@ -856,6 +858,7 @@ fn file_action(
         FileAction::CreateMaterial { parent, name } => {
             create_material(store, held_root, &parent, &name, active)
         }
+        FileAction::CreateTerrain(source) => create_terrain(store, held_root, &source, active),
         FileAction::RestoreMissingSource { id } => {
             restore_missing_source(store, held_root, &id, active)
         }
@@ -968,6 +971,75 @@ fn create_material(
         .and_then(|source| source.write_json())
         .map_err(|error| error.to_string())?;
     create_project_text_asset(store, root, folder, &file_name, &bytes, active)
+}
+
+/// Footprint and height a new terrain starts with. Edit the file, or scale
+/// the object, to change them.
+pub(super) const NEW_TERRAIN_SIZE: [f32; 2] = [64.0, 64.0];
+pub(super) const NEW_TERRAIN_HEIGHT: f32 = 8.0;
+
+/// Heights for a new terrain from an image's bytes: one sample per pixel, up
+/// to the largest grid.
+pub(super) fn terrain_from_image(
+    source: &Path,
+    bytes: &[u8],
+    size: [f32; 2],
+    height: f32,
+    samples: Option<[usize; 2]>,
+) -> Result<rot_assets::Terrain, String> {
+    let format = rot_assets::TextureSourceFormat::from_path(source)
+        .ok_or("A terrain needs a PNG, JPEG or TGA image.")?;
+    // Colour images give their red channel. Gray images are only read as a
+    // single-channel map, so fall back to that.
+    let decode = |role| rot_assets::decode_texture_source(format, bytes, role);
+    let texture = decode(rot_assets::TextureRole::BaseColor)
+        .or_else(|_| decode(rot_assets::TextureRole::Roughness))
+        .map_err(|error| error.to_string())?;
+    let fit = |pixels: u32| (pixels as usize).clamp(2, rot_assets::MAX_TERRAIN_SAMPLES);
+    let [columns, rows] = samples.unwrap_or([fit(texture.width), fit(texture.height)]);
+    rot_assets::Terrain::from_texture(&texture, size, height, columns, rows)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn create_terrain(
+    store: &AssetStore,
+    root: &fs::File,
+    source: &Path,
+    active: impl Fn() -> bool,
+) -> Result<PathBuf, String> {
+    let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
+    AssetStore::project_source_limit(relative).map_err(|error| error.to_string())?;
+    let (folder, leaf) = open_source_folder(root, source)?;
+    let mut bytes = Vec::new();
+    fs::File::from(
+        at::openat2(
+            &folder,
+            leaf,
+            at::OFlags::RDONLY | at::OFlags::CLOEXEC,
+            at::Mode::empty(),
+            at::ResolveFlags::BENEATH | at::ResolveFlags::NO_SYMLINKS,
+        )
+        .map_err(|error| error.to_string())?,
+    )
+    .take(rot_assets::MAX_TEXTURE_SOURCE_BYTES as u64 + 1)
+    .read_to_end(&mut bytes)
+    .map_err(|error| error.to_string())?;
+    let terrain = terrain_from_image(source, &bytes, NEW_TERRAIN_SIZE, NEW_TERRAIN_HEIGHT, None)?;
+    let stem = source
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .ok_or("Asset path must be Unicode.")?;
+    let parent = source.parent().unwrap_or(Path::new("Assets"));
+    let bytes = terrain.to_bytes().map_err(|error| error.to_string())?;
+    create_project_text_asset(
+        store,
+        root,
+        parent,
+        &format!("{stem}.terrain"),
+        &bytes,
+        active,
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -2153,6 +2225,81 @@ mod tests {
             1
         );
         assert!(!external.path().join("Another 2.obj").exists());
+    }
+
+    #[test]
+    fn create_terrain_writes_a_height_file_beside_the_image_and_imports_it() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        // A 3 by 2 gray image: black on the left, white on the right.
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 3, 2);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[0, 128, 255, 0, 128, 255])
+                .unwrap();
+        }
+        fs::write(root.join("Assets/Hills.png"), &png).unwrap();
+        let ctx = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
+        let next = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap();
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut snapshot = next();
+        let run = |snapshot: &Snapshot| {
+            worker
+                .file_action(
+                    FileAction::CreateTerrain("Assets/Hills.png".into()),
+                    snapshot.store.state_identity(),
+                )
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+        };
+        let created = run(&snapshot);
+        assert!(created.errors.is_empty(), "{:?}", created.errors);
+        snapshot = next();
+        let file = root.join("Assets/Hills.terrain");
+        let terrain = rot_assets::Terrain::parse(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!((terrain.columns, terrain.rows), (3, 2));
+        assert_eq!(
+            (terrain.size, terrain.height),
+            (NEW_TERRAIN_SIZE, NEW_TERRAIN_HEIGHT)
+        );
+        assert_eq!(terrain.heights[..3], [0, 32896, 65535]);
+        let info = snapshot
+            .store
+            .infos()
+            .find(|info| info.source == "Assets/Hills.terrain")
+            .expect("the terrain is an asset");
+        assert_eq!(info.kind, rot_assets::AssetKind::Mesh);
+        let mesh = &snapshot.store.mesh_snapshots()[&info.id];
+        assert_eq!((mesh.vertices.len(), mesh.indices.len()), (6, 12));
+        assert_eq!(mesh.vertices[2].position, [32.0, 8.0, -32.0]);
+
+        // A second run refuses to overwrite the file.
+        let again = run(&snapshot);
+        assert_eq!(again.errors.len(), 1, "{:?}", again.errors);
+        assert!(
+            again.errors[0].contains("already exists"),
+            "{:?}",
+            again.errors
+        );
+        assert_eq!(
+            rot_assets::Terrain::parse(&fs::read(&file).unwrap()).unwrap(),
+            terrain
+        );
     }
 
     #[test]

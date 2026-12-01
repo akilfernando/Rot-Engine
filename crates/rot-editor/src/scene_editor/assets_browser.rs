@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 /// File types the importer reads.
-const IMPORTABLE: [&str; 13] = [
-    "glb", "gltf", "obj", "png", "jpg", "jpeg", "tga", "hdr", "wav", "ogg", "mp3", "flac", "lua",
+const IMPORTABLE: [&str; 14] = [
+    "glb", "gltf", "obj", "terrain", "png", "jpg", "jpeg", "tga", "hdr", "wav", "ogg", "mp3",
+    "flac", "lua",
 ];
 
 pub(super) fn asset_glyph(kind: &str) -> &'static str {
