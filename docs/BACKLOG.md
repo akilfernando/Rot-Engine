@@ -112,7 +112,7 @@ production tools can proceed.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5B-11](briefs/P5B-11.md) | New scenes cast sun shadows; a missing sky panorama warns | Look | open |
+| [P5B-11](briefs/P5B-11.md) | New scenes cast sun shadows; a missing sky panorama warns | Look | in progress — Claude Fable 5.2, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
