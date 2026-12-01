@@ -84,7 +84,9 @@ Each material's `surface_shader` is its WGSL source or null. In
 clear it; leaving the field out keeps it. The function must be
 `fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32>`
 with only `let` statements and one `return`. It may take a fourth
-argument, `time: f32`, the seconds of Play, to animate. A source that fails is
+argument, `time: f32`, the seconds of Play, to animate. The same source
+may also, or instead, declare `fn emission` with the same arguments: it
+returns the light the surface gives off, and values above 1 glow. A source that fails is
 refused with `invalid_shader` and the compiler's message, and nothing
 changes.
 

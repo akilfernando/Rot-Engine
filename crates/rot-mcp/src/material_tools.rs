@@ -125,7 +125,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
-                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; time is seconds of Play. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."}
+                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows). Either or both; time is seconds of Play. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."}
             }),
             vec!["tint", "base_color_texture", "filter", "address"],
         ),

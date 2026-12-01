@@ -82,7 +82,11 @@ stripes, checks, gradients or a grid in world space.
 3. Choose **Compile and Apply** or press Ctrl+Enter in the source field.
    A compiler error is shown under the field and the material keeps its
    last applied function. **Clear** removes it.
-4. To make the surface move, add a fourth argument, `time: f32`. It is the
+4. To make the surface glow, add a second function named `emission` with
+   the same arguments. Its `base` is the material's own emission and its
+   result is the light given off; values above 1 bloom. A source may have
+   `surface`, `emission` or both. Unlit materials ignore emission.
+5. To make the surface move, add a fourth argument, `time: f32`. It is the
    seconds of Play, the same clock scripts read with `host.time()`: it
    pauses with **Pause** and is 0 while you edit, so press **Play** to see
    the motion.
@@ -95,7 +99,7 @@ the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 
 Open the [material shader sample](../../examples/content/material-shader/crates.scene.json)
-for a crate whose stripes scroll in Play beside a plain one. Its source is also in
+for a crate whose stripes scroll and glow in Play beside a plain one. Its source is also in
 [stripes.wgsl](../../examples/content/material-shader/stripes.wgsl).
 
 ## Make a surface glow
