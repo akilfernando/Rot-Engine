@@ -69,6 +69,31 @@ as a project to see a cool and warm split across an empty backdrop. Use
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
 
+## Give a material its own shader
+
+A material can carry a small WGSL function that computes its base color:
+stripes, checks, gradients or a grid in world space.
+
+1. Select the object, choose **Edit Material…** and open **Surface
+   Shader**. The source starts as a function that changes nothing.
+2. Edit the function. It receives `base`, the texture color times the
+   tint; `uv`; and `world`, the position in the scene. It returns the new
+   base color, which is then lit like any other material.
+3. Choose **Compile and Apply** or press Ctrl+Enter in the source field.
+   A compiler error is shown under the field and the material keeps its
+   last applied function. **Clear** removes it.
+
+The rules are those of the screen color shader: one straight-line
+`surface` function of `let` statements and a `return`, at most 8 KiB.
+It cannot change transparency, normals or shape, so shadows and cutouts
+stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
+the plain material. The first frame that uses a new function pauses
+briefly while it compiles.
+
+Open the [material shader sample](../../examples/content/material-shader/crates.scene.json)
+for a striped crate beside a plain one. Its source is also in
+[stripes.wgsl](../../examples/content/material-shader/stripes.wgsl).
+
 ## Make a surface glow
 
 Open **Edit Material…** and pick an **Emission Color**. The surface adds

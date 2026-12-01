@@ -76,6 +76,17 @@ is unknown, inspect before acting. A compiler diagnostic includes a line
 and column when available. A successful edit shares **Edit → Undo**
 and **File → Save** with the creator.
 
+## Give a material a surface shader
+
+Discover `material_inspect` and `scene_material_set` through `rot_tools`.
+Each material's `surface_shader` is its WGSL source or null. In
+`scene_material_set`, set `surface_shader` to the source text, or null to
+clear it; leaving the field out keeps it. The function must be
+`fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32>`
+with only `let` statements and one `return`. A source that fails is
+refused with `invalid_shader` and the compiler's message, and nothing
+changes.
+
 ## Debug a script with an AI app
 
 Ask the connected app to set a breakpoint in a project Lua asset, start
