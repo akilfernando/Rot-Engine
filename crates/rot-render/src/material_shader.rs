@@ -157,6 +157,12 @@ pub fn surface_shaders_pending(render: &eframe::egui_wgpu::RenderState) -> bool 
         .is_some_and(|resources| resources.shared.surface_banks.pending())
 }
 
+/// The seconds a view's material shaders see: the caller's own clock when
+/// it sets one, otherwise the frame's Play clock.
+pub(crate) fn view_time(view: Option<f32>, frame: f32) -> f32 {
+    view.unwrap_or(frame)
+}
+
 /// Give the frame's surface functions the seconds of Play, in the ambient
 /// colour's spare lane. A frame without one is left alone, so its lighting
 /// is not uploaded again as time passes.
@@ -479,6 +485,17 @@ mod tests {
             let error = validate_surface_shader(&source).expect_err(&source);
             assert!(error.contains(expected), "expected {expected:?}: {error}");
         }
+    }
+
+    #[test]
+    fn a_view_clock_replaces_the_frame_clock_only_when_set() {
+        assert_eq!(view_time(None, 12.5), 12.5, "the Play clock by default");
+        assert_eq!(
+            view_time(Some(3.0), 12.5),
+            3.0,
+            "an editor's own clock wins"
+        );
+        assert_eq!(view_time(Some(0.0), 12.5), 0.0, "also at zero");
     }
 
     #[test]

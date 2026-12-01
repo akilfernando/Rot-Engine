@@ -1076,6 +1076,9 @@ pub struct NavigationOptions {
     pub shading_mode: ShadingMode,
     /// Optional display effect for this caller’s lit view.
     pub screen_color: Option<PreparedScreenColor>,
+    /// Seconds for material shaders in this view, in place of the frame's
+    /// Play clock. An editor sets it to animate materials while editing.
+    pub shader_time: Option<f32>,
     /// The Stats overlay is open. Toggled by the Stats button in the view options.
     pub show_stats: bool,
     pub collider_overlay_available: bool,
@@ -1114,6 +1117,7 @@ impl Default for NavigationOptions {
             overlay_origin: None,
             shading_mode: ShadingMode::Lit,
             screen_color: None,
+            shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
             show_colliders: false,
@@ -2865,7 +2869,11 @@ fn render_draw_scene(
         // Material surface functions read the seconds of Play from the
         // ambient colour's spare lane. Scenes without one upload nothing new.
         let mut lighting = lighting;
-        material_shader::set_time(&mut lighting, &groups, draw.shader_time);
+        material_shader::set_time(
+            &mut lighting,
+            &groups,
+            material_shader::view_time(navigation.shader_time, draw.shader_time),
+        );
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,

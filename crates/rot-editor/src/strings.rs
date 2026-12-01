@@ -1020,6 +1020,8 @@ editor_text! {
     SnapSelectionToSurface => "Snap Selection to Surface",
     SurfaceSnapArmed => "Drag to a surface · Esc to cancel",
     SceneIcons => "Scene Icons",
+    AnimateMaterials => "Animate Materials",
+    AnimateMaterialsHelp => "Run material shader time while editing. Play uses the game clock.",
     LabelPlaceSelectionOnGround => "Place Selection on Ground",
     GroundUnlock => "Unlock the objects before placing them on the ground.",
     GroundCannotPlace => "Cannot preserve the world transform of this object." ,
