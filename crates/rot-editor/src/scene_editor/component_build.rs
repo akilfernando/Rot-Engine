@@ -555,6 +555,13 @@ impl BuildRequest {
                 BuildFailureKind::BuildFailed.detail(format!("{}: {error}", self.scene.scene().id))
             })?;
         }
+        for (id, material) in &self.scene.scene().materials {
+            if let Some(source) = &material.surface_shader {
+                rot_render::validate_surface_shader(source).map_err(|error| {
+                    BuildFailureKind::BuildFailed.detail(format!("material {id}: {error}"))
+                })?;
+            }
+        }
         let cache = CookCache(&self.project_root);
         let mut cook_dependencies = SceneDependencies::default();
         let sound = self.scene.sound_asset_references();
