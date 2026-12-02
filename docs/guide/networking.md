@@ -73,7 +73,7 @@ if host.net.is_owner(capsule) then capsule:set_transform(pose) end
 `host.net.owner(object)` tells you which peer owns it. When a game
 leaves, its objects return to the host, and a game that joins late
 receives every owner and position at once. During Play the Inspector
-shows each synced object's **Owner**.
+shows which game each synced object is **Controlled By**.
 
 Net Sync replicates objects placed in the scene, which have the same ID
 in every game; objects spawned while playing aren't synced. It moves

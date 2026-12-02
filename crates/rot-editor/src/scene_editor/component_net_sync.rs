@@ -32,10 +32,10 @@ pub(in crate::scene_editor) fn owner_row(ui: &mut egui::Ui, owner: Option<(u32, 
         ),
         Some((peer, false)) => format!("{} {peer}", Text::NetPeer.plain()),
     };
-    ui_kit::property_row_with_label(ui, Text::NetOwner.plain(), |ui, id| {
+    ui_kit::property_row_with_label(ui, Text::NetControlledBy.plain(), |ui, id| {
         ui.label(text)
             .labelled_by(id)
-            .on_hover_text(Text::NetOwnerHelp.plain());
+            .on_hover_text(Text::NetControlledByHelp.plain());
     });
 }
 
