@@ -1076,7 +1076,7 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
                 "parameter m must be f32",
             ),
             (
-                format!("fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, grain: vec3<i32>) -> f32 {{ return base; }}"),
+                "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, grain: vec3<i32>) -> f32 { return base; }".to_owned(),
                 "parameter grain must be f32",
             ),
         ] {
