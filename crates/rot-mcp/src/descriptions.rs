@@ -43,7 +43,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("viewport_capture_inspect", "Fetch a requested screenshot or its pending state."),
     ("viewport_screenshot", "Return a Scene or Game screenshot (up to 512 pixels)."),
     ("viewport_frame", "Frame a visible subtree from world front, side or top. Check with viewport_screenshot."),
-    ("creation_export_inspect", "Read Linux Build, startup and player_window context with no arguments."),
+    ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. Once built, destination is the output path and elapsed_ms the build time."),
     ("play_check_inspect", "Read the project's play checks and the result of the last run."),
     ("play_check_start", "Run a saved scene's Play Check in isolation. Returns operation_id; poll play_check_inspect."),
     ("play_check_cancel", "Cancel a running play check."),

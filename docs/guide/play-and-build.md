@@ -195,13 +195,17 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
 3. In **Build Application**, choose **Folder** if the **Output Format**
    control is shown. Use a new **Build Folder** path in a folder you can
    write to.
-4. Click **Build** to package the game. After **Build finished**, use
-   **Open Build Folder** to find the output. Keep the whole folder
-   together. Start it with `application.exe` on Windows or `application`
-   on Linux.
-5. To package and immediately launch it, use **File → Build and Run**
-   (**Ctrl+B**) and a new output folder. Windows builds use the Windows
-   editor and the matching `rot-player.exe` beside it.
+4. Click **Build** to package the game. A card in the bottom-right corner
+   shows the current step and the seconds so far; **Cancel Build** stops
+   it. When it ends the card says **Build finished in N s**, shows where
+   the build went and offers **Open Build Folder** (**Show Archive** for an
+   archive). The Console keeps the same line with the path. Close the card
+   with its **×** button. Keep the whole folder together. Start it with
+   `application.exe` on Windows or `application` on Linux.
+5. To package and immediately launch it, use **File → Build and Run** and
+   a new output folder. It has no default shortcut; assign one under
+   **Help → Keyboard Shortcuts**. Windows builds use the Windows editor
+   and the matching `rot-player.exe` beside it.
 
 The icon is a project-relative PNG under `Assets/`, up to 512 × 512
 pixels. Build copies it into the game folder. Windows and X11 use it for

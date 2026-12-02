@@ -72,7 +72,7 @@ return {
             &player,
             &AtomicBool::new(false),
             OutputFormat::Folder,
-            || {},
+            |_| {},
         )
         .unwrap();
     drop(artifact);

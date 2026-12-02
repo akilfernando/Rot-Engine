@@ -24,14 +24,18 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
     mpsc, Arc,
 };
+use std::time::{Duration, Instant};
 
 mod cook;
+mod notice;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
+pub(super) use notice::notice_id;
+use notice::BuildStage;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum OutputFormat {
@@ -340,7 +344,7 @@ impl BuildRequest {
         player: &Path,
         cancel: &AtomicBool,
     ) -> Result<PathBuf, PublishError> {
-        match self.publish_output(destination, player, cancel, OutputFormat::Folder, || {})? {
+        match self.publish_output(destination, player, cancel, OutputFormat::Folder, |_| {})? {
             BuildArtifact::Folder(folder) => Ok(folder.path.join(APPLICATION)),
             #[cfg(target_os = "linux")]
             BuildArtifact::Archive(_) => unreachable!("folder request"),
@@ -353,7 +357,7 @@ impl BuildRequest {
         player: &Path,
         cancel: &AtomicBool,
         format: OutputFormat,
-        compressing: impl FnOnce(),
+        mut report: impl FnMut(BuildStage),
     ) -> Result<BuildArtifact, PublishError> {
         let cancelled = || {
             if cancel.load(Ordering::Relaxed) {
@@ -363,6 +367,7 @@ impl BuildRequest {
             }
         };
         cancelled()?;
+        report(BuildStage::Preparing);
         let name = destination
             .file_name()
             .filter(|_| destination.is_absolute())
@@ -371,7 +376,7 @@ impl BuildRequest {
                     .detail(format!("Invalid build path: {}", destination.display()))
             })?;
         #[cfg(windows)]
-        let _ = (format, compressing);
+        let _ = format;
         #[cfg(target_os = "linux")]
         let archive_root = if format.is_archive() {
             Some(build_archive::game_name(name).ok_or_else(|| {
@@ -428,6 +433,7 @@ impl BuildRequest {
         let transition = self.transition.take();
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
+        report(BuildStage::CookingScenes);
         self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
         if let Some((route, mut target)) = transition {
             cancelled()?;
@@ -462,6 +468,7 @@ impl BuildRequest {
             .map_err(|error| error.to_string())?;
         }
         cancelled()?;
+        report(BuildStage::CopyingPlayer);
         host_build::copy_player(player, &mut player_file, stage)
             .map_err(|error| error.to_string())?;
         let publish_error = |error: io::Error| {
@@ -502,12 +509,13 @@ impl BuildRequest {
                 .prefix(".rot-archive-")
                 .tempfile_in(format!("/proc/self/fd/{}", parent_dir.as_raw_fd()))
                 .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
-            compressing();
+            report(BuildStage::CompressingArchive);
             let bytes = build_archive::write(archive.as_file_mut(), stage, top, cancel);
             cancelled()?;
             let bytes = bytes.map_err(|error| BuildFailureKind::BuildFailed.detail(error))?;
             verify_identity()?;
             cancelled()?;
+            report(BuildStage::Finishing);
             // Publish the verified open file by its held descriptor, without
             // replacing an output that appeared during compression.
             linkat(
@@ -525,6 +533,7 @@ impl BuildRequest {
             }));
         }
         cancelled()?;
+        report(BuildStage::Finishing);
         host_build::publish_folder(&parent_dir, stage, &destination).map_err(publish_error)?;
         let _ = staging.keep();
         if !host_build::directory_matches(&parent, &parent_dir)
@@ -792,6 +801,12 @@ impl BuildRequest {
     }
 }
 
+/// How long the last build ran, and when it ended.
+struct BuildEnd {
+    elapsed: Duration,
+    at: Instant,
+}
+
 enum BuildOutcome {
     Cancelled,
     Failed(BuildFailure),
@@ -817,6 +832,9 @@ pub(super) struct BuildUi {
     worker: Option<BuildWorker>,
     prefer_run: bool,
     outcome: Option<BuildOutcome>,
+    ended: Option<BuildEnd>,
+    finished_line: String,
+    notice_closed: bool,
     show_failure: bool,
     details_open: bool,
 }
@@ -884,7 +902,8 @@ impl StartupSelection {
 struct BuildWorker {
     result: mpsc::Receiver<Result<BuildArtifact, PublishError>>,
     cancel: Arc<AtomicBool>,
-    compressing: Arc<AtomicBool>,
+    stage: Arc<AtomicU8>,
+    started: Instant,
     run: bool,
 }
 
@@ -946,10 +965,8 @@ impl BuildUi {
         let cancel = worker.cancel.load(Ordering::Relaxed);
         let status = if cancel {
             Text::BuildCancelling
-        } else if worker.compressing.load(Ordering::Relaxed) {
-            Text::BuildCompressingArchive
         } else {
-            Text::Building
+            BuildStage::load(&worker.stage).text()
         };
         Some((status, !cancel))
     }
@@ -1041,28 +1058,43 @@ impl BuildUi {
         self.path.is_some() && self.worker.is_none()
     }
 
-    pub(super) fn status(&self) -> Option<(crate::console::Level, Text)> {
+    /// The Console line for the last build.
+    pub(super) fn status(&self) -> Option<(crate::console::Level, &str)> {
         use crate::console::Level;
         if self.worker.is_some() {
             return None;
         }
         Some(match self.outcome.as_ref()? {
-            BuildOutcome::Cancelled => (Level::Info, Text::BuildCancelled),
-            BuildOutcome::Failed(failure) => (Level::Error, failure.kind.feedback().1),
-            BuildOutcome::Built => (Level::Info, Text::BuildFinished),
-            BuildOutcome::Launched => (Level::Info, Text::BuildLaunched),
-            BuildOutcome::LaunchFailed(_) => (Level::Error, Text::BuildLaunchFailed),
+            BuildOutcome::Cancelled => (Level::Info, Text::BuildCancelled.plain()),
+            BuildOutcome::Failed(failure) => (Level::Error, failure.kind.feedback().1.plain()),
+            BuildOutcome::Built => (Level::Info, self.finished_line.as_str()),
+            BuildOutcome::Launched => (Level::Info, Text::BuildLaunched.plain()),
+            BuildOutcome::LaunchFailed(_) => (Level::Error, Text::BuildLaunchFailed.plain()),
         })
+    }
+
+    /// Where the last build was published, while it is still known.
+    fn destination(&self) -> Option<&Path> {
+        #[cfg(target_os = "linux")]
+        if let Some(archive) = &self.archive {
+            return Some(&archive.path);
+        }
+        self.folder.as_ref().map(|folder| folder.path.as_path())
+    }
+
+    /// Whole seconds a finished build took, rounded up so a fast build
+    /// never reads "0 s".
+    fn finished_seconds(elapsed: Duration) -> u64 {
+        elapsed.as_millis().div_ceil(1000).max(1) as u64
     }
 
     pub(super) fn inspect(&self) -> serde_json::Value {
         use serde_json::json;
 
         let (state, published, failure) = match &self.outcome {
-            _ if self
-                .worker
-                .as_ref()
-                .is_some_and(|worker| worker.compressing.load(Ordering::Relaxed)) =>
+            _ if self.worker.as_ref().is_some_and(|worker| {
+                BuildStage::load(&worker.stage) == BuildStage::CompressingArchive
+            }) =>
             {
                 ("compressing", false, None)
             }
@@ -1095,6 +1127,12 @@ impl BuildUi {
         if let Some((player, scene_id)) = &self.player_window {
             result["player_window"] = super::project_startup::player_context(player, scene_id);
         }
+        if published {
+            if let (Some(destination), Some(ended)) = (self.destination(), &self.ended) {
+                result["destination"] = destination.display().to_string().into();
+                result["elapsed_ms"] = (ended.elapsed.as_millis() as u64).into();
+            }
+        }
         result
     }
 
@@ -1120,6 +1158,10 @@ impl BuildUi {
                 .into()),
         };
         let run = worker.run && !worker.cancel.load(Ordering::Relaxed);
+        self.ended = Some(BuildEnd {
+            elapsed: worker.started.elapsed(),
+            at: Instant::now(),
+        });
         self.worker = None;
         self.folder = None;
         let outcome = match result {
@@ -1154,52 +1196,48 @@ impl BuildUi {
             self.path = None;
             self.startup = None;
         }
+        self.finished_line.clear();
+        if let (BuildOutcome::Built, Some(destination), Some(ended)) =
+            (&outcome, self.destination(), &self.ended)
+        {
+            self.finished_line = Text::BuildFinishedConsole
+                .plain()
+                .replace(
+                    "{seconds}",
+                    &Self::finished_seconds(ended.elapsed).to_string(),
+                )
+                .replace("{path}", &destination.display().to_string());
+        }
         self.outcome = Some(outcome);
     }
 
-    pub(super) fn show_artifact(&self, ui: &mut egui::Ui) -> Option<String> {
-        #[cfg(target_os = "linux")]
-        if self.folder.is_none() && self.archive.is_some() {
-            return self.show_archive(ui);
-        }
-        self.show_folder(ui).map(|error| error.plain().into())
-    }
-
     fn show_folder(&self, ui: &mut egui::Ui) -> Option<Text> {
-        let folder = self.folder.as_ref()?;
+        self.folder.as_ref()?;
         if !ui_kit::button(ui, Text::BuildOpenFolder.plain()).clicked() {
             return None;
         }
-        folder
-            .path_to_open()
-            .and_then(Self::open_in_file_manager)
-            .err()
+        self.open_destination().err()
     }
 
-    #[cfg(target_os = "linux")]
-    fn show_archive(&self, ui: &mut egui::Ui) -> Option<String> {
-        let archive = self.archive.as_ref()?;
-        if !ui
-            .button(Text::BuildShowArchive.plain())
-            .on_hover_text(archive.path.display().to_string())
-            .clicked()
-        {
-            return None;
+    /// Opens the published build folder, or the folder holding the archive.
+    fn open_destination(&self) -> Result<(), Text> {
+        #[cfg(target_os = "linux")]
+        if let Some(archive) = self.archive.as_ref().filter(|_| self.folder.is_none()) {
+            let parent = archive.path.parent().expect("published archive parent");
+            if !archive
+                .path
+                .symlink_metadata()
+                .is_ok_and(|metadata| metadata.is_file())
+                || !parent
+                    .canonicalize()
+                    .is_ok_and(|resolved| resolved == parent)
+            {
+                return Err(Text::BuildArchiveUnavailable);
+            }
+            return Self::open_in_file_manager(parent);
         }
-        let parent = archive.path.parent().expect("published archive parent");
-        if !archive
-            .path
-            .symlink_metadata()
-            .is_ok_and(|metadata| metadata.is_file())
-            || !parent
-                .canonicalize()
-                .is_ok_and(|resolved| resolved == parent)
-        {
-            return Some(Text::BuildArchiveUnavailable.plain().into());
-        }
-        Self::open_in_file_manager(parent)
-            .err()
-            .map(|error| error.plain().into())
+        let folder = self.folder.as_ref().ok_or(Text::BuildFolderUnavailable)?;
+        folder.path_to_open().and_then(Self::open_in_file_manager)
     }
 
     fn open_in_file_manager(path: &Path) -> Result<(), Text> {
@@ -1526,6 +1564,8 @@ impl BuildUi {
             }
             self.folder = None;
             self.folder_open_error = None;
+            self.ended = None;
+            self.notice_closed = false;
             let path = self.path.as_deref().expect("open build dialog").trim();
             match self.start(ctx, session, assets, PathBuf::from(path), run) {
                 Ok(worker) => {
@@ -1681,8 +1721,8 @@ impl BuildUi {
             .join(PLAYER);
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
-        let compressing = Arc::new(AtomicBool::new(false));
-        let worker_progress = compressing.clone();
+        let stage = Arc::new(AtomicU8::new(BuildStage::Preparing as u8));
+        let worker_stage = stage.clone();
         let format = self.format;
         let ctx = ctx.clone();
         let (sender, result) = mpsc::sync_channel(1);
@@ -1690,8 +1730,8 @@ impl BuildUi {
             .name("rot-build".into())
             .spawn(move || {
                 let outcome =
-                    request.publish_output(&destination, &player, &worker_cancel, format, || {
-                        worker_progress.store(true, Ordering::Relaxed);
+                    request.publish_output(&destination, &player, &worker_cancel, format, |at| {
+                        worker_stage.store(at as u8, Ordering::Relaxed);
                         ctx.request_repaint();
                     });
                 let _ = sender.send(outcome);
@@ -1701,7 +1741,8 @@ impl BuildUi {
         Ok(BuildWorker {
             result,
             cancel,
-            compressing,
+            stage,
+            started: Instant::now(),
             run,
         })
     }
@@ -1756,7 +1797,7 @@ mod tests {
                     &player,
                     &AtomicBool::new(cancelled),
                     OutputFormat::Folder,
-                    || {},
+                    |_| {},
                 )
         };
         let empty = root.join("Existing Empty");
@@ -2060,7 +2101,7 @@ mod tests {
                 &player,
                 &cancel,
                 OutputFormat::LinuxArchive,
-                || {},
+                |_| {},
             )
             .unwrap()
         else {
@@ -2103,7 +2144,8 @@ mod tests {
 
         let raced = root.join("race.tar.gz");
         assert!(matches!(capture().publish_output(
-            &raced, &player, &cancel, OutputFormat::LinuxArchive, || fs::write(&raced, b"competitor").unwrap(),
+            &raced, &player, &cancel, OutputFormat::LinuxArchive,
+            |at| if at == BuildStage::CompressingArchive { fs::write(&raced, b"competitor").unwrap() },
         ), Err(PublishError::Failed(failure)) if failure.kind == BuildFailureKind::DestinationOccupied));
         assert_eq!(fs::read(&raced).unwrap(), b"competitor");
         let cancelled = root.join("cancelled.tar.gz");
@@ -2113,7 +2155,9 @@ mod tests {
                 &player,
                 &cancel,
                 OutputFormat::LinuxArchive,
-                || cancel.store(true, Ordering::Relaxed),
+                |at| if at == BuildStage::CompressingArchive {
+                    cancel.store(true, Ordering::Relaxed)
+                },
             ),
             Err(PublishError::Cancelled)
         ));
@@ -2144,7 +2188,8 @@ mod tests {
         ui.worker = Some(BuildWorker {
             result,
             cancel: Arc::new(AtomicBool::new(false)),
-            compressing: Arc::new(AtomicBool::new(true)),
+            stage: Arc::new(AtomicU8::new(BuildStage::CompressingArchive as u8)),
+            started: Instant::now(),
             run: false,
         });
         let running = ui.inspect();
@@ -3444,7 +3489,8 @@ f 1 2 3
             ui.worker = Some(BuildWorker {
                 result: receiver,
                 cancel: Arc::new(AtomicBool::new(cancelled)),
-                compressing: Arc::new(AtomicBool::new(false)),
+                stage: Arc::new(AtomicU8::new(BuildStage::Preparing as u8)),
+                started: Instant::now(),
                 run: true,
             });
             assert_eq!(ui.inspect()["state"], "building");
@@ -3492,8 +3538,14 @@ f 1 2 3
             Some(BuildOutcome::LaunchFailed(failure))
                 if failure.diagnostic.contains(application.to_str().unwrap())
         ));
+        let mut inspected = ui.inspect();
+        assert_eq!(inspected["destination"], output.display().to_string());
+        assert!(inspected["elapsed_ms"].is_u64());
+        let receipt = inspected.as_object_mut().unwrap();
+        receipt.remove("destination");
+        receipt.remove("elapsed_ms");
         assert_eq!(
-            ui.inspect(),
+            inspected,
             json!({"state":"launch_failed", "published":true, "output_format":"folder", "archive_bytes":null,
                 "player_window": super::super::project_startup::player_context(&PlayerWindow::default(), "scene"),
                 "failure":{
@@ -3622,7 +3674,7 @@ f 1 2 3
             let started = std::time::Instant::now();
             let request = BuildRequest::capture(&component_session, Some(&assets)).unwrap();
             let artifact = request
-                .publish_output(&folder_dest, &player, &cancel, OutputFormat::Folder, || {})
+                .publish_output(&folder_dest, &player, &cancel, OutputFormat::Folder, |_| {})
                 .unwrap();
             folder_ms.push(started.elapsed().as_secs_f64() * 1000.0);
             if iteration == 0 {
@@ -3649,7 +3701,7 @@ f 1 2 3
                     &player,
                     &cancel,
                     OutputFormat::LinuxArchive,
-                    || {},
+                    |_| {},
                 )
                 .unwrap();
             archive_ms.push(started.elapsed().as_secs_f64() * 1000.0);

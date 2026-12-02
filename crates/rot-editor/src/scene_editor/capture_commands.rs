@@ -101,20 +101,28 @@ pub(super) fn readback_size_ok(ctx: &egui::Context) -> bool {
 }
 
 /// Whether a viewport capture may run now: no popup, menu or dialog is drawn
-/// over the workspace. The AI toast does not count. It appears when an app
-/// connects, which is exactly when that app asks for its first screenshot,
-/// and it never covers the rendered image.
+/// over the workspace. The AI toast and the Build notice do not count. The
+/// toast appears when an app connects, which is exactly when that app asks
+/// for its first screenshot; the Build notice stays up until it is closed.
+/// Neither is part of the rendered image.
 pub(super) fn viewport_uncovered(ctx: &egui::Context) -> bool {
-    layers_allow_capture(ctx, Some(super::ai_indicator::toast_id()))
+    layers_allow_capture(
+        ctx,
+        &[
+            super::ai_indicator::toast_id(),
+            #[cfg(any(target_os = "linux", windows))]
+            super::component_build::notice_id(),
+        ],
+    )
 }
 
-fn layers_allow_capture(ctx: &egui::Context, allowed: Option<egui::Id>) -> bool {
+fn layers_allow_capture(ctx: &egui::Context, allowed: &[egui::Id]) -> bool {
     ctx.memory(|memory| {
         memory
             .areas()
             .visible_layer_ids()
             .iter()
-            .all(|layer| layer.order == egui::Order::Background || Some(layer.id) == allowed)
+            .all(|layer| layer.order == egui::Order::Background || allowed.contains(&layer.id))
     })
 }
 
@@ -250,8 +258,17 @@ mod layer_tests {
     fn the_connection_toast_does_not_block_a_capture_and_a_popup_does() {
         let ctx = egui::Context::default();
         frame(&ctx, super::super::ai_indicator::toast_id());
-        assert!(!layers_allow_capture(&ctx, None), "the toast is a layer");
+        assert!(!layers_allow_capture(&ctx, &[]), "the toast is a layer");
         assert!(viewport_uncovered(&ctx));
+
+        // The Build notice stays up after a build; screenshots still work.
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            let ctx = egui::Context::default();
+            frame(&ctx, super::super::component_build::notice_id());
+            assert!(!layers_allow_capture(&ctx, &[]), "the notice is a layer");
+            assert!(viewport_uncovered(&ctx));
+        }
 
         let ctx = egui::Context::default();
         frame(&ctx, egui::Id::unique("some_popup"));

@@ -410,7 +410,7 @@ impl ComponentWorkspace {
             .inner
     }
 
-    fn log_frame_messages(&mut self, ctx: &egui::Context) {
+    fn log_frame_messages(&mut self) {
         self.console.drain_engine_log();
         for log in self.runtime.take_script_logs() {
             let level = match log.level {
@@ -513,15 +513,13 @@ impl ComponentWorkspace {
                 "build_result",
                 "Build",
                 build.map_or(Level::Info, |(level, _)| level),
-                build.map(|(_, status)| tr(ctx, status)).unwrap_or_default(),
+                build.map(|(_, line)| line).unwrap_or_default(),
             );
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
-        let _ = ctx;
     }
 
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui, rect: egui::Rect) {
-        self.log_frame_messages(ui.ctx());
+        self.log_frame_messages();
         let palette = editor_theme::colors(ui);
         ui.painter().hline(
             rect.x_range(),
@@ -537,7 +535,7 @@ impl ComponentWorkspace {
         let import_progress = false;
         #[cfg(any(target_os = "linux", windows))]
         let progress_width =
-            230.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
+            260.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
         #[cfg(not(any(target_os = "linux", windows)))]
         let progress_width = 0.0;
         let split = (inset.right() - progress_width - 104.0).max(inset.left());
@@ -564,10 +562,6 @@ impl ComponentWorkspace {
                 self.prefab_feedback = None;
                 self.prefab_details_open = false;
             } else if self.prefab_feedback.is_none() {
-                #[cfg(any(target_os = "linux", windows))]
-                if let Some(error) = self.build.show_artifact(ui) {
-                    self.error = Some(error);
-                }
                 if let Some(entry) = self.console.latest() {
                     match entry.level {
                         Level::Info => ui.add(
