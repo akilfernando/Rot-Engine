@@ -24,6 +24,8 @@ use rot_support::save_data::SaveStore;
 
 mod commands;
 mod hud_controls;
+#[cfg(test)]
+mod sprite_sample_tests;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
 use hud_controls::HudControls;

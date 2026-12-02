@@ -1737,6 +1737,13 @@ mod tests {
     fn the_sprites_sample_draws_two_blended_sprites_with_the_disc_in_front() {
         let source = include_str!("../../../examples/content/sprites/overlap.scene.json");
         let scene = ComponentScene::read_json(source.as_bytes()).unwrap();
+        // A scene saved before sheets and Sorting Order re-saves unchanged.
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        assert_eq!(
+            String::from_utf8(saved).unwrap().trim_end(),
+            source.trim_end()
+        );
         let hierarchy = scene.validate().unwrap();
         let indices = scene
             .objects
