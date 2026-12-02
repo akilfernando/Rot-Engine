@@ -111,6 +111,9 @@ impl AudioEdit {
     }
 }
 
+/// How far a bus's effects line is set in from its name.
+const EFFECTS_INDENT: f32 = 16.0;
+
 fn fingerprint(settings: &AudioMixerSettings) -> String {
     let bytes = serde_json::to_vec(settings).expect("validated audio settings serialize");
     format!("{:x}", Sha256::digest(bytes))
@@ -244,7 +247,20 @@ impl ComponentWorkspace {
                                 volume,
                             });
                         }
-                        if bus.id != MASTER_BUS {
+                        if bus.id != MASTER_BUS && ui.button(Text::AudioRemoveBus.plain()).clicked()
+                        {
+                            edit = Some(AudioEdit::Remove {
+                                bus_id: bus.id.clone(),
+                            });
+                        }
+                    });
+                    if bus.id == MASTER_BUS {
+                        return;
+                    }
+                    // The bus's effects, on their own line under its name.
+                    ui.horizontal(|ui| {
+                        ui.add_space(EFFECTS_INDENT);
+                        {
                             // A new filter starts at a cutoff that is clearly heard.
                             let mut filtered = bus.low_pass_hz.is_some();
                             if ui
@@ -306,12 +322,6 @@ impl ComponentWorkspace {
                                     });
                                 }
                             }
-                        }
-                        if bus.id != MASTER_BUS && ui.button(Text::AudioRemoveBus.plain()).clicked()
-                        {
-                            edit = Some(AudioEdit::Remove {
-                                bus_id: bus.id.clone(),
-                            });
                         }
                     });
                 });
