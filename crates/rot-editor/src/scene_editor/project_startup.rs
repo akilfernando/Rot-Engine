@@ -2,8 +2,9 @@
 use crate::platform::file_identity::{self, Identity};
 use rot_app::creation::PlayerWindow;
 use rot_scene::audio_mixer::AudioMixerSettings;
-use rot_scene::component_scene::{ComponentScene, ComponentSession};
+use rot_scene::component_scene::{ComponentScene, ComponentSession, ProjectStringsEdit};
 use rot_scene::input::InputSettings;
+use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -14,6 +15,7 @@ const SETTINGS: &str = ".rot-project.json";
 const LIMIT: u64 = rot_app::creation::MAX_DESCRIPTOR_BYTES as u64;
 const MAX_BUILD_SCENES: usize = 4096;
 pub(crate) const CHANGED: &str = "Project Startup changed. Close and reopen this panel.";
+pub(super) const STRINGS_CHANGED: &str = "strings.csv changed. Refresh Localization and try again.";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,10 +111,7 @@ struct ObservedFile {
 }
 
 /// The bytes of a project's `strings.csv` and the table they parse to.
-pub(crate) type StringsFile = (
-    std::sync::Arc<[u8]>,
-    std::sync::Arc<rot_scene::localization::StringTable>,
-);
+pub(crate) type StringsFile = (std::sync::Arc<[u8]>, std::sync::Arc<StringTable>);
 
 #[derive(Clone)]
 pub(crate) struct ProjectDirectory {
@@ -408,6 +407,39 @@ impl ProjectDirectory {
         Observation::read_expected(&self.root, Some(&self.identity))
     }
 
+    pub(super) fn read_strings(&self) -> Result<Option<StringsFile>, String> {
+        Observation::rooted(&self.root, Some(&self.identity))?.string_table()
+    }
+
+    pub(super) fn replace_strings(&self, edit: &ProjectStringsEdit) -> Result<(), String> {
+        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
+        observed.with_project_lock(|| {
+            let before = edit.before.as_deref();
+            let current = observed.read_strings_file()?;
+            if current.as_ref().map(|file| file.bytes.as_slice()) != before {
+                return Err(STRINGS_CHANGED.into());
+            }
+            let verify = || {
+                observed.verify_root()?;
+                if observed.read_strings_file()? != current {
+                    return Err(STRINGS_CHANGED.into());
+                }
+                Ok(())
+            };
+            match edit.after.as_deref() {
+                after if after == before => Ok(()),
+                Some(bytes) => {
+                    StringTable::parse_bytes(bytes)?;
+                    observed.publish_sibling(STRINGS_FILE, before.is_some(), bytes, verify)
+                }
+                None => {
+                    verify()?;
+                    observed.remove_sibling(STRINGS_FILE)
+                }
+            }
+        })
+    }
+
     pub(super) fn validated(&self) -> Result<Observation, String> {
         self.observe().map(Observation::validate)
     }
@@ -687,18 +719,15 @@ impl Observation {
     /// or `None` when the project has no such file. A malformed file is an
     /// error that names the line.
     pub(crate) fn string_table(&self) -> Result<Option<StringsFile>, String> {
-        use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
-        let file = match self.open_regular(STRINGS_FILE) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(failure) => return Err(format!("Could not read {STRINGS_FILE}: {failure}")),
-        };
-        let mut bytes = Vec::new();
-        file.take(MAX_FILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|failure| format!("Could not read {STRINGS_FILE}: {failure}"))?;
-        let table = StringTable::parse_bytes(&bytes)?;
-        Ok(Some((bytes.into(), table.into())))
+        let result = self
+            .read_strings_file()?
+            .map(|file| {
+                let table = StringTable::parse_bytes(&file.bytes)?;
+                Ok((file.bytes.into(), table.into()))
+            })
+            .transpose();
+        self.verify_root()?;
+        result
     }
 
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
@@ -841,21 +870,52 @@ impl Observation {
     }
 
     fn read_settings(&self) -> Result<Option<ObservedFile>, String> {
-        let file = match self.open_regular(SETTINGS) {
+        self.read_sibling(
+            SETTINGS,
+            LIMIT,
+            CHANGED,
+            "Project settings exceed the 8 MiB size limit.",
+        )
+    }
+
+    fn read_strings_file(&self) -> Result<Option<ObservedFile>, String> {
+        self.read_sibling(
+            STRINGS_FILE,
+            MAX_FILE_BYTES as u64,
+            STRINGS_CHANGED,
+            "strings.csv exceeds the 4 MiB size limit.",
+        )
+        .map_err(|failure| {
+            if failure == STRINGS_CHANGED {
+                failure
+            } else {
+                format!("Could not read {STRINGS_FILE}: {failure}")
+            }
+        })
+    }
+
+    fn read_sibling(
+        &self,
+        name: &str,
+        limit: u64,
+        changed: &str,
+        size_error: &str,
+    ) -> Result<Option<ObservedFile>, String> {
+        let file = match self.open_regular(name) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(failure) => return Err(error(failure)),
         };
         let stamp = stamp(&file)?;
-        if stamp.bytes > LIMIT {
-            return Err("Project settings exceed the 8 MiB size limit.".into());
+        if stamp.bytes > limit {
+            return Err(size_error.into());
         }
         let mut bytes = Vec::new();
-        file.take(LIMIT + 1)
+        file.take(limit + 1)
             .read_to_end(&mut bytes)
             .map_err(error)?;
-        if bytes.len() as u64 != stamp.bytes || self.child_stamp(SETTINGS)? != stamp {
-            return Err(CHANGED.into());
+        if bytes.len() as u64 != stamp.bytes || self.child_stamp(name).as_ref() != Ok(&stamp) {
+            return Err(changed.into());
         }
         Ok(Some(ObservedFile { bytes, stamp }))
     }
@@ -909,10 +969,17 @@ impl Observation {
     }
 
     fn with_lock<T>(&self, run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        self.with_project_lock(|| {
+            self.verify_settings()?;
+            run()
+        })
+    }
+
+    fn with_project_lock<T>(&self, run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        self.verify_root()?;
         #[cfg(unix)]
         {
             use rustix::fs::{openat, Mode, OFlags};
-            self.verify_root()?;
             let file = openat(
                 &self.directory,
                 "..rot-project.json.rot-lock",
@@ -928,12 +995,12 @@ impl Observation {
             stamp(&file)?;
             file.try_lock().map_err(error)?;
             let _lock = PublicationLock(file);
-            self.verify_settings()?;
+            self.verify_root()?;
             run()
         }
         #[cfg(not(unix))]
         rot_scene::with_publication_lock(&self.root.join(SETTINGS), |_| {
-            self.verify_settings()?;
+            self.verify_root()?;
             run()
         })
         .map_err(error)?
@@ -1404,6 +1471,16 @@ impl Observation {
         if bytes.len() as u64 > LIMIT {
             return Err("Project settings exceed the 8 MiB size limit.".into());
         }
+        self.publish_sibling(SETTINGS, self.settings.is_some(), bytes, verify)
+    }
+
+    fn publish_sibling(
+        &self,
+        name: &str,
+        exists: bool,
+        bytes: &[u8],
+        verify: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         #[cfg(unix)]
         {
             use rustix::fs::{openat, renameat, unlinkat, AtFlags, Mode, OFlags};
@@ -1426,20 +1503,29 @@ impl Observation {
                 staged.write_all(bytes).map_err(error)?;
                 staged.sync_all().map_err(error)?;
                 verify()?;
-                #[cfg(target_os = "linux")]
-                if self.settings.is_none() {
+                if !exists {
+                    #[cfg(target_os = "linux")]
                     return rustix::fs::renameat_with(
                         &self.directory,
                         &temporary,
                         &self.directory,
-                        SETTINGS,
+                        name,
                         rustix::fs::RenameFlags::NOREPLACE,
                     )
                     .map_err(error);
+                    #[cfg(not(target_os = "linux"))]
+                    return rustix::fs::linkat(
+                        &self.directory,
+                        &temporary,
+                        &self.directory,
+                        name,
+                        AtFlags::empty(),
+                    )
+                    .map_err(error);
                 }
-                renameat(&self.directory, &temporary, &self.directory, SETTINGS).map_err(error)
+                renameat(&self.directory, &temporary, &self.directory, name).map_err(error)
             })();
-            if result.is_err() {
+            if result.is_err() || (!exists && cfg!(not(target_os = "linux"))) {
                 let _ = unlinkat(&self.directory, &temporary, AtFlags::empty());
             }
             result
@@ -1450,14 +1536,22 @@ impl Observation {
             staged.write_all(bytes).map_err(error)?;
             staged.as_file().sync_all().map_err(error)?;
             verify()?;
-            let settings = self.root.join(SETTINGS);
-            if self.settings.is_none() {
-                staged.persist_noclobber(settings).map_err(error)?;
+            let destination = self.root.join(name);
+            if !exists {
+                staged.persist_noclobber(destination).map_err(error)?;
             } else {
-                staged.persist(settings).map_err(error)?;
+                staged.persist(destination).map_err(error)?;
             }
             Ok(())
         }
+    }
+
+    fn remove_sibling(&self, name: &str) -> Result<(), String> {
+        #[cfg(unix)]
+        rustix::fs::unlinkat(&self.directory, name, rustix::fs::AtFlags::empty()).map_err(error)?;
+        #[cfg(not(unix))]
+        std::fs::remove_file(self.root.join(name)).map_err(error)?;
+        Ok(())
     }
 
     pub(super) fn player_settings_editable(&self) -> bool {
@@ -1769,12 +1863,7 @@ impl Observation {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
         } else if self.settings.is_some() {
-            #[cfg(unix)]
-            rustix::fs::unlinkat(&self.directory, SETTINGS, rustix::fs::AtFlags::empty())
-                .map_err(error)?;
-            #[cfg(not(unix))]
-            std::fs::remove_file(self.root.join(SETTINGS)).map_err(error)?;
-            Ok(())
+            self.remove_sibling(SETTINGS)
         } else {
             Ok(())
         }

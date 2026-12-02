@@ -26,6 +26,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_components_edit" => Text::ComponentMenu,
         "scene_mesh" | "scene_primitive" => Text::ComponentGeometry,
         "scene_display_set" => Text::SceneDisplay,
+        "project_localization_edit" => Text::LocalizationPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
         }
@@ -288,6 +289,9 @@ impl ComponentWorkspace {
             }
             return Ok(self.inspect_gameplay_camera());
         }
+        if op == "project_localization_inspect" {
+            return self.inspect_project_localization(args);
+        }
         if op == "scene_inspect" {
             if let Some(shader) = map.get("screen_color") {
                 if map.len() != 1 || shader != true {
@@ -486,7 +490,7 @@ impl ComponentWorkspace {
                 .count()
             }
             "scene_undo" | "scene_redo" => 2,
-            "project_audio_edit" | "project_player_edit" => 4,
+            "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
             _ => {
@@ -537,6 +541,13 @@ impl ComponentWorkspace {
                 .ok_or_else(invalid)?;
             let edit = serde_json::from_value(args["edit"].clone()).map_err(|_| invalid())?;
             return self.edit_project_audio(expected, edit);
+        }
+        if op == "project_localization_edit" {
+            let expected = args["expected_table_identity"]
+                .as_str()
+                .ok_or_else(invalid)?;
+            let edit = serde_json::from_value(args["edit"].clone()).map_err(|_| invalid())?;
+            return self.edit_project_localization(expected, edit);
         }
         if op == "project_player_edit" {
             let expected = args["expected_player_fingerprint"]
@@ -1160,6 +1171,11 @@ impl ComponentWorkspace {
                 SceneError::NoRedo => "no_redo",
                 SceneError::StaleRevision { .. } => "stale_revision",
                 SceneError::ObjectNotFound(_) => "object_not_found",
+                SceneError::Invalid(ref reason)
+                    if reason == super::super::project_startup::STRINGS_CHANGED =>
+                {
+                    "stale_string_table"
+                }
                 _ => "invalid_arguments",
             };
             (code, error.to_string())

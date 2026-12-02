@@ -24,8 +24,8 @@ use crate::{
 mod session;
 pub use session::{
     CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
-    PrefabFileEdit, ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, SavedComponentPin,
-    SavedComponentScene,
+    PrefabFileEdit, ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit,
+    SavedComponentPin, SavedComponentScene,
 };
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};
