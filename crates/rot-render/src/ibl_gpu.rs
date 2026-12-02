@@ -6,8 +6,8 @@ use std::f32::consts::PI;
 use wgpu::util::DeviceExt;
 
 pub(super) const IBL_BYTES: u64 = size_of::<IblUniform>() as u64;
-const CUBE_SIZE: u32 = 64;
-const CUBE_MIPS: u32 = 5;
+pub(super) const CUBE_SIZE: u32 = 64;
+pub(super) const CUBE_MIPS: u32 = 5;
 const BRDF_SIZE: u32 = 64;
 
 #[repr(C, align(16))]
@@ -316,7 +316,6 @@ struct BakedResources {
     _specular_cube: wgpu::Texture,
     specular_view: wgpu::TextureView,
     specular_face_mips: Vec<wgpu::TextureView>,
-    brdf_view: wgpu::TextureView,
 }
 
 struct BakePipelines {
@@ -352,6 +351,9 @@ pub(super) struct IblGpuShared {
     panorama_sampler: wgpu::Sampler,
     /// The one uploaded panorama; scenes use a single sky image at a time.
     panorama: Option<(std::sync::Arc<rot_assets::Texture>, wgpu::TextureView)>,
+    pub(super) local: super::local_reflections::Cache,
+    dummy_local_cube: wgpu::TextureView,
+    dummy_local_packets: wgpu::Buffer,
 }
 
 impl IblGpuShared {
@@ -367,13 +369,24 @@ impl IblGpuShared {
                 return Some(view.clone());
             }
         }
+        let view = Self::upload_panorama(device, queue, texture, 0)?;
+        self.panorama = Some((std::sync::Arc::clone(texture), view.clone()));
+        Some(view)
+    }
+
+    fn upload_panorama(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &rot_assets::Texture,
+        first_level: usize,
+    ) -> Option<wgpu::TextureView> {
+        let mips = texture.mips.get(first_level..)?;
+        let first = mips.first()?;
         let limit = device.limits().max_texture_dimension_2d;
         if texture.format != rot_assets::TextureFormat::Rgba16Float
-            || texture.mips.is_empty()
-            || texture.width > limit
-            || texture.height > limit
-            || texture
-                .mips
+            || first.width > limit
+            || first.height > limit
+            || mips
                 .iter()
                 .any(|mip| mip.bytes.len() != mip.width as usize * mip.height as usize * 8)
         {
@@ -382,18 +395,18 @@ impl IblGpuShared {
         let gpu = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky panorama"),
             size: wgpu::Extent3d {
-                width: texture.width,
-                height: texture.height,
+                width: first.width,
+                height: first.height,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: texture.mips.len() as u32,
+            mip_level_count: mips.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        for (level, mip) in texture.mips.iter().enumerate() {
+        for (level, mip) in mips.iter().enumerate() {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &gpu,
@@ -414,9 +427,7 @@ impl IblGpuShared {
                 },
             );
         }
-        let view = gpu.create_view(&Default::default());
-        self.panorama = Some((std::sync::Arc::clone(texture), view.clone()));
-        Some(view)
+        Some(gpu.create_view(&Default::default()))
     }
 }
 
@@ -428,6 +439,8 @@ pub(super) struct IblGpu {
     pub sampler: wgpu::Sampler,
     pub uniform_buffer: wgpu::Buffer,
     current_uniform: IblUniform,
+    brdf_view: Option<wgpu::TextureView>,
+    pub(super) local: super::local_reflections::View,
     baked: Option<BakedResources>,
     sky_render: Option<SkyRenderResources>,
     last_key: Option<IblKey>,
@@ -475,6 +488,12 @@ impl IblGpu {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
+
+        let dummy_local_cube = dummy_cube.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let dummy_local_packets = super::local_reflections::View::dummy_packets(device);
 
         let dummy_lut = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ibl dummy brdf lut"),
@@ -544,6 +563,9 @@ impl IblGpu {
             sky: None,
             panorama_sampler,
             panorama: None,
+            local: Default::default(),
+            dummy_local_cube,
+            dummy_local_packets,
         }
     }
     pub fn new_view(device: &wgpu::Device, shared: &IblGpuShared) -> Self {
@@ -567,6 +589,11 @@ impl IblGpu {
             sampler,
             uniform_buffer,
             current_uniform,
+            brdf_view: None,
+            local: super::local_reflections::View::new(
+                shared.dummy_local_cube.clone(),
+                shared.dummy_local_packets.clone(),
+            ),
             baked: None,
             sky_render: None,
             last_key: None,
@@ -581,9 +608,7 @@ impl IblGpu {
     }
 
     pub fn lut_view(&self) -> &wgpu::TextureView {
-        self.baked
-            .as_ref()
-            .map_or(&self.dummy_lut_view, |baked| &baked.brdf_view)
+        self.brdf_view.as_ref().unwrap_or(&self.dummy_lut_view)
     }
 
     fn bake_pipelines(device: &wgpu::Device) -> BakePipelines {
@@ -661,7 +686,7 @@ impl IblGpu {
         }
     }
 
-    fn ensure_baked(&mut self, device: &wgpu::Device, brdf_view: &wgpu::TextureView) -> bool {
+    fn ensure_baked(&mut self, device: &wgpu::Device) -> bool {
         if self.baked.is_some() {
             return false;
         }
@@ -701,49 +726,21 @@ impl IblGpu {
             _specular_cube: specular_cube,
             specular_view,
             specular_face_mips,
-            brdf_view: brdf_view.clone(),
         });
         true
     }
 
-    /// Returns `true` if texture views switched from dummy to baked (caller must rebuild @group(2) bind group).
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare(
+    fn ensure_brdf(
         &mut self,
         shared: &mut IblGpuShared,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        environment: (Option<rot_scene::Sky>, Option<rot_scene::Fog>),
-        image: Option<&SkyPanorama>,
-        shading_mode: (f32, f32),
-        lighting: &LightingPacket,
-        mut debugger: Option<&mut crate::frame_debugger::Builder>,
+        debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> bool {
         use crate::frame_debugger::{Pass, Preview};
-        let (sky, fog) = environment;
-        let (fog_color_mode, fog_params, fog_extra) = pack_fog(fog, shading_mode);
-        let Some(sky) = sky else {
-            let off = IblUniform {
-                fog_color_mode,
-                fog_params,
-                fog_extra,
-                ..IblUniform::zeroed()
-            };
-            if self.current_uniform != off {
-                queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&off));
-                self.current_uniform = off;
-            }
+        if self.brdf_view.is_some() {
             return false;
-        };
-
-        // A texture the GPU cannot take falls back to the sky's own colors.
-        let image = image.and_then(|image| {
-            let view = shared.panorama_view(device, queue, &image.0)?;
-            Some((image, view))
-        });
-        let panorama_sampler = shared.panorama_sampler.clone();
-        let dummy_panorama = shared.dummy_lut_view.clone();
+        }
         let pipelines = shared.bake.get_or_init(|| Self::bake_pipelines(device));
         if shared.brdf_view.is_none() {
             let brdf_lut = device.create_texture(&wgpu::TextureDescriptor {
@@ -791,11 +788,11 @@ impl IblGpu {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&dummy_panorama),
+                        resource: wgpu::BindingResource::TextureView(&shared.dummy_lut_view),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&panorama_sampler),
+                        resource: wgpu::BindingResource::Sampler(&shared.panorama_sampler),
                     },
                 ],
             });
@@ -803,7 +800,7 @@ impl IblGpu {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
-            if let Some(debugger) = debugger.as_deref_mut() {
+            if let Some(debugger) = debugger {
                 debugger.fullscreen(
                     device,
                     encoder,
@@ -816,8 +813,170 @@ impl IblGpu {
             shared.brdf_view = Some(brdf_view);
         }
 
-        let views_upgraded =
-            self.ensure_baked(device, shared.brdf_view.as_ref().expect("baked BRDF LUT"));
+        self.brdf_view = shared.brdf_view.clone();
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prefilter(
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        pipelines: &BakePipelines,
+        panorama_sampler: &wgpu::Sampler,
+        panorama_view: &wgpu::TextureView,
+        mut params: BakeUniform,
+        mut target: impl FnMut(u32, u32) -> wgpu::TextureView,
+        mut debugger: Option<&mut crate::frame_debugger::Builder>,
+    ) {
+        use crate::frame_debugger::{Pass, Preview};
+        for mip in 0..CUBE_MIPS {
+            let roughness = mip as f32 / (CUBE_MIPS - 1) as f32;
+            for face in 0..6 {
+                params.params[0] = face as f32;
+                params.params[1] = roughness;
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("ibl prefilter params"),
+                    contents: bytemuck::bytes_of(&params),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ibl prefilter params bind"),
+                    layout: &pipelines.bake_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(panorama_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&panorama_sampler),
+                        },
+                    ],
+                });
+                let view = target(mip, face);
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ibl prefilter cubemap pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&pipelines.bake_prefilter_pipeline);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.draw(0..3, 0..1);
+                drop(pass);
+                if let Some(debugger) = debugger.as_deref_mut() {
+                    let edge = view.texture().width() >> mip;
+                    debugger.fullscreen(
+                        device,
+                        encoder,
+                        Pass::Environment { mip, face },
+                        [edge; 2],
+                        &view,
+                        Preview::Color,
+                    );
+                }
+            }
+        }
+    }
+
+    pub(super) fn prepare_local_maps(
+        shared: &mut IblGpuShared,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        images: &[std::sync::Arc<rot_assets::Texture>],
+    ) -> Vec<Option<u32>> {
+        shared
+            .local
+            .admit(device, images, |source, first, atlas, slot| {
+                // Upload the bounded source mip and its smaller levels, retaining HDR.
+                let Some(panorama) = IblGpuShared::upload_panorama(device, queue, source, first)
+                else {
+                    return false;
+                };
+                let pipelines = shared.bake.get_or_init(|| Self::bake_pipelines(device));
+                let mut params = BakeUniform::zeroed();
+                params.zenith[3] = 1.0;
+                params.params[2] = 1.0;
+                Self::prefilter(
+                    device,
+                    encoder,
+                    pipelines,
+                    &shared.panorama_sampler,
+                    &panorama,
+                    params,
+                    |mip, face| {
+                        atlas.create_view(&wgpu::TextureViewDescriptor {
+                            dimension: Some(wgpu::TextureViewDimension::D2),
+                            base_mip_level: mip,
+                            mip_level_count: Some(1),
+                            base_array_layer: slot * 6 + face,
+                            array_layer_count: Some(1),
+                            ..Default::default()
+                        })
+                    },
+                    None,
+                );
+                true
+            })
+    }
+
+    /// Returns `true` if texture views switched from dummy to baked (caller must rebuild @group(2) bind group).
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare(
+        &mut self,
+        shared: &mut IblGpuShared,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        environment: (Option<rot_scene::Sky>, Option<rot_scene::Fog>),
+        image: Option<&SkyPanorama>,
+        shading_mode: (f32, f32),
+        lighting: &LightingPacket,
+        mut debugger: Option<&mut crate::frame_debugger::Builder>,
+    ) -> bool {
+        let (sky, fog) = environment;
+        let (fog_color_mode, fog_params, fog_extra) = pack_fog(fog, shading_mode);
+        let local_flag = f32::from(u8::from(self.local.enabled));
+        let brdf_upgraded = (sky.is_some() || self.local.enabled)
+            && self.ensure_brdf(shared, device, encoder, debugger.as_deref_mut());
+        let Some(sky) = sky else {
+            // Keep cached sky data ready for a later re-enable. The shader
+            // gates backdrop, diffuse SH and global specular independently.
+            let mut off = self.current_uniform;
+            off.params[0] = 0.0;
+            off.params[1] = 0.0;
+            off.ground[3] = local_flag;
+            off.fog_color_mode = fog_color_mode;
+            off.fog_params = fog_params;
+            off.fog_extra = fog_extra;
+            if self.current_uniform != off {
+                queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&off));
+                self.current_uniform = off;
+            }
+            return brdf_upgraded;
+        };
+
+        // A texture the GPU cannot take falls back to the sky's own colors.
+        let image = image.and_then(|image| {
+            let view = shared.panorama_view(device, queue, &image.0)?;
+            Some((image, view))
+        });
+        let views_upgraded = self.ensure_baked(device) || brdf_upgraded;
+        let pipelines = shared.bake.get_or_init(|| Self::bake_pipelines(device));
+        let panorama_sampler = &shared.panorama_sampler;
+        let dummy_panorama = &shared.dummy_lut_view;
         let key = match &image {
             Some((image, _)) => IblKey::with_image(sky, image),
             None => IblKey::from_inputs(sky, lighting),
@@ -838,7 +997,7 @@ impl IblGpu {
             self.panorama = image
                 .as_ref()
                 .map(|(_, view)| (key.image.expect("panorama key").0, view.clone()));
-            let panorama_view = image.as_ref().map_or(&dummy_panorama, |(_, view)| view);
+            let panorama_view = image.as_ref().map_or(dummy_panorama, |(_, view)| view);
             let next_uniform = IblUniform {
                 params: [
                     1.0,
@@ -849,7 +1008,7 @@ impl IblGpu {
                 // w: 1 when a panorama replaces the colors; horizon.w: its turn about +Y.
                 zenith: [sky.zenith[0], sky.zenith[1], sky.zenith[2], image_flag],
                 horizon: [sky.horizon[0], sky.horizon[1], sky.horizon[2], turns],
-                ground: [sky.ground[0], sky.ground[1], sky.ground[2], 0.0],
+                ground: [sky.ground[0], sky.ground[1], sky.ground[2], local_flag],
                 sun_dir: [key.sun_dir[0], key.sun_dir[1], key.sun_dir[2], 0.0],
                 sun_color: [key.sun_color[0], key.sun_color[1], key.sun_color[2], 0.0],
                 sh,
@@ -860,82 +1019,35 @@ impl IblGpu {
             queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&next_uniform));
             self.current_uniform = next_uniform;
 
-            for mip in 0..CUBE_MIPS {
-                let roughness = mip as f32 / (CUBE_MIPS - 1) as f32;
-                for face in 0..6 {
-                    let params = BakeUniform {
-                        zenith: next_uniform.zenith,
-                        horizon: next_uniform.horizon,
-                        ground: next_uniform.ground,
-                        sun_dir: next_uniform.sun_dir,
-                        sun_color: next_uniform.sun_color,
-                        params: [
-                            face as f32,
-                            roughness,
-                            sky.intensity,
-                            f32::from(u8::from(key.sun_enabled)),
-                        ],
-                    };
-                    let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("ibl prefilter params"),
-                        contents: bytemuck::bytes_of(&params),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    });
-                    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("ibl prefilter params bind"),
-                        layout: &pipelines.bake_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::TextureView(panorama_view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::Sampler(&panorama_sampler),
-                            },
-                        ],
-                    });
-                    let view = &baked.specular_face_mips[(mip * 6 + face) as usize];
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("ibl prefilter cubemap pass"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view,
-                            resolve_target: None,
-                            depth_slice: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(&pipelines.bake_prefilter_pipeline);
-                    pass.set_bind_group(0, &bind, &[]);
-                    pass.draw(0..3, 0..1);
-                    drop(pass);
-                    if let Some(debugger) = debugger.as_deref_mut() {
-                        let edge = view.texture().width() >> mip;
-                        debugger.fullscreen(
-                            device,
-                            encoder,
-                            Pass::Environment { mip, face },
-                            [edge; 2],
-                            view,
-                            Preview::Color,
-                        );
-                    }
-                }
-            }
+            Self::prefilter(
+                device,
+                encoder,
+                pipelines,
+                panorama_sampler,
+                panorama_view,
+                BakeUniform {
+                    zenith: next_uniform.zenith,
+                    horizon: next_uniform.horizon,
+                    ground: next_uniform.ground,
+                    sun_dir: next_uniform.sun_dir,
+                    sun_color: next_uniform.sun_color,
+                    params: [
+                        0.0,
+                        0.0,
+                        sky.intensity,
+                        f32::from(u8::from(key.sun_enabled)),
+                    ],
+                },
+                |mip, face| baked.specular_face_mips[(mip * 6 + face) as usize].clone(),
+                debugger,
+            );
             self.last_key = Some(key);
         } else {
             let show = f32::from(u8::from(sky.show_backdrop));
             let mut next = self.current_uniform;
             next.params[0] = 1.0;
             next.params[1] = show;
+            next.ground[3] = local_flag;
             next.fog_color_mode = fog_color_mode;
             next.fog_params = fog_params;
             next.fog_extra = fog_extra;
@@ -1273,6 +1385,7 @@ mod tests {
                 skin_matrices: Vec::new(),
                 sky,
                 sky_image: None,
+                reflection_probes: Default::default(),
                 fog,
                 post_process: None,
                 shading_mode: ShadingMode::Lit,
@@ -1717,6 +1830,7 @@ mod tests {
                 skin_matrices: Vec::new(),
                 sky: Some(sky),
                 sky_image: image,
+                reflection_probes: Default::default(),
                 fog: None,
                 post_process: Some(PostProcess {
                     grading: ColorGradingSettings {

@@ -1,0 +1,277 @@
+//! Verify local specular against scene-linear sky and surface controls.
+use super::{particle_probe::Harness, *};
+use half::f16;
+use rot_scene::{
+    component_scene::{CameraClip, TransformCameraPose, TransformProjection},
+    Ambient, AntiAliasing, DisplayProfile, Lighting, MaterialResponse, OpaqueMaterial, PostProcess,
+    Primitive, ReflectionProbe, ResolvedReflectionProbe, SceneDrawFrame, Sky,
+};
+
+const COOL: [f32; 3] = [0.05, 0.28, 0.72];
+const WARM: [f32; 3] = [0.83, 0.19, 0.06];
+
+pub(super) fn panorama(rgb: [f32; 3]) -> Arc<rot_assets::Texture> {
+    let texel = [rgb[0], rgb[1], rgb[2], 1.0]
+        .into_iter()
+        .flat_map(|channel| f16::from_f32(channel).to_le_bytes())
+        .collect::<Vec<_>>();
+    Arc::new(rot_assets::Texture {
+        role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::Rgba16Float,
+        width: 4,
+        height: 2,
+        mips: [(4, 2), (2, 1), (1, 1)]
+            .into_iter()
+            .map(|(width, height)| rot_assets::TextureMip {
+                width,
+                height,
+                bytes: texel.repeat((width * height) as usize),
+            })
+            .collect(),
+    })
+}
+
+pub(super) fn probe(id: &str, asset: &str, center: [f32; 3]) -> ResolvedReflectionProbe {
+    ResolvedReflectionProbe {
+        id: id.into(),
+        center,
+        probe: ReflectionProbe {
+            panorama: Some(asset.into()),
+            radius: 3.0,
+            blend_distance: 2.0,
+            ..Default::default()
+        },
+    }
+}
+
+pub(super) fn metal() -> OpaqueMaterial {
+    OpaqueMaterial {
+        response: MaterialResponse::Dielectric { roughness: 0.08 },
+        metallic: 1.0,
+        ..Default::default()
+    }
+}
+
+fn floor(id: &str, material: &str, x: f32, scale: f32) -> Object {
+    let mut object = Object::procedural(id, None, Some(Primitive::Plane));
+    object.transform.translation = [x, 0.0, 0.0];
+    object.transform.scale = [scale, 1.0, scale];
+    object.color = [1.0; 4];
+    object.material = Some(material.into());
+    object
+}
+
+pub(super) fn camera(vertical_size: f32) -> TransformCameraPose {
+    TransformCameraPose {
+        eye: [0.0, 8.0, 0.0],
+        forward: [0.0, -1.0, 0.0],
+        up: [0.0, 0.0, -1.0],
+        projection: TransformProjection::Orthographic { vertical_size },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(50.0),
+        }),
+    }
+}
+
+fn fixture() -> Scene {
+    let mut scene = Scene::empty("reflection-blend");
+    scene.lighting = Lighting::Authored {
+        ambient: Ambient {
+            color: [0.0; 3],
+            intensity: 0.0,
+        },
+        lights: BTreeMap::new(),
+    };
+    scene.display = DisplayProfile::SurfaceHdr {
+        exposure_stops: 0.0,
+    };
+    scene.post_process = Some(PostProcess {
+        anti_aliasing: AntiAliasing::Off,
+        ..Default::default()
+    });
+    scene.sky = Some(Sky {
+        zenith: COOL,
+        horizon: COOL,
+        ground: COOL,
+        intensity: 1.0,
+        show_backdrop: true,
+    });
+    scene.materials.insert("chrome".into(), metal());
+    scene.materials.insert(
+        "unlit".into(),
+        OpaqueMaterial {
+            tint: [0.25, 0.5, 0.75],
+            response: MaterialResponse::Unlit,
+            ..Default::default()
+        },
+    );
+    scene.objects = vec![
+        floor("center", "chrome", 0.0, 0.09),
+        floor("side", "unlit", 1.0, 0.04),
+    ];
+    scene
+}
+
+fn linear_at(harness: &Harness, key: ViewKey, uv: [f32; 2]) -> [f32; 3] {
+    let render = &harness.render;
+    let texture = {
+        let renderer = render.renderer.read();
+        let resources = renderer.callback_resources.get::<Resources>().unwrap();
+        let target = resources.views[key.index()]
+            .as_ref()
+            .unwrap()
+            .target
+            .as_ref()
+            .unwrap();
+        assert_eq!(target.format, HDR_COLOR);
+        target.color.texture().clone()
+    };
+    let [x, y] = [
+        (uv[0] * texture.width() as f32) as usize,
+        (uv[1] * texture.height() as f32) as usize,
+    ];
+    let bytes = matched_sdr::read_texture(&render.device, &render.queue, &texture);
+    let pixel = (y * texture.width() as usize + x) * 8;
+    std::array::from_fn(|channel| {
+        let at = pixel + channel * 2;
+        f16::from_le_bytes([bytes[at], bytes[at + 1]]).to_f32()
+    })
+}
+
+fn center(harness: &Harness, key: ViewKey) -> Vec3 {
+    Vec3::from_array(linear_at(harness, key, [0.5, 0.5]))
+}
+
+#[test]
+#[ignore = "offscreen Vulkan scene-linear local specular, asset sharing and view isolation"]
+fn local_reflection_gpu_probe() {
+    let harness = Harness::new([192, 192], 1);
+    let texture = panorama(WARM);
+    let textures = BTreeMap::from([
+        ("warm".into(), Arc::clone(&texture)),
+        ("warm-copy".into(), Arc::new(texture.as_ref().clone())),
+        ("cool".into(), panorama(COOL)),
+    ]);
+    let metrics = view_metrics(&harness.render, ViewKey::Scene).unwrap();
+    let camera = camera(3.0);
+    let draw = |scene: &Scene, read| {
+        let frame = SceneDrawFrame::new(scene.clone(), None);
+        harness.draw_from(&frame, &textures, read, ShadingMode::Lit, camera)
+    };
+    let mut scene = fixture();
+    let control = draw(&scene, true);
+    let global = center(&harness, ViewKey::Scene);
+    assert_eq!(metrics.lock().unwrap().reflection_cube_bytes, 0);
+
+    scene.reflection_probes = vec![probe("warm", "warm", [0.0; 3])];
+    let full = draw(&scene, true);
+    let warm = center(&harness, ViewKey::Scene);
+    let separation = (warm - global).abs();
+    assert!(
+        separation.max_element() >= 0.2,
+        "independent samples {warm} and {global}"
+    );
+    for [x, y] in [[160, 96], [12, 12]] {
+        let offset = (y * harness.size[0] as usize + x) * 4;
+        for channel in 0..3 {
+            assert!(
+                control[offset + channel].abs_diff(full[offset + channel]) <= 1,
+                "unlit material and backdrop should not change"
+            );
+        }
+    }
+
+    // Radius 3, blend 2 and a center distance of 2 imply smoothstep(0.5).
+    scene.reflection_probes[0].center[0] = 2.0;
+    draw(&scene, false);
+    let midpoint = center(&harness, ViewKey::Scene);
+    assert!(
+        (midpoint - ((warm + global) * 0.5))
+            .abs()
+            .cmple(separation * 0.03)
+            .all(),
+        "half weight {midpoint}, endpoints {warm} and {global}"
+    );
+
+    scene.sky = None;
+    scene.reflection_probes[0].center[0] = 0.0;
+    scene.reflection_probes[0].probe.yaw_degrees = 123.0;
+    draw(&scene, false);
+    let no_sky = center(&harness, ViewKey::Scene);
+    assert!(
+        no_sky.abs_diff_eq(warm, 0.005),
+        "local works without a sky: {no_sky} vs {warm}"
+    );
+    assert_eq!(metrics.lock().unwrap().reflection_bakes, 1);
+
+    scene.reflection_probes[0].probe.intensity = 0.5;
+    draw(&scene, false);
+    assert!(center(&harness, ViewKey::Scene).abs_diff_eq(warm * 0.5, 0.005));
+    assert_eq!(metrics.lock().unwrap().reflection_bakes, 1);
+    scene.reflection_probes[0].probe.intensity = 1.0;
+
+    let mut cool_scene = scene.clone();
+    cool_scene.reflection_probes = vec![probe("cool", "cool", [0.0; 3])];
+    draw(&cool_scene, false);
+    let cool = center(&harness, ViewKey::Scene);
+    scene
+        .reflection_probes
+        .push(probe("cool", "cool", [0.0; 3]));
+    // Another equally strong probe cannot displace the two earlier IDs.
+    scene
+        .reflection_probes
+        .insert(0, probe("zz_alias", "warm-copy", [0.0; 3]));
+    draw(&scene, false);
+    let overlap = center(&harness, ViewKey::Scene);
+    assert!(
+        overlap.abs_diff_eq((warm + cool) * 0.5, 0.005),
+        "normalized overlap {overlap}"
+    );
+    assert_eq!(metrics.lock().unwrap().reflection_bakes, 2);
+
+    // Both viewport prepare callbacks run in the same encoder submission.
+    scene.reflection_probes = vec![probe("warm", "warm-copy", [0.0; 3])];
+    harness.composite(false, |ui| {
+        egui::CentralPanel::no_frame().show(ui, |parent| {
+            let rect = parent.available_rect_before_wrap();
+            for (key, scene) in [(ViewKey::Scene, &scene), (ViewKey::Game, &cool_scene)] {
+                let mut ui =
+                    parent.new_child(egui::UiBuilder::new().id_salt(key.index()).max_rect(rect));
+                let mut nav = NavigationOptions {
+                    view_key: key,
+                    show_controls: false,
+                    player_view: true,
+                    ..Default::default()
+                };
+                let mut surface = allocate_viewport(&mut ui, scene, &[], &mut nav);
+                surface.set_transform_camera(Some(camera));
+                render_viewport_with_materials(
+                    &mut ui,
+                    scene,
+                    &[],
+                    &BTreeMap::new(),
+                    &textures,
+                    &mut nav,
+                    surface,
+                );
+            }
+        });
+    });
+    assert!(center(&harness, ViewKey::Scene).abs_diff_eq(warm, 0.005));
+    assert!(center(&harness, ViewKey::Game).abs_diff_eq(cool, 0.005));
+    assert_eq!(metrics.lock().unwrap().reflection_bakes, 2);
+
+    // Reimport a panorama in place: a new snapshot uses the new content.
+    let mut reimported = textures;
+    reimported.insert("cool".into(), panorama([0.1, 0.8, 0.15]));
+    let frame = SceneDrawFrame::new(cool_scene, None);
+    harness.draw_from(&frame, &reimported, false, ShadingMode::Lit, camera);
+    let changed = center(&harness, ViewKey::Scene);
+    assert!((changed - cool).abs().max_element() >= 0.2);
+    let stats = metrics.lock().unwrap();
+    assert_eq!(stats.reflection_bakes, 3);
+    assert_eq!(stats.reflection_unavailable, 0);
+    eprintln!("local reflection GPU: global={global}, warm={warm}, midpoint={midpoint}, cool={cool}, overlap={overlap}, reimported={changed}; {} cube bytes", stats.reflection_cube_bytes);
+}

@@ -46,6 +46,7 @@ impl Hint {
 pub(super) struct ColorRanges {
     overrides: Vec<Option<Range<u32>>>,
     pub appended: Vec<Instance>,
+    pub appended_sources: Vec<u32>,
     pub candidates: usize,
     pub culled: usize,
 }
@@ -304,6 +305,7 @@ pub(super) fn prepare(
     base: usize,
     visible_count: usize,
     limits: &wgpu::Limits,
+    track_sources: bool,
 ) -> ColorRanges {
     let projection = Projection {
         camera: Mat4::from_cols_array(&camera),
@@ -359,6 +361,11 @@ pub(super) fn prepare(
                 first_cull.get_or_insert(i);
             } else if first_cull.is_some() {
                 result.appended.push(*instance);
+                if track_sources {
+                    result
+                        .appended_sources
+                        .push(group.visible_range.start + i as u32);
+                }
             }
         }
         if let Some(prefix) = first_cull {
@@ -388,6 +395,11 @@ pub(super) fn prepare(
                 // Rotate the appended suffix behind the original visible prefix.
                 result.appended.extend_from_slice(&visible[..prefix]);
                 result.appended[first..].rotate_right(prefix);
+                if track_sources {
+                    let start = group.visible_range.start;
+                    result.appended_sources.extend(start..start + prefix as u32);
+                    result.appended_sources[first..].rotate_right(prefix);
+                }
                 (base + first) as u32
             };
             if result.overrides.is_empty() {

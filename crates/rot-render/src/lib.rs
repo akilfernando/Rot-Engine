@@ -17,6 +17,7 @@ mod instancing;
 #[cfg(test)]
 mod khronos_probe;
 mod lighting_gpu;
+mod local_reflections;
 #[cfg(test)]
 mod matched_sdr;
 mod material_gpu;
@@ -66,6 +67,10 @@ pub use shadow_gpu::ShadowStatus;
 mod material_graph_bench;
 #[cfg(test)]
 mod material_shader_probe;
+#[cfg(test)]
+mod reflection_bench;
+#[cfg(test)]
+mod reflection_probe_tests;
 #[cfg(test)]
 mod shadow_acne_probe;
 #[cfg(test)]
@@ -291,6 +296,12 @@ pub struct Metrics {
     pub sample_count: u32,
     pub objects: usize,
     pub timestamp_enabled: bool,
+    /// Shared resident local cubemap allocation (logical texture bytes).
+    pub reflection_cube_bytes: u64,
+    /// Number of local GGX prefilters issued since this renderer was installed.
+    pub reflection_bakes: u64,
+    /// Requested local panoramas unavailable in the last prepared view.
+    pub reflection_unavailable: usize,
 }
 pub type MetricsHandle = Arc<Mutex<Metrics>>;
 
@@ -1403,6 +1414,7 @@ mod assembly_gate_tests;
 #[derive(Clone, Copy)]
 struct DrawScene<'a> {
     scene: &'a Scene,
+    reflection_probes: &'a [rot_scene::ResolvedReflectionProbe],
     prepared: Option<&'a rot_scene::HierarchyDraw>,
     matrices: Option<&'a [Mat4]>,
     skin_matrices: &'a [Mat4],
@@ -1424,6 +1436,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
     fn from(scene: &'a Scene) -> Self {
         Self {
             scene,
+            reflection_probes: &scene.reflection_probes,
             prepared: None,
             matrices: None,
             skin_matrices: &[],
@@ -1445,6 +1458,11 @@ impl<'a> DrawScene<'a> {
     fn from_frame(frame: &'a rot_scene::SceneDrawFrame) -> Self {
         let prepared = frame.hierarchy().map(Arc::as_ref);
         Self {
+            reflection_probes: if frame.is_component_frame() {
+                prepared.map_or(&[], rot_scene::HierarchyDraw::reflection_probes)
+            } else {
+                &frame.scene().reflection_probes
+            },
             prepared,
             matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
             skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
@@ -3028,6 +3046,7 @@ fn render_draw_scene(
             background: scene.background,
             sky: scene.sky,
             sky_image: resolve_sky_image(scene, textures),
+            reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             fog: scene.fog,
             post_process: scene.post_process,
             shading_mode: navigation.shading_mode,
@@ -5033,6 +5052,7 @@ struct SceneCallback {
     sky: Option<rot_scene::Sky>,
     /// The scene's HDRI sky, resolved to its texture.
     sky_image: Option<ibl_gpu::SkyPanorama>,
+    reflection_probes: local_reflections::Plan,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     shading_mode: ShadingMode,
@@ -5309,6 +5329,8 @@ impl SceneCallback {
                 counts.1 + group.visible_range.len(),
             )
         });
+        let local_probes =
+            applied_hdr && effective_mode == ShadingMode::Lit && !self.reflection_probes.is_empty();
         let color_ranges = if r.occlusion_enabled
             && r.builtin_appearance
             && effective_mode == ShadingMode::Lit
@@ -5322,6 +5344,7 @@ impl SceneCallback {
                 instance_count,
                 visible_count,
                 &device.limits(),
+                local_probes,
             )
         } else {
             occlusion::ColorRanges::default()
@@ -5353,7 +5376,29 @@ impl SceneCallback {
             bytemuck::cast_slice(&self.camera_eye_mode),
         );
         let lighting_uploaded = view.lighting.prepare(queue, &self.lighting.uniform);
-        if view.ibl.prepare(
+        let local_bind_changed = if local_probes {
+            let slots = ibl_gpu::IblGpu::prepare_local_maps(
+                &mut r.ibl_shared,
+                device,
+                queue,
+                encoder,
+                self.reflection_probes.images(),
+            );
+            view.ibl.local.prepare(
+                device,
+                queue,
+                &self.reflection_probes,
+                &slots,
+                r,
+                &self.groups,
+                &self.skin_matrices,
+                &color_ranges,
+                total_instances,
+            )
+        } else {
+            view.ibl.local.disable()
+        };
+        let sky_bind_changed = view.ibl.prepare(
             &mut r.ibl_shared,
             device,
             queue,
@@ -5366,7 +5411,8 @@ impl SceneCallback {
             ),
             &self.lighting.uniform,
             debugger.as_mut(),
-        ) {
+        );
+        if local_bind_changed || sky_bind_changed {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
         let draw_sky = r.builtin_appearance
@@ -5826,6 +5872,9 @@ impl SceneCallback {
                 .filter(|_| particles_ready)
                 .map_or(0, |particles| particles.draws.len());
         metrics.objects = visible_count;
+        metrics.reflection_cube_bytes = r.ibl_shared.local.bytes();
+        metrics.reflection_bakes = r.ibl_shared.local.bakes;
+        metrics.reflection_unavailable = view.ibl.local.unavailable;
         metrics.color_submitted_instances = color_instances;
         metrics.culled_objects = self.culled_objects;
         metrics.occlusion_candidates = color_ranges.candidates;

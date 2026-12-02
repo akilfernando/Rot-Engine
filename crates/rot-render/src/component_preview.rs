@@ -41,6 +41,8 @@ pub struct ComponentPreview {
     lod_rows: rot_scene::MeshLodRows,
     foliage_rows: rot_scene::foliage::FoliageRows,
     skin: Option<Box<PreviewSkin>>,
+    /// Sorted owner indices parallel to the enabled, bound probe descriptors.
+    probe_owners: Vec<usize>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -245,6 +247,32 @@ impl ComponentPreview {
         self.skin.is_some()
     }
 
+    pub fn tracks_world_transforms(&self) -> bool {
+        self.skin.is_some() || !self.probe_owners.is_empty()
+    }
+
+    fn move_owner_probes(&mut self, owner: usize, position: DVec3) -> Result<(), SceneError> {
+        let first = self.probe_owners.partition_point(|&index| index < owner);
+        if self.probe_owners.get(first) != Some(&owner) {
+            return Ok(());
+        }
+        let center = position.as_vec3();
+        if !center.is_finite() {
+            return Err(SceneError::Invalid(
+                "Reflection Probe position exceeds render precision.".into(),
+            ));
+        }
+        let probes = &mut Arc::make_mut(&mut self.scene).reflection_probes;
+        for (slot, _) in self.probe_owners[first..]
+            .iter()
+            .take_while(|&&index| index == owner)
+            .enumerate()
+        {
+            probes[first + slot].center = center.to_array();
+        }
+        Ok(())
+    }
+
     /// Recompute GPU skin matrices from updated world transforms for all scene objects.
     pub fn set_skin_poses(&mut self, world: &[DMat4]) -> Result<(), SceneError> {
         let Some(skin) = self.skin.as_deref_mut() else {
@@ -261,19 +289,22 @@ impl ComponentPreview {
         )
     }
 
-    /// Update only the touched scene object world transforms and refresh skin matrices.
-    pub fn update_skin_worlds(
+    /// Refresh skin poses and local reflections affected by an edit or animation sample.
+    pub fn update_object_worlds(
         &mut self,
         updates: impl Iterator<Item = (usize, DMat4)>,
     ) -> Result<(), SceneError> {
+        for (object_index, world) in updates {
+            self.move_owner_probes(object_index, world.w_axis.truncate())?;
+            if let Some(skin) = self.skin.as_deref_mut() {
+                if let Some(slot) = skin.object_worlds.get_mut(object_index) {
+                    *slot = world;
+                }
+            }
+        }
         let Some(skin) = self.skin.as_deref_mut() else {
             return Ok(());
         };
-        for (object_index, world) in updates {
-            if let Some(slot) = skin.object_worlds.get_mut(object_index) {
-                *slot = world;
-            }
-        }
         evaluate_preview_skins(
             &skin.draw_skins,
             &skin.skin_bindings,
@@ -283,20 +314,24 @@ impl ComponentPreview {
         )
     }
 
-    /// Translate scene objects by `displacement` relative to stored `originals` and refresh skin matrices.
-    pub fn translate_skin_worlds(
+    /// Translate attached skins and probe centers using the drag's original positions.
+    pub fn translate_object_worlds(
         &mut self,
         originals: &[(usize, DVec3)],
         displacement: DVec3,
     ) -> Result<(), SceneError> {
+        for &(object_index, original) in originals {
+            let position = original + displacement;
+            self.move_owner_probes(object_index, position)?;
+            if let Some(skin) = self.skin.as_deref_mut() {
+                if let Some(slot) = skin.object_worlds.get_mut(object_index) {
+                    slot.w_axis = position.extend(1.0);
+                }
+            }
+        }
         let Some(skin) = self.skin.as_deref_mut() else {
             return Ok(());
         };
-        for &(object_index, original) in originals {
-            if let Some(slot) = skin.object_worlds.get_mut(object_index) {
-                slot.w_axis = (original + displacement).extend(1.0);
-            }
-        }
         evaluate_preview_skins(
             &skin.draw_skins,
             &skin.skin_bindings,
@@ -309,6 +344,7 @@ impl ComponentPreview {
     fn draw_scene(&self) -> DrawScene<'_> {
         DrawScene {
             scene: &self.scene,
+            reflection_probes: &self.scene.reflection_probes,
             prepared: None,
             particles: None,
             sprites: self.sprites.as_deref(),
@@ -621,6 +657,7 @@ pub fn project_editor_with_world(
     let mut lod_rows = Vec::new();
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
+    let mut probe_owners = Vec::new();
     let object_indices: BTreeMap<&str, usize> = component_scene
         .objects
         .iter()
@@ -722,6 +759,12 @@ pub fn project_editor_with_world(
                     draw.material = Some(material);
                     scene.objects.push(draw);
                     ordered_sprites.push((component.id.as_str(), sprite));
+                }
+                Component::ReflectionProbe(probe) => {
+                    if let Some(descriptor) = probe.resolve(&component.id, world[index]) {
+                        probe_owners.push(index);
+                        scene.reflection_probes.push(descriptor);
+                    }
                 }
                 // Water is the built-in Plane at its size with its own lit,
                 // blended material, as in the Play draw plan.
@@ -857,6 +900,7 @@ pub fn project_editor_with_world(
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             skin,
+            probe_owners,
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
@@ -918,6 +962,31 @@ mod tests {
     use super::*;
     use rot_scene::{Group, Session};
     use std::fs;
+
+    #[test]
+    fn moving_probe_owner_updates_preview_without_reprojecting_scene() {
+        let scene = ComponentScene::read_json(
+            include_bytes!("../../../examples/content/beacon-workshop/workshop.scene.json")
+                .as_slice(),
+        )
+        .unwrap();
+        let owner = scene
+            .objects
+            .iter()
+            .position(|o| o.id == "workshop")
+            .unwrap();
+        let mut preview = project(&scene).unwrap();
+        assert!(preview.tracks_world_transforms());
+        assert_eq!(preview.scene().reflection_probes[0].center, [2.8, 1.4, 0.0]);
+        preview
+            .translate_object_worlds(&[(owner, DVec3::new(2.8, 1.4, 0.))], DVec3::X)
+            .unwrap();
+        assert_eq!(preview.scene().reflection_probes[0].center, [3.8, 1.4, 0.0]);
+        preview
+            .update_object_worlds(std::iter::once((owner, DMat4::from_translation(DVec3::Y))))
+            .unwrap();
+        assert_eq!(preview.scene().reflection_probes[0].center, [0., 1., 0.]);
+    }
 
     #[test]
     fn transform_camera_keeps_authored_up_and_exact_affine_eye() {
@@ -1212,6 +1281,7 @@ mod tests {
         assert_eq!(preview.matrices, [world.as_mat4()]);
         let draw = DrawScene {
             scene: preview.scene(),
+            reflection_probes: &[],
             prepared: None,
             particles: None,
             sprites: None,
@@ -1393,7 +1463,7 @@ mod tests {
 
         // Scrubbing bone live moves the skin without rebuilding the preview.
         preview
-            .update_skin_worlds(std::iter::once((
+            .update_object_worlds(std::iter::once((
                 0,
                 DMat4::from_translation(DVec3::new(-4.0, 0.0, 0.0)),
             )))

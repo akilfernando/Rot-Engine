@@ -79,6 +79,10 @@ struct LocalLight {
 @group(2) @binding(6) var<storage, read> local_lights: array<LocalLight>;
 @group(2) @binding(7) var<storage, read> cluster_counts: array<u32>;
 @group(2) @binding(8) var<storage, read> cluster_indices: array<u32>;
+@group(2) @binding(9) var local_specular: texture_2d_array<f32>;
+// Instances contain two probe row indices and two weights. A probe row is
+// (cube index, cos(yaw), sin(yaw), intensity).
+@group(2) @binding(10) var<storage, read> reflection_rows: array<vec4<f32>>;
 struct CsmShadowUniform {
     matrices: array<mat4x4<f32>, 4>,
     split_depths: vec4<f32>,
@@ -289,6 +293,7 @@ struct Output {
     @location(7) tangent: vec4<f32>,
     @location(8) @interpolate(flat) pbr_params: vec4<f32>,
     @location(9) @interpolate(flat) pbr_maps: vec4<f32>,
+    @location(10) @interpolate(flat) reflection_instance: u32,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
     return emit_vertex(v, instance_index, true);
@@ -343,6 +348,7 @@ fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     o.tangent = vec4<f32>(safe_unit(world_tangent), v.tangent.w);
     o.pbr_params = inst.pbr_params;
     o.pbr_maps = inst.pbr_maps;
+    o.reflection_instance = instance_index;
     return o;
 }
 // Direct-lit metallic-roughness PBR: GGX NDF, height-correlated Smith visibility,
@@ -484,6 +490,34 @@ fn terrain_ground(base: vec3<f32>, w: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, d
     }
     return ground;
 }
+// Inverse projection of ibl_bake.wgsl's six faces. Local mips render
+// past their edges at 4/3 scale so their array layers filter without seams.
+fn local_face_uv(direction: vec3<f32>, face: u32) -> vec2<f32> {
+    var st: vec2<f32>;
+    switch face {
+        case 0u: { st = vec2<f32>(-direction.z, direction.y); }
+        case 1u: { st = vec2<f32>(direction.z, direction.y); }
+        case 2u: { st = vec2<f32>(direction.x, -direction.z); }
+        case 3u: { st = vec2<f32>(direction.x, direction.z); }
+        case 4u: { st = vec2<f32>(direction.x, direction.y); }
+        default: { st = vec2<f32>(-direction.x, direction.y); }
+    }
+    let major = max(abs(direction.x), max(abs(direction.y), abs(direction.z)));
+    return vec2<f32>(0.5) + vec2<f32>(st.x, -st.y) * (0.375 / max(major, 1e-8));
+}
+
+fn sample_local_reflection(row: f32, direction: vec3<f32>, lod: f32, weight: f32) -> vec3<f32> {
+    let probe = reflection_rows[u32(row)];
+    let rotated = vec3<f32>(
+        probe.y * direction.x - probe.z * direction.z,
+        direction.y,
+        probe.z * direction.x + probe.y * direction.z,
+    );
+    let face = point_face_index(rotated);
+    let uv = local_face_uv(rotated, face);
+    let hdr = textureSampleLevel(local_specular, ibl_sampler, uv, i32(probe.x) * 6 + i32(face), lod).rgb;
+    return min(hdr * (probe.w * weight), vec3<f32>(65504.0));
+}
 fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let sampled_rgba = textureSample(base_color_texture, base_color_sampler, v.uv);
     let sampled = sampled_rgba.rgb;
@@ -552,7 +586,12 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let f0_amb = mix(vec3<f32>(0.04), highlighted, metallic);
     let ambient_albedo = select(highlighted, highlighted * (1.0 - metallic) * ambient_scale + f0_amb * (metallic * 0.25), response.x > 0.5);
     var ibl_total = vec3<f32>(0.0);
-    if ibl.params.x > 0.5 && response.x > 0.5 {
+    let global_ibl = ibl.params.x > 0.5;
+    var local = vec4<f32>(0.0);
+    if ibl.ground.w > 0.5 && response.x > 0.5 {
+        local = reflection_rows[v.reflection_instance];
+    }
+    if (global_ibl || local.z > 0.0) && response.x > 0.5 {
         let roughness = clamp(response.y, 0.08, 1.0);
         let nv = max(dot(n, view), 1e-4);
         let reflect_dir = reflect(-view, n);
@@ -563,8 +602,10 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
         let f_ms = (f_ss * f_avg / max(vec3<f32>(1.0) - f_avg * (1.0 - e_ss), vec3<f32>(1e-4))) * (1.0 - e_ss);
         let k_s = f_ss + f_ms;
         let k_d = (1.0 - metallic) * max(vec3<f32>(1.0) - k_s, vec3<f32>(0.0)) * highlighted;
-        let irr = max(
-            ibl.sh[0].xyz
+        var irr = vec3<f32>(0.0);
+        if global_ibl {
+            irr = max(
+                ibl.sh[0].xyz
                 + ibl.sh[1].xyz * n.y
                 + ibl.sh[2].xyz * n.z
                 + ibl.sh[3].xyz * n.x
@@ -573,10 +614,22 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
                 + ibl.sh[6].xyz * (3.0 * n.z * n.z - 1.0)
                 + ibl.sh[7].xyz * (n.x * n.z)
                 + ibl.sh[8].xyz * (n.x * n.x - n.y * n.y),
-            vec3<f32>(0.0),
-        );
+                vec3<f32>(0.0),
+            );
+        }
         let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
-        let prefiltered = textureSampleLevel(ibl_specular, ibl_sampler, reflect_dir, roughness * 4.0).rgb;
+        let lod = roughness * 4.0;
+        var prefiltered = vec3<f32>(0.0);
+        let remainder = max(0.0, 1.0 - local.z - local.w);
+        if global_ibl && remainder > 0.0 {
+            prefiltered = textureSampleLevel(ibl_specular, ibl_sampler, reflect_dir, lod).rgb * remainder;
+        }
+        if local.z > 0.0 {
+            prefiltered += sample_local_reflection(local.x, reflect_dir, lod, local.z);
+            if local.w > 0.0 {
+                prefiltered += sample_local_reflection(local.y, reflect_dir, lod, local.w);
+            }
+        }
         ibl_total = k_d * irr * ao + prefiltered * k_s * spec_occ;
     }
     if shading_mode == 1u {
@@ -661,7 +714,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     }
     if lighting.mode_counts.x == 0u {
         let incoming = normalize(vec3<f32>(0.4, 0.8, 0.6));
-        let fill = select(ambient_albedo * (0.28 * ao), ibl_total, ibl.params.x > 0.5 && response.x > 0.5);
+        let fill = select(ambient_albedo * (0.28 * ao) + ibl_total, ibl_total, global_ibl && response.x > 0.5);
         let lit = fill + 0.72 * direct_response(highlighted, n, view, incoming, response, metallic) + emission;
         let stored = hdr_storage(apply_fog(lit, v.world_position, sun_view_depth));
         return vec4<f32>(stored.rgb, out_alpha);

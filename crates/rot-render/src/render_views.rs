@@ -776,6 +776,7 @@ impl SharedResources {
         queue: &wgpu::Queue,
         ctx: &egui::Context,
     ) {
+        self.ibl_shared.local.clear();
         if self.meshes.is_empty() && self.materials.bytes() == self.materials.fallback_bytes() {
             return;
         }
