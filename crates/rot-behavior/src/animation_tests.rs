@@ -627,7 +627,7 @@ fn button_animators_wait_restart_per_placement_and_keep_the_clock_on_rejection()
     assert_eq!(position(&rollback, "other-arm"), 1.);
 }
 
-fn build_sm_scene(
+pub(crate) fn build_sm_scene(
     lua_script: Option<&str>,
     with_skin: bool,
 ) -> (rot_scene::component_scene::ComponentScene, Engine) {

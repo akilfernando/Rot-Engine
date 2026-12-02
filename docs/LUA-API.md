@@ -727,6 +727,8 @@ A Timeline's Events call `on_animation_event` on scripts on its own object, with
 
 A Timeline's Activation ranges switch objects in the same tick that shows the time, before scripts run: scripts on a switched object get `on_enable` or `on_disable` in that tick, and an object first switched on also gets `on_start` in that tick, then `on_update` from the next. A script's `Object:set_enabled` in the same tick wins for that tick. Audio entries play their Audio Source as a one-shot, and Camera Cuts raise their Camera as `host.set_active_camera` does, when playback passes their time, under the same rules as events; a script's `set_active_camera` in the same tick wins. A disabled source or camera is skipped.
 
+A Timeline's Animations entries start an Animator's state as `Animator:play(state, crossfade)` does, when playback passes their time, under the same rules as events. They are staged before scripts run, so in that tick a script reads the new `Animator.state`, and a script's own `Animator:play` is applied after and wins. Two entries for one Animator in one tick: the later wins. A disabled Animator, or a state name the Animator does not have, is skipped.
+
 | Signature | Behavior and limits |
 | --- | --- |
 | `Timeline.time` | Current time in seconds, from 0 to the duration. |

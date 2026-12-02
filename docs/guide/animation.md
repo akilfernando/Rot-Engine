@@ -108,7 +108,7 @@ dialogue, choose **Add Event** under **Events**, set its time and give it
 a name. Scripts on the Timeline's object then get `on_animation_event`
 with that name when playback reaches it.
 
-Three more lists under **Events** cover the rest of a cutscene, with no
+Four more lists under **Events** cover the rest of a cutscene, with no
 script:
 
 - **Activation** switches an object on from **Start** until **End** and
@@ -120,10 +120,17 @@ script:
   **Volume**.
 - **Camera Cuts** makes a **Camera** the active one at its **Time**.
   **Blend** is how many seconds the view takes to move to it; 0 cuts.
+- **Animations** starts an **Animator**'s **State** from its beginning
+  at its **Time**, so a character can wave at 2 s and walk at 4 s. The
+  Animator needs a [state machine](#switch-clips-with-a-state-machine).
+  **Cross-Fade** is how many seconds it blends from the state it was in;
+  0 switches at once. The Animator's own transitions carry on from there.
 
-Sounds and cuts happen when playback passes them, once per loop. A seek
-from a script skips them, as it skips events. A disabled Audio Source or
-Camera is skipped.
+Sounds, cuts and animations happen when playback passes them, once per
+loop. A seek from a script skips them, as it skips events. A disabled
+Audio Source, Camera or Animator is skipped. If you rename or remove a
+state, entries naming it show their **State** in the warning colour and
+are skipped until you pick another.
 
 Deleting an object also removes the tracks that move it and the entries
 that name it or its components. **Undo** brings them all back.
@@ -133,7 +140,8 @@ stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
 for a lift that carries a ball, a door that opens, a script that hears
-two events, a lamp switched on while the lift is up, a chime and a cut
-to a second camera. Keys hold position, rotation and scale only.
+two events, a lamp switched on while the lift is up, a chime, a cut to
+a second camera and a walker the timeline switches from idling to
+walking and back. Keys hold position, rotation and scale only.
 
 Next, [play and build](play-and-build.md).
