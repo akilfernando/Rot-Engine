@@ -739,6 +739,21 @@ fn a_camera_cut_makes_its_camera_active_with_a_blend_without_a_script() {
         "main-camera",
         "a disabled camera is skipped"
     );
+
+    // A script choosing a camera in the tick of the cut wins.
+    let mut chosen = cutscene(cut(0.0));
+    script(
+        &mut chosen,
+        "bell",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 32 then host.set_active_camera(host.find("main"):component("Camera")) end
+        end }"#,
+    );
+    let mut runtime = engine.reset_component(&chosen, 0).unwrap();
+    for _ in 0..32 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(active(&runtime), "main-camera", "the script's choice");
 }
 
 #[test]

@@ -56,7 +56,9 @@ The editor's Play and the shipped player run the same runtime.
   import, packaging and the player.
 - **Timeline:** `rot-scene/src/timeline.rs` holds the tracks and samples a
   pose; `rot-behavior/src/timeline.rs` advances playing timelines at the
-  start of each tick, before animators and scripts.
+  start of each tick, before animators and scripts, and stages their
+  activations and camera cuts as script writes (`TimelineWrites`), so a
+  scene with no script rebuilds its population without Lua modules.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
