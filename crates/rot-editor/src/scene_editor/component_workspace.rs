@@ -3670,6 +3670,9 @@ impl ComponentWorkspace {
                 }
             }
         }
+        if editing {
+            self.draw_selected_link_guides(ui, &interaction);
+        }
         #[cfg(unix)]
         let save_pending = self.pending_save.is_some();
         #[cfg(not(unix))]

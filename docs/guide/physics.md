@@ -198,6 +198,15 @@ obstacles when Play starts is not reflected until you press **Play**; in
 Play the lines show the ground agents have baked once one has asked for a
 path. With several agent sizes, each size gets its own outline.
 
+## Cross a gap
+
+1. Select an object and choose **Add Component → Navigation Link**.
+2. Place **Start** and **End** on the two banks. Their XYZ coordinates are local to the link object. Leave enough walkable ground around each endpoint for the agent's radius. The selected link shows the crossing arc and its direction in Scene. If an endpoint fails to bind, its Inspector warning identifies the affected agent size.
+3. Set **Arc Height** in world units above the straight line between the banks. Enable **Bidirectional** to allow return trips.
+4. Give a Nav Agent a destination across the gap through Lua or an AI Controller. The agent walks to the start, crosses at its horizontal speed and resumes walking on landing. Pausing freezes the crossing. A stop or destination change requested during a crossing takes effect on landing.
+
+Try [Bridge Delivery](../../examples/content/bridge-delivery/README.md). Call the carrier across the broken bridge, then enable **Bidirectional** to send it back. A Navigation Link describes a fixed crossing between two points on the baked ground layer.
+
 ## Patrol or pursue without a script
 
 1. Give your destinations and visitor distinct **Tags** in the Inspector.

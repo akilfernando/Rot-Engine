@@ -1,8 +1,8 @@
-//! Inspector fields for the Nav Agent component.
+//! Inspector fields for navigation components and the selected crossing guide.
 use super::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::navigation::NavAgent;
+use rot_scene::navigation::{NavAgent, NavLink};
 
 pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAgent) {
     for (label, field, speed, range) in [
@@ -34,4 +34,142 @@ pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAg
     }
     ui.checkbox(&mut value.avoidance, Text::NavAvoidance.plain())
         .on_hover_text(Text::NavAvoidanceHelp.plain());
+}
+
+pub(in crate::scene_editor) fn link_fields(ui: &mut egui::Ui, link: &mut NavLink) {
+    use crate::scene_editor::component_inspector::vector;
+    vector(
+        ui,
+        Text::NavLinkStart,
+        &mut link.start,
+        0.05,
+        -f32::MAX..=f32::MAX,
+    );
+    vector(
+        ui,
+        Text::NavLinkEnd,
+        &mut link.end,
+        0.05,
+        -f32::MAX..=f32::MAX,
+    );
+    ui_kit::property_row_with_label(ui, Text::NavLinkArc.plain(), |ui, label| {
+        component_field::number(
+            ui,
+            &mut link.arc_height,
+            Text::NavLinkArc,
+            0.02,
+            0.0..=f32::MAX,
+        )
+        .labelled_by(label);
+    });
+    ui.checkbox(&mut link.bidirectional, Text::NavLinkBoth.plain())
+        .on_hover_text(Text::NavLinkBothHelp.plain());
+}
+
+impl super::ComponentWorkspace {
+    pub(super) fn draw_selected_link_guides(
+        &self,
+        ui: &egui::Ui,
+        view: &rot_render::ViewportInteraction,
+    ) {
+        let Some(index) = self.selected_index else {
+            return;
+        };
+        let Some(owner) = self.session.scene().objects.get(index) else {
+            return;
+        };
+        let mut links = owner
+            .components
+            .iter()
+            .filter_map(|component| match &component.kind {
+                rot_scene::component_scene::Component::NavLink(link) if component.enabled => {
+                    Some(link)
+                }
+                _ => None,
+            })
+            .peekable();
+        if links.peek().is_none() {
+            return;
+        }
+        let transient = self.transient_worlds(&self.preview_world);
+        if let Some(world) = transient
+            .get(&index)
+            .or_else(|| self.preview_world.get(index))
+        {
+            for link in links {
+                guide(ui, view, link, *world);
+            }
+        }
+    }
+}
+
+fn guide(
+    ui: &egui::Ui,
+    view: &rot_render::ViewportInteraction,
+    link: &NavLink,
+    owner: glam::DMat4,
+) {
+    use crate::scene_editor::lighting_viewport::{project, segment, view_projection};
+    use transform_gizmo_egui::math::DVec3;
+    let Some([start, end]) = link.world_endpoints(owner) else {
+        return;
+    };
+    let (start, end) = (DVec3::from_array(start), DVec3::from_array(end));
+    let arc =
+        |t: f64| start.lerp(end, t) + DVec3::Y * (4.0 * f64::from(link.arc_height) * t * (1.0 - t));
+    let vp = view_projection(view);
+    let painter = ui.painter().with_clip_rect(view.rect);
+    let color = crate::editor_theme::colors(ui).accent;
+    let stroke = egui::Stroke::new(2.0, color);
+    let mut previous = start;
+    for step in 1..=24 {
+        let next = arc(f64::from(step) / 24.0);
+        if let Some(points) = segment(view.rect, vp, previous, next) {
+            painter.line_segment(points, stroke);
+        }
+        previous = next;
+    }
+    for (point, nearby, is_destination) in [
+        (start, arc(0.08), link.bidirectional),
+        (end, arc(0.92), true),
+    ] {
+        if let Some((pixel, _)) = project(view.rect, vp, point) {
+            painter.circle_stroke(pixel, 4.0, stroke);
+            if is_destination {
+                if let Some((from, _)) = project(view.rect, vp, nearby) {
+                    let arrow = (pixel - from).normalized() * 18.0;
+                    painter.arrow(pixel - arrow, arrow, stroke);
+                }
+            }
+        }
+    }
+}
+
+pub(in crate::scene_editor) fn binding_warnings(
+    ui: &mut egui::Ui,
+    component: &str,
+    bindings: &[rot_behavior::nav_preview::NavLinkBinding],
+) {
+    use rot_behavior::nav_preview::NavLinkBindingStatus as Status;
+    for binding in bindings.iter().filter(|row| row.component_id == component) {
+        let message = match binding.status {
+            Status::Bound | Status::Disabled => continue,
+            Status::UnboundStart => Text::NavLinkUnboundStart,
+            Status::UnboundEnd => Text::NavLinkUnboundEnd,
+            Status::UnboundBoth => Text::NavLinkUnboundBoth,
+            Status::SameCell => Text::NavLinkSameCell,
+            Status::InvalidTransform => Text::NavLinkInvalidTransform,
+        };
+        ui_kit::status_warning(
+            ui,
+            &format!(
+                "{} ({} {}, {} {}°).",
+                message.plain(),
+                Text::ComponentRadius.plain(),
+                binding.radius,
+                Text::ComponentSlopeLimit.plain(),
+                binding.max_slope_degrees
+            ),
+        );
+    }
 }
