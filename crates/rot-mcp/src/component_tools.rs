@@ -389,6 +389,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn foliage_stamps_are_guarded_single_edits_and_inspection_pages() {
+        let mut args = json!({
+            "expected_session_token":"session","expected_revision":"1","expected_asset_revision":"2",
+            "edits":[{"operation":"stamp_foliage","object_id":"grove","component_id":"leaves",
+                "brush":{"mode":"paint","center":[2,-3],"radius":4,"count":16,"seed":7}}]
+        });
+        assert!(valid("scene_components_edit", &args));
+        let first = args["edits"][0].clone();
+        args["edits"].as_array_mut().unwrap().push(first);
+        assert!(!valid("scene_components_edit", &args));
+        args["edits"].as_array_mut().unwrap().pop();
+        args.as_object_mut()
+            .unwrap()
+            .remove("expected_asset_revision");
+        assert!(!valid("scene_components_edit", &args));
+        assert!(valid(
+            "scene_components_inspect",
+            &json!({
+                "object_id":"grove","component_id":"leaves","placements_offset":"32"
+            })
+        ));
+        assert!(!valid(
+            "scene_components_inspect",
+            &json!({
+                "object_id":"grove","placements_offset":"32"
+            })
+        ));
+    }
+
+    #[test]
     fn component_edit_advertises_light_and_joint_kind_shapes() {
         let [_, edit] = list();
         let properties = &edit["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]

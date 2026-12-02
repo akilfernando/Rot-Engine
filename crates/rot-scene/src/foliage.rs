@@ -185,7 +185,7 @@ pub enum BrushMode {
     Erase,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Brush {
     pub mode: BrushMode,
@@ -205,12 +205,140 @@ impl Brush {
     pub fn validate(&self) -> Result<(), SceneError> {
         if !self.center.iter().all(|axis| axis.abs() <= 1_000_000.0)
             || !(0.001..=MAX_BRUSH_RADIUS).contains(&self.radius)
-            || self.mode == BrushMode::Paint && !(1..=MAX_STAMP_COUNT).contains(&self.count)
+            || !(1..=MAX_STAMP_COUNT).contains(&self.count)
         {
             return Err(SceneError::Invalid(format!(
                 "Foliage brush coordinates must be in ±1000000, with radius from 0.001 to {MAX_BRUSH_RADIUS} and Paint Count from 1 to {MAX_STAMP_COUNT}."
             )));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        component_scene::{Component, ComponentInstance, ComponentScene, PrefabSource},
+        cooked_scene, OpaqueMaterial, Scene, Session,
+    };
+
+    fn grove() -> ComponentScene {
+        let scene = Session::new(Scene::empty("grove")).unwrap();
+        let mut scene = ComponentScene::from_legacy(&scene).unwrap();
+        scene
+            .materials
+            .insert("leaves".into(), OpaqueMaterial::default());
+        let placements = Placements::new(vec![
+            Placement::new([1.2345678, 0.5244625, -1.967345], 6.228199, 0.8361402).unwrap(),
+            Placement::new([-4.5, 2.013232, 3.77], 0.04, 1.1).unwrap(),
+        ])
+        .unwrap();
+        scene.objects.push(ObjectNode {
+            id: "shrubs".into(),
+            name: "Shrubs".into(),
+            enabled: true,
+            tags: Vec::new(),
+            parent: None,
+            transform: Default::default(),
+            layer: 0,
+            layer_generation: 0,
+            components: vec![ComponentInstance {
+                id: "shrub-foliage".into(),
+                enabled: true,
+                kind: Component::Foliage(Foliage {
+                    geometry: Geometry::Imported {
+                        asset: "shrub".into(),
+                    },
+                    material: Some("leaves".into()),
+                    placements,
+                }),
+            }],
+        });
+        scene
+    }
+
+    #[test]
+    fn foliage_roundtrips_authoring_prefab_and_cooked_scene() {
+        let scene = grove();
+        let Component::Foliage(foliage) = &scene.objects[0].components[0].kind else {
+            panic!()
+        };
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        assert_eq!(ComponentScene::read_json(bytes.as_slice()).unwrap(), scene);
+        let identity = cooked_scene::Identity {
+            source: [1; 32],
+            settings: [2; 32],
+            dependencies: [3; 32],
+        };
+        let cooked = cooked_scene::encode(&scene, identity).unwrap();
+        assert_eq!(*cooked_scene::decode(&cooked).unwrap(), scene);
+        let prefab = PrefabSource::from_selection(&scene, "shrubs").unwrap();
+        assert!(prefab.scene().materials.contains_key("leaves"));
+        let mut next = crate::component_scene::ComponentSession::new(scene.clone()).unwrap();
+        next.place_prefab(
+            0,
+            "shrub-prefab".into(),
+            prefab.content_hash().unwrap(),
+            &prefab,
+            "new-shrubs",
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let placed = next
+            .scene()
+            .objects
+            .iter()
+            .find(|obj| obj.id == "new-shrubs")
+            .unwrap();
+        let Component::Foliage(placed) = &placed.components[0].kind else {
+            panic!()
+        };
+        assert_ne!(placed.material, foliage.material);
+        assert_eq!(placed.geometry, foliage.geometry);
+        assert_eq!(placed.placements, foliage.placements);
+    }
+
+    #[test]
+    fn invalid_foliage_placements_and_excessive_scenes_are_rejected() {
+        for values in [
+            [f32::NAN, 0., 0., 0., 1.],
+            [0., 0., 0., f32::INFINITY, 1.],
+            [0., 0., 0., 0., 0.],
+            [0., 0., 0., 0., -1.],
+        ] {
+            assert!(Placement::try_from(values).is_err());
+        }
+        assert!(serde_json::from_str::<Placements>("[[0,0,0,0,1e40]]").is_err());
+        let mut scene = grove();
+        let Component::Foliage(foliage) = &mut scene.objects[0].components[0].kind else {
+            panic!()
+        };
+        foliage.placements = Placements::new(vec![
+            Placement::new([0.; 3], 0., 1.).unwrap();
+            MAX_PLACEMENTS / 2 + 1
+        ])
+        .unwrap();
+        let mut duplicate = scene.objects[0].clone();
+        duplicate.id = "more-shrubs".into();
+        duplicate.components[0].id = "more-shrubs-foliage".into();
+        scene.objects.push(duplicate);
+        assert!(scene
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains(&MAX_PLACEMENTS.to_string()));
+
+        let mut input = String::from(
+            r#"{"format":"rot-scene","scene":{"objects":[{"components":[{"placements":["#,
+        );
+        input.push_str(&"[0,0,0,0,1],".repeat(MAX_PLACEMENTS));
+        input.push_str("[0,0,0,0,1]]}]}]}}");
+        assert!(ComponentScene::read_json(input.as_bytes())
+            .unwrap_err()
+            .to_string()
+            .contains("entry limit"));
     }
 }

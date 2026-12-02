@@ -1193,6 +1193,7 @@ mod tests {
             skin_matrices: &[],
             skin_ranges: &[],
             lod_rows: None,
+            foliage: &[],
             unpickable: None,
             transform_camera: None,
             camera_outputs: &[],
@@ -1383,3 +1384,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "foliage_draw_tests.rs"]
+mod foliage_draw_tests;

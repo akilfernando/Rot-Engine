@@ -647,3 +647,172 @@ fn stamp(
     }
     Placements::new(next).map(Some)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use serde_json::json;
+
+    const SAMPLE: &str = "../../examples/content/foliage/";
+
+    fn sample() -> (tempfile::TempDir, ComponentWorkspace) {
+        let root = tempfile::tempdir().unwrap();
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(SAMPLE);
+        std::fs::create_dir(root.path().join("Assets")).unwrap();
+        for asset in std::fs::read_dir(source.join("Assets")).unwrap() {
+            let asset = asset.unwrap();
+            std::fs::copy(
+                asset.path(),
+                root.path().join("Assets").join(asset.file_name()),
+            )
+            .unwrap();
+        }
+        let mut scene = ComponentScene::open(source.join("foxglove-ridge.scene.json")).unwrap();
+        scene.objects[2].transform.translation = [-3., 4., 11.];
+        scene.objects[2].transform.rotation = [0.12, 0.57, 0.0];
+        scene.objects[2].transform.scale = [1.6, 0.8, 2.3];
+        scene.objects[3].transform.translation = [1.1, 0.8, -4.3];
+        scene.objects[3].transform.rotation = [0.3, -0.7, 0.2];
+        scene.objects[3].transform.scale = [0.6, 1.2, 0.9];
+        let Component::Foliage(foliage) = &mut scene.objects[3].components[0].kind else {
+            panic!()
+        };
+        foliage.placements = Placements::default();
+        let path = root.path().join("foxglove-ridge.scene.json");
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let (assets, issues) = rot_assets::AssetStore::open_project(root.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        editor.meshes = assets.mesh_snapshots();
+        editor.assets = Some(assets);
+        editor.refresh();
+        (root, editor)
+    }
+
+    fn placements(scene: &ComponentScene) -> Placements {
+        let Component::Foliage(foliage) = &scene.objects[3].components[0].kind else {
+            panic!()
+        };
+        foliage.placements.clone()
+    }
+
+    #[test]
+    fn manual_and_mcp_foliage_share_exact_placements_revision_and_history() {
+        let (_root, mut editor) = sample();
+        let first = Brush {
+            mode: BrushMode::Paint,
+            center: [-7.0, -5.0],
+            radius: 2.,
+            count: 80,
+            seed: 7,
+        };
+        let second = Brush {
+            center: [9.0, 7.0],
+            seed: 41,
+            ..first
+        };
+        let erase = Brush {
+            mode: BrushMode::Erase,
+            ..first
+        };
+        let asset_revision = editor.assets.as_ref().unwrap().revision();
+        let mcp = |editor: &mut ComponentWorkspace, brush, expected_asset_revision| {
+            editor.ai_command("session", "scene_components_edit", &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":expected_asset_revision,
+                "edits":[{"operation":"stamp_foliage","object_id":"bayberry","component_id":"bayberry-foliage","brush":brush}],
+            }))
+        };
+        editor.stamp_foliage_from_ui("bayberry", "bayberry-foliage", first);
+        let manual = placements(editor.session.scene());
+        assert_eq!(manual.len(), 80, "{:?}", editor.error);
+        let world = editor.session.scene().world_matrices().unwrap();
+        let terrain = editor
+            .assets
+            .as_ref()
+            .unwrap()
+            .read_accepted_terrain("foliage-foxglove-ridge")
+            .unwrap();
+        for placement in manual.as_slice() {
+            let point = (world[2].inverse() * world[3])
+                .transform_point3(DVec3::from(placement.position().map(f64::from)));
+            let height = terrain
+                .mesh_height_at_point(point.x as f32, point.z as f32)
+                .unwrap();
+            assert!((f64::from(height) - point.y).abs() < 1e-5);
+        }
+        editor.command(Action::Undo);
+        assert!(placements(editor.session.scene()).is_empty());
+        let stale = mcp(&mut editor, first, (asset_revision + 1).to_string());
+        assert_eq!(stale["ok"], false, "{stale}");
+        let before = editor.session.revision();
+        let hit = mcp(&mut editor, first, asset_revision.to_string());
+        assert_eq!(hit["ok"], true, "{hit}");
+        assert_eq!(placements(editor.session.scene()), manual);
+        assert_eq!(editor.session.revision(), before + 1);
+        assert_eq!(
+            mcp(&mut editor, second, asset_revision.to_string())["ok"],
+            true
+        );
+        let both = placements(editor.session.scene());
+        assert_eq!(both.len(), 160);
+        let detailed = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({
+                "object_id":"bayberry","component_id":"bayberry-foliage","placements_offset":"128"
+            }),
+        );
+        assert_eq!(detailed["result"]["placement_count"], 160, "{detailed}");
+        assert_eq!(
+            detailed["result"]["component"]["placements"]
+                .as_array()
+                .unwrap()
+                .len(),
+            32
+        );
+        assert_eq!(
+            detailed["result"]["next_placements_offset"],
+            serde_json::Value::Null
+        );
+
+        editor.stamp_foliage_from_ui("bayberry", "bayberry-foliage", erase);
+        let remains = placements(editor.session.scene());
+        assert_eq!(remains.as_slice(), &both.as_slice()[80..]);
+        let revision = editor.session.revision();
+        for no_change in [
+            Brush {
+                center: [900., -900.],
+                ..first
+            },
+            erase,
+        ] {
+            let response = mcp(&mut editor, no_change, asset_revision.to_string());
+            assert_eq!(response["ok"], true, "{response}");
+            assert_eq!(response["result"]["changed"], false);
+        }
+        let invalid = mcp(
+            &mut editor,
+            Brush {
+                radius: 0.,
+                ..first
+            },
+            asset_revision.to_string(),
+        );
+        assert_eq!(invalid["ok"], false, "{invalid}");
+        assert_eq!(editor.session.revision(), revision);
+
+        editor.command(Action::Undo);
+        assert_eq!(placements(editor.session.scene()), both);
+        editor.command(Action::Redo);
+        assert_eq!(placements(editor.session.scene()), remains);
+        editor.session.save(&editor.path).unwrap();
+        assert_eq!(
+            placements(ComponentSession::open(&editor.path).unwrap().scene()),
+            remains
+        );
+    }
+}

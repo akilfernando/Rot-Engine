@@ -59,7 +59,11 @@ The editor's Play and the shipped player run the same runtime.
   blended draws by Sorting Order, then depth.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
-  import, packaging and the player.
+  import, packaging and the player. `rot-scene/src/foliage.rs` stores
+  immutable local placements. Scene and Play append one prototype row per
+  visible group after ordinary meshes and sprites. The renderer expands
+  them into instances, and the Inspector and MCP share the terrain stamp
+  transaction in `scene_editor/component_foliage.rs`.
 - **Timeline:** `rot-scene/src/timeline.rs` holds the tracks and samples a
   pose; `rot-behavior/src/timeline.rs` advances playing timelines at the
   start of each tick, before animators and scripts, and stages their

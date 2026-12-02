@@ -362,6 +362,10 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Light:set_color({r, g, b})` | Stages three RGB channels in `[0, 1]`. |
 | `Light:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 
+A Foliage group's object controls all its placements. Use
+`Object:set_enabled(enabled)` to show or hide the group during Play. Paint
+and erase stored placements in the [terrain guide](guide/physics.md#paint-foliage-on-terrain).
+
 ### MeshRenderer
 
 | Signature | Behavior and limits |

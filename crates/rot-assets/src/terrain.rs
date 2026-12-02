@@ -1055,6 +1055,32 @@ mod tests {
     }
 
     #[test]
+    fn foliage_height_matches_both_triangles_of_a_saddle() {
+        let terrain = Terrain {
+            size: [2.0, 2.0],
+            height: 4.0,
+            columns: 2,
+            rows: 2,
+            heights: vec![0, u16::MAX, u16::MAX, 0],
+            weights: None,
+        };
+        let mesh = terrain.to_mesh().unwrap();
+        assert_eq!(mesh.indices, [0, 2, 1, 1, 2, 3]);
+        for (x, z, y) in [
+            (-0.5, -0.5, 2.0),
+            (0.5, 0.5, 2.0),
+            (0.0, 0.0, 4.0),
+            (-1.0, 1.0, 4.0),
+            (1.0, 1.0, 0.0),
+        ] {
+            assert_eq!(terrain.mesh_height_at_point(x, z), Some(y));
+        }
+        assert_eq!(terrain.height_at_point(0.0, 0.0), Some(2.0));
+        assert_eq!(terrain.mesh_height_at_point(1.001, 0.0), None);
+        assert_eq!(terrain.mesh_height_at_point(f32::NAN, 0.0), None);
+    }
+
+    #[test]
     fn a_small_grid_becomes_the_expected_mesh() {
         let mesh = ramp().to_mesh().unwrap();
         let positions: Vec<_> = mesh.vertices.iter().map(|v| v.position).collect();

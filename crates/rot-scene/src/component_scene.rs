@@ -1653,9 +1653,11 @@ impl ComponentScene {
     }
 
     pub fn read_json(reader: impl Read) -> Result<Self, SceneError> {
-        let value = strict_json::parse_deserializer(serde_json::Deserializer::from_reader(
-            std::io::BufReader::new(reader),
-        ))?;
+        let value = strict_json::parse_deserializer_with_array_limit(
+            serde_json::Deserializer::from_reader(std::io::BufReader::new(reader)),
+            "placements",
+            crate::foliage::MAX_PLACEMENTS,
+        )?;
         if value.get("format").and_then(serde_json::Value::as_str) != Some("rot-scene") {
             return Err(SceneError::Invalid("expected a rot-scene document".into()));
         }
