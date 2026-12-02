@@ -133,13 +133,13 @@ mod tests {
     use crate::physics_debug::Snapshot;
     use crate::Engine;
 
-    fn sample() -> ComponentScene {
-        let folder =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/navigation");
-        let mut scene = ComponentScene::read_json(
-            std::fs::File::open(folder.join("patrol.scene.json")).unwrap(),
-        )
-        .unwrap();
+    /// A sample scene with its patrol script baked in, as the editor holds it.
+    fn sample_in(folder: &str, file: &str) -> ComponentScene {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content")
+            .join(folder);
+        let mut scene =
+            ComponentScene::read_json(std::fs::File::open(folder.join(file)).unwrap()).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -154,6 +154,10 @@ mod tests {
             .collect();
         scene.bake_script_assets(sources).unwrap();
         scene
+    }
+
+    fn sample() -> ComponentScene {
+        sample_in("navigation", "patrol.scene.json")
     }
 
     #[test]
@@ -267,5 +271,47 @@ mod tests {
             &AtomicBool::new(true),
         );
         assert_eq!(cancelled, Err(CANCELLED.to_owned()));
+    }
+
+    #[test]
+    #[ignore = "release timing: walkable_outline on the navigation and terrain samples"]
+    fn bench_walkable_outline_on_the_samples() {
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/terrain/Assets");
+        let terrain =
+            rot_assets::Terrain::parse(&std::fs::read(folder.join("Hills.terrain")).unwrap())
+                .unwrap()
+                .to_mesh()
+                .unwrap();
+        let hills: CollisionMeshes = Arc::new(BTreeMap::from([(
+            "asset-850675f0a4e4d6050474811c".to_owned(),
+            Arc::new(terrain),
+        )]));
+        for (name, scene, meshes) in [
+            ("navigation", sample(), CollisionMeshes::default()),
+            ("terrain", sample_in("terrain", "hills.scene.json"), hills),
+        ] {
+            let mut samples = Vec::new();
+            let mut edges = 0;
+            for _ in 0..20 {
+                let start = std::time::Instant::now();
+                let preview = walkable_outline(
+                    &scene,
+                    &meshes,
+                    Snapshot::WALKABLE_LIMIT,
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+                samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+                edges = preview.segments.len();
+                assert!(edges > 0, "{name}");
+            }
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "walkable_outline {name}: {edges} edges, median {:.2} ms, worst {:.2} ms",
+                samples[samples.len() / 2],
+                samples[samples.len() - 1]
+            );
+        }
     }
 }
