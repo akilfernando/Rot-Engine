@@ -131,6 +131,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | [P5B-59](briefs/P5B-59.md) | Build shows progress, result and destination | in progress — Opus helper, 2026-12-02 |
 | [P5B-60](briefs/P5B-60.md) | Visual Script files run as scripts | in progress — Opus helper, 2026-12-02 |
 | [P5B-61](briefs/P5B-61.md) | Joint limits and motors follow the owning object | in progress — Sonnet helper, 2026-12-02 |
+| [P5B-63](briefs/P5B-63.md) | Networking: host, join and messages from Lua | open |
 
 - **Phase 6 — High end and reach.**
 
