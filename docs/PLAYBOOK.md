@@ -142,6 +142,8 @@ Rules that keep the second workflow good:
 
 ## 7. What to verify, and with what
 
+On the creator's shared laptop, Codex and Claude use the same local Cargo profile to keep the desktop responsive. When `~/.config/rot-engine/builds/cargo.toml` exists, a new independent Rot checkout can link its `.cargo/config.toml` to it. Nested checkouts inherit it. Preserve existing Cargo settings. Run independent full gates in hosted CI and reserve quiet local runs for native checks and GPU timings.
+
 | Check | Command | When |
 | --- | --- | --- |
 | Gate: format, Clippy, affected tests, Markdown | `python3 scripts/check.py --base <trunk>` | Before every merge. Without `--base` it checks only uncommitted changes. |
