@@ -289,7 +289,14 @@ impl Content {
                             object.id
                         ));
                     }
-                    if !rot_render::object_has_complete_uvs(object, &self.meshes) {
+                    let generated = object
+                        .mesh
+                        .as_deref()
+                        .and_then(|id| frame.generated_meshes().get(id));
+                    if !generated.map_or_else(
+                        || rot_render::object_has_complete_uvs(object, &self.meshes),
+                        |mesh| mesh.has_complete_uvs(),
+                    ) {
                         return Err(format!(
                             "object {} needs a mesh with complete UVs for its textured material",
                             object.id
@@ -298,7 +305,7 @@ impl Content {
                 }
             }
             if let Some(id) = &object.mesh {
-                if !self.meshes.contains_key(id) {
+                if !self.meshes.contains_key(id) && frame.generated_meshes().get(id).is_none() {
                     return Err(format!(
                         "object {} references missing mesh {id}; load that mesh before starting",
                         object.id

@@ -135,6 +135,29 @@ impl SpriteFrame {
         (!draws.is_empty()).then(|| Arc::new(Self(draws)))
     }
 
+    /// `table` with the non-zero Sorting Orders of `(component id, order)`
+    /// tilemaps added, keyed by their material IDs.
+    pub fn with_tilemap_orders(
+        table: Option<Arc<Self>>,
+        tilemaps: &[(&str, i32)],
+    ) -> Option<Arc<Self>> {
+        let mut orders = tilemaps.iter().filter(|(_, order)| *order != 0).peekable();
+        if orders.peek().is_none() {
+            return table;
+        }
+        let mut table = table
+            .map(|table| table.as_ref().clone())
+            .unwrap_or_default();
+        for (id, order) in orders {
+            let draw = SpriteDraw {
+                uv_transform: None,
+                sorting_order: *order,
+            };
+            table.0.insert(crate::tilemap::Tilemap::draw_id(id), draw);
+        }
+        Some(Arc::new(table))
+    }
+
     pub fn get(&self, material: &str) -> Option<&SpriteDraw> {
         self.0.get(material)
     }

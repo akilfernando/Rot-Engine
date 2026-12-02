@@ -234,8 +234,39 @@ The [sprites samples](../../examples/content/sprites/) show both:
 camera, and `sheet.scene.json` has an animated sheet and a farther sprite
 drawn on top by its Sorting Order. The
 [2D platformer](../../examples/content/platformer-2d/) puts it together:
-a Physics Sprite runner that moves, flips and jumps from a script, three
-platforms and three coins, seen through a 2D Camera.
+a Physics Sprite runner that moves, flips and jumps from a script, a
+painted Tilemap level with three platforms, and three coins, seen through
+a 2D Camera.
+
+### Paint a level with a Tilemap
+
+1. Choose **Object → 2D → Tilemap**. It makes an empty 16 by 8 map of
+   1-unit cells, its bottom-left corner at the object's position.
+2. In the **Inspector**, pick the tile sheet as **Texture** (a Base Color
+   texture) and set **Columns** and **Rows** to its grid. **Cell Size**
+   is the size of one cell in the scene; **Width** and **Height** count
+   cells, up to 256 each. Painted cells keep their place when the map
+   grows or shrinks.
+3. Under **Tile Palette**, click a tile. That arms **Paint Tiles**: drag
+   in the Scene view to paint it, with an outline on the cell under the
+   pointer. **Erase Tiles** clears cells the same way. Both are also in
+   the Scene view's **Tools** menu and in the command palette, where you
+   can give them shortcuts. One drag is one Undo step, written when you
+   release the button; Escape drops the drag, and Escape again puts the
+   brush away. The brushes work in edit mode only.
+4. Tick **Collision** to make painted cells solid. Neighbouring cells merge
+   into a few boxes one unit deep, so a body lands on painted cells and
+   falls through gaps. **Sorting Order** orders the map among sprites,
+   and **Color** tints it.
+
+A script reads the map with
+`host.self:component("Tilemap"):get_cell(x, y)`, which returns 0 for an
+empty cell. See the [Lua reference](../LUA-API.md#tilemap). An AI app
+paints through `scene_components_edit` with one `paint_tiles` edit: up to
+4096 `cells` as `[x, y, tile]`, and a `fill` rectangle as
+`[x0, y0, x1, y1, tile]`. Tile 0 erases. `scene_components_inspect` with
+the Tilemap's component ID returns its rows, bottom row first, paged with
+`placements_offset`.
 
 ## Add a particle effect
 

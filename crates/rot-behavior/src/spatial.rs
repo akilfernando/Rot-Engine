@@ -84,35 +84,77 @@ pub(crate) struct ComponentColliderSlot {
     pub bounciness: f32,
 }
 
-/// The enabled Collider in `component`, as physics addresses it.
+/// The enabled colliders in `component`, as physics addresses them: a
+/// Collider's own, or one box per painted rectangle of a Tilemap with
+/// Collision, addressed `<component id>#<n>`.
 pub(crate) fn collider_slot(
     owner_index: usize,
     owner_id: &str,
     component: &rot_scene::component_scene::ComponentInstance,
-) -> Option<ComponentColliderSlot> {
-    let rot_scene::component_scene::Component::Collider {
-        role,
-        offset,
-        shape,
-        friction,
-        bounciness,
-    } = component.kind
-    else {
-        return None;
-    };
-    component.enabled.then(|| ComponentColliderSlot {
+) -> Vec<ComponentColliderSlot> {
+    use rot_scene::component_scene::Component;
+    if !component.enabled {
+        return Vec::new();
+    }
+    let slot = |component_id, collider, friction, bounciness| ComponentColliderSlot {
         owner_index,
         owner_id: owner_id.to_owned(),
-        component_id: component.id.clone(),
+        component_id,
         friction,
         bounciness,
-        collider: Collider {
-            enabled: true,
+        collider,
+    };
+    match component.kind {
+        Component::Collider {
             role,
             offset,
             shape,
-        },
-    })
+            friction,
+            bounciness,
+        } => {
+            let collider = Collider {
+                enabled: true,
+                role,
+                offset,
+                shape,
+            };
+            vec![slot(component.id.clone(), collider, friction, bounciness)]
+        }
+        Component::Tilemap(ref tilemap) => tilemap
+            .colliders()
+            .into_iter()
+            .enumerate()
+            .map(|(n, collider)| {
+                let id = format!("{}#{n}", component.id);
+                slot(id, collider, rot_scene::DEFAULT_COLLIDER_FRICTION, 0.0)
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a Tilemap edit adds, removes or moves any of its boxes.
+pub(crate) fn tilemap_colliders_changed(
+    existing: &rot_scene::component_scene::ComponentInstance,
+    updated: &rot_scene::component_scene::ComponentInstance,
+    tilemap: &rot_scene::tilemap::Tilemap,
+) -> bool {
+    let rot_scene::component_scene::Component::Tilemap(previous) = &existing.kind else {
+        return true;
+    };
+    let solid = |enabled: bool, map: &rot_scene::tilemap::Tilemap| enabled && map.collision;
+    match (
+        solid(existing.enabled, previous),
+        solid(updated.enabled, tilemap),
+    ) {
+        (false, false) => false,
+        (true, true) => {
+            previous.cell_size != tilemap.cell_size
+                || previous.width != tilemap.width
+                || previous.cells != tilemap.cells
+        }
+        _ => true,
+    }
 }
 
 /// Every enabled Collider on an object that is itself enabled, in object
@@ -130,7 +172,7 @@ pub(crate) fn collider_slots(
             object
                 .components
                 .iter()
-                .filter_map(move |component| collider_slot(owner, &object.id, component))
+                .flat_map(move |component| collider_slot(owner, &object.id, component))
         })
         .collect()
 }
@@ -1040,6 +1082,10 @@ fn finite_hit(hit: &ShapeCastHit) -> bool {
         && hit.normal2.is_finite()
         && hit.normal2.length_squared() > 0.0
 }
+
+#[cfg(test)]
+#[path = "tilemap_physics_tests.rs"]
+mod tilemap_tests;
 
 #[cfg(test)]
 mod tests {

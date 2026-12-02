@@ -26,6 +26,7 @@ enum Slot {
     UiImage,
     ParticleTexture,
     Sprite,
+    Tilemap,
 }
 
 impl Slot {
@@ -42,6 +43,7 @@ impl Slot {
             Self::UiImage => "ui_image",
             Self::ParticleTexture => "particle_system",
             Self::Sprite => "sprite_renderer",
+            Self::Tilemap => "tilemap",
         }
     }
 
@@ -57,6 +59,7 @@ impl Slot {
             Self::UiImage => Text::UiImage.plain(),
             Self::ParticleTexture => Text::ParticleSystem.plain(),
             Self::Sprite => Text::SpriteRenderer.plain(),
+            Self::Tilemap => Text::Tilemap.plain(),
         }
     }
 }
@@ -224,6 +227,9 @@ impl TextureUses {
                         if sprite.texture.as_deref() == Some(asset_id) =>
                     {
                         Slot::Sprite
+                    }
+                    Component::Tilemap(tilemap) if tilemap.texture.as_deref() == Some(asset_id) => {
+                        Slot::Tilemap
                     }
                     _ => continue,
                 };

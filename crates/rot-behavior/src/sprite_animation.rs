@@ -133,6 +133,8 @@ pub(super) struct SpriteRuntime {
     states: Option<Arc<SpriteStates>>,
     /// The last table published, while some sprite differs from its material.
     frame: Option<Arc<SpriteFrame>>,
+    /// Tilemaps' non-zero Sorting Orders, which a published table keeps.
+    tilemaps: Vec<(String, i32)>,
 }
 
 impl SpriteRuntime {
@@ -152,11 +154,18 @@ impl SpriteRuntime {
         }
         self.scene = Arc::downgrade(scene);
         let mut previous = std::mem::take(&mut self.sprites);
+        self.tilemaps.clear();
         for (owner, object) in scene.objects.iter().enumerate() {
             if !hierarchy.effectively_enabled[owner] {
                 continue;
             }
             for component in object.components.iter().filter(|item| item.enabled) {
+                if let Component::Tilemap(tilemap) = &component.kind {
+                    if tilemap.sorting_order != 0 {
+                        self.tilemaps
+                            .push((component.id.clone(), tilemap.sorting_order));
+                    }
+                }
                 let Component::SpriteRenderer(authored) = &component.kind else {
                     continue;
                 };
@@ -217,7 +226,12 @@ impl SpriteRuntime {
                 (SpriteRenderer::material_id(id), draw)
             })
             .collect();
-        Some(Arc::new(SpriteFrame(draws)))
+        let tilemaps: Vec<_> = self
+            .tilemaps
+            .iter()
+            .map(|(id, order)| (id.as_str(), *order))
+            .collect();
+        SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &tilemaps)
     }
 
     /// Advance playing sprites by `dt`, then apply this tick's script

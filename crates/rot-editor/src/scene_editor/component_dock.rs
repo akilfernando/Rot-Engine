@@ -2037,6 +2037,7 @@ impl ComponentWorkspace {
                             }
                         }
                         self.draw_foliage_inspector(ui, blocked);
+                        self.draw_tilemap_inspector(ui, blocked);
                         if let Some(error) = &self.inspector_error {
                             crate::ui_kit::status_warning(ui, error);
                         }

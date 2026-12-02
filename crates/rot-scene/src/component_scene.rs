@@ -656,6 +656,7 @@ impl ComponentScene {
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
+                    Component::Tilemap(tilemap) => tilemap.validate(&component.id)?,
                     Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)
@@ -2192,6 +2193,7 @@ pub enum Component {
     AudioListener,
     ParticleSystem(crate::particles::ParticleSystem),
     SpriteRenderer(crate::sprite::SpriteRenderer),
+    Tilemap(crate::tilemap::Tilemap),
     Water(crate::water::Water),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),

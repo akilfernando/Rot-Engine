@@ -662,6 +662,12 @@ impl ComponentWorkspace {
                         decimal(&args["expected_asset_revision"]),
                     );
                 }
+                if edits.iter().any(|edit| edit["operation"] == "paint_tiles") {
+                    let [edit] = edits.as_slice() else {
+                        return Err(invalid());
+                    };
+                    return self.paint_tiles_from_mcp(edit, revision);
+                }
                 if edits
                     .iter()
                     .any(|edit| edit["operation"] == "create_and_bind_box_sensor")
@@ -1872,6 +1878,20 @@ impl ComponentWorkspace {
                 }
                 return Ok(response);
             }
+            if let Component::Tilemap(tilemap) = &component.kind {
+                let offset = args
+                    .get("placements_offset")
+                    .map_or(Some(0), decimal)
+                    .and_then(|offset| usize::try_from(offset).ok())
+                    .ok_or_else(invalid_component_arguments)?;
+                let mut response = super::component_collider::tilemap_paint::inspect(
+                    object, component, tilemap, offset,
+                )
+                .ok_or_else(invalid_component_arguments)?;
+                response["tags"] = json!(object.tags);
+                response["layer"] = json!(layer);
+                return Ok(response);
+            }
             if map.contains_key("placements_offset") {
                 return Err(invalid_component_arguments());
             }
@@ -2545,6 +2565,7 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
         Component::UiImage(image) => image.texture.as_deref(),
         Component::ParticleSystem(system) => system.texture.as_deref(),
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
+        Component::Tilemap(tilemap) => tilemap.texture.as_deref(),
         _ => None,
     }
 }
@@ -2565,6 +2586,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::AudioListener => "audio_listener",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
+        Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",

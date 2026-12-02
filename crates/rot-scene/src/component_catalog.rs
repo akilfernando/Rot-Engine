@@ -23,6 +23,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "script",
     "skin",
     "sprite_renderer",
+    "tilemap",
     "timeline",
     "ui_button",
     "ui_canvas",
@@ -317,6 +318,19 @@ pub fn catalog() -> Value {
         "sorting_order": optional("integer", sprite.sorting_order, "-32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther"),
         "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off.")
     });
+    let tilemap = crate::tilemap::Tilemap::default();
+    catalog["tilemap"] = json!({
+        "texture": optional("ID or null", tilemap.texture, "Tile sheet texture asset ID; null draws plain squares."),
+        "columns": optional("integer", tilemap.columns, "1..256 tiles across the sheet"),
+        "rows": optional("integer", tilemap.rows, "1..256 tiles down the sheet"),
+        "cell_size": optional("number", tilemap.cell_size, "0.01..32 scene units per cell"),
+        "width": optional("integer", tilemap.width, "1..256 cells across"),
+        "height": optional("integer", tilemap.height, "1..256 cells up"),
+        "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset."),
+        "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
+        "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
+        "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
+    });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
         "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
@@ -401,6 +415,7 @@ mod tests {
             Component::ParticleSystem(_) => "particle_system",
             Component::Foliage(_) => "foliage",
             Component::SpriteRenderer(_) => "sprite_renderer",
+            Component::Tilemap(_) => "tilemap",
             Component::Water(_) => "water",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
@@ -484,6 +499,13 @@ mod tests {
                 frame: 3,
                 sorting_order: -1,
                 animation: Some(Default::default()),
+                ..Default::default()
+            }),
+            Component::Tilemap(crate::tilemap::Tilemap {
+                texture: Some("tiles".into()),
+                cells: crate::tilemap::TileCells::new(vec![1; 128]),
+                collision: true,
+                sorting_order: 2,
                 ..Default::default()
             }),
             Component::Water(crate::water::Water {
