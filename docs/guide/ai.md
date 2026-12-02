@@ -65,6 +65,17 @@ Send the inspected session token, revision and Player fingerprint with
 the complete `profile` you want to keep. Omitted fields use defaults.
 The edit writes to the project settings file and shares **Edit → Undo**.
 
+## Sculpt a terrain
+
+Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+`terrain_sculpt` takes the inspected session, revision and asset revision,
+the terrain's `asset_id`, a `mode`, `radius` and `strength`. Give either
+`center`, one `[x, z]` in the terrain's own space, or `stamps`, 1 to 256
+centres stamped in order with the same brush, for example a path. A
+`stamps` call is one file write and one **Undo Stamp** step in the
+creator's Sculpt Terrain bar, like a drag by hand. Sending both is
+refused.
+
 ## Edit a Screen Color Shader
 
 Call `scene_inspect` with `{"screen_color":true}` to read the exact

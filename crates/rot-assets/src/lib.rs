@@ -59,7 +59,7 @@ pub use project_files::{
 };
 pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
-    MAX_TERRAIN_SAMPLES, TERRAIN_EXTENT,
+    MAX_TERRAIN_SAMPLES, MAX_TERRAIN_STROKE, TERRAIN_EXTENT,
 };
 pub use texture::cooked as cooked_texture;
 pub use texture::{
