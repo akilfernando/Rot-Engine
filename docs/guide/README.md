@@ -12,3 +12,4 @@
 10. [Work with an AI app](ai.md) — connect an app and review its changes.
 11. [Play together over a network](networking.md) — host, join and send messages between running games.
 12. [Add your own Tools commands](editor-scripts.md) — editor scripts that edit the open scene as one Undo step.
+13. [Compose a music cue](music.md) — arrange patterns, audition a score and export Sound or MIDI.

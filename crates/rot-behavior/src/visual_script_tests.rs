@@ -190,6 +190,294 @@ fn trigger_enter_if_and_add_count_entries() {
     );
 }
 
+const TAGGED_LIFT: &str = r#"{
+    "variables": [{ "name": "tag", "value": "gate" }],
+    "events": [{ "on": "start", "actions": [
+        { "do": "for_each_tagged", "tag": { "var": "tag" }, "actions": [
+            { "do": "wait", "seconds": 0.25 },
+            { "do": "move", "target": "$current", "by": [0, 2.5, 0], "per_second": false }
+        ] },
+        { "do": "move", "target": "self", "by": [0, 1, 0], "per_second": false }
+    ] }]
+}"#;
+
+fn tagged_object(id: &str, tag: &str, x: f32) -> rot_scene::component_scene::ObjectNode {
+    let mut object = box_object(id, [x, 0.0, 0.0], [0.2; 3], None);
+    object.tags.push(tag.into());
+    object
+}
+
+#[test]
+fn tagged_loop_matches_zero_one_or_many_in_scene_order() {
+    for count in [0, 1, 3] {
+        let mut scene = base_scene();
+        scene
+            .objects
+            .push(box_object("trigger", [0.0; 3], [0.2; 3], None));
+        scene.objects.push(tagged_object("excluded", "Gate", 1.0));
+        // IDs sort differently from the scene order.
+        let targets = ["north", "east", "center"];
+        for (index, id) in targets[..count].iter().enumerate() {
+            scene
+                .objects
+                .push(tagged_object(id, "gate", index as f32 + 2.0));
+        }
+        attach(&mut scene, "trigger", TAGGED_LIFT, BTreeMap::new());
+        let mut engine = Engine::new(Limits {
+            fixed_dt: 0.1,
+            ..Limits::default()
+        })
+        .unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert_eq!(
+            runtime.object_translation("trigger").unwrap()[1],
+            if count == 0 { 1.0 } else { 0.0 }
+        );
+        for tick in 1..=10 {
+            engine.step(&mut runtime).unwrap();
+            for (index, id) in targets[..count].iter().enumerate() {
+                let expected = if tick >= 3 * (index + 1) { 2.5 } else { 0.0 };
+                assert_eq!(
+                    runtime.object_translation(id).unwrap()[1],
+                    expected,
+                    "{id} at {tick}"
+                );
+            }
+        }
+        assert_eq!(runtime.object_translation("trigger").unwrap()[1], 1.0);
+        assert_eq!(runtime.object_translation("excluded").unwrap()[1], 0.0);
+    }
+}
+
+#[test]
+fn nested_tagged_loops_restore_the_outer_object() {
+    let mut scene = base_scene();
+    scene.objects = vec![
+        box_object("trigger", [0.0; 3], [0.2; 3], None),
+        tagged_object("first", "gate", 1.0),
+        tagged_object("marker", "marker", 2.0),
+        tagged_object("second", "gate", 3.0),
+    ];
+    attach(
+        &mut scene,
+        "trigger",
+        r#"{ "events": [{ "on": "start", "actions": [
+            { "do": "for_each_tagged", "tag": "gate", "actions": [
+                { "do": "move", "target": "$current", "by": [0, 1, 0], "per_second": false },
+                { "do": "for_each_tagged", "tag": "marker", "actions": [
+                    { "do": "move", "target": "$current", "by": [0, 10, 0], "per_second": false }
+                ] },
+                { "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }
+            ] }
+        ] }] }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(runtime.object_translation("first").unwrap()[1], 3.0);
+    assert_eq!(runtime.object_translation("second").unwrap()[1], 3.0);
+    assert_eq!(runtime.object_translation("marker").unwrap()[1], 20.0);
+    assert_eq!(runtime.object_translation("trigger").unwrap()[1], 0.0);
+}
+
+#[test]
+fn a_tagged_loop_continues_when_its_current_object_is_removed_while_waiting() {
+    let mut scene = base_scene();
+    scene.objects = vec![
+        box_object("trigger", [0.0; 3], [0.2; 3], None),
+        tagged_object("first", "gate", 1.0),
+        tagged_object("second", "gate", 2.0),
+        box_object("remover", [3.0, 0.0, 0.0], [0.2; 3], None),
+    ];
+    attach(&mut scene, "trigger", TAGGED_LIFT, BTreeMap::new());
+    attach(
+        &mut scene,
+        "remover",
+        r#"{ "variables": [{ "name": "gone", "type": "object" }],
+            "events": [{ "on": "start", "actions": [
+                { "do": "wait", "seconds": 0.1 },
+                { "do": "destroy", "target": "gone" }
+            ] }]
+        }"#,
+        [(
+            "gone".into(),
+            PropertyValue::ObjectRef(Some("first".into())),
+        )]
+        .into(),
+    );
+    let mut engine = Engine::new(Limits {
+        fixed_dt: 0.1,
+        ..Limits::default()
+    })
+    .unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("first"), None);
+    for _ in 0..4 {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.object_translation("second").unwrap()[1], 0.0);
+    }
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("second").unwrap()[1], 2.5);
+    assert_eq!(runtime.object_translation("trigger").unwrap()[1], 1.0);
+}
+
+#[test]
+fn shutter_puzzle_sensor_lifts_the_three_shutters_in_order() {
+    let mut scene = ComponentScene::read_json(
+        &include_bytes!("../../../examples/content/shutter-puzzle/shutter-puzzle.scene.json")[..],
+    )
+    .unwrap();
+    let Component::Script { binding, .. } = &scene
+        .objects
+        .iter()
+        .find(|object| object.id == "pressure-plate")
+        .unwrap()
+        .components
+        .iter()
+        .find(|component| component.id == "pressure-plate-script")
+        .unwrap()
+        .kind
+    else {
+        panic!("sample's pressure plate needs a Visual Script");
+    };
+    let source = binding.source_id.clone();
+    let text = compile(include_str!(
+        "../../../examples/content/shutter-puzzle/Assets/Shutters.vscript"
+    ))
+    .unwrap();
+    assert!(!text.contains("on_update"));
+    assert_eq!(text.matches("host.find_all_with_tag").count(), 1);
+    scene
+        .bake_script_assets(
+            [(
+                source.clone(),
+                ScriptFile {
+                    asset_id: source,
+                    path: "Assets/Shutters.vscript".into(),
+                    text,
+                },
+            )]
+            .into(),
+        )
+        .unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let order = ["shutter-left", "shutter-middle", "shutter-right"];
+    let mut raised_at = Vec::new();
+    for tick in 1..=150 {
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(
+            runtime.object_translation("untagged-prop").unwrap()[1],
+            1.25
+        );
+        let heights = order.map(|id| runtime.object_translation(id).unwrap()[1]);
+        let prefix = heights.iter().take_while(|y| **y == 3.75).count();
+        assert!(
+            heights[prefix..].iter().all(|y| *y == 1.25),
+            "tick {tick}: {heights:?}"
+        );
+        if prefix > raised_at.len() {
+            assert_eq!(prefix, raised_at.len() + 1, "tick {tick}: {heights:?}");
+            raised_at.push(tick);
+        }
+    }
+    assert_eq!(raised_at.len(), 3, "{raised_at:?}");
+    for interval in raised_at.windows(2) {
+        assert!(
+            (15..=16).contains(&(interval[1] - interval[0])),
+            "{raised_at:?}"
+        );
+    }
+    eprintln!("Shutter Puzzle, raised at ticks {raised_at:?}");
+}
+
+#[test]
+#[ignore = "measure optimized callback time"]
+fn tagged_loop_activation_cost() {
+    use crate::script_profile::Callback;
+    use rot_scene::input::{ActionDefinition, ActionFrame, ActionValue, ButtonState};
+
+    let mut scene = base_scene();
+    scene
+        .actions
+        .insert("activate".into(), ActionDefinition::default());
+    scene
+        .objects
+        .push(box_object("trigger", [0.0; 3], [0.2; 3], None));
+    for index in 0..100 {
+        let mut object = tagged_object(&format!("shutter-{index}"), "gate", index as f32 + 1.0);
+        object.components.clear(); // Measure the script, without unrelated collider work.
+        scene.objects.push(object);
+    }
+    attach(
+        &mut scene,
+        "trigger",
+        r#"{ "events": [
+            { "on": "update", "actions": [
+                { "do": "if", "condition": { "get": "button", "name": "activate" }, "then": [
+                    { "do": "emit", "event": "lift" }
+                ] }
+            ] },
+            { "on": "event", "name": "lift", "actions": [
+                { "do": "for_each_tagged", "tag": "gate", "actions": [
+                    { "do": "move", "target": "$current", "by": [0, 0.125, 0], "per_second": false }
+                ] }
+            ] }
+        ] }"#,
+        BTreeMap::new(),
+    );
+    let input = ActionFrame(
+        [(
+            "activate".into(),
+            ActionValue::Button(ButtonState {
+                held: true,
+                ..ButtonState::default()
+            }),
+        )]
+        .into(),
+    );
+    const CALLS: usize = 1_000;
+    for matches in [100, 1] {
+        for object in &mut scene.objects[(matches + 1)..] {
+            object.tags.clear();
+        }
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        for _ in 0..100 {
+            engine.step_with_input(&mut runtime, &input).unwrap();
+        }
+        engine.begin_script_profile();
+        for _ in 0..CALLS {
+            engine.step(&mut runtime).unwrap();
+        }
+        let idle = engine.finish_script_profile();
+        assert_eq!(idle.totals.calls, CALLS as u64);
+        assert!(idle.rows.iter().all(|row| row.callback == Callback::Update));
+        engine.begin_script_profile();
+        for _ in 0..CALLS {
+            engine.step_with_input(&mut runtime, &input).unwrap();
+        }
+        let active = engine.finish_script_profile();
+        let lift = active
+            .rows
+            .iter()
+            .find(|row| row.callback == Callback::Listener)
+            .unwrap();
+        assert_eq!((lift.totals.calls, lift.totals.failed), (CALLS as u64, 0));
+        assert_eq!(runtime.object_translation("shutter-0").unwrap()[1], 137.5);
+        assert_eq!(
+            runtime.object_translation("shutter-99").unwrap()[1],
+            if matches == 100 { 137.5 } else { 0.0 }
+        );
+        eprintln!(
+            "matches={matches} activation={:.2} us idle update={:.2} us (mean exclusive Lua time; {CALLS} calls, idle lift calls 0)",
+            lift.totals.time.as_secs_f64() * 1e6 / CALLS as f64,
+            idle.totals.time.as_secs_f64() * 1e6 / CALLS as f64,
+        );
+    }
+}
+
 #[test]
 fn declared_variables_are_script_properties_in_declaration_order() {
     let file = ScriptFile {

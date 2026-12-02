@@ -11,6 +11,8 @@ use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
 pub const EXTENSION: &str = ".vscript";
+/// A Target spelling that cannot be a declared variable name.
+pub const CURRENT_OBJECT_TARGET: &str = "$current";
 const MAX_DEPTH: usize = 32;
 const MAX_NAME_BYTES: usize = 128;
 const HEADER: &str = "-- Generated from a .vscript file. Edit the .vscript file.\n";
@@ -99,7 +101,7 @@ pub enum FieldKind {
     Text,
     /// A value of any type.
     Value,
-    /// `"self"`, `"other"` or the name of an object variable.
+    /// `"self"`, `"other"`, `"$current"` or the name of an object variable.
     Target,
     /// The name of a variable of one of these types.
     Variable(&'static [VariableType]),
@@ -190,7 +192,7 @@ const TARGET: Field = opt(
     "target",
     "Target",
     FieldKind::Target,
-    "`\"self\"` (default), `\"other\"` in trigger and collision events, or the name of an object variable.",
+    "`\"self\"` (default), `\"other\"` in trigger and collision events, `\"$current\"` in a tag loop, or an object variable.",
 );
 const PER_SECOND: Field = opt(
     "per_second",
@@ -461,6 +463,21 @@ pub const ACTIONS: &[Spec] = &[
         ],
         example: r#"{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }"#,
     },
+    Spec {
+        name: "for_each_tagged",
+        title: "For Each Tagged Object",
+        about: "Runs the actions once for each object with the tag, in scene order.",
+        fields: &[
+            req("tag", "Tag", FieldKind::Text, "Text value matched exactly."),
+            req(
+                "actions",
+                "Actions",
+                FieldKind::Actions,
+                "Actions for each match.",
+            ),
+        ],
+        example: r#"{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }"#,
+    },
 ];
 
 /// The variables the table examples use, so every example compiles.
@@ -517,7 +534,12 @@ pub fn reference_markdown() -> String {
     out.push_str("\n## Actions\n\nEach action is `{ \"do\", ... }`.\n\n");
     table(&mut out, ACTIONS, "do");
     out.push_str(
-        "\nThe generated Lua starts with a `-- Generated from` comment and marks each action with \
+        "\n`for_each_tagged` takes one snapshot of matching objects when the loop begins. \
+         Its body runs in scene order and skips an empty result. Use `\"$current\"` as a `target` \
+         within that body. A nested loop uses its own Current Object until it ends. Waits pause \
+         the event's sequence and keep the original membership. Actions targeting a removed \
+         Current Object are skipped.\n\n\
+         The generated Lua starts with a `-- Generated from` comment and marks each action with \
          `-- events[E].actions[N]`, so a Console error line can be traced back to the file.\n",
     );
     out
@@ -1177,25 +1199,86 @@ pub fn read_project_visual_script(project_root: &std::path::Path, source: &str) 
         .map_err(|_| error("Visual Script source must be UTF-8"))
 }
 
+/// Digest of the original UTF-8 file, including its formatting and line endings.
+pub fn source_digest(text: &str) -> String {
+    crate::digest(text.as_bytes())
+}
+
+pub const SOURCE_CHANGED: &str = "The Visual Script file changed since it was opened. Reload the file to use the latest version.";
+
+/// Replace a Visual Script only if its original source still matches the caller's snapshot.
+pub fn replace_project_visual_script(
+    project_root: &std::path::Path,
+    source: &str,
+    expected_digest: &str,
+    text: &str,
+) -> Result<()> {
+    write_visual_script(project_root, source, Some(expected_digest), text)
+}
+
+/// Guard publication against a replaced catalog, stale source or closed project.
+pub fn replace_catalog_visual_script(
+    store: &crate::AssetStore,
+    source: &str,
+    expected_digest: &str,
+    text: &str,
+    active: impl Fn() -> bool,
+) -> Result<()> {
+    validate_source_text(text)?;
+    store.with_current_catalog(|| {
+        let (_, path) = project_path(store.root(), source)?;
+        publish_visual_script(&path, Some(expected_digest), text, active)
+    })
+}
+
 /// Replace a project's `.vscript` file in one step with text that compiles.
 pub fn write_project_visual_script(
     project_root: &std::path::Path,
     source: &str,
     text: &str,
 ) -> Result<()> {
+    write_visual_script(project_root, source, None, text)
+}
+
+fn write_visual_script(
+    project_root: &std::path::Path,
+    source: &str,
+    expected_digest: Option<&str>,
+    text: &str,
+) -> Result<()> {
+    validate_source_text(text)?;
+    let (root, path) = project_path(project_root, source)?;
+    let _lock = crate::lock(&root)?;
+    publish_visual_script(&path, expected_digest, text, || true)
+}
+
+fn validate_source_text(text: &str) -> Result<()> {
     if text.len() > MAX_LUA_SOURCE_BYTES {
         return Err(error(format!(
             "the file is over {MAX_LUA_SOURCE_BYTES} bytes"
         )));
     }
-    compile(text)?;
-    let (root, path) = project_path(project_root, source)?;
-    let _lock = crate::lock(&root)?;
-    crate::atomic_write(
-        path.parent().expect("inside Assets"),
-        &path,
-        text.as_bytes(),
-    )
+    compile(text).map(|_| ())
+}
+
+fn publish_visual_script(
+    path: &std::path::Path,
+    expected_digest: Option<&str>,
+    text: &str,
+    active: impl Fn() -> bool,
+) -> Result<()> {
+    if let Some(expected) = expected_digest {
+        let current = crate::read_bounded(path, MAX_LUA_SOURCE_BYTES)?;
+        if crate::digest(&current) != expected {
+            return Err(error(SOURCE_CHANGED));
+        }
+    }
+    if !active() {
+        return Err(error(
+            "The project closed before the Visual Script could be saved.",
+        ));
+    }
+    crate::atomic_write(path.parent().expect("inside Assets"), path, text.as_bytes())
 }
 
 // ---------------------------------------------------------------------------
@@ -1229,6 +1312,7 @@ impl Ty {
 #[derive(Clone, Copy)]
 struct Scope {
     other: bool,
+    current: bool,
     indent: usize,
 }
 
@@ -1413,6 +1497,7 @@ impl VisualScript {
                         3,
                         Scope {
                             other: false,
+                            current: false,
                             indent: 3,
                         },
                     )
@@ -1427,9 +1512,25 @@ impl VisualScript {
                         let marker = name(&format!("{path}.name"), event.name("name"))?;
                         let _ =
                             writeln!(body, "        if event_name == {} then", lua_string(marker));
-                        (&mut bodies[slot], 3, Scope { other, indent: 3 })
+                        (
+                            &mut bodies[slot],
+                            3,
+                            Scope {
+                                other,
+                                current: false,
+                                indent: 3,
+                            },
+                        )
                     } else {
-                        (&mut bodies[slot], 2, Scope { other, indent: 2 })
+                        (
+                            &mut bodies[slot],
+                            2,
+                            Scope {
+                                other,
+                                current: false,
+                                indent: 2,
+                            },
+                        )
                     }
                 }
             };
@@ -1535,12 +1636,13 @@ fn default(path: &str, value: &VariableValue) -> Result<(String, Ty)> {
 }
 
 fn waits(actions: &[Node]) -> bool {
-    actions.iter().any(|action| match action.spec.name {
-        "wait" => true,
-        "if" => ["then", "else"]
-            .iter()
-            .any(|branch| action.actions(branch).is_some_and(waits)),
-        _ => false,
+    actions.iter().any(|action| {
+        action.spec.name == "wait"
+            || action
+                .args
+                .iter()
+                .flatten()
+                .any(|arg| matches!(arg, Arg::Actions(children) if waits(children)))
     })
 }
 
@@ -1650,6 +1752,17 @@ impl Compiler {
                     ));
                 }
                 Some("other".into())
+            }
+            Some(CURRENT_OBJECT_TARGET) => {
+                if !scope.current {
+                    return Err(at(
+                        &format!("{path}.target"),
+                        "Current Object exists only inside For Each Tagged Object actions",
+                    ));
+                }
+                // The handle's id becomes nil once its object leaves Play.
+                // Check on each use because this coroutine may have waited.
+                Some("(current.id and current)".into())
             }
             Some(value) => {
                 let (name, ty) = self.var(&format!("{path}.target"), Some(value))?;
@@ -1873,6 +1986,29 @@ impl Compiler {
                             depth + 1,
                         )?;
                     }
+                }
+                let _ = writeln!(out, "{i}end");
+            }
+            "for_each_tagged" => {
+                let tag = self.expect(&field("tag"), value("tag")?, Ty::Text, depth)?;
+                let _ = writeln!(
+                    out,
+                    "{i}for _, current in ipairs(host.find_all_with_tag({tag})) do"
+                );
+                let inner = Scope {
+                    current: true,
+                    indent: scope.indent + 1,
+                    ..scope
+                };
+                for (index, action) in node
+                    .actions("actions")
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                {
+                    let child = format!("{path}.actions[{index}]");
+                    let _ = writeln!(out, "{}-- {child}", pad(inner.indent));
+                    self.action(out, &child, action, inner, depth + 1)?;
                 }
                 let _ = writeln!(out, "{i}end");
             }

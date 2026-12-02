@@ -114,6 +114,18 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "behavior_action_remove",
     "scene_inspect",
     "project_audio_edit",
+    #[cfg(any(target_os = "linux", windows))]
+    "project_music_list",
+    #[cfg(any(target_os = "linux", windows))]
+    "project_music_inspect",
+    #[cfg(any(target_os = "linux", windows))]
+    "project_music_create",
+    #[cfg(any(target_os = "linux", windows))]
+    "project_music_edit",
+    #[cfg(any(target_os = "linux", windows))]
+    "project_music_render_sound",
+    #[cfg(any(target_os = "linux", windows))]
+    "project_music_export_midi",
     "project_localization_inspect",
     "project_localization_edit",
     "project_player_edit",
@@ -135,6 +147,10 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_undo",
     "scene_redo",
     "asset_inspect",
+    #[cfg(any(target_os = "linux", windows))]
+    "visual_script_source_inspect",
+    #[cfg(any(target_os = "linux", windows))]
+    "visual_script_source_replace",
     "asset_import",
     "asset_refresh",
     "scene_mesh",
