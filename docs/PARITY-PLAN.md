@@ -76,7 +76,7 @@ small projects need. **4** parity for the common jobs.
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, collision with solid colliders in Play, drag and a constant force, Lua controls and editor preview | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
-| Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it and paint up to three extra ground textures | Drag painting, per-layer tiling, level of detail, large worlds, foliage, water | 5B |
+| Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it and paint up to three extra ground textures. Brush or stamp instanced foliage in Scene or via MCP | Drag painting, per-layer tiling, level of detail, large worlds, water | 5B |
 | Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents; the Scene view outlines the walkable ground while editing and in Play | Ground under roofs, moving obstacles, links, behaviour tools | 5B |
 | Timeline and cinematics | 1 | A Timeline component keys other objects' position, rotation and scale with three eases, loops or plays once without a script, has a Lua handle, calls scripts at named events, switches objects on for a range, starts Audio Sources and cuts between cameras, and scrubs in the Scene view | A dope sheet and curves, editing while previewing, animation clip tracks, blending, sequence assets | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination and Open Build Folder. A relocated three-course build plays and persists settings | Physical Windows proof of export and editor, an installer | 5A |
@@ -121,7 +121,7 @@ Refinements of usable areas wait in the Inbox for a later pass.
 
 The user clarified on 2026-12-02 that a localization foundation is sufficient
 for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
-The coordinator selected terrain foliage next, an absent World workflow.
+P5B-74 added terrain foliage. Foxglove Ridge demonstrates painting and erasing a stand by hand or through MCP.
 The current navigation, timeline and terrain refinements remain in the Inbox.
 In the Tools lane, Prefab Mode will let a creator edit a reusable assembly
 in isolation. A later Motion candidate is masked animation layers, so a
