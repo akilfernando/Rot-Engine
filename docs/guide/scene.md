@@ -140,7 +140,7 @@ draft requires `disposition: save` or `disposition: discard`.
 
 ## Lay out a 2D scene with sprites
 
-1. Choose **Object → Sprite**. It makes an object with a **Sprite
+1. Choose **Object → 2D → Sprite**. It makes an object with a **Sprite
    Renderer**: a flat picture in the object's XY plane that is not lit and
    is see-through wherever its texture is.
 2. In the **Inspector**, pick a **Texture** (any image imported as Base
@@ -151,8 +151,25 @@ draft requires `disposition: save` or `disposition: discard`.
    higher order draws over a lower one wherever they are. Sprites with
    the same order fall back to their Z position, nearer over farther,
    and then to their order in the Hierarchy. Particles count as order 0.
-4. For a flat view, select the camera and set its view to orthographic;
-   its vertical size is the height of the scene it shows.
+4. For a flat view, choose **Object → 2D → 2D Camera**: an orthographic
+   camera 10 units in front of the sprites, showing 10 units of height.
+   On any camera, its vertical size is the height of the scene it shows.
+5. Switch the Scene view to **2D** with the **2D** button on its view
+   bar. It looks along Z at the XY plane. Orbit and look do nothing; pan
+   with the middle button and zoom with the wheel as usual. Turn **2D**
+   off to return to the free perspective view. The choice is kept
+   between sessions.
+
+### Sprites that fall and collide
+
+Choose **Object → 2D → Physics Sprite**. It adds a Sprite Renderer, a
+Box Collider the size of the sprite with a depth of 1, and a Dynamic Rigid
+Body that is frozen on Position Z and on every rotation, so it stays in
+the XY plane whatever a script does. To give another sprite a collider,
+add a **Box Collider** and press **Fit to Mesh**: with no Mesh Renderer
+on the object it fits the sprite's width and height, scaled with the
+object, at a depth of 1. See [Freeze axes](physics.md#freeze-axes) to
+constrain any other body.
 
 ### Sprite sheets and animation
 
@@ -174,7 +191,10 @@ and call `set_frame`, `play`, `stop` and `set_flip`. See the
 The [sprites samples](../../examples/content/sprites/) show both:
 `overlap.scene.json` has two overlapping sprites under an orthographic
 camera, and `sheet.scene.json` has an animated sheet and a farther sprite
-drawn on top by its Sorting Order.
+drawn on top by its Sorting Order. The
+[2D platformer](../../examples/content/platformer-2d/) puts it together:
+a Physics Sprite runner that moves, flips and jumps from a script, three
+platforms and three coins, seen through a 2D Camera.
 
 ## Add a particle effect
 
