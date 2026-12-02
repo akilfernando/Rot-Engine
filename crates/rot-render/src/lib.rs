@@ -1338,7 +1338,6 @@ impl Camera {
         if self.flat {
             return;
         }
-        self.leave_axis_view();
         self.navigate(delta, false, 4.0, 1.0);
     }
     /// Turn the camera in place, keeping the eye fixed (Unity's right-drag).
@@ -1346,7 +1345,6 @@ impl Camera {
         if self.flat {
             return;
         }
-        self.leave_axis_view();
         let eye = self.target + self.direction() * self.distance;
         self.navigate(delta, false, 4.0, 1.0);
         self.target = eye - self.direction() * self.distance;
@@ -1359,13 +1357,6 @@ impl Camera {
     fn keep_flat(&mut self) {
         if self.flat {
             self.set_preset(ViewPreset::Front);
-        }
-    }
-    /// An axis view snapped from the orientation gizmo is orthographic; turning
-    /// away from it returns to perspective, as in Unity.
-    fn leave_axis_view(&mut self) {
-        if self.orthographic && self.direction().abs().max_element() > 0.999 {
-            self.orthographic = false;
         }
     }
     /// Separate view and projections keep toolkit clip-depth conventions explicit.
@@ -6920,8 +6911,8 @@ mod tests {
         assert_eq!(owned, None);
         navigation.enabled = true;
 
-        // Clicking the gizmo's Y axis gives the orthographic Top view; the
-        // center toggles projection; turning away returns to perspective.
+        // The gizmo's Y axis gives the orthographic Top view, and the center
+        // explicitly toggles projection.
         let center = egui::pos2(800.0 - 8.0 - GIZMO_RADIUS - 10.0, 8.0 + GIZMO_RADIUS + 10.0);
         let click = |navigation: &mut NavigationOptions, pos, modifiers| {
             frame(navigation, modifiers, vec![egui::Event::PointerMoved(pos)]);
@@ -6957,7 +6948,16 @@ mod tests {
             from,
             to,
         );
-        assert!(!navigation.camera.unwrap().orthographic);
+        let turned = navigation.camera.unwrap();
+        assert!(
+            turned.orthographic,
+            "right-drag keeps the chosen projection"
+        );
+        assert_ne!(turned.yaw, top.yaw);
+        assert_eq!(
+            turned.target, top.target,
+            "orthographic right-drag orbits the pivot"
+        );
 
         // Stats: live numbers while open at a few repaints a second, and no
         // repaint loop while closed.
@@ -7002,6 +7002,54 @@ mod tests {
             !text.contains("Triangles"),
             "the packaged player has no editor controls"
         );
+
+        navigation.player_view = false;
+        navigation.show_controls = true;
+        navigation.show_stats = false;
+        // Use the preset route for another axis and orbit via Alt+left-drag.
+        navigation.view_preset = Some(ViewPreset::Front);
+        frame(&mut navigation, egui::Modifiers::NONE, vec![]);
+        let axis = navigation.camera.unwrap();
+        assert!(axis.orthographic);
+        assert_eq!((axis.yaw, axis.pitch), (0.0, 0.0));
+        drag(
+            &mut navigation,
+            egui::PointerButton::Primary,
+            egui::Modifiers::ALT,
+            from,
+            to,
+        );
+        let turned = navigation.camera.unwrap();
+        assert!(
+            turned.orthographic,
+            "Alt+left-drag keeps the chosen projection"
+        );
+        assert_ne!(turned.yaw, axis.yaw);
+        assert_eq!(turned.target, axis.target);
+        drag(
+            &mut navigation,
+            egui::PointerButton::Middle,
+            egui::Modifiers::NONE,
+            from,
+            to,
+        );
+        let panned = navigation.camera.unwrap();
+        assert!(panned.orthographic);
+        assert_ne!(panned.target, turned.target);
+        frame(&mut navigation, egui::Modifiers::NONE, vec![wheel]);
+        let zoomed = navigation.camera.unwrap();
+        assert!(zoomed.orthographic);
+        assert!(zoomed.distance < panned.distance);
+
+        navigation.view_preset = Some(ViewPreset::Free);
+        frame(&mut navigation, egui::Modifiers::NONE, vec![]);
+        assert!(!navigation.camera.unwrap().orthographic);
+        navigation.toggle_projection = true;
+        frame(&mut navigation, egui::Modifiers::NONE, vec![]);
+        assert!(navigation.camera.unwrap().orthographic);
+        navigation.reset = true;
+        frame(&mut navigation, egui::Modifiers::NONE, vec![]);
+        assert!(!navigation.camera.unwrap().orthographic);
     }
 
     #[test]
@@ -7196,6 +7244,23 @@ mod tests {
         let initial = navigation.camera.unwrap();
         assert!(initial.is_valid());
         assert_eq!(initial.target, selected.target.to_array());
+        let orthographic = CameraState {
+            orthographic: true,
+            target: [0.0; 3],
+            ..initial
+        };
+        navigation.camera = Some(orthographic);
+        navigation.frame_selected = true;
+        frame(&mut navigation, true, vec![]);
+        assert_eq!(
+            navigation.camera.unwrap(),
+            CameraState {
+                orthographic: true,
+                ..initial
+            },
+            "Frame Selected refits the pivot without changing the projection or angles"
+        );
+        navigation.camera = Some(initial);
         let pos = egui::pos2(400.0, 300.0);
         let keys = || {
             vec![
