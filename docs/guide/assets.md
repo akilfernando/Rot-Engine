@@ -40,6 +40,23 @@ referenced texture. Adjust **Thumbnail Size** to make the previews larger
 or fit more assets in the panel. Each tile shows its asset icon while its
 preview is loading or when a preview is unavailable.
 
+## Share assets between projects
+
+1. In the **Assets** panel, open the folder you want to share, then choose
+   **Assets → Export Package…** and pick where to save it. The folder and
+   everything in it go into one `.rotpackage` file. With **Assets** itself
+   open, the whole of it is packaged under the project's name.
+2. In the other project, choose **Assets → Import Package…** and pick the
+   file. The folder appears in **Assets** with its models, textures,
+   sounds, scripts, materials and prefabs, and the references between
+   them still work, because the package carries each asset's identity.
+
+A package can be imported into a project once: a second copy would give
+two assets the same identity, so it is refused, as is a package whose
+folder name is already taken in **Assets**. Rename the folder in one of
+them first. Assets the folder uses from outside it are not packaged;
+keep what belongs together in one folder. On Linux only for now.
+
 ## Choose how sound is packaged
 
 Import a WAV, OGG, MP3 or FLAC and select it in **Assets**. Under **Import

@@ -403,6 +403,10 @@ pub(super) struct ComponentWorkspace {
     asset_watcher: Option<super::project_assets::ProjectAssets>,
     #[cfg(target_os = "linux")]
     asset_picker: Option<(PathBuf, std::sync::mpsc::Receiver<Vec<PathBuf>>)>,
+    /// A package being written or unpacked off the UI thread: what to tell
+    /// the creator when it has finished. A cancelled dialog sends nothing.
+    #[cfg(target_os = "linux")]
+    package_job: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     #[cfg(target_os = "linux")]
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
     #[cfg(target_os = "linux")]
@@ -746,6 +750,8 @@ impl ComponentWorkspace {
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
             #[cfg(target_os = "linux")]
             asset_picker: None,
+            #[cfg(target_os = "linux")]
+            package_job: None,
             #[cfg(target_os = "linux")]
             asset_import: None,
             #[cfg(target_os = "linux")]
@@ -1098,6 +1104,17 @@ impl ComponentWorkspace {
         if blocked {
             return;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(job) = &self.package_job {
+            match job.try_recv() {
+                Ok(result) => {
+                    self.package_job = None;
+                    self.finish_package(result);
+                }
+                Err(TryRecvError::Disconnected) => self.package_job = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         if let Some((folder, picked)) = &self.asset_picker {
             match picked.try_recv() {
                 Ok(files) => {
@@ -1127,6 +1144,89 @@ impl ComponentWorkspace {
                     self.asset_browser.import_folder(),
                     std::env::split_paths(&paths).collect(),
                 );
+            }
+        }
+    }
+
+    /// Ask where, then write or unpack a package off the UI thread.
+    #[cfg(target_os = "linux")]
+    fn start_package(&mut self, ctx: &egui::Context, export: bool) {
+        use super::asset_packages;
+        if self.package_job.is_some()
+            || self.asset_import.is_some()
+            || self.ai_asset_write.is_some()
+        {
+            self.asset_import_error = Some(Text::PackageBusy.plain().into());
+            return;
+        }
+        let project = project_directory(&self.path).to_path_buf();
+        let folder = self.asset_browser.import_folder();
+        let ctx = ctx.clone();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let report = |text: Text, done: asset_packages::Summary| {
+                text.plain()
+                    .replace("{files}", &done.files.to_string())
+                    .replace("{folder}", &done.folder.display().to_string())
+            };
+            let result = if export {
+                let name = folder
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("Assets");
+                crate::platform::dialogs::save_file(
+                    Text::LabelExportPackage.plain(),
+                    &project,
+                    &format!("{name}.{}", asset_packages::EXTENSION),
+                )
+                .map(|destination| {
+                    asset_packages::export(&project, &folder, &destination)
+                        .map(|done| report(Text::PackageExported, done))
+                })
+            } else {
+                crate::platform::dialogs::pick_file(
+                    Text::LabelImportPackage.plain(),
+                    Text::PackageFiles.plain(),
+                    &[asset_packages::EXTENSION],
+                )
+                .map(|archive| {
+                    asset_packages::import(&project, &archive)
+                        .map(|done| report(Text::PackageImported, done))
+                })
+            };
+            if let Some(result) = result {
+                let _ = send.send(result);
+            }
+            ctx.request_repaint();
+        });
+        self.package_job = Some(receive);
+    }
+
+    /// Report a finished package and show what it brought into Assets.
+    #[cfg(target_os = "linux")]
+    fn finish_package(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(message) => {
+                self.asset_import_error = None;
+                self.asset_browser.open = true;
+                if let Some(watcher) = &self.asset_watcher {
+                    if let Err(error) = watcher.refresh() {
+                        self.asset_import_error = Some(error);
+                    }
+                }
+                self.console.push(
+                    crate::console::Level::Info,
+                    Text::ComponentAssetsMenu.plain(),
+                    message,
+                );
+            }
+            Err(error) => {
+                self.console.push(
+                    crate::console::Level::Warning,
+                    Text::ComponentAssetsMenu.plain(),
+                    error.clone(),
+                );
+                self.asset_import_error = Some(error);
             }
         }
     }
@@ -2578,6 +2678,11 @@ impl ComponentWorkspace {
             }
             return;
         }
+        #[cfg(target_os = "linux")]
+        if matches!(action, Action::ExportPackage | Action::ImportPackage) {
+            self.start_package(ctx, action == Action::ExportPackage);
+            return;
+        }
         self.command(action);
         if action == Action::OpenProject && self.project_switch.is_some() {
             self.runtime.release_input(ctx);
@@ -2970,9 +3075,13 @@ impl ComponentWorkspace {
             // Panel cycling and Import need the egui context: `command_from_ui`.
             Action::NextPanel | Action::PreviousPanel => return Handled::NeedsContext,
             #[cfg(target_os = "linux")]
-            Action::ImportAsset => return Handled::NeedsContext,
+            Action::ImportAsset | Action::ExportPackage | Action::ImportPackage => {
+                return Handled::NeedsContext
+            }
             #[cfg(not(target_os = "linux"))]
-            Action::ImportAsset => return Handled::Package("not available on this platform"),
+            Action::ImportAsset | Action::ExportPackage | Action::ImportPackage => {
+                return Handled::Package("not available on this platform")
+            }
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::Export | Action::BuildAndRun => {
                 return Handled::Package("not available on this platform")
@@ -4274,7 +4383,11 @@ impl ComponentWorkspace {
                             | Action::ShadingCascades
                             | Action::ShadingCycle
                     ) || cfg!(any(target_os = "linux", windows)) && action == Action::RefreshAssets
-                        || cfg!(target_os = "linux") && action == Action::ImportAsset
+                        || cfg!(target_os = "linux")
+                            && matches!(
+                                action,
+                                Action::ImportAsset | Action::ExportPackage | Action::ImportPackage
+                            )
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(action, Action::Export | Action::BuildAndRun)
                 },
