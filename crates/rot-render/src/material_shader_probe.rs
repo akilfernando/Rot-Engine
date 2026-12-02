@@ -429,7 +429,34 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         "a roughness function returning 0.9 matches roughness 0.9: {rough_authored:?} {rough_function:?}"
     );
     let rough_differs = far(rough_authored, plain_right);
+    // A normal function, on the right-hand plane under the sun: returning the normal it was given changes nothing,
+    // tilting it changes the lighting, and a result with no direction is
+    // dropped instead of blackening the surface.
+    let same =
+        "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }";
+    let tilted = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base + vec3<f32>(3.0, 0.0, 1.0); }";
+    let none = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base * 0.0; }";
+    pbr.set(Some([0.5, 0.0]));
+    let (_, flat, _, _, _, _) = render(hdr, None);
+    let (_, same_normal, _, _, _, _) = render(hdr, Some(same));
+    let (_, tilted_normal, _, _, _, _) = render(hdr, Some(tilted));
+    let (_, no_normal, _, _, _, _) = render(hdr, Some(none));
     pbr.set(None);
+    assert!(
+        near(flat, same_normal),
+        "returning the given normal changes nothing: {flat:?} {same_normal:?}"
+    );
+    assert!(
+        far(flat, tilted_normal),
+        "a tilted normal is lit differently: {flat:?} {tilted_normal:?}"
+    );
+    assert!(
+        near(flat, no_normal),
+        "a result with no direction keeps the surface's own normal: {flat:?} {no_normal:?}"
+    );
+    eprintln!(
+        "GPU probe: material normal function passed; flat {flat:?} = same {same_normal:?} = zero {no_normal:?}, tilted {tilted_normal:?}"
+    );
     eprintln!(
         "GPU probe: material roughness and metallic functions passed; metallic 1 {metal_authored:?} = {metal_function:?}, roughness 0.9 {rough_authored:?} = {rough_function:?} (0.5 reads {plain_right:?}, distinguishable: {rough_differs})"
     );

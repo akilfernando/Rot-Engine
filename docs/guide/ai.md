@@ -88,7 +88,9 @@ argument, `time: f32`, the seconds of Play, to animate. The same source
 may also, or instead, declare `fn emission` with the same arguments: it
 returns the light the surface gives off, and values above 1 glow.
 `fn roughness` and `fn metallic` take `base: f32` in place of the colour
-and return an `f32`. A source that fails is
+and return an `f32`. `fn normal` has the arguments of `fn surface`; its
+`base` is the world-space shading normal and it returns the normal to
+light with. A source that fails is
 refused with `invalid_shader` and the compiler's message, and nothing
 changes.
 
