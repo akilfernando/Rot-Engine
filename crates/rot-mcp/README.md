@@ -499,6 +499,26 @@ directly. Clients that only accept advertised tools can use `rot_tools` with
 Argument shapes and bounds are checked by `rot-mcp` before a call reaches
 the editor. The editor handles approval and shared Undo for either route.
 
+## Visual Script source
+
+Use `rot_tools` to describe `topic:visual_script` for the JSON format. Call
+`visual_script_source_inspect` with an `asset_id` from `asset_inspect` to
+read the original JSON as `text`. If `next_offset` is present and non-null,
+request that `offset` with the same ID and the previous `source_digest` as
+`expected_source_digest`. Join the returned text in order to recover the
+exact source, including its formatting and line endings.
+
+Call `visual_script_source_replace` with the ID, new `text`, and the
+inspection's `session_token`, `revision`, `asset_revision` and
+`source_digest` in the corresponding `expected_*` fields. For a large
+script, supply `start` and `end` to replace a half-open range of UTF-8 bytes.
+The encoded replacement arguments can be at most 56 KiB. Each replacement
+compiles the whole resulting file and returns when Assets accepts it. Source
+writes take effect on disk and are outside scene Undo. If a save or another
+client changes the file, a stale replacement leaves the newer bytes in place
+and returns `source_changed`. Inspect again before retrying a stale or
+unknown outcome.
+
 ## Limits today
 
 - An editor accepts up to eight connections, including sessions awaiting approval.

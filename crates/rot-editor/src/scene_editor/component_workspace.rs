@@ -172,6 +172,10 @@ use asset_panel::AssetDrag;
 #[path = "component_asset_writes.rs"]
 pub(super) mod asset_writes;
 
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_visual_script_source.rs"]
+pub(super) mod visual_script_source;
+
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
@@ -431,6 +435,8 @@ pub(super) struct ComponentWorkspace {
     asset_import_error: Option<String>,
     #[cfg(any(target_os = "linux", windows))]
     ai_asset_write: Option<asset_writes::PendingWrite>,
+    #[cfg(any(target_os = "linux", windows))]
+    ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     #[cfg(all(target_os = "linux", feature = "inspection"))]
@@ -795,6 +801,8 @@ impl ComponentWorkspace {
             asset_import_error: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_asset_write: None,
+            #[cfg(any(target_os = "linux", windows))]
+            ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
@@ -1088,6 +1096,7 @@ impl ComponentWorkspace {
                     created_terrain,
                 }) => {
                     self.asset_import = None;
+                    self.finish_native_visual_script_save(&errors);
                     if self.terrain_reply.is_some() {
                         if errors.is_empty() {
                             self.poll_assets(ctx);
@@ -1132,6 +1141,9 @@ impl ComponentWorkspace {
                     self.asset_import_cancel = None;
                     self.asset_move = None;
                     self.asset_import_error = Some("The project asset worker stopped.".into());
+                    self.finish_native_visual_script_save(&[
+                        "The project asset worker stopped.".into()
+                    ]);
                     self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
                 }
                 Err(TryRecvError::Empty) => {}

@@ -14,7 +14,10 @@ fn frame(ctx: &egui::Context, editor: &mut Editor, events: Vec<egui::Event>) -> 
             events,
             ..Default::default()
         },
-        |ui| outcome = editor.show(ui.ctx()),
+        |ui| {
+            editor.apply_history_shortcut(&Workspace::detached(), ui.ctx());
+            outcome = editor.show(ui.ctx());
+        },
     );
     output.textures_delta.clear();
     outcome
@@ -159,6 +162,79 @@ fn menus_add_an_event_and_an_action_and_a_typed_number_is_saved() {
 }
 
 #[test]
+fn draft_history_keeps_a_recent_undo_under_the_size_budget() {
+    let draft_at = |value| {
+        VisualScript::parse(&format!(
+            r#"{{ "variables": [{{ "name": "value", "value": {value} }}], "events": [] }}"#
+        ))
+        .unwrap()
+    };
+    let mut history = DraftHistory::default();
+    history.observe(&draft_at(1), 32);
+    history.observe(&draft_at(2), MAX_DRAFT_UNDO_BYTES + 1);
+    history.observe(&draft_at(3), 32);
+    assert_eq!(history.step(false), Some(draft_at(2)));
+    assert_eq!(history.step(false), None, "the earlier snapshot was pruned");
+    assert_eq!(history.step(true), Some(draft_at(3)));
+}
+
+#[test]
+fn tagged_loop_can_be_authored_with_draft_undo_and_redo() {
+    let ctx = egui::Context::default();
+    let source = r#"{ "events": [{ "on": "start", "actions": [] }] }"#;
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    click(&ctx, &mut editor, "events[0].actions+");
+    click(&ctx, &mut editor, "events[0].actions+for_each_tagged");
+    type_into(&ctx, &mut editor, "events[0].actions[0].tag", "gate");
+    click(&ctx, &mut editor, "events[0].actions[0].actions+");
+    click(&ctx, &mut editor, "events[0].actions[0].actions+move");
+    let body = |editor: &Editor| {
+        let Some(Arg::Actions(actions)) = draft(editor).events[0].arg("actions") else {
+            panic!("the event should have actions");
+        };
+        let Some(Arg::Actions(body)) = actions[0].arg("actions") else {
+            panic!("the tagged loop should have a body");
+        };
+        body.len()
+    };
+    assert_eq!(body(&editor), 1);
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(egui::Key::Z, egui::Modifiers::CTRL)],
+    );
+    assert_eq!(body(&editor), 0);
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(
+            egui::Key::Z,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        )],
+    );
+    assert_eq!(body(&editor), 1);
+    let target = "events[0].actions[0].actions[0].target";
+    click(&ctx, &mut editor, target);
+    click(&ctx, &mut editor, &format!("{target}=$current"));
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the loop draft should compile");
+    };
+    assert!(text.contains(r#""tag": "gate""#));
+    assert!(text.contains(r#""target": "$current""#));
+    let mut reopened = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(text.clone()),
+    );
+    assert_eq!(reopened.check().unwrap(), (text, None));
+}
+
+#[test]
 fn an_invalid_draft_disables_save_and_says_where_in_words() {
     let ctx = egui::Context::default();
     let mut editor = Editor::open(
@@ -188,6 +264,29 @@ fn an_invalid_draft_disables_save_and_says_where_in_words() {
         click(&ctx, &mut editor, "save"),
         Some(Outcome::Save(_))
     ));
+}
+
+#[test]
+fn pending_save_and_conflict_keep_the_editable_draft_until_reload() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "mover".into(),
+        "Assets/Mover.vscript".into(),
+        Ok("{\"events\":[]}".into()),
+    );
+    let text = author_a_mover(&ctx, &mut editor);
+    editor.saving = true;
+    frame(&ctx, &mut editor, Vec::new());
+    assert_eq!(editor.request_close(), None);
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        None
+    );
+    editor.saving = false;
+    editor.save_failed(rot_assets::visual_script::SOURCE_CHANGED.into());
+    frame(&ctx, &mut editor, Vec::new());
+    assert_eq!(draft(&editor).to_json(), text);
+    assert_eq!(click(&ctx, &mut editor, "reload"), Some(Outcome::Reload));
 }
 
 #[test]
@@ -359,6 +458,7 @@ fn a_saved_visual_script_is_written_reimported_and_runs() {
         .file_action(
             FileAction::WriteVisualScript {
                 source: source.into(),
+                expected_digest: editor.opened_digest.clone(),
                 text: text.clone(),
             },
             first.store.state_identity(),
@@ -393,6 +493,7 @@ fn a_saved_visual_script_is_written_reimported_and_runs() {
         .file_action(
             FileAction::WriteVisualScript {
                 source: source.into(),
+                expected_digest: rot_assets::visual_script::source_digest(&text),
                 text: r#"{ "events": [{ "on": "update", "actions": [{ "do": "fly" }] }] }"#.into(),
             },
             snapshot.store.state_identity(),
