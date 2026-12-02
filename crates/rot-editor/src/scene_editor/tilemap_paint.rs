@@ -226,7 +226,11 @@ impl ComponentWorkspace {
                         }
                     }
                 });
-                let per_row = ((ui.available_width() / (PALETTE_TILE + 4.0)).floor() as u32).max(1);
+                // Whole buttons only: the tile, its padding and the gap after it.
+                let spacing = ui.spacing();
+                let step = PALETTE_TILE + 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
+                let width = ui.available_width() - 16.0 + spacing.item_spacing.x;
+                let per_row = ((width / step).floor() as u32).max(1);
                 let lines = tiles.div_ceil(per_row) as usize;
                 egui::ScrollArea::vertical()
                     .max_height(6.0 * (PALETTE_TILE + 6.0))
