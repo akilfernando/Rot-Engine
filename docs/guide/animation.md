@@ -95,14 +95,32 @@ dialogue, choose **Add Event** under **Events**, set its time and give it
 a name. Scripts on the Timeline's object then get `on_animation_event`
 with that name when playback reaches it.
 
-Deleting an object also removes the tracks that move it. **Undo** brings
-both back.
+Three more lists under **Events** cover the rest of a cutscene, with no
+script:
+
+- **Activation** switches an object on from **Start** until **End** and
+  off outside its ranges while the timeline plays. Use it for a lamp, a
+  prop or an effect that appears for a moment. Its scripts get
+  `on_enable` and `on_disable`. It cannot switch the Timeline's own
+  object or a parent of it.
+- **Audio** plays an **Audio Source** once at its **Time**, at its
+  **Volume**.
+- **Camera Cuts** makes a **Camera** the active one at its **Time**.
+  **Blend** is how many seconds the view takes to move to it; 0 cuts.
+
+Sounds and cuts happen when playback passes them, once per loop. A seek
+from a script skips them, as it skips events. A disabled Audio Source or
+Camera is skipped.
+
+Deleting an object also removes the tracks that move it and the entries
+that name it or its components. **Undo** brings them all back.
 
 Give a moving platform a **Kinematic** Rigid Body so it carries what
 stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
-for a lift that carries a ball, a door that opens and a script that
-hears two events. Keys hold position, rotation and scale only.
+for a lift that carries a ball, a door that opens, a script that hears
+two events, a lamp switched on while the lift is up, a chime and a cut
+to a second camera. Keys hold position, rotation and scale only.
 
 Next, [play and build](play-and-build.md).

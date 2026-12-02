@@ -450,3 +450,344 @@ fn the_draw_frame_carries_the_play_clock_for_material_shaders() {
         runtime.scene_flow.time()
     );
 }
+
+/// A lamp that starts off, a bell with an Audio Source, a main and a close
+/// camera, and a Director whose one-second Timeline switches the lamp on
+/// from 0.2583 s (between ticks 15 and 16) to 0.7583 s and does nothing else
+/// until `edit` adds to it.
+fn cutscene(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
+    use rot_scene::component_audio::AudioSource;
+    use rot_scene::component_scene::CameraView;
+    use rot_scene::timeline::TimelineActivation;
+    let mut scene = base_scene();
+    let mut lamp = box_object("lamp", [0.0; 3], [0.5; 3], None);
+    lamp.enabled = false;
+    let mut bell = box_object("bell", [3.0, 0.0, 0.0], [0.5; 3], None);
+    bell.components = vec![ComponentInstance {
+        id: "bell-audio".into(),
+        enabled: true,
+        kind: Component::AudioSource(AudioSource {
+            clip: Some("chime".into()),
+            play_on_start: false,
+            ..AudioSource::default()
+        }),
+    }];
+    scene.objects.extend([lamp, bell]);
+    for (id, priority) in [("main", 0), ("close", -5)] {
+        let mut camera = box_object(id, [0.0, 2.0, 8.0], [0.5; 3], None);
+        camera.components = vec![ComponentInstance {
+            id: format!("{id}-camera"),
+            enabled: true,
+            kind: Component::Camera {
+                output: None,
+                view: CameraView::transform_perspective(50.0),
+                priority,
+            },
+        }];
+        scene.objects.push(camera);
+    }
+    let mut timeline = Timeline {
+        duration: 1.0,
+        activations: vec![TimelineActivation {
+            target: "lamp".into(),
+            start: 0.2583,
+            end: 0.7583,
+        }],
+        ..Timeline::default()
+    };
+    edit(&mut timeline);
+    let mut director = box_object("director", [0.0, 5.0, 0.0], [0.5; 3], None);
+    director.components = vec![ComponentInstance {
+        id: "director-timeline".into(),
+        enabled: true,
+        kind: Component::Timeline(timeline),
+    }];
+    scene.objects.push(director);
+    scene.validate().unwrap();
+    scene
+}
+
+fn lamp_on(runtime: &Runtime) -> bool {
+    let scene = runtime.component_scene().unwrap();
+    scene
+        .objects
+        .iter()
+        .find(|o| o.id == "lamp")
+        .unwrap()
+        .enabled
+}
+
+#[test]
+fn an_activation_switches_an_object_and_its_collider_without_a_script() {
+    for looping in [false, true] {
+        let scene = cutscene(|timeline| timeline.looping = looping);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert!(!lamp_on(&runtime));
+        let mut last = runtime.component_scene_snapshot().unwrap();
+        let (mut on, mut rebuilds) = (Vec::new(), 0);
+        for _ in 0..150 {
+            engine.step(&mut runtime).unwrap();
+            let now = runtime.component_scene_snapshot().unwrap();
+            rebuilds += usize::from(!std::sync::Arc::ptr_eq(&now, &last));
+            last = now;
+            let world = runtime.component_world.as_ref().unwrap();
+            let collider = world.colliders.iter().any(|slot| slot.owner_id == "lamp");
+            assert_eq!(
+                collider,
+                lamp_on(&runtime),
+                "the collider goes with the lamp"
+            );
+            on.push(lamp_on(&runtime));
+        }
+        let changes: Vec<usize> = (1..on.len()).filter(|&i| on[i] != on[i - 1]).collect();
+        if looping {
+            assert_eq!(changes, [16, 46, 76, 106, 136], "{on:?}");
+        } else {
+            assert_eq!(changes, [16, 46], "on at its start, off at its end: {on:?}");
+        }
+        assert_eq!(
+            rebuilds,
+            changes.len(),
+            "a rebuild only when the lamp changes"
+        );
+    }
+}
+
+/// Logs each lifecycle callback of the lamp's script with its frame.
+const LAMP: &str = r#"local updated = false
+return {
+    on_start = function(o, p, host) host.log("start " .. host.frame()) end,
+    on_enable = function(o, p, host) host.log("enable " .. host.frame()) end,
+    on_disable = function(o, p, host) host.log("disable " .. host.frame()) end,
+    on_update = function(o, p, dt, host)
+        if not updated then host.log("update " .. host.frame()) end
+        updated = true
+    end,
+}"#;
+
+/// Every log of a run, and the lamp's state after each tick.
+fn lamp_run(scene: &ComponentScene, ticks: usize) -> (Vec<String>, Vec<bool>) {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let mut logs: Vec<String> = runtime
+        .script_logs()
+        .iter()
+        .map(|log| format!("reset: {}", log.message))
+        .collect();
+    let mut on = Vec::new();
+    for _ in 0..ticks {
+        engine.step(&mut runtime).unwrap();
+        logs.extend(runtime.script_logs().iter().map(|log| log.message.clone()));
+        on.push(lamp_on(&runtime));
+    }
+    (logs, on)
+}
+
+fn lifecycle(logs: &[String]) -> Vec<&str> {
+    logs.iter()
+        .map(String::as_str)
+        .filter(|log| log.starts_with("enable") || log.starts_with("disable"))
+        .collect()
+}
+
+#[test]
+fn scripts_hear_on_enable_and_on_disable_once_in_the_ticks_a_range_begins_and_ends() {
+    let mut scene = cutscene(|_| {});
+    script(&mut scene, "lamp", LAMP);
+    let (logs, on) = lamp_run(&scene, 90);
+    // Tick 16 (frame 17) is the first to show a time in the range.
+    assert_eq!((on[15], on[16], on[45], on[46]), (false, true, true, false));
+    assert_eq!(lifecycle(&logs), ["enable 17", "disable 47"], "{logs:?}");
+    // An object first switched on by a range: its script's on_start runs in
+    // the same tick, right after on_enable, and on_update from the next.
+    assert_eq!(
+        logs,
+        ["enable 17", "start 17", "update 18", "disable 47"],
+        "nothing runs while the lamp starts off"
+    );
+
+    // A script that switches the lamp off in the tick the range begins wins
+    // that tick; the timeline switches it on again in the next.
+    let mut scene = cutscene(|_| {});
+    script(&mut scene, "lamp", LAMP);
+    script(
+        &mut scene,
+        "bell",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 17 then host.find("lamp"):set_enabled(false) end
+        end }"#,
+    );
+    let (logs, on) = lamp_run(&scene, 30);
+    assert_eq!((on[16], on[17]), (false, true), "{on:?}");
+    assert_eq!(lifecycle(&logs), ["enable 18"], "{logs:?}");
+}
+
+fn one_shots(runtime: &Runtime) -> Vec<(String, f32)> {
+    use rot_scene::component_audio::SourceAction;
+    runtime.audio_batch().map_or_else(Vec::new, |batch| {
+        batch
+            .commands
+            .iter()
+            .filter_map(|command| match command.action {
+                SourceAction::OneShot(volume) => Some((command.source_id.clone(), volume)),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn an_audio_entry_plays_once_per_crossing_and_per_loop_and_a_seek_skips_it() {
+    use rot_scene::timeline::TimelineAudio;
+    let chime = |timeline: &mut Timeline| {
+        timeline.activations.clear();
+        timeline.audio = vec![TimelineAudio {
+            time: 0.505,
+            source: "bell-audio".into(),
+            volume: 0.7,
+        }];
+    };
+    let heard = |scene: &ComponentScene, ticks: usize| {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(scene, 0).unwrap();
+        let mut heard = Vec::new();
+        for tick in 0..ticks {
+            engine.step(&mut runtime).unwrap();
+            heard.extend(one_shots(&runtime).into_iter().map(|shot| (tick, shot)));
+        }
+        heard
+    };
+    let once = heard(&cutscene(chime), 150);
+    assert_eq!(
+        once,
+        [(31, ("bell-audio".to_owned(), 0.7))],
+        "the first tick at 0.505 or later"
+    );
+    let looping = heard(
+        &cutscene(|timeline| {
+            chime(timeline);
+            timeline.looping = true;
+        }),
+        150,
+    );
+    let ticks: Vec<usize> = looping.iter().map(|(tick, _)| *tick).collect();
+    assert_eq!(ticks, [31, 91], "once per pass");
+
+    let mut seek = cutscene(chime);
+    script(
+        &mut seek,
+        "director",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 5 then host.self:component("Timeline"):set_time(0.6) end
+        end }"#,
+    );
+    assert!(heard(&seek, 90).is_empty(), "a seek past it skips it");
+
+    let mut quiet = cutscene(chime);
+    quiet.objects[1].components[0].enabled = false;
+    assert!(heard(&quiet, 90).is_empty(), "a disabled source is skipped");
+}
+
+#[test]
+fn a_camera_cut_makes_its_camera_active_with_a_blend_without_a_script() {
+    use rot_scene::timeline::TimelineCameraCut;
+    let cut = |blend: f32| {
+        move |timeline: &mut Timeline| {
+            timeline.activations.clear();
+            timeline.camera_cuts = vec![TimelineCameraCut {
+                time: 0.505,
+                camera: "close-camera".into(),
+                blend,
+            }];
+        }
+    };
+    let active = |runtime: &Runtime| {
+        let camera = runtime.draw_frame().active_camera().unwrap();
+        camera.component_id.clone()
+    };
+    for blend in [0.25, 0.0] {
+        let scene = cutscene(cut(blend));
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        for tick in 0..60 {
+            engine.step(&mut runtime).unwrap();
+            let wanted = if tick < 31 {
+                "main-camera"
+            } else {
+                "close-camera"
+            };
+            assert_eq!(active(&runtime), wanted, "tick {tick}");
+            if tick == 31 {
+                let seconds = runtime
+                    .draw_frame()
+                    .camera_blend()
+                    .map(|blend| blend.seconds);
+                assert_eq!(seconds, (blend > 0.0).then_some(f64::from(blend)));
+            }
+        }
+    }
+    let mut off = cutscene(cut(0.0));
+    off.objects[3].components[0].enabled = false;
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&off, 0).unwrap();
+    for _ in 0..60 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(
+        active(&runtime),
+        "main-camera",
+        "a disabled camera is skipped"
+    );
+
+    // A script choosing a camera in the tick of the cut wins.
+    let mut chosen = cutscene(cut(0.0));
+    script(
+        &mut chosen,
+        "bell",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 32 then host.set_active_camera(host.find("main"):component("Camera")) end
+        end }"#,
+    );
+    let mut runtime = engine.reset_component(&chosen, 0).unwrap();
+    for _ in 0..32 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(active(&runtime), "main-camera", "the script's choice");
+}
+
+#[test]
+fn a_failed_tick_takes_back_what_the_timeline_staged() {
+    use rot_scene::timeline::{TimelineAudio, TimelineCameraCut};
+    let mut scene = cutscene(|timeline| {
+        timeline.audio = vec![TimelineAudio {
+            time: 0.2583,
+            source: "bell-audio".into(),
+            volume: 1.0,
+        }];
+        timeline.camera_cuts = vec![TimelineCameraCut {
+            time: 0.2583,
+            camera: "close-camera".into(),
+            blend: 0.0,
+        }];
+    });
+    script(
+        &mut scene,
+        "bell",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 17 then error("boom") end
+        end }"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..16 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(error.message.contains("boom"), "{}", error.message);
+    assert!(!lamp_on(&runtime), "the lamp stays off");
+    assert!(one_shots(&runtime).is_empty(), "no sound");
+    let camera = runtime.draw_frame().active_camera().unwrap();
+    assert_eq!(camera.component_id, "main-camera", "no cut");
+    assert_eq!(runtime.tick(), 16);
+}

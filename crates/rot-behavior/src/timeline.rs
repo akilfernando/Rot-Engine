@@ -3,11 +3,149 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use rot_scene::camera_output::CameraOutput;
+use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::timeline::Timeline;
 use rot_scene::Transform;
 
+use super::lua_component::CallbackWrites;
+use super::runtime_camera::{raise_camera, CameraSwitch};
 use super::same_transform;
+
+/// What playing timelines ask of the scene in a tick, beyond poses. Staged
+/// like a script's writes and committed only with the tick.
+#[derive(Debug, Default)]
+pub(crate) struct TimelineWrites {
+    /// Objects to switch, by index, where that differs from the scene.
+    pub(crate) object_enabled: BTreeMap<usize, bool>,
+    /// One-shots reached, in time order.
+    pub(crate) audio: Vec<AudioCommand>,
+    /// The last camera cut reached: Camera component ID and blend seconds.
+    pub(crate) camera: Option<(String, f64)>,
+}
+
+impl TimelineWrites {
+    /// Move the switches and the camera cut into `writes`, before scripts
+    /// add theirs. A cut to a camera that is off, or whose object or a parent
+    /// is off, is skipped. Returns whether anything was staged.
+    pub(crate) fn stage(
+        &mut self,
+        writes: &mut CallbackWrites,
+        scene: &ComponentScene,
+        parents: &[Option<usize>],
+    ) -> bool {
+        let toggled = !self.object_enabled.is_empty();
+        writes.object_enabled.append(&mut self.object_enabled);
+        let Some((target, seconds)) = self.camera.take() else {
+            return toggled;
+        };
+        let on = |index: usize| {
+            writes
+                .object_enabled
+                .get(&index)
+                .copied()
+                .unwrap_or(scene.objects[index].enabled)
+        };
+        let cameras = || {
+            scene
+                .objects
+                .iter()
+                .enumerate()
+                .flat_map(|(owner, object)| {
+                    object
+                        .components
+                        .iter()
+                        .filter_map(move |component| match &component.kind {
+                            Component::Camera {
+                                priority, output, ..
+                            } => Some((owner, component, *priority, output)),
+                            _ => None,
+                        })
+                })
+        };
+        let Some((owner, ..)) = cameras().find(|(_, component, _, output)| {
+            component.id == target && component.enabled && CameraOutput::is_primary(output.as_ref())
+        }) else {
+            return toggled;
+        };
+        let mut chain = Some(owner);
+        while let Some(index) = chain {
+            if !on(index) {
+                return toggled;
+            }
+            chain = parents[index];
+        }
+        raise_camera(
+            &target,
+            cameras()
+                .filter(|(_, _, _, output)| CameraOutput::is_primary(output.as_ref()))
+                .map(|(_, component, priority, _)| (component.id.as_str(), priority)),
+            &mut writes.cameras.priorities,
+        );
+        writes.cameras.switch = Some(CameraSwitch { target, seconds });
+        true
+    }
+
+    /// The writes of a tick with no script callback, if there are any.
+    pub(crate) fn staged(
+        &mut self,
+        scene: &ComponentScene,
+        parents: &[Option<usize>],
+    ) -> Option<CallbackWrites> {
+        if self.object_enabled.is_empty() && self.camera.is_none() {
+            return None;
+        }
+        let mut writes = CallbackWrites::default();
+        self.stage(&mut writes, scene, parents).then_some(writes)
+    }
+
+    /// The one-shots to commit: the timelines' first, then the scripts'.
+    pub(crate) fn audio<'a>(&self, scripts: &'a [AudioCommand]) -> Cow<'a, [AudioCommand]> {
+        if self.audio.is_empty() {
+            Cow::Borrowed(scripts)
+        } else {
+            Cow::Owned(self.audio.iter().chain(scripts).cloned().collect())
+        }
+    }
+}
+
+/// Indices of the moments in `times` that playback reached, in time order:
+/// those after `shown` up to `now`. After a wrap: those up to the end, then
+/// those from the start. With nothing shown yet, only one exactly at `now`.
+fn reached<T>(
+    items: &[T],
+    time: impl Fn(&T) -> f32,
+    (shown, wrapped, now): (Option<f64>, bool, f64),
+) -> Vec<usize> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let mut reached: Vec<(u8, f64, usize)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let at = f64::from(time(item));
+            let rank = match shown {
+                None => (at == now).then_some(0),
+                Some(shown) if wrapped => {
+                    if at > shown {
+                        Some(0)
+                    } else {
+                        (at <= now).then_some(1)
+                    }
+                }
+                Some(shown) => (at > shown && at <= now).then_some(0),
+            };
+            rank.map(|rank| (rank, at, index))
+        })
+        .collect();
+    reached.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    reached.into_iter().map(|(_, _, index)| index).collect()
+}
 
 /// What a script asked of a timeline during a tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,9 +274,11 @@ impl TimelineRuntime {
     }
 
     /// Apply the requests waiting from the last tick, advance every playing
-    /// timeline by `dt`, and write its poses into `staged`. Returns the state
-    /// to install when the tick commits, or `None` when nothing changed. With
-    /// `fire`, the events playback reached are added to `fired` in time order.
+    /// timeline by `dt`, and write its poses into `staged` and the objects it
+    /// switches into `writes`. Returns the state to install when the tick
+    /// commits, or `None` when nothing changed. With `fire`, the events
+    /// playback reached are added to `fired` in time order, and its sounds
+    /// and camera cuts to `writes`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &self,
@@ -150,6 +290,7 @@ impl TimelineRuntime {
         staged: &mut Option<Vec<Transform>>,
         fire: bool,
         fired: &mut Vec<FiredEvent>,
+        writes: &mut TimelineWrites,
     ) -> Option<Self> {
         let synced = std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene));
         if synced && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty())) {
@@ -209,40 +350,49 @@ impl TimelineRuntime {
                     staged.get_or_insert_with(|| committed.to_vec())[target] = pose;
                 }
             }
+            // Activation follows the pose: on inside a range, off outside.
+            for (number, range) in timeline.activations.iter().enumerate() {
+                let Some(&target) = indices.get(&range.target) else {
+                    continue;
+                };
+                if timeline.activations[..number]
+                    .iter()
+                    .any(|earlier| earlier.target == range.target)
+                {
+                    continue;
+                }
+                let on = timeline.activation_at(&range.target, state.time as f32) == Some(true);
+                if on == scene.objects[target].enabled {
+                    writes.object_enabled.remove(&target);
+                } else {
+                    writes.object_enabled.insert(target, on);
+                }
+            }
             state.dirty = false;
             if !state.playing {
                 continue;
             }
             if fire {
-                // Events between the time last shown and this one. After a
-                // wrap: those up to the end, then those from the start.
+                // Events, sounds and cuts between the time last shown and this
+                // one, in time order.
                 let now = state.time;
-                let mut reached: Vec<(u8, f64, usize)> = timeline
-                    .events
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, event)| {
-                        let at = f64::from(event.time);
-                        let rank = match state.shown {
-                            None => (at == now).then_some(0),
-                            Some(shown) if state.wrapped => {
-                                if at > shown {
-                                    Some(0)
-                                } else {
-                                    (at <= now).then_some(1)
-                                }
-                            }
-                            Some(shown) => (at > shown && at <= now).then_some(0),
-                        };
-                        rank.map(|rank| (rank, at, index))
-                    })
-                    .collect();
-                reached.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+                let pass = (state.shown, state.wrapped, now);
                 fired.extend(
-                    reached
+                    reached(&timeline.events, |event| event.time, pass)
                         .into_iter()
-                        .map(|(_, _, index)| (slot.owner, slot.component, index)),
+                        .map(|index| (slot.owner, slot.component, index)),
                 );
+                for index in reached(&timeline.audio, |cue| cue.time, pass) {
+                    let cue = &timeline.audio[index];
+                    writes.audio.push(AudioCommand {
+                        source_id: cue.source.clone(),
+                        action: SourceAction::OneShot(cue.volume),
+                    });
+                }
+                if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
+                    let cut = &timeline.camera_cuts[index];
+                    writes.camera = Some((cut.camera.clone(), f64::from(cut.blend)));
+                }
                 (state.shown, state.wrapped) = (Some(now), false);
             }
             if state.time >= duration && !timeline.looping {

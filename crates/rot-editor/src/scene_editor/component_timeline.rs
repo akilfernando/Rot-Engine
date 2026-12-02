@@ -12,6 +12,9 @@ use rot_scene::timeline::{
     MAX_TIMELINE_TRACKS,
 };
 
+#[path = "component_timeline_lists.rs"]
+mod lists;
+
 fn ease_label(ease: TimelineEase) -> Text {
     match ease {
         TimelineEase::Linear => Text::TimelineEaseLinear,
@@ -307,6 +310,7 @@ pub(in crate::scene_editor) fn timeline_fields(
             name: format!("event_{}", value.events.len() + 1),
         });
     }
+    lists::timeline_lists(ui, component_id, value, objects);
 }
 
 /// The settings a creator may change while playing: none of the keys.

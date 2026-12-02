@@ -1,0 +1,447 @@
+//! Inspector lists under a Timeline's Events: objects switched on for a
+//! stretch of time, sounds played and camera cuts, each with Add and Remove.
+use crate::scene_editor::combo_focus::ComboFocus;
+use crate::scene_editor::component_field;
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_scene::component_scene::{Component, ObjectNode};
+use rot_scene::timeline::{
+    Timeline, TimelineActivation, TimelineAudio, TimelineCameraCut, MAX_TIMELINE_DURATION,
+    MAX_TIMELINE_ENTRIES,
+};
+
+/// What a picker offers: an ID and the name shown for it.
+type Choice = (String, String);
+
+/// Objects an activation may switch: all but the Timeline's own object and
+/// its parents, whose switching would stop the Timeline itself.
+fn switchable(objects: &[ObjectNode], component_id: &str) -> Vec<Choice> {
+    let mut holders = Vec::new();
+    let mut at = objects.iter().find(|object| {
+        object
+            .components
+            .iter()
+            .any(|component| component.id == component_id)
+    });
+    while let Some(object) = at {
+        holders.push(object.id.as_str());
+        at = object
+            .parent
+            .as_deref()
+            .and_then(|parent| objects.iter().find(|object| object.id == parent));
+    }
+    objects
+        .iter()
+        .filter(|object| !holders.contains(&object.id.as_str()))
+        .map(|object| (object.id.clone(), object.name.clone()))
+        .collect()
+}
+
+/// The components of one kind, each named by its object, with a number when
+/// an object has more than one.
+fn components_of(objects: &[ObjectNode], kind: impl Fn(&Component) -> bool) -> Vec<Choice> {
+    let mut choices = Vec::new();
+    for object in objects {
+        let found: Vec<_> = object
+            .components
+            .iter()
+            .filter(|component| kind(&component.kind))
+            .collect();
+        for (number, component) in found.iter().enumerate() {
+            let name = if found.len() > 1 {
+                format!("{} ({})", object.name, number + 1)
+            } else {
+                object.name.clone()
+            };
+            choices.push((component.id.clone(), name));
+        }
+    }
+    choices
+}
+
+fn picker(ui: &mut egui::Ui, label: Text, salt: String, choices: &[Choice], value: &mut String) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
+        let focus = ComboFocus::capture(ui, &salt);
+        let mut selected = false;
+        let shown = choices
+            .iter()
+            .find(|(id, _)| id == value)
+            .map_or(value.as_str(), |(_, name)| name.as_str());
+        let response = egui::ComboBox::from_id_salt(&salt)
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (id, name) in choices {
+                    if ui.selectable_label(id == value, name).clicked() {
+                        id.clone_into(value);
+                        selected = true;
+                        ui.close();
+                    }
+                }
+            });
+        focus.restore(ui, &response.response, selected);
+        response.response.labelled_by(label);
+    });
+}
+
+fn seconds(ui: &mut egui::Ui, label: Text, value: &mut f32, range: std::ops::RangeInclusive<f32>) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        component_field::number_with_suffix(ui, value, label, 0.05, range, " s").labelled_by(id);
+    });
+}
+
+/// One collapsing list: its rows, then an Add button that is off when the
+/// list is full or there is nothing to name.
+#[allow(clippy::too_many_arguments)]
+fn list<T>(
+    ui: &mut egui::Ui,
+    title: Text,
+    salt: String,
+    items: &mut Vec<T>,
+    add: (Text, Text, Text),
+    remove: Text,
+    new: Option<T>,
+    mut row: impl FnMut(&mut egui::Ui, usize, &mut T),
+) {
+    egui::CollapsingHeader::new(title.plain())
+        .id_salt(salt)
+        .default_open(!items.is_empty())
+        .show(ui, |ui| {
+            let mut gone = None;
+            for (index, item) in items.iter_mut().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                row(ui, index, item);
+                if ui.button(remove.plain()).clicked() {
+                    gone = Some(index);
+                }
+            }
+            if let Some(index) = gone {
+                items.remove(index);
+            }
+            let (label, help, unavailable) = add;
+            let full = items.len() >= MAX_TIMELINE_ENTRIES;
+            let response = ui
+                .add_enabled(!full && new.is_some(), egui::Button::new(label.plain()))
+                .on_hover_text(help.plain())
+                .on_disabled_hover_text(if full { help } else { unavailable }.plain());
+            if response.clicked() {
+                items.extend(new);
+            }
+        });
+}
+
+pub(super) fn timeline_lists(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    value: &mut Timeline,
+    objects: &[ObjectNode],
+) {
+    let duration = value.duration;
+    let targets = switchable(objects, component_id);
+    let new_range = targets.first().map(|(id, _)| TimelineActivation {
+        target: id.clone(),
+        start: 0.0,
+        end: duration,
+    });
+    list(
+        ui,
+        Text::TimelineActivations,
+        format!("timeline_activations_{component_id}"),
+        &mut value.activations,
+        (
+            Text::TimelineAddActivation,
+            Text::TimelineAddActivationHelp,
+            Text::TimelineAddActivationNone,
+        ),
+        Text::TimelineRemoveActivation,
+        new_range,
+        |ui, index, range| {
+            let salt = format!("timeline_activation_{component_id}_{index}");
+            picker(
+                ui,
+                Text::TimelineActivationTarget,
+                salt,
+                &targets,
+                &mut range.target,
+            );
+            // Start stays before End, so the range is never empty.
+            let end = range.end;
+            seconds(
+                ui,
+                Text::TimelineActivationStart,
+                &mut range.start,
+                0.0..=(end - 0.01).max(0.0),
+            );
+            let start = range.start;
+            seconds(
+                ui,
+                Text::TimelineActivationEnd,
+                &mut range.end,
+                (start + 0.01).min(duration)..=duration,
+            );
+        },
+    );
+
+    let sources = components_of(objects, |kind| matches!(kind, Component::AudioSource(_)));
+    let new_cue = sources.first().map(|(id, _)| TimelineAudio {
+        time: 0.0,
+        source: id.clone(),
+        volume: 1.0,
+    });
+    list(
+        ui,
+        Text::TimelineAudio,
+        format!("timeline_audio_{component_id}"),
+        &mut value.audio,
+        (
+            Text::TimelineAddAudio,
+            Text::TimelineAddAudioHelp,
+            Text::TimelineAddAudioNone,
+        ),
+        Text::TimelineRemoveAudio,
+        new_cue,
+        |ui, index, cue| {
+            let salt = format!("timeline_audio_{component_id}_{index}");
+            picker(
+                ui,
+                Text::TimelineAudioSource,
+                salt,
+                &sources,
+                &mut cue.source,
+            );
+            seconds(ui, Text::TimelineCueTime, &mut cue.time, 0.0..=duration);
+            ui_kit::property_row_with_label(ui, Text::TimelineAudioVolume.plain(), |ui, id| {
+                component_field::number(
+                    ui,
+                    &mut cue.volume,
+                    Text::TimelineAudioVolume,
+                    0.01,
+                    0.0..=1.0,
+                )
+                .labelled_by(id);
+            });
+        },
+    );
+
+    let cameras = components_of(objects, |kind| matches!(kind, Component::Camera { .. }));
+    let new_cut = cameras.first().map(|(id, _)| TimelineCameraCut {
+        time: 0.0,
+        camera: id.clone(),
+        blend: 0.0,
+    });
+    list(
+        ui,
+        Text::TimelineCameraCuts,
+        format!("timeline_cuts_{component_id}"),
+        &mut value.camera_cuts,
+        (
+            Text::TimelineAddCut,
+            Text::TimelineAddCutHelp,
+            Text::TimelineAddCutNone,
+        ),
+        Text::TimelineRemoveCut,
+        new_cut,
+        |ui, index, cut| {
+            let salt = format!("timeline_cut_{component_id}_{index}");
+            picker(ui, Text::TimelineCutCamera, salt, &cameras, &mut cut.camera);
+            seconds(ui, Text::TimelineCueTime, &mut cut.time, 0.0..=duration);
+            seconds(
+                ui,
+                Text::TimelineCutBlend,
+                &mut cut.blend,
+                0.0..=MAX_TIMELINE_DURATION,
+            );
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::component_scene::ComponentInstance;
+
+    fn object(id: &str, parent: Option<&str>, components: Vec<ComponentInstance>) -> ObjectNode {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id.to_uppercase(), "enabled": true, "parent": parent,
+            "transform": {"translation":[0,0,0], "rotation":[0,0,0], "scale":[1,1,1]},
+            "components": components,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn pickers_leave_out_the_timeline_holders_and_number_repeated_components() {
+        let timeline = ComponentInstance {
+            id: "t".into(),
+            enabled: true,
+            kind: Component::Timeline(Timeline::default()),
+        };
+        let audio = |id: &str| -> ComponentInstance {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "enabled": true, "type": "audio_source", "clip": "c"}))
+            .unwrap()
+        };
+        let objects = [
+            object("stage", None, Vec::new()),
+            object("director", Some("stage"), vec![timeline]),
+            object("lamp", Some("stage"), Vec::new()),
+            object("bells", None, vec![audio("a"), audio("b")]),
+        ];
+        let ids: Vec<String> = switchable(&objects, "t")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids, ["lamp", "bells"]);
+        let sources = components_of(&objects, |kind| matches!(kind, Component::AudioSource(_)));
+        assert_eq!(
+            sources,
+            [
+                ("a".to_owned(), "BELLS (1)".to_owned()),
+                ("b".to_owned(), "BELLS (2)".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn mcp_edits_each_list_with_one_undo_and_deleting_drops_entries() {
+        use crate::scene_editor::component_workspace::ComponentWorkspace;
+        use crate::workspace::Action;
+        use rot_scene::component_scene::{ComponentScene, ComponentSession};
+        use rot_scene::{Scene, Session};
+        use serde_json::json;
+
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("cutscene")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let call = |editor: &mut ComponentWorkspace, op: &str, mut args: serde_json::Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            let reply = editor.ai_command("session", op, &args);
+            if reply["ok"] != true {
+                eprintln!("{op}: {reply}");
+            }
+            reply["ok"] == true
+        };
+        for id in ["lamp", "bell", "close", "director"] {
+            assert!(call(
+                &mut editor,
+                "scene_create",
+                json!({"object_id":id, "name":id})
+            ));
+        }
+        for (object, component) in [
+            (
+                "bell",
+                json!({"id":"bell-audio", "enabled":true, "type":"audio_source"}),
+            ),
+            (
+                "close",
+                json!({"id":"close-camera", "enabled":true, "type":"camera",
+                "view":{"type":"transform_perspective", "vertical_fov_degrees":40.0}}),
+            ),
+            (
+                "director",
+                json!({"id":"director-timeline", "enabled":true, "type":"timeline", "duration":2}),
+            ),
+        ] {
+            assert!(call(
+                &mut editor,
+                "scene_components_edit",
+                json!({"edits":[{"operation":"add", "object_id":object, "component":component}]}),
+            ));
+        }
+        let stored = |editor: &ComponentWorkspace| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::Timeline(timeline) => Some(timeline.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let replace = |lists: serde_json::Value| {
+            let mut component =
+                json!({"id":"director-timeline", "enabled":true, "type":"timeline", "duration":2});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(lists.as_object().unwrap().clone());
+            json!({"edits":[{"operation":"replace", "object_id":"director", "component":component}]})
+        };
+        let mut lists = json!({});
+        for (list, entry) in [
+            (
+                "activations",
+                json!({"target":"lamp", "start":0.5, "end":1.5}),
+            ),
+            ("audio", json!({"time":1, "source":"bell-audio"})),
+            (
+                "camera_cuts",
+                json!({"time":2, "camera":"close-camera", "blend":0.5}),
+            ),
+        ] {
+            let before = editor.session.scene().clone();
+            lists[list] = json!([entry]);
+            assert!(
+                call(&mut editor, "scene_components_edit", replace(lists.clone())),
+                "{list}"
+            );
+            assert_ne!(editor.session.scene(), &before);
+            editor.command(Action::Undo);
+            assert_eq!(editor.session.scene(), &before, "{list}: one Undo step");
+            editor.command(Action::Redo);
+        }
+        let made = stored(&editor);
+        assert_eq!(made.activations[0].end, 1.5);
+        assert_eq!(made.audio[0].volume, 1.0, "volume defaults to one");
+        assert_eq!(made.camera_cuts[0].blend, 0.5);
+
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"activations":[{"target":"director", "start":0, "end":1}]}),
+            json!({"activations":[{"target":"lamp", "start":1, "end":1}]}),
+            json!({"audio":[{"time":1, "source":"close-camera"}]}),
+            json!({"camera_cuts":[{"time":3, "camera":"close-camera"}]}),
+        ] {
+            assert!(
+                !call(
+                    &mut editor,
+                    "scene_components_edit",
+                    replace(invalid.clone())
+                ),
+                "{invalid}"
+            );
+        }
+        assert_eq!(editor.session.revision(), revision);
+
+        // Deleting the bell takes its audio entry, as one Undo step.
+        let whole = editor.session.scene().clone();
+        assert!(call(
+            &mut editor,
+            "scene_delete",
+            json!({"object_id":"bell"})
+        ));
+        let left = stored(&editor);
+        assert!(left.audio.is_empty());
+        assert_eq!((left.activations.len(), left.camera_cuts.len()), (1, 1));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &whole, "one Undo step");
+        editor.command(Action::Redo);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+    }
+}

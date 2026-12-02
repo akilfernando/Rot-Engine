@@ -695,6 +695,8 @@ A Timeline keys the position, rotation and scale of other objects and plays with
 
 A Timeline's Events call `on_animation_event` on scripts on its own object, with the event's name, in the tick that shows the event's time. Events a fast timeline passes in one tick arrive in time order; a loop delivers an event at its end before one at its start. `set_time` and `stop` do not deliver the events they jump over, and an event exactly at the new time is delivered when the timeline plays from it.
 
+A Timeline's Activation ranges switch objects in the same tick that shows the time, before scripts run: scripts on a switched object get `on_enable` or `on_disable` in that tick, and an object first switched on also gets `on_start` in that tick, then `on_update` from the next. A script's `Object:set_enabled` in the same tick wins for that tick. Audio entries play their Audio Source as a one-shot, and Camera Cuts raise their Camera as `host.set_active_camera` does, when playback passes their time, under the same rules as events; a script's `set_active_camera` in the same tick wins. A disabled source or camera is skipped.
+
 | Signature | Behavior and limits |
 | --- | --- |
 | `Timeline.time` | Current time in seconds, from 0 to the duration. |
