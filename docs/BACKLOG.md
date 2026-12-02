@@ -73,9 +73,7 @@ Anyone may add a line. The user or planner orders them.
 
 ## Now
 
-Lanes can run concurrently. Commonly edited files: `rot-editor/src/strings.rs`,
-`scene_editor/component_workspace.rs` and `component_inspector.rs`. Keep
-changes there small and merge often.
+Keep shared editor workspace, Inspector and string edits small across lanes.
 
 Repair and UX are complete. The user finished the 2026-11-29 walkthrough.
 Phase 4 is complete with the [platformer sample](../examples/rot-platformer/README.md).
@@ -103,6 +101,7 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
 | [P5B-MATERIAL-GRAPH](briefs/P5B-MATERIAL-GRAPH.md) | Wire a moving surface material without writing WGSL | in progress — Codex, 2026-12-03 |
+| [P5B-NAV-LINKS](briefs/P5B-NAV-LINKS.md) | Carry a parcel across a broken bridge | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
