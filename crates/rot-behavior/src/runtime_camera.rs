@@ -40,6 +40,59 @@ pub(super) struct CameraSwitch {
     pub(super) seconds: f64,
 }
 
+/// Raise `target` above every other gameplay camera, writing the priorities
+/// that change into `priorities`. `cameras` lists each gameplay camera with
+/// its committed priority; a value already in `priorities` replaces it.
+/// Shared by `host.set_active_camera` and Timeline camera cuts.
+pub(super) fn raise_camera<'a>(
+    target: &str,
+    cameras: impl Iterator<Item = (&'a str, i32)> + Clone,
+    priorities: &mut BTreeMap<String, i32>,
+) {
+    let current = |priorities: &BTreeMap<String, i32>, id: &str, committed: i32| {
+        priorities.get(id).copied().unwrap_or(committed)
+    };
+    let Some(committed) = cameras
+        .clone()
+        .find(|&(id, _)| id == target)
+        .map(|(_, priority)| priority)
+    else {
+        return;
+    };
+    let target_priority = current(priorities, target, committed);
+    let others = cameras.filter(|&(id, _)| id != target);
+    let other_max = others
+        .clone()
+        .map(|(id, priority)| current(priorities, id, priority))
+        .max();
+    let raised = match other_max {
+        Some(max) if target_priority > max => target_priority,
+        Some(i32::MAX) => {
+            // If the signed range is exhausted, preserve the order and ties
+            // among other cameras while making room at the top.
+            let mut ranks = others
+                .map(|(id, priority)| (current(priorities, id, priority), id))
+                .collect::<Vec<_>>();
+            ranks.sort_unstable();
+            let mut rank = 0;
+            let mut previous = None;
+            for (priority, id) in ranks {
+                if previous != Some(priority) {
+                    rank += 1;
+                    previous = Some(priority);
+                }
+                priorities.insert(id.to_owned(), rank);
+            }
+            rank + 1
+        }
+        Some(max) => max + 1,
+        None => target_priority,
+    };
+    if raised != target_priority {
+        priorities.insert(target.to_owned(), raised);
+    }
+}
+
 pub(super) struct CameraReload {
     pub(super) scene: Arc<ComponentScene>,
     pub(super) draw_plan: Arc<ComponentDrawPlan>,

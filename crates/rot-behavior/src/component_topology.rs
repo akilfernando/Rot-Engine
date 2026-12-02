@@ -42,6 +42,26 @@ impl ObjectSession {
         }
     }
 
+    /// The script session and slots a population rebuild carries over. A
+    /// scene without scripts (a timeline switching objects) has none, so it
+    /// gets an empty one.
+    pub(super) fn for_rebuild(
+        modules: Option<&crate::lua_component::Modules>,
+        scene: &Arc<ComponentScene>,
+        hierarchy: &Arc<ObjectHierarchy>,
+    ) -> (std::rc::Rc<Self>, Arc<Vec<crate::lua_component::SlotMeta>>) {
+        match modules {
+            Some(modules) => (
+                std::rc::Rc::clone(&modules.lookup.session),
+                Arc::clone(&modules.lookup.slots),
+            ),
+            None => (
+                std::rc::Rc::new(Self::new(Arc::clone(scene), Arc::clone(hierarchy))),
+                Arc::default(),
+            ),
+        }
+    }
+
     pub(super) fn update_templates(&self, scene: &ComponentScene) {
         let mut authored = self.authored.borrow_mut();
         let authored = Arc::make_mut(&mut authored);

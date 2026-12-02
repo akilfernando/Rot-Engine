@@ -39,7 +39,7 @@ use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
-use super::timeline::TimelineRuntime;
+use super::timeline::{TimelineRuntime, TimelineWrites};
 use super::{
     audio, lifecycle, same_transform, BindingOutput, Diagnostic, DiagnosticCode, Engine, HostInput,
     Phase, ResolveSnapshot, Runtime, RuntimeState, GROUP_ROTATION_HOST_API_VERSION,
@@ -164,9 +164,9 @@ struct RebuiltPopulation {
 
 impl RebuiltPopulation {
     fn install(
-        self,
+        mut self,
         world: &mut ComponentWorld,
-        modules: &mut Modules,
+        mut modules: Option<&mut Modules>,
         engine: &Engine,
         animation_starts: &mut Vec<Option<u64>>,
     ) -> rot_scene::SceneDrawFrame {
@@ -180,6 +180,7 @@ impl RebuiltPopulation {
                 slot.owner_index = owner;
             } else if slot.owner_index != usize::MAX {
                 slot.owner_index = usize::MAX;
+                let modules = modules.as_deref_mut().expect("script slots have modules");
                 modules.instances[index] = None;
                 Rc::make_mut(&mut modules.host_per_slot)[index] = None;
                 modules.events.borrow_mut().prune_module(index);
@@ -230,8 +231,11 @@ impl RebuiltPopulation {
             }
         }
         if !self.spawned_animations.is_empty() {
-            Arc::make_mut(&mut world.animations).extend(self.spawned_animations);
-            world.animator_states.extend(self.spawned_animator_states);
+            Arc::make_mut(&mut world.animations)
+                .extend(std::mem::take(&mut self.spawned_animations));
+            world
+                .animator_states
+                .extend(std::mem::take(&mut self.spawned_animator_states));
             animation_starts.resize(world.animations.len(), None);
         }
         if world
@@ -246,16 +250,27 @@ impl RebuiltPopulation {
                     .map(|object| object.transform.clone()),
             );
         }
-        if let Some(spawned) = self.spawned_scripts {
-            spawned.install(world, modules);
+        if let Some(spawned) = self.spawned_scripts.take() {
+            spawned.install(world, modules.as_deref_mut().expect("spawns have modules"));
             rebuild_batch = true;
         }
+        let Some(modules) = modules else {
+            return self.install_without_scripts(world);
+        };
         if rebuild_batch {
             modules.batch =
                 lua_component::BatchState::try_build(engine, &modules.instances, &world.scripts)
                     .ok()
                     .flatten();
         }
+        if let Some(batch) = &modules.batch {
+            batch.resync_poses.set(true);
+        }
+        modules.lookup = Rc::clone(&self.lookup);
+        self.install_without_scripts(world)
+    }
+
+    fn install_without_scripts(self, world: &mut ComponentWorld) -> rot_scene::SceneDrawFrame {
         world.lifecycle_pending = false;
         world.scene = self.scene;
         world.timeline.sync(&world.scene);
@@ -270,10 +285,6 @@ impl RebuiltPopulation {
         world.colliders = Arc::new(self.colliders);
         world.draw_plan = self.draw_plan;
         world.visual_overrides = self.visual_overrides;
-        if let Some(batch) = &modules.batch {
-            batch.resync_poses.set(true);
-        }
-        modules.lookup = self.lookup;
         self.draw
     }
 }
@@ -3351,8 +3362,12 @@ impl Engine {
                         runtime.authoring = Arc::clone(&spawned.authoring);
                     }
                     runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
-                    runtime.draw_frame =
-                        rebuilt.install(world, &mut modules, self, &mut runtime.animation_starts);
+                    runtime.draw_frame = rebuilt.install(
+                        world,
+                        Some(&mut modules),
+                        self,
+                        &mut runtime.animation_starts,
+                    );
                 }
             } else if prepared.is_none() || redraw {
                 // Ensure draw_frame reflects start_transforms or visual_overrides if modified during on_start.
@@ -3642,7 +3657,7 @@ impl Engine {
         let mut staged_transforms: Option<Vec<Transform>> = None;
         // Timelines pose their targets first; animators and scripts may then
         // move the same objects.
-        let mut timeline_events = Vec::new();
+        let (mut timeline_events, mut timeline_writes) = (Vec::new(), TimelineWrites::default());
         let staged_timeline = world.timeline.step(
             &world.scene,
             &world.object_indices,
@@ -3659,6 +3674,7 @@ impl Engine {
             &mut staged_transforms,
             simulate,
             &mut timeline_events,
+            &mut timeline_writes,
         );
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
@@ -3814,6 +3830,11 @@ impl Engine {
                 },
             )
         });
+        if let Some(callback) = &callback {
+            callback.stage_writes(|writes| {
+                timeline_writes.stage(writes, &world.scene, &world.hierarchy.parents)
+            });
+        }
         if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
             if !modules.pending_spawn_start.is_empty() {
                 start_spawned_modules(
@@ -4311,7 +4332,7 @@ impl Engine {
             )
         } else {
             (
-                None,
+                timeline_writes.staged(&world.scene, &world.hierarchy.parents),
                 TopologyEdits::default(),
                 Vec::new(),
                 false,
@@ -4476,10 +4497,8 @@ impl Engine {
                 .as_ref()
                 .unwrap_or(&world.visual_overrides);
             let rebuilt = if !topology.is_empty() || scene_with_enabled.is_some() {
-                let lookup = &modules
-                    .as_ref()
-                    .expect("topology requires Lua modules")
-                    .lookup;
+                let (session, slots) =
+                    ObjectSession::for_rebuild(modules.as_deref(), &world.scene, &world.hierarchy);
                 world.rebuild_population(
                     self,
                     topology,
@@ -4489,8 +4508,8 @@ impl Engine {
                         .unwrap_or(&world.local_transforms),
                     trial_overrides,
                     &runtime.authoring,
-                    &lookup.session,
-                    &lookup.slots,
+                    &session,
+                    &slots,
                     runtime.draw_frame.scene().revision,
                 )?
             } else {
@@ -4662,7 +4681,7 @@ impl Engine {
             runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
             runtime.draw_frame = rebuilt.install(
                 world_mut,
-                modules.as_mut().expect("topology requires Lua modules"),
+                modules.as_deref_mut(),
                 self,
                 &mut runtime.animation_starts,
             );
@@ -4831,9 +4850,11 @@ impl Engine {
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
             if simulate { unscaled_dt } else { 0.0 },
-            writes
-                .as_ref()
-                .map_or(&[], |writes| writes.audio.as_slice()),
+            &timeline_writes.audio(
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.audio.as_slice()),
+            ),
         );
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {

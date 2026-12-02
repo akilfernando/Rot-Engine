@@ -2911,51 +2911,15 @@ impl CallbackSnapshot {
                 "set_active_camera requires an enabled Camera",
             ));
         }
-        let priorities = &mut writes.cameras.priorities;
-        let current = |camera: &CameraSlot| {
-            priorities
-                .get(&camera.id)
-                .copied()
-                .unwrap_or(camera.authored_priority)
-        };
-        let target_priority = current(camera);
-        let other_max = self
-            .lookup
-            .cameras
-            .iter()
-            .filter(|other| other.primary && other.id != camera.id)
-            .map(current)
-            .max();
-        let raised = match other_max {
-            Some(max) if target_priority > max => target_priority,
-            Some(i32::MAX) => {
-                // If the signed range is exhausted, preserve the order and ties
-                // among other cameras while making room at the top.
-                let mut ranks = self
-                    .lookup
-                    .cameras
-                    .iter()
-                    .filter(|other| other.primary && other.id != camera.id)
-                    .map(|other| (current(other), &other.id))
-                    .collect::<Vec<_>>();
-                ranks.sort_unstable();
-                let mut rank = 0;
-                let mut previous = None;
-                for (priority, id) in ranks {
-                    if previous != Some(priority) {
-                        rank += 1;
-                        previous = Some(priority);
-                    }
-                    priorities.insert(id.clone(), rank);
-                }
-                rank + 1
-            }
-            Some(max) => max + 1,
-            None => target_priority,
-        };
-        if raised != target_priority {
-            priorities.insert(camera.id.clone(), raised);
-        }
+        crate::runtime_camera::raise_camera(
+            &camera.id,
+            self.lookup
+                .cameras
+                .iter()
+                .filter(|other| other.primary)
+                .map(|other| (other.id.as_str(), other.authored_priority)),
+            &mut writes.cameras.priorities,
+        );
         writes.cameras.switch = Some(CameraSwitch {
             target: camera.id.clone(),
             seconds,
@@ -3321,6 +3285,15 @@ impl CurrentCallback {
         self.0
             .app_data_ref::<CallbackSnapshot>()
             .expect("live callback snapshot")
+    }
+
+    /// Stage writes made outside a script, before scripts run, so a script's
+    /// own write in the same tick replaces them.
+    pub(super) fn stage_writes(&self, stage: impl FnOnce(&mut CallbackWrites) -> bool) {
+        let snapshot = self.snapshot();
+        if stage(&mut snapshot.writes.borrow_mut()) {
+            snapshot.writes_dirty.set(true);
+        }
     }
 }
 
