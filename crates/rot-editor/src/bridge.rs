@@ -426,7 +426,7 @@ impl RequestState {
 
 impl RequestLease {
     /// A worker waiting for a publication signal can release preparation at the deadline.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn deadline(&self) -> Instant {
         self.shared.deadline
     }
