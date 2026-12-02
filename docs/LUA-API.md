@@ -258,6 +258,9 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
 | `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
 | `host.net.peers()` | Returns the other peers' IDs as a sorted array. |
+| `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync** to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
+| `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
+| `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
 
 Listen with `host.on`:
 
@@ -281,6 +284,15 @@ form of a payload is at most 60 KiB. A peer that sends anything else is
 disconnected. Sessions hold up to 32 peers. Loading a scene or stopping
 Play closes the session. Play Checks and other runs without a window stay
 offline.
+
+Objects with a **Net Sync** component replicate without a script: the
+owner sends its position and rotation, and other games show it about two
+send intervals behind, smoothed. Owners come from the start of the tick,
+like status; `set_owner` takes effect when the tick commits. When a peer
+leaves, its objects return to the host. Net Sync traffic does not count
+against the 256 events or calls a tick. Events a failed tick never handled
+wait for the next tick; past 1,024 of them the oldest are dropped, keeping
+the session state they describe.
 
 ### Physics queries and Kinematic Sphere movement
 

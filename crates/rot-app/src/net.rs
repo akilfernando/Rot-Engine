@@ -6,7 +6,8 @@
 //! JSON object of at most 64 KiB. Peers are untrusted: anything outside the
 //! protocol or its limits drops that peer.
 use rot_behavior::net::{
-    check_name, check_payload, NetCommand, NetEvent, NetStatus, MAX_EVENTS_PER_TICK, MAX_PEERS,
+    check_name, check_object_id, check_payload, check_sync, NetCommand, NetEvent, NetStatus,
+    SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SYNC_EVENTS_PER_TICK,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -15,7 +16,8 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-const PROTOCOL: u32 = 1;
+/// 2 added Net Sync's `Sync` and `Owner` frames.
+const PROTOCOL: u32 = 2;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -46,6 +48,44 @@ enum Wire {
         #[serde(default)]
         data: Json,
     },
+    /// Net Sync poses: object ID, translation, quaternion x y z w. A client
+    /// leaves `from` out; the host fills it in when it relays.
+    Sync {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        tick: u64,
+        objects: Vec<(String, [f32; 3], [f32; 4])>,
+    },
+    /// The host hands a Net Sync object to a peer. Only the host sends it.
+    Owner {
+        object: String,
+        peer: u32,
+    },
+}
+
+fn sync_wire(from: Option<u32>, tick: u64, objects: &[SyncPose]) -> Wire {
+    Wire::Sync {
+        from,
+        tick,
+        objects: objects
+            .iter()
+            .map(|pose| (pose.object.clone(), pose.translation, pose.rotation))
+            .collect(),
+    }
+}
+
+/// A peer's poses, checked and normalised, or the peer is dropped.
+fn sync_poses(objects: Vec<(String, [f32; 3], [f32; 4])>) -> Result<Vec<SyncPose>, Closed> {
+    let mut poses: Vec<SyncPose> = objects
+        .into_iter()
+        .map(|(object, translation, rotation)| SyncPose {
+            object,
+            translation,
+            rotation,
+        })
+        .collect();
+    check_sync(&mut poses).map_err(|_| Closed::Bad)?;
+    Ok(poses)
 }
 
 fn frame(wire: &Wire) -> Option<Vec<u8>> {
@@ -189,6 +229,8 @@ enum Role {
 pub struct NetDriver {
     role: Role,
     events: VecDeque<NetEvent>,
+    /// `Sync` and `Owner` events in `events`, which have their own limit.
+    replication: usize,
 }
 
 impl NetDriver {
@@ -212,6 +254,8 @@ impl NetDriver {
                     }
                 }
                 NetCommand::Send { to, name, payload } => self.send(to, name, payload),
+                NetCommand::Sync { tick, objects } => self.sync(tick, &objects),
+                NetCommand::Owner { object, peer } => self.owner(object, peer),
             }
         }
         self.flush();
@@ -240,8 +284,38 @@ impl NetDriver {
             },
         }
         self.flush();
-        let count = self.events.len().min(MAX_EVENTS_PER_TICK);
-        self.events.drain(..count).collect()
+        let (mut scripts, mut replication) = (0, 0);
+        let count = self
+            .events
+            .iter()
+            .position(|event| {
+                let count = if event.is_replication() {
+                    &mut replication
+                } else {
+                    &mut scripts
+                };
+                *count += 1;
+                scripts > MAX_EVENTS_PER_TICK || replication > MAX_SYNC_EVENTS_PER_TICK
+            })
+            .unwrap_or(self.events.len());
+        let drained: Vec<NetEvent> = self.events.drain(..count).collect();
+        self.replication -= drained
+            .iter()
+            .filter(|event| event.is_replication())
+            .count();
+        drained
+    }
+
+    /// Whether this poll holds a tick's worth of script or Net Sync events;
+    /// further frames wait in the socket.
+    fn full(&self) -> bool {
+        self.events.len() - self.replication >= MAX_EVENTS_PER_TICK
+            || self.replication >= MAX_SYNC_EVENTS_PER_TICK
+    }
+
+    fn push_replication(&mut self, event: NetEvent) {
+        self.replication += 1;
+        self.events.push_back(event);
     }
 
     fn status(&mut self, status: NetStatus, id: Option<u32>, error: Option<&str>) {
@@ -343,6 +417,37 @@ impl NetDriver {
         }
     }
 
+    fn sync(&mut self, tick: u64, objects: &[SyncPose]) {
+        match &mut self.role {
+            Role::Offline => {}
+            Role::Client(client) => {
+                if client.id.is_none() {
+                    return;
+                }
+                if let Some(bytes) = frame(&sync_wire(None, tick, objects)) {
+                    if client.conn.queue(&bytes).is_err() {
+                        self.close(Some("the host stopped reading"));
+                    }
+                }
+            }
+            Role::Host(host) => {
+                broadcast(
+                    host,
+                    &mut self.events,
+                    &sync_wire(Some(HOST_ID), tick, objects),
+                    None,
+                );
+            }
+        }
+    }
+
+    /// Only a host hands out objects.
+    fn owner(&mut self, object: String, peer: u32) {
+        if let Role::Host(host) = &mut self.role {
+            broadcast(host, &mut self.events, &Wire::Owner { object, peer }, None);
+        }
+    }
+
     fn flush(&mut self) {
         match &mut self.role {
             Role::Offline => {}
@@ -410,15 +515,30 @@ impl NetDriver {
         let Some(filled) = host.conn(from).map(Conn::fill) else {
             return Ok(());
         };
-        while self.events.len() < MAX_EVENTS_PER_TICK {
+        while !self.full() {
             let Some(conn) = host.conn(from) else {
                 return Ok(());
             };
             let Some(wire) = conn.next()? else {
                 break;
             };
-            let Wire::Msg { to, name, data, .. } = wire else {
-                return Err(Closed::Bad);
+            let (to, name, data) = match wire {
+                Wire::Msg { to, name, data, .. } => (to, name, data),
+                // A client's poses reach the host and every other peer; the
+                // receivers keep only those from the owner they know.
+                Wire::Sync { tick, objects, .. } => {
+                    let objects = sync_poses(objects)?;
+                    let wire = sync_wire(Some(from), tick, &objects);
+                    self.push_replication(NetEvent::Sync {
+                        from,
+                        tick,
+                        objects,
+                    });
+                    broadcast(host, &mut self.events, &wire, Some((from, None)));
+                    continue;
+                }
+                // Clients never change ownership.
+                _ => return Err(Closed::Bad),
             };
             checked(&name, &data)?;
             if to.is_none_or(|to| to == HOST_ID) {
@@ -444,7 +564,7 @@ impl NetDriver {
 
     fn read_host(&mut self, client: &mut Joined) -> Result<(), Closed> {
         let filled = client.conn.fill();
-        while self.events.len() < MAX_EVENTS_PER_TICK {
+        while !self.full() {
             let Some(wire) = client.conn.next()? else {
                 break;
             };
@@ -475,6 +595,27 @@ impl NetDriver {
                         name,
                         payload: data,
                     }
+                }
+                (
+                    Some(own),
+                    Wire::Sync {
+                        from: Some(from),
+                        tick,
+                        objects,
+                    },
+                ) if from != own && from > 0 => {
+                    let objects = sync_poses(objects)?;
+                    self.push_replication(NetEvent::Sync {
+                        from,
+                        tick,
+                        objects,
+                    });
+                    continue;
+                }
+                (Some(_), Wire::Owner { object, peer }) if peer > 0 => {
+                    check_object_id(&object).map_err(|_| Closed::Bad)?;
+                    self.push_replication(NetEvent::Owner { object, peer });
+                    continue;
                 }
                 _ => return Err(Closed::Bad),
             };

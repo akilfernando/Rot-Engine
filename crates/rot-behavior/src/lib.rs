@@ -76,6 +76,7 @@ pub use script_properties::inspect_script_properties;
 mod ai_controller;
 pub mod nav_preview;
 mod navigation;
+mod net_sync;
 mod physics;
 pub mod physics_debug;
 mod physics_lock;
@@ -362,6 +363,13 @@ impl Runtime {
     /// Network events for the next step, from the host's driver.
     pub fn set_net_inbox(&mut self, events: Vec<net::NetEvent>) {
         self.scene_flow.net.set_inbox(events);
+    }
+
+    /// Owners of the scene's Net Sync objects while in a session: (peer,
+    /// whether it is this game). `None` when the scene has none.
+    pub fn net_owners(&self) -> Option<std::collections::BTreeMap<String, (u32, bool)>> {
+        let world = self.component_world.as_ref()?;
+        (!world.net_sync.is_empty()).then(|| world.net_sync.owners(self.scene_flow.net.state()))
     }
 
     /// Commands from committed steps. Send them once the host accepts the step.
@@ -2303,6 +2311,8 @@ mod lua_component_tests;
 mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
+#[cfg(test)]
+mod net_sync_tests;
 #[cfg(test)]
 mod physics_lock_tests;
 #[cfg(test)]

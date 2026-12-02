@@ -10,9 +10,21 @@
         "enabled": true,
         "parent": null,
         "transform": {
-          "translation": [0.0, 9.0, 10.0],
-          "rotation": [-0.72, 0.0, 0.0],
-          "scale": [1.0, 1.0, 1.0]
+          "translation": [
+            0.0,
+            9.0,
+            10.0
+          ],
+          "rotation": [
+            -0.72,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
         },
         "components": [
           {
@@ -32,16 +44,32 @@
         "enabled": true,
         "parent": null,
         "transform": {
-          "translation": [0.0, 0.0, 0.0],
-          "rotation": [-0.9, -0.5, 0.0],
-          "scale": [1.0, 1.0, 1.0]
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
         },
         "components": [
           {
             "id": "sun-light",
             "enabled": true,
             "type": "light",
-            "color": [1.0, 1.0, 1.0],
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
             "intensity": 0.9,
             "kind": {
               "type": "directional"
@@ -55,9 +83,21 @@
         "enabled": true,
         "parent": null,
         "transform": {
-          "translation": [0.0, -0.5, 0.0],
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [12.0, 1.0, 8.0]
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            12.0,
+            1.0,
+            8.0
+          ]
         },
         "components": [
           {
@@ -67,47 +107,237 @@
             "geometry": {
               "type": "cube"
             },
-            "tint": [0.36, 0.4, 0.34, 1.0]
+            "tint": [
+              0.36,
+              0.4,
+              0.34,
+              1.0
+            ]
           }
         ]
       },
       {
-        "id": "me",
-        "name": "My Capsule",
+        "id": "session",
+        "name": "Session",
         "enabled": true,
         "parent": null,
         "transform": {
-          "translation": [0.0, 1.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.0, 1.0, 1.0]
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
         },
         "components": [
           {
-            "id": "me-mesh",
+            "id": "session-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "session",
+              "source_id": "asset-6e6574736573736e30303031",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "capsule-1",
+        "name": "Capsule 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-1-mesh",
             "enabled": true,
             "type": "mesh_renderer",
             "geometry": {
               "type": "primitive",
               "shape": "capsule"
             },
-            "tint": [0.3, 0.8, 0.72, 1.0]
+            "tint": [
+              0.3,
+              0.8,
+              0.72,
+              1.0
+            ]
           },
           {
-            "id": "me-session",
+            "id": "capsule-1-sync",
             "enabled": true,
-            "type": "script",
-            "binding": {
-              "object_id": "me",
-              "source_id": "asset-6e6574736573736e30303031",
-              "enabled": true,
-              "properties": {
-                "remote": {
-                  "type": "prefab_ref",
-                  "value": "remote-capsule-prefab"
-                }
-              }
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "capsule-2",
+        "name": "Capsule 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-2-mesh",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
             },
-            "source_kind": "asset"
+            "tint": [
+              0.95,
+              0.5,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-2-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "capsule-3",
+        "name": "Capsule 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-3-mesh",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.55,
+              0.45,
+              0.9,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-3-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "capsule-4",
+        "name": "Capsule 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-4-mesh",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.9,
+              0.8,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-4-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
           }
         ]
       },
@@ -117,9 +347,21 @@
         "enabled": true,
         "parent": null,
         "transform": {
-          "translation": [0.0, 0.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.0, 1.0, 1.0]
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
         },
         "components": [
           {
@@ -137,19 +379,43 @@
         "enabled": true,
         "parent": "hud",
         "transform": {
-          "translation": [0.0, 0.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.0, 1.0, 1.0]
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
         },
         "components": [
           {
             "id": "status-rect",
             "enabled": true,
             "type": "ui_rect",
-            "anchor_min": [0.0, 1.0],
-            "anchor_max": [1.0, 1.0],
-            "offset_min": [32.0, -80.0],
-            "offset_max": [-32.0, -24.0]
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "offset_min": [
+              32.0,
+              -80.0
+            ],
+            "offset_max": [
+              -32.0,
+              -24.0
+            ]
           },
           {
             "id": "status-text",
@@ -158,7 +424,12 @@
             "text": "Offline. Press H to host or J to join on port 7777.",
             "key": "",
             "font_size": 34.0,
-            "color": [1.0, 1.0, 1.0, 1.0],
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
             "align_x": "left",
             "align_y": "center",
             "wrap": true
@@ -169,18 +440,34 @@
     "actions": {
       "host": {
         "label": "Host",
-        "kind": { "type": "button", "keys": ["h"] }
+        "kind": {
+          "type": "button",
+          "keys": [
+            "h"
+          ]
+        }
       },
       "join": {
         "label": "Join",
-        "kind": { "type": "button", "keys": ["j"] }
+        "kind": {
+          "type": "button",
+          "keys": [
+            "j"
+          ]
+        }
       },
       "move_x": {
         "label": "Move X",
         "kind": {
           "type": "axis1d",
-          "negative": ["a", "arrow_left"],
-          "positive": ["d", "arrow_right"],
+          "negative": [
+            "a",
+            "arrow_left"
+          ],
+          "positive": [
+            "d",
+            "arrow_right"
+          ],
           "gamepad": "left_x"
         }
       },
@@ -188,14 +475,31 @@
         "label": "Move Z",
         "kind": {
           "type": "axis1d",
-          "negative": ["w", "arrow_up"],
-          "positive": ["s", "arrow_down"],
+          "negative": [
+            "w",
+            "arrow_up"
+          ],
+          "positive": [
+            "s",
+            "arrow_down"
+          ],
           "gamepad": "left_y"
         }
       }
     },
-    "background": [0.07, 0.08, 0.1],
-    "ambient": { "color": [1.0, 1.0, 1.0], "intensity": 0.15 },
+    "background": [
+      0.07,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.15
+    },
     "gameplay_camera": "camera-camera"
   }
 }

@@ -1,0 +1,494 @@
+//! Net Sync between runtimes on one thread: each tick, one game's committed
+//! commands become the other's events, as the driver would deliver them.
+use std::collections::BTreeMap;
+
+use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene, RigidBodyType};
+use rot_scene::net_sync::NetSync;
+use rot_scene::{ColliderRole, ColliderShape, Transform};
+
+use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
+use crate::net::{NetCommand, NetEvent, NetStatus, SyncPose};
+use crate::{Engine, Limits, Runtime};
+
+/// Moves its object one unit along X and turns it a little each tick while
+/// this game owns it in a session.
+const MOVER: &str = r#"return {
+  on_update = function(transform, _, _, h)
+    if h.net.status() ~= "offline" and h.net.is_owner(h.self) then
+      transform.translation[1] = transform.translation[1] + 1
+      transform.rotation[2] = transform.rotation[2] + 0.02
+    end
+  end,
+}"#;
+
+fn part(id: &str, kind: Component) -> ComponentInstance {
+    ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind,
+    }
+}
+
+fn synced(id: &str, rate: u32, interpolate: bool) -> rot_scene::component_scene::ObjectNode {
+    let mut object = simple_object(id, None);
+    object.components.push(part(
+        &format!("{id}-sync"),
+        Component::NetSync(NetSync {
+            send_rate: rate,
+            interpolate,
+        }),
+    ));
+    object
+}
+
+/// A scene with a synced "mover"; `script` adds MOVER (or other code) to it.
+fn scene(script: Option<&str>, interpolate: bool) -> ComponentScene {
+    let mut scene = empty_component_scene("sync");
+    scene.objects.push(synced("mover", 20, interpolate));
+    if let Some(code) = script {
+        attach_file_script(
+            &mut scene,
+            "mover",
+            "mover-script",
+            "mover",
+            "Assets/mover.lua",
+            code,
+            BTreeMap::new(),
+        );
+    }
+    scene
+}
+
+struct Game {
+    engine: Engine,
+    runtime: Runtime,
+    id: u32,
+    inbox: Vec<NetEvent>,
+}
+
+impl Game {
+    fn new(scene: &ComponentScene, id: u32) -> Self {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let runtime = engine.reset_component(scene, 0).unwrap();
+        Self {
+            engine,
+            runtime,
+            id,
+            inbox: Vec::new(),
+        }
+    }
+
+    fn connect(&mut self, peers: &[u32]) {
+        self.inbox.push(NetEvent::Status {
+            status: if self.id == 1 {
+                NetStatus::Hosting
+            } else {
+                NetStatus::Connected
+            },
+            id: Some(self.id),
+            error: None,
+        });
+        self.inbox
+            .extend(peers.iter().map(|&peer| NetEvent::PeerJoined(peer)));
+    }
+
+    fn step(&mut self) -> Vec<NetCommand> {
+        self.runtime.set_net_inbox(std::mem::take(&mut self.inbox));
+        self.engine.step(&mut self.runtime).unwrap();
+        self.runtime.take_net_outbox()
+    }
+
+    fn pose(&self, id: &str) -> Transform {
+        let scene = self.runtime.component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+        self.runtime.component_transforms().unwrap()[index].clone()
+    }
+
+    fn x(&self, id: &str) -> f32 {
+        self.pose(id).translation[0]
+    }
+}
+
+/// What `from`'s committed commands become at a peer.
+fn deliver(from: u32, commands: &[NetCommand]) -> Vec<NetEvent> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            NetCommand::Sync { tick, objects } => Some(NetEvent::Sync {
+                from,
+                tick: *tick,
+                objects: objects.clone(),
+            }),
+            NetCommand::Owner { object, peer } => Some(NetEvent::Owner {
+                object: object.clone(),
+                peer: *peer,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn syncs(commands: &[NetCommand]) -> Vec<&[SyncPose]> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            NetCommand::Sync { objects, .. } => Some(objects.as_slice()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// One tick of a host and a client: both step, then trade commands.
+fn tick(host: &mut Game, client: &mut Game) -> (Vec<NetCommand>, Vec<NetCommand>) {
+    let sent = host.step();
+    let back = client.step();
+    client.inbox.extend(deliver(1, &sent));
+    host.inbox.extend(deliver(client.id, &back));
+    (sent, back)
+}
+
+#[test]
+fn the_owner_sends_at_its_rate_and_a_scriptless_receiver_smooths_between_sends() {
+    let mut host = Game::new(&scene(Some(MOVER), true), 1);
+    // The receiver has no script at all.
+    let mut client = Game::new(&scene(None, true), 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    let mut sent_at = Vec::new();
+    for _ in 0..40 {
+        let (sent, back) = tick(&mut host, &mut client);
+        if !syncs(&sent).is_empty() {
+            sent_at.push(host.runtime.tick());
+        }
+        assert!(back.is_empty(), "the client owns nothing: {back:?}");
+        let now = client.runtime.tick();
+        // Sent at host tick n (x = n), it arrives at client tick n + 1 and
+        // shows two send intervals (6 ticks) later: x trails by 7 ticks.
+        if now >= 14 {
+            let x = client.x("mover");
+            assert!((x - (now as f32 - 7.0)).abs() < 1e-4, "tick {now}: {x}");
+            let turn = client.pose("mover").rotation[1];
+            assert!(
+                (turn - (now as f32 - 7.0) * 0.02).abs() < 1e-4,
+                "tick {now}: {turn}"
+            );
+        }
+    }
+    // A peer joined on tick 1, then 20 a second is every third tick.
+    assert_eq!(sent_at[..5], [1, 4, 7, 10, 13]);
+    assert!(sent_at.windows(2).all(|w| w[1] - w[0] == 3), "{sent_at:?}");
+}
+
+#[test]
+fn a_still_owner_resends_once_a_second_and_snapping_shows_the_newest_pose() {
+    let mut host = Game::new(&scene(None, false), 1);
+    let mut client = Game::new(&scene(None, false), 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    let mut sent_at = Vec::new();
+    for _ in 0..130 {
+        let (sent, _) = tick(&mut host, &mut client);
+        if !syncs(&sent).is_empty() {
+            sent_at.push(host.runtime.tick());
+        }
+    }
+    assert_eq!(sent_at, [1, 61, 121]);
+
+    // Interpolate off: the newest pose shows at once.
+    let mut host = Game::new(&scene(Some(MOVER), false), 1);
+    let mut client = Game::new(&scene(None, false), 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    for _ in 0..12 {
+        tick(&mut host, &mut client);
+    }
+    // Host tick 10 sent x = 10; it arrived at client tick 11 and shows at 12.
+    assert_eq!(client.x("mover"), 10.0);
+}
+
+#[test]
+fn poses_from_a_peer_that_does_not_own_the_object_are_ignored() {
+    let mut host = Game::new(&scene(None, true), 1);
+    let mut client = Game::new(&scene(None, true), 2);
+    host.connect(&[2, 3]);
+    client.connect(&[1, 3]);
+    tick(&mut host, &mut client);
+    let forged = NetEvent::Sync {
+        from: 3,
+        tick: 99,
+        objects: vec![SyncPose {
+            object: "mover".into(),
+            translation: [50.0, 0.0, 0.0],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        }],
+    };
+    // Unknown objects are ignored without error.
+    let stranger = NetEvent::Sync {
+        from: 1,
+        tick: 99,
+        objects: vec![SyncPose {
+            object: "nobody".into(),
+            translation: [5.0, 0.0, 0.0],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        }],
+    };
+    client.inbox.extend([forged.clone(), stranger]);
+    host.inbox.push(forged);
+    for _ in 0..5 {
+        tick(&mut host, &mut client);
+    }
+    assert_eq!(client.x("mover"), 0.0);
+    assert_eq!(host.x("mover"), 0.0);
+}
+
+const GIVER: &str = r#"return {
+  on_update = function(transform, _, _, h)
+    if h.net.status() == "hosting" and h.frame() == 3 then
+      assert(h.net.owner(h.self) == 1 and h.net.is_owner(h.self))
+      h.net.set_owner(h.self, 2)
+    end
+    if h.net.status() ~= "offline" and h.net.is_owner(h.self) then
+      transform.translation[1] = transform.translation[1] + 1
+    end
+    h.log(tostring(h.net.owner(h.self)))
+  end,
+}"#;
+
+#[test]
+fn ownership_moves_to_a_peer_and_returns_to_the_host_when_it_leaves() {
+    let mut host = Game::new(&scene(Some(GIVER), true), 1);
+    let mut client = Game::new(&scene(Some(MOVER), true), 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    let mut owner_changes = Vec::new();
+    for _ in 0..30 {
+        let (sent, _) = tick(&mut host, &mut client);
+        owner_changes.extend(
+            sent.iter()
+                .filter(|command| matches!(command, NetCommand::Owner { .. }))
+                .cloned(),
+        );
+    }
+    assert_eq!(
+        owner_changes,
+        [NetCommand::Owner {
+            object: "mover".into(),
+            peer: 2
+        }]
+    );
+    // The host moved it for three ticks; the client moves it from there
+    // and the host follows, trailing.
+    let (host_x, client_x) = (host.x("mover"), client.x("mover"));
+    assert!(client_x > 20.0, "{client_x}");
+    assert!(host_x > 10.0 && host_x < client_x, "{host_x} {client_x}");
+    assert_eq!(host.runtime.script_logs().last().unwrap().message, "2");
+
+    // The client leaves: the host owns the object again and moves it.
+    host.inbox.push(NetEvent::PeerLeft(2));
+    host.step();
+    let held = host.x("mover");
+    assert_eq!(host.runtime.script_logs().last().unwrap().message, "1");
+    host.step();
+    assert_eq!(host.x("mover"), held + 1.0);
+}
+
+#[test]
+fn a_late_joiner_receives_the_owner_table_and_every_pose() {
+    let mut scene = scene(None, true);
+    scene.objects.push(synced("crate", 5, true));
+    scene.objects[0].transform.translation = [3.0, 0.0, 0.0];
+    let mut host_scene = scene.clone();
+    attach_file_script(
+        &mut host_scene,
+        "crate",
+        "crate-script",
+        "giver",
+        "Assets/giver.lua",
+        r#"return { on_update = function(_, _, _, h)
+          if h.net.status() == "hosting" and h.frame() == 2 then h.net.set_owner(h.self, 2) end
+        end }"#,
+        BTreeMap::new(),
+    );
+    let mut host = Game::new(&host_scene, 1);
+    host.connect(&[2]);
+    for _ in 0..11 {
+        host.step();
+    }
+    host.inbox.push(NetEvent::PeerJoined(3));
+    let sent = host.step();
+    assert!(sent.contains(&NetCommand::Owner {
+        object: "crate".into(),
+        peer: 2
+    }));
+    let poses = syncs(&sent);
+    assert_eq!(poses.len(), 1);
+    assert_eq!(poses[0].len(), 1, "only the host's own objects");
+    assert_eq!(poses[0][0].object, "mover");
+    assert_eq!(poses[0][0].translation, [3.0, 0.0, 0.0]);
+
+    let mut late = Game::new(&scene, 3);
+    late.connect(&[1, 2]);
+    late.inbox.extend(deliver(1, &sent));
+    late.step();
+    late.step();
+    assert_eq!(late.x("mover"), 3.0);
+}
+
+#[test]
+fn kinematic_bodies_and_character_controllers_follow() {
+    let mut scene = empty_component_scene("bodies");
+    let mut body = synced("body", 60, false);
+    body.components.extend([
+        part(
+            "body-collider",
+            Component::Collider {
+                role: ColliderRole::Blocker,
+                offset: [0.0; 3],
+                shape: ColliderShape::Box {
+                    half_extents: [0.5; 3],
+                },
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
+            },
+        ),
+        part(
+            "body-rb",
+            Component::RigidBody {
+                body_type: RigidBodyType::Kinematic,
+                mass: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.05,
+                gravity_scale: 1.0,
+                lock_translation: [false; 3],
+                lock_rotation: [false; 3],
+                ccd: false,
+            },
+        ),
+    ]);
+    let mut walker = synced("walker", 60, false);
+    walker.transform.translation = [0.0, 0.0, 4.0];
+    walker.components.push(part(
+        "walker-cc",
+        Component::CharacterController {
+            radius: 0.4,
+            height: 1.8,
+            offset: [0.0, 0.9, 0.0],
+            slope_limit_degrees: 45.0,
+            step_height: 0.35,
+            skin_width: 0.02,
+            snap_to_ground: 0.2,
+        },
+    ));
+    scene.objects.extend([body, walker]);
+    let mut owner_scene = scene.clone();
+    for id in ["body", "walker"] {
+        attach_file_script(
+            &mut owner_scene,
+            id,
+            &format!("{id}-script"),
+            "mover",
+            "Assets/mover.lua",
+            MOVER,
+            BTreeMap::new(),
+        );
+    }
+    let mut host = Game::new(&owner_scene, 1);
+    let mut client = Game::new(&scene, 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    for _ in 0..20 {
+        tick(&mut host, &mut client);
+    }
+    for id in ["body", "walker"] {
+        let (sent, shown) = (host.x(id), client.x(id));
+        assert!(sent >= 19.0, "{id} {sent}");
+        // Sent at the host's previous tick, shown on arrival.
+        assert!((shown - (sent - 1.0)).abs() < 1e-3, "{id} {shown} {sent}");
+    }
+}
+
+#[test]
+fn offline_nothing_is_staged_and_the_scene_stays_static() {
+    let mut game = Game::new(&scene(None, true), 1);
+    for _ in 0..30 {
+        assert!(game.step().is_empty());
+    }
+    assert_eq!(game.x("mover"), 0.0);
+    // Hosting alone: still nothing to send.
+    game.inbox.push(NetEvent::Status {
+        status: NetStatus::Hosting,
+        id: Some(1),
+        error: None,
+    });
+    for _ in 0..30 {
+        assert!(game.step().is_empty());
+    }
+    let world = game.runtime.component_world.as_ref().unwrap();
+    assert!(world.is_static());
+}
+
+#[test]
+fn set_owner_is_for_the_host_and_its_net_sync_objects() {
+    let run = |id: u32, call: &str| {
+        let code = format!("return {{ on_update = function(_, _, _, h) {call} end }}");
+        let mut scene = scene(Some(&code), true);
+        scene.objects.push(simple_object("plain", None));
+        let mut game = Game::new(&scene, id);
+        game.connect(&[if id == 1 { 2 } else { 1 }]);
+        game.runtime.set_net_inbox(std::mem::take(&mut game.inbox));
+        let result = game.engine.step(&mut game.runtime);
+        (
+            result.map_err(|error| format!("{error:?}")),
+            game.runtime.take_net_outbox(),
+        )
+    };
+    let (ok, outbox) = run(1, "h.net.set_owner(h.self, 2)");
+    ok.unwrap();
+    assert!(outbox.contains(&NetCommand::Owner {
+        object: "mover".into(),
+        peer: 2
+    }));
+    for (id, call, expected) in [
+        (2, "h.net.set_owner(h.self, 2)", "only the host"),
+        (1, "h.net.set_owner(h.find('plain'), 2)", "Net Sync"),
+        (1, "h.net.set_owner(h.self, 7)", "not in the session"),
+        (1, "h.net.set_owner(h.self, 0)", "peer id"),
+        (1, "h.net.set_owner('mover', 2)", "Object"),
+        (1, "h.net.owner(nil)", "Object"),
+    ] {
+        let (result, outbox) = run(id, call);
+        let error = result.unwrap_err();
+        assert!(error.contains(expected), "{call}: {error}");
+        assert!(outbox.is_empty(), "{call}");
+    }
+    let (ok, _) = run(
+        2,
+        "assert(h.net.owner(h.self) == 1 and not h.net.is_owner(h.self)) \
+         assert(h.net.owner(h.find('plain')) == nil and h.net.is_owner(h.find('plain')))",
+    );
+    ok.unwrap();
+}
+
+#[test]
+fn a_failed_tick_keeps_its_net_events_for_the_next() {
+    let failing = r#"return {
+      on_start = function(_, _, h)
+        h.on("net_peer_joined", function(e, h) h.log("joined " .. e.peer) end)
+      end,
+      on_update = function(_, _, _, h)
+        if h.frame() == 1 then error("fail this tick") end
+      end,
+    }"#;
+    let mut game = Game::new(&scene(Some(failing), true), 2);
+    game.connect(&[1]);
+    game.runtime.set_net_inbox(std::mem::take(&mut game.inbox));
+    assert!(game.engine.step(&mut game.runtime).is_err());
+    // Nothing was consumed: the events wait for a tick that commits, and
+    // the next poll is added after them.
+    game.runtime.set_net_inbox(vec![NetEvent::PeerJoined(3)]);
+    let view = game.runtime.scene_flow.net.view();
+    assert_eq!(view.events.len(), 3);
+    assert_eq!(view.state.status, NetStatus::Connected);
+    assert_eq!(view.state.peers, [1, 3]);
+    assert!(game.runtime.take_net_outbox().is_empty());
+}

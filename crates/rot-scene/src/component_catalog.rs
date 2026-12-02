@@ -16,6 +16,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "light",
     "mesh_renderer",
     "nav_agent",
+    "net_sync",
     "particle_system",
     "rigid_body",
     "script",
@@ -81,6 +82,10 @@ pub fn catalog() -> Value {
             "radius": optional("number", 0.4, "Clearance kept from obstacles. 0.05..100."),
             "max_slope_degrees": optional("number", 45, "Steepest walkable ground. 0..89."),
             "avoidance": optional("boolean", true, "Keep clear of other Nav Agents that also have it on. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body.")
+        },
+        "net_sync": {
+            "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),
+            "interpolate": optional("boolean", true, "Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced object until a script calls host.net.set_owner. One per object, not with a Dynamic Rigid Body; objects spawned at runtime are not synced.")
         },
         "timeline": {
             "duration": optional("number", 5, "Length in seconds. 0.01..3600."),
@@ -332,6 +337,7 @@ mod tests {
             Component::UiToggle(_) => "ui_toggle",
             Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
+            Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::UiLayout(_) => "ui_layout",
         };
@@ -397,6 +403,7 @@ mod tests {
             Component::UiInputField(Default::default()),
             Component::UiToggle(Default::default()),
             Component::NavAgent(Default::default()),
+            Component::NetSync(Default::default()),
             Component::Timeline(Default::default()),
             Component::UiLayout(Default::default()),
             Component::UiCanvas(Default::default()),

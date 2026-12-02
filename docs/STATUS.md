@@ -16,7 +16,7 @@ Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B work covers material shaders and Net Sync.
+Phase 5B work adds direct Canvas layout editing.
 
 ## What a creator can do today
 

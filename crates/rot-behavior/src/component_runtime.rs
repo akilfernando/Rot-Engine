@@ -36,6 +36,7 @@ use super::lua_component::{
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
 use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
+use super::net_sync::{NetSyncRuntime, NetSyncTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
@@ -129,6 +130,7 @@ pub(crate) struct ComponentWorld {
     pub(super) ai: AiRuntime,
     nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
+    pub(crate) net_sync: NetSyncRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -1659,6 +1661,7 @@ impl Engine {
                     }
                     Component::NavAgent(_)
                     | Component::AiController(_)
+                    | Component::NetSync(_)
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
                     | Component::Skin { .. }
@@ -3375,6 +3378,7 @@ impl Engine {
                 ai,
                 nav_agents,
                 timeline: TimelineRuntime::default(),
+                net_sync: NetSyncRuntime::default(),
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -3388,6 +3392,8 @@ impl Engine {
                 .as_mut()
                 .expect("Reset constructed component world");
             world.timeline = TimelineRuntime::new(&world.scene);
+            world.net_sync = NetSyncRuntime::new(&world.scene);
+            runtime.scene_flow.net.set_synced(world.net_sync.ids());
             if let Some(writes) = reset_writes.as_ref() {
                 world.timeline.pending = writes.timeline_commands.clone();
             }
@@ -3562,7 +3568,10 @@ impl Engine {
             )
         })?;
         let debug_epoch = runtime.physics_debug_epoch;
-        if world.is_static() && advance {
+        // Net Sync costs nothing until a session has peers or events.
+        let net_active = !world.net_sync.is_empty() && !runtime.scene_flow.net.is_idle();
+        if world.is_static() && advance && !net_active {
+            runtime.scene_flow.net.consume_unheard();
             runtime
                 .component_world
                 .as_mut()
@@ -3595,8 +3604,10 @@ impl Engine {
             && world.animations.is_empty()
             && world.timeline.is_empty()
             && world.ai.is_empty()
+            && !net_active
         {
             self.check_cancelled()?;
+            runtime.scene_flow.net.consume_unheard();
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -4469,9 +4480,26 @@ impl Engine {
                 controller_enabled,
             )
         };
+        // Net Sync poses objects owned elsewhere, over scripts and Nav Agents.
+        let net_view = advance.then(|| runtime.scene_flow.net.view());
+        let staged_net_sync = net_view.as_ref().filter(|_| net_active).and_then(|view| {
+            world.net_sync.step(
+                &NetSyncTick {
+                    view,
+                    now: next,
+                    fixed_dt: unscaled_dt,
+                    scene: &world.scene,
+                    indices: &world.object_indices,
+                    committed: &world.local_transforms,
+                },
+                &mut staged_transforms,
+                object_enabled,
+            )
+        });
         // Scripts run in a batch keep their own copy of each pose; a pose
         // moved here must be handed back to them.
-        force_resync |= staged_nav.is_some();
+        force_resync |=
+            staged_nav.is_some() || staged_net_sync.as_ref().is_some_and(|writes| writes.moved);
         let staged_globals = match globals
             .as_ref()
             .map(|transaction| transaction.stage())
@@ -4970,7 +4998,27 @@ impl Engine {
             runtime.scene_flow.advance(dt);
             runtime.last_step_commit_revision = Some(commit_revision);
         }
+        if let Some(view) = net_view {
+            runtime.scene_flow.net.consume(view);
+        }
         runtime.scene_flow.commit(scene_writes);
+        if net_active && advance {
+            let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
+            if let Some(writes) = staged_net_sync {
+                world_mut.net_sync.commit(writes);
+            }
+            let sends = world_mut.net_sync.sends(
+                runtime.scene_flow.net.state(),
+                next,
+                joined,
+                unscaled_dt,
+                &world_mut.scene,
+                &world_mut.object_indices,
+                &world_mut.local_transforms,
+                |owner| world_mut.hierarchy.effectively_enabled[owner],
+            );
+            runtime.scene_flow.net.push(sends);
+        }
         // A language set in this pass shows in the frame it produced.
         runtime
             .draw_frame
@@ -5504,6 +5552,114 @@ mod tests {
             transform: Transform::default(),
             components,
         });
+    }
+
+    #[test]
+    fn net_sync_replicates_ai_navigation_and_keeps_remote_pose_authoritative() {
+        use crate::net::{NetCommand, NetEvent, NetStatus};
+        use crate::physics::tests::box_object;
+        use rot_scene::ai_controller::{AiAction, AiController, AiState};
+        use rot_scene::navigation::NavAgent;
+        use rot_scene::net_sync::NetSync;
+
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let mut scene = base_scene("networked-guard");
+        scene.objects.push(box_object(
+            "floor",
+            [0.0, -0.5, 0.0],
+            [10.0, 0.5, 10.0],
+            None,
+        ));
+        let mut guard = box_object("guard", [0.0, 0.5, 0.0], [0.3, 0.5, 0.3], None);
+        guard.components.extend([
+            part("guard-nav", Component::NavAgent(NavAgent::default())),
+            part("guard-sync", Component::NetSync(NetSync::default())),
+            part(
+                "guard-ai",
+                Component::AiController(AiController {
+                    entry: "walk".into(),
+                    states: vec![AiState {
+                        id: "walk".into(),
+                        name: "Walk".into(),
+                        action: AiAction::MoveTo { tag: "goal".into() },
+                        transitions: Vec::new(),
+                    }],
+                }),
+            ),
+        ]);
+        let guard_row = scene.objects.len();
+        scene.objects.push(guard);
+        add_test_object(&mut scene, "goal", None, Vec::new());
+        let goal = scene.objects.last_mut().unwrap();
+        goal.tags.push("goal".into());
+        goal.transform.translation[0] = 4.0;
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut host = engine.reset_component(&scene, 0).unwrap();
+        host.set_net_inbox(vec![
+            NetEvent::Status {
+                status: NetStatus::Hosting,
+                id: Some(1),
+                error: None,
+            },
+            NetEvent::PeerJoined(2),
+        ]);
+        engine.step(&mut host).unwrap();
+        let host_pose = host.object_translation("guard").unwrap();
+        assert!(
+            host_pose[0] > 0.0,
+            "scriptless controller moved on the owner"
+        );
+        let (tick, objects) = host
+            .take_net_outbox()
+            .into_iter()
+            .find_map(|command| match command {
+                NetCommand::Sync { tick, objects } => Some((tick, objects)),
+                _ => None,
+            })
+            .expect("owner sent its committed AI movement");
+        assert_eq!(objects[0].object, "guard");
+        assert_eq!(objects[0].translation, host_pose);
+
+        let mut client = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut client).unwrap();
+        assert_eq!(client.object_translation("guard"), Some(host_pose));
+        client.set_net_inbox(vec![
+            NetEvent::Status {
+                status: NetStatus::Connected,
+                id: Some(2),
+                error: None,
+            },
+            NetEvent::PeerJoined(1),
+            NetEvent::Sync {
+                from: 1,
+                tick,
+                objects,
+            },
+        ]);
+        engine.step(&mut client).unwrap();
+        assert_eq!(
+            client
+                .ai_controller_states()
+                .get("guard-ai")
+                .map(String::as_str),
+            Some("walk")
+        );
+        assert_eq!(client.object_translation("guard"), Some(host_pose));
+        assert_eq!(
+            client.world_matrices().unwrap()[guard_row]
+                .w_axis
+                .truncate()
+                .as_vec3()
+                .to_array(),
+            host_pose,
+            "the published world pose came from the owner",
+        );
+        assert!(client.take_net_outbox().is_empty());
     }
 
     fn test_light(id: &str, kind: LightKind) -> ComponentInstance {

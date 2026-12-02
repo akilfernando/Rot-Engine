@@ -427,10 +427,6 @@ impl SceneCallback {
         Ok(())
     }
 
-    pub(super) fn deliver_net(&self, state: Arc<crate::net::NetState>) {
-        self.writes.borrow_mut().net.delivered = Some(state);
-    }
-
     pub(super) fn physics_settings(&self) -> &PhysicsSettings {
         &self.physics
     }
