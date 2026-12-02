@@ -60,6 +60,7 @@ fn animator_state_machine_schema() -> Value {
 pub(super) fn list() -> [Value; 2] {
     let id = json!({"type":"string","minLength":1,"maxLength":128});
     let offset = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$"});
+    let endpoint = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}});
     let mut component = json!({
         "type":"object",
         "required":["id","enabled","type"],
@@ -93,6 +94,10 @@ pub(super) fn list() -> [Value; 2] {
             "kind":{"type":["object","string"]}
         }
     });
+    component["properties"]["start"] = endpoint.clone();
+    component["properties"]["end"] = endpoint;
+    component["properties"]["bidirectional"] = json!({"type":"boolean"});
+    component["properties"]["arc_height"] = json!({"type":"number","minimum":0});
     component["properties"]["entry"] = json!({
         "type":"string","minLength":1,"maxLength":128,
         "description":"AI Controller entry state ID. Defaults to idle."
@@ -155,7 +160,7 @@ pub(super) fn list() -> [Value; 2] {
         });
     let edit = json!({"oneOf":[
         object_schema(json!({"operation":{"enum":["add","replace"]},"object_id":id,"component":component}),vec!["operation","object_id","component"]),
-        object_schema(json!({"operation":{"const":"stamp_foliage"},"object_id":id,"component_id":id,"brush":brush}),vec!["operation","object_id","component_id","brush"]),
+        object_schema(json!({"operation":{"enum":["stamp_foliage","paint_tiles"]},"object_id":id,"component_id":id,"brush":brush}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"remove"},"object_id":id,"component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"aim_spot_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
         object_schema(json!({"operation":{"const":"aim_directional_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
@@ -252,6 +257,16 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                             edit["brush"].clone(),
                                         )
                                         .is_ok_and(|brush| brush.validate().is_ok())
+                                }
+                                Some("paint_tiles") => {
+                                    edits.len() == 1
+                                        && exact_keys(
+                                            op,
+                                            &["operation", "object_id", "component_id"],
+                                            &["cells", "fill"],
+                                        )
+                                        && id(&edit["component_id"])
+                                        && paint_tiles(op)
                                 }
                                 Some("remove") => {
                                     exact_keys(op, &["operation", "object_id", "component_id"], &[])
@@ -411,9 +426,75 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
         })
 }
 
+/// `cells` holds up to 4096 `[x, y, tile]` and `fill` is `[x0, y0, x1, y1, tile]`;
+/// one of them is present. Ranges against the map are checked by the editor.
+fn paint_tiles(op: &serde_json::Map<String, Value>) -> bool {
+    let numbers = |value: &Value, len: usize| {
+        value.as_array().is_some_and(|items| {
+            items.len() == len
+                && items
+                    .iter()
+                    .all(|item| item.as_u64().is_some_and(|n| n <= u64::from(u16::MAX)))
+        })
+    };
+    (op.contains_key("cells") || op.contains_key("fill"))
+        && op.get("cells").is_none_or(|cells| {
+            cells.as_array().is_some_and(|cells| {
+                cells.len() <= 4096 && cells.iter().all(|cell| numbers(cell, 3))
+            })
+        })
+        && op.get("fill").is_none_or(|fill| numbers(fill, 5))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tile_paints_are_single_edits_with_capped_cells_or_a_fill() {
+        let edit = |fields: Value| {
+            let mut edit =
+                json!({"operation":"paint_tiles","object_id":"map","component_id":"tiles"});
+            edit.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            json!({"expected_session_token":"session","expected_revision":"1","edits":[edit]})
+        };
+        assert!(valid(
+            "scene_components_edit",
+            &edit(json!({"cells":[[0,0,1],[3,2,0]]}))
+        ));
+        assert!(valid(
+            "scene_components_edit",
+            &edit(json!({"fill":[0,0,15,0,2]}))
+        ));
+        assert!(!valid("scene_components_edit", &edit(json!({}))));
+        assert!(!valid(
+            "scene_components_edit",
+            &edit(json!({"cells":[[0,0]]}))
+        ));
+        assert!(!valid(
+            "scene_components_edit",
+            &edit(json!({"cells":[[0,-1,1]]}))
+        ));
+        assert!(!valid(
+            "scene_components_edit",
+            &edit(json!({"fill":[0,0,1,1]}))
+        ));
+        assert!(!valid(
+            "scene_components_edit",
+            &edit(json!({"cells":[], "brush":{}}))
+        ));
+        let many = vec![json!([0, 0, 1]); 4097];
+        assert!(!valid(
+            "scene_components_edit",
+            &edit(json!({"cells":many}))
+        ));
+        let mut two = edit(json!({"fill":[0,0,0,0,1]}));
+        let first = two["edits"][0].clone();
+        two["edits"].as_array_mut().unwrap().push(first);
+        assert!(!valid("scene_components_edit", &two));
+    }
 
     #[test]
     fn foliage_stamps_are_guarded_single_edits_and_inspection_pages() {
@@ -705,6 +786,28 @@ mod tests {
                 "distance":4,"vertical_fov_degrees":45
             }))
         ));
+    }
+
+    #[test]
+    fn navigation_link_schema_matches_the_typed_edit() {
+        let tools = list();
+        let fields = &tools[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
+            ["properties"]["component"]["properties"];
+        assert!(fields["type"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("nav_link")));
+        assert_eq!(fields["start"]["minItems"], 3);
+        assert_eq!(fields["end"]["maxItems"], 3);
+        assert_eq!(fields["bidirectional"]["type"], "boolean");
+        assert_eq!(fields["arc_height"]["minimum"], 0);
+        let mut edit = json!({"expected_session_token":"scene","expected_revision":"0","edits":[
+            {"operation":"add","object_id":"bridge","component":{"id":"crossing","enabled":true,"type":"nav_link",
+                "start":[-2,0,0],"end":[2,0,0],"bidirectional":true,"arc_height":1}}
+        ]});
+        assert!(valid("scene_components_edit", &edit));
+        edit["edits"][0]["component"]["start"] = json!([-2, 0]);
+        assert!(!valid("scene_components_edit", &edit));
     }
 
     #[test]

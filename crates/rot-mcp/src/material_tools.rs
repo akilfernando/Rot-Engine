@@ -42,7 +42,7 @@ fn fields(name: &str) -> Option<Vec<&'static str>> {
 
 fn optional(name: &str) -> &'static [&'static str] {
     match name {
-        "material_inspect" => &["offset", "limit"],
+        "material_inspect" => &["offset", "limit", "graph_material_id"],
         "scene_material_set" => &["assign_object_id", "component_id"],
         "scene_material_assign" => &["component_id"],
         "scene_material_copy" => &["name", "assign_object_id", "component_id"],
@@ -79,6 +79,49 @@ fn response_schema() -> Value {
     ]})
 }
 
+fn graph_schema() -> Value {
+    let position = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
+    let input = id_schema(true);
+    let kind = |name, ports: &[&str]| {
+        let mut fields = json!({"type":{"const":name}});
+        for port in ports {
+            fields[*port] = input.clone();
+        }
+        super::object_schema(fields, vec!["type"])
+    };
+    let value = json!({"type":"number"});
+    let node = super::object_schema(
+        json!({
+            "id":id_schema(false),"position":position,"kind":{"oneOf":[
+                kind("uv_u", &[]),kind("time", &[]),kind("base_color", &[]),
+                super::object_schema(json!({
+                    "type":{"const":"float"},"value":value,
+                    "parameter":{"type":["string","null"],
+                        "description":"Expose this Float under an optional shader parameter name. value seeds it when no override exists."}
+                }),vec!["type","value"]),
+                super::object_schema(json!({
+                    "type":{"const":"color"},
+                    "value":{"type":"array","minItems":3,"maxItems":3,"items":value,
+                        "description":"Linear red, green and blue channels."}
+                }),vec!["type","value"]),
+                kind("add", &["a","b"]),kind("multiply", &["a","b"]),kind("fract", &["value"]),
+                kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
+                kind("output", &["color"])
+            ]}
+        }),
+        vec!["id", "position", "kind"],
+    );
+    let mut graph = super::object_schema(
+        json!({
+            "nodes":{"type":"array","minItems":1,"maxItems":rot_scene::MAX_MATERIAL_GRAPH_NODES,"items":node}
+        }),
+        vec!["nodes"],
+    );
+    graph["type"] = json!(["object", "null"]);
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Multiply, Fract, Step and Mix weight take Float. Mix A/B and Output Color take Color. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph
+}
+
 fn shape(tool: &str, field: &str) -> Value {
     match field {
         "expected_revision" | "expected_asset_revision" | "offset" | "limit" => {
@@ -100,6 +143,11 @@ fn shape(tool: &str, field: &str) -> Value {
             schema
         }
         "name" => name_schema(),
+        "graph_material_id" => {
+            let mut shape = id_schema(false);
+            shape["description"] = json!("Read authored nodes of one material graph. offset and limit then page nodes instead of materials.");
+            shape
+        }
         "material" => super::object_schema(
             json!({
                 "name":name_schema(),
@@ -127,6 +175,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
                 "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty), and call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
+                "material_graph":graph_schema(),
                 "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
             }),
             vec!["tint", "base_color_texture", "filter", "address"],
@@ -220,6 +269,7 @@ fn valid_material(value: &Value) -> bool {
             "uv_tiling",
             "uv_offset",
             "surface_shader",
+            "material_graph",
             "shader_parameters",
         ],
     ) && material.get("name").is_none_or(valid_name)
@@ -229,6 +279,15 @@ fn valid_material(value: &Value) -> bool {
         && material
             .get("surface_shader")
             .is_none_or(|v| v.is_null() || v.as_str().is_some_and(|source| source.len() <= 8192))
+        && material.get("material_graph").is_none_or(|graph| {
+            graph.is_null()
+                || (value["surface_shader"].is_null()
+                    && serde_json::from_value::<rot_scene::MaterialGraph>(graph.clone()).is_ok_and(
+                        |graph| {
+                            (1..=rot_scene::MAX_MATERIAL_GRAPH_NODES).contains(&graph.nodes.len())
+                        },
+                    ))
+        })
         && material.get("response").is_none_or(valid_response)
         && material.get("opacity").is_none_or(|v| {
             v.as_f64()
@@ -367,6 +426,60 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn material_graph_is_discoverable_as_a_typed_optional_source() {
+        let mut server = super::super::tests::ready();
+        let definition = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":"scene_material_set"}),
+            &mut |_, _| panic!("describing material edits should not contact the editor"),
+        );
+        let graph = &definition["result"]["inputSchema"]["properties"]["material"]["properties"]
+            ["material_graph"];
+        let nodes = &graph["properties"]["nodes"];
+        assert_eq!(graph["type"], json!(["object", "null"]));
+        assert_eq!(nodes["maxItems"], rot_scene::MAX_MATERIAL_GRAPH_NODES);
+        let kinds = nodes["items"]["properties"]["kind"]["oneOf"]
+            .as_array()
+            .unwrap();
+        assert_eq!(kinds.len(), 11);
+        let mix = kinds
+            .iter()
+            .find(|kind| kind["properties"]["type"]["const"] == "mix")
+            .unwrap();
+        assert_eq!(
+            mix["properties"]["weight"]["type"],
+            json!(["string", "null"])
+        );
+        assert_eq!(mix["additionalProperties"], false);
+
+        let graph = json!({"nodes":[
+            {"id":"base","position":[0,0],"kind":{"type":"base_color"}},
+            {"id":"output","position":[250,0],"kind":{"type":"output","color":"base"}}
+        ]});
+        let mut fields = json!({"tint":[1,1,1],"base_color_texture":null,"filter":"linear","address":"repeat","material_graph":graph});
+        assert!(valid_material(&fields));
+        fields["surface_shader"] = json!("raw WGSL");
+        assert!(!valid_material(&fields));
+        fields["material_graph"] = Value::Null;
+        assert!(valid_material(&fields));
+        fields["surface_shader"] = Value::Null;
+        for (pointer, value) in [
+            ("/nodes/0/position", json!([1.0, "0"])),
+            ("/nodes/0/kind", json!({"type":"base_color","bogus":true})),
+            ("/nodes/1/kind/color", json!(7)),
+        ] {
+            let mut malformed = graph.clone();
+            *malformed.pointer_mut(pointer).unwrap() = value;
+            fields["material_graph"] = malformed;
+            assert!(!valid_material(&fields), "{pointer}");
+        }
+        assert!(valid(
+            "material_inspect",
+            &json!({"graph_material_id":"belt","offset":"16","limit":"8"})
+        ));
+    }
 
     #[test]
     fn material_shape_accepts_a_surface_shader_or_null_and_bounds_it() {

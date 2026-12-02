@@ -147,7 +147,7 @@ impl ComponentWorkspace {
             })
     }
 
-    fn foliage_object_available(&self, row: usize) -> bool {
+    pub(super) fn foliage_object_available(&self, row: usize) -> bool {
         if self
             .view_flags
             .get(row)

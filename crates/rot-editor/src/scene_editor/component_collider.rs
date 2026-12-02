@@ -8,6 +8,8 @@ pub(super) mod physics_debug_overlay;
 #[cfg(target_os = "linux")]
 #[path = "terrain_sculpt.rs"]
 pub(super) mod terrain_sculpt;
+#[path = "tilemap_paint.rs"]
+pub(super) mod tilemap_paint;
 
 use super::{viewport_transform::PointerRelease, ComponentWorkspace};
 use crate::strings::Text;

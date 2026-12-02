@@ -543,7 +543,7 @@ impl ComponentWorld {
                     object
                         .components
                         .iter()
-                        .filter_map(|component| collider_slot(owner, &object.id, component)),
+                        .flat_map(|component| collider_slot(owner, &object.id, component)),
                 );
             }
         }
@@ -1519,6 +1519,12 @@ impl Engine {
                         }
                     }
                     Component::Foliage(_) => {}
+                    Component::Tilemap(tilemap) => {
+                        if crate::spatial::tilemap_colliders_changed(existing, updated, tilemap) {
+                            colliders_dirty = true;
+                            physics_dirty = true;
+                        }
+                    }
                     Component::MeshRenderer { geometry, .. } => {
                         if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
                             && world.colliders.iter().any(|slot| {
@@ -1661,6 +1667,7 @@ impl Engine {
                         }
                     }
                     Component::NavAgent(_)
+                    | Component::NavLink(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)
@@ -1683,9 +1690,10 @@ impl Engine {
                 for (owner, object) in next_scene.objects.iter().enumerate() {
                     if next_hierarchy.effectively_enabled[owner] {
                         rebuilt_colliders.extend(
-                            object.components.iter().filter_map(|component| {
-                                collider_slot(owner, &object.id, component)
-                            }),
+                            object
+                                .components
+                                .iter()
+                                .flat_map(|component| collider_slot(owner, &object.id, component)),
                         );
                     }
                 }
@@ -1951,6 +1959,19 @@ impl Engine {
         if let Some(next_overrides) = staged_overrides {
             world_mut.visual_overrides = Arc::new(next_overrides);
         }
+        if patch
+            .components
+            .iter()
+            .any(|(_, part)| matches!(part.kind, Component::NavLink(_)))
+            || transformed_owners.iter().any(|&index| {
+                world_mut.scene.objects[index]
+                    .components
+                    .iter()
+                    .any(|part| matches!(part.kind, Component::NavLink(_)))
+            })
+        {
+            world_mut.nav.invalidate_grids();
+        }
         let local_changed = staged_local.is_some();
         if let Some(next_local) = staged_local {
             let prev_local =
@@ -1970,7 +1991,7 @@ impl Engine {
         world_mut.layer_overrides = layers;
         if let Some(next_physics) = rebuilt_physics {
             world_mut.physics = next_physics;
-            world_mut.nav.grids.clear();
+            world_mut.nav.invalidate_grids();
         } else if let Some(physics) = world_mut.physics.as_ref() {
             let mut physics = physics.borrow_mut();
             if !patch.object_layers.is_empty() {
@@ -4499,6 +4520,7 @@ impl Engine {
             world.nav.step(
                 &NavTick {
                     agents: &world.nav_agents,
+                    scene: &world.scene,
                     controller_commands: &staged_ai.commands,
                     follow_staged_parents: !world.ai.is_empty(),
                     parents: &world.hierarchy.parents,
@@ -4863,7 +4885,7 @@ impl Engine {
                 &mut runtime.animation_starts,
             ));
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
-            world_mut.nav.grids.clear();
+            world_mut.nav.invalidate_grids();
             world_mut.net_sync.refresh(&world_mut.scene);
         } else if let Some((next_world, next_rot, next_draw)) = staged_frames {
             staged_draw = Some(next_draw);

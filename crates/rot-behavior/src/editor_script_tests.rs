@@ -36,7 +36,13 @@ fn run(source: &str) -> (Result<(), String>, Recorder) {
         selection: vec!["cube".into(), "lamp".into()],
         ..Default::default()
     };
-    let result = run_editor_script("Editor/test.lua", source, &mut host);
+    let result = run_editor_script(
+        "Editor/test.lua",
+        source,
+        &[],
+        &EditorScriptContext::default(),
+        &mut host,
+    );
     (result, host)
 }
 
@@ -148,7 +154,7 @@ fn the_instruction_budget_stops_an_endless_loop() {
     assert_eq!(host.calls.len(), 1);
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
     // A loop at load time is stopped too.
-    let error = editor_script_name("Editor/spin.lua", "while true do end").unwrap_err();
+    let error = name_of("Editor/spin.lua", "while true do end").unwrap_err();
     assert!(error.contains("instruction budget exhausted"), "{error}");
 }
 
@@ -188,7 +194,7 @@ fn the_sandbox_has_no_file_process_or_loader_access() {
 #[test]
 fn names_come_from_the_file_and_bad_files_explain_themselves() {
     assert_eq!(
-        editor_script_name(
+        name_of(
             "Editor/a.lua",
             r#"print("loading") return { name = "  Scatter Copies ", run = function() end }"#
         ),
@@ -200,7 +206,213 @@ fn names_come_from_the_file_and_bad_files_explain_themselves() {
         (r#"return { name = "X" }"#, "needs run = function"),
         ("return {", "Editor/a.lua"),
     ] {
-        let error = editor_script_name("Editor/a.lua", source).unwrap_err();
+        let error = name_of("Editor/a.lua", source).unwrap_err();
         assert!(error.contains(expected), "{source}: {error}");
+    }
+}
+
+fn name_of(chunk: &str, source: &str) -> Result<String, String> {
+    inspect_editor_script(chunk, source).map(|declaration| declaration.name)
+}
+
+#[test]
+fn arguments_take_property_types_in_source_order() {
+    let declaration = inspect_editor_script(
+        "Editor/scatter.lua",
+        r#"return {
+            name = "Scatter Copies",
+            arguments = {
+                count = 20, radius = 4.5, around = "object", label = "Copy",
+                offset = { 0, 1, 0 }, lines = { "a", "b" }, snap = true,
+                mesh = "asset", template = "prefab", cue = "sound",
+            },
+            run = function(editor, args, context) end,
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(declaration.name, "Scatter Copies");
+    assert_eq!(declaration.inspector, None);
+    let names: Vec<_> = declaration
+        .arguments
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "count", "radius", "around", "label", "offset", "lines", "snap", "mesh", "template",
+            "cue"
+        ]
+    );
+    let value = |name: &str| {
+        declaration
+            .arguments
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, value)| value.clone())
+            .unwrap()
+    };
+    assert_eq!(value("count"), PropertyValue::Number(20.0));
+    assert_eq!(value("radius"), PropertyValue::Number(4.5));
+    assert_eq!(value("around"), PropertyValue::ObjectRef(None));
+    assert_eq!(value("label"), PropertyValue::Text("Copy".into()));
+    assert_eq!(value("offset"), PropertyValue::Vec3([0.0, 1.0, 0.0]));
+    assert_eq!(
+        value("lines"),
+        PropertyValue::TextList(vec!["a".into(), "b".into()])
+    );
+    assert_eq!(value("snap"), PropertyValue::Bool(true));
+    assert_eq!(value("mesh"), PropertyValue::AssetRef(None));
+    assert_eq!(value("template"), PropertyValue::PrefabRef(None));
+    assert!(matches!(value("cue"), PropertyValue::SoundRef(_)));
+
+    // A file without the new tables declares neither.
+    let plain = inspect_editor_script(
+        "Editor/plain.lua",
+        r#"return { name = "Plain", run = function(editor) end }"#,
+    )
+    .unwrap();
+    assert!(plain.arguments.is_empty());
+    assert_eq!(plain.inspector, None);
+}
+
+#[test]
+fn the_inspector_table_names_a_script_and_its_buttons() {
+    let declaration = inspect_editor_script(
+        "Editor/door.lua",
+        r#"return {
+            name = "Door",
+            inspector = { script = "door.lua", buttons = { "Open", " Close " } },
+            run = function() end,
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        declaration.inspector,
+        Some(EditorScriptInspector {
+            script: "door.lua".into(),
+            buttons: vec!["Open".into(), "Close".into()],
+        })
+    );
+}
+
+#[test]
+fn a_bad_table_names_its_field_and_limits_hold() {
+    let many_arguments = (0..=MAX_EDITOR_SCRIPT_ARGUMENTS)
+        .map(|index| format!("a{index} = {index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let many_buttons = (0..=MAX_EDITOR_SCRIPT_BUTTONS)
+        .map(|index| format!("\"B{index}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let too_many_arguments = format!("arguments = {{ {many_arguments} }}");
+    let too_many_buttons =
+        format!("inspector = {{ script = \"door.lua\", buttons = {{ {many_buttons} }} }}");
+    for (tables, expected) in [
+        ("arguments = 5", "arguments needs a table"),
+        (
+            "arguments = { count = function() end }",
+            "argument \"count\" needs a number",
+        ),
+        (
+            "arguments = { [\"bad name\"] = 1 }",
+            "argument \"bad name\"",
+        ),
+        (
+            "arguments = { offset = { 1, 2 } }",
+            "argument \"offset\" needs",
+        ),
+        ("arguments = { big = 1/0 }", "argument \"big\""),
+        (too_many_arguments.as_str(), "argument limit exceeded"),
+        ("inspector = true", "inspector needs a table"),
+        ("inspector = { buttons = { \"Open\" } }", "inspector.script"),
+        ("inspector = { script = \"door.lua\" }", "inspector.buttons"),
+        (
+            "inspector = { script = \"door.lua\", buttons = {} }",
+            "inspector.buttons",
+        ),
+        (
+            "inspector = { script = \"door.lua\", buttons = { \"A\", \"A\" } }",
+            "inspector.buttons",
+        ),
+        (
+            "inspector = { script = \"door.lua\", buttons = { \"A\", 2 } }",
+            "inspector.buttons",
+        ),
+        (too_many_buttons.as_str(), "inspector.buttons"),
+    ] {
+        let source = format!("return {{ name = \"X\", {tables}, run = function() end }}");
+        let error = inspect_editor_script("Editor/x.lua", &source).unwrap_err();
+        assert!(error.contains(expected), "{tables}: {error}");
+    }
+}
+
+#[test]
+fn run_receives_arguments_and_context_and_one_parameter_runs_still_work() {
+    let source = r#"return {
+        name = "Report",
+        arguments = { count = 1, around = "object" },
+        run = function(editor, args, context)
+            print(args.count, args.around, args.offset[2], args.snap, #args.lines,
+                context.object, context.button)
+        end,
+    }"#;
+    let mut host = Recorder::default();
+    let arguments = [
+        ("count".to_owned(), PropertyValue::Number(7.0)),
+        ("around".to_owned(), PropertyValue::ObjectRef(None)),
+        ("offset".to_owned(), PropertyValue::Vec3([0.0, 2.5, 0.0])),
+        ("snap".to_owned(), PropertyValue::Bool(true)),
+        (
+            "lines".to_owned(),
+            PropertyValue::TextList(vec!["a".into(), "b".into()]),
+        ),
+    ];
+    let context = EditorScriptContext {
+        object: Some("door".into()),
+        button: Some("Open".into()),
+    };
+    run_editor_script("Editor/report.lua", source, &arguments, &context, &mut host).unwrap();
+    assert_eq!(host.printed, ["7\t\t2.5\ttrue\t2\tdoor\tOpen"]);
+
+    // A Tools run has no object or button; a reference holds its id.
+    let mut host = Recorder::default();
+    let arguments = [(
+        "around".to_owned(),
+        PropertyValue::ObjectRef(Some("cube".into())),
+    )];
+    run_editor_script(
+        "Editor/report.lua",
+        r#"return { name = "R", run = function(editor, args, context)
+            print(args.around, context.object, context.button)
+        end }"#,
+        &arguments,
+        &EditorScriptContext::default(),
+        &mut host,
+    )
+    .unwrap();
+    assert_eq!(host.printed, ["cube\tnil\tnil"]);
+
+    // Values over the Script property limits never reach Lua.
+    let long = "x".repeat(rot_scene::MAX_PROPERTY_TEXT_BYTES + 1);
+    for arguments in [
+        vec![("text".to_owned(), PropertyValue::Text(long))],
+        vec![("n".to_owned(), PropertyValue::Number(f64::NAN))],
+        vec![("bad name".to_owned(), PropertyValue::Number(1.0))],
+        (0..=MAX_EDITOR_SCRIPT_ARGUMENTS)
+            .map(|index| (format!("a{index}"), PropertyValue::Number(1.0)))
+            .collect(),
+    ] {
+        let mut host = Recorder::default();
+        let error = run_editor_script(
+            "Editor/report.lua",
+            r#"return { name = "R", run = function() print("ran") end }"#,
+            &arguments,
+            &EditorScriptContext::default(),
+            &mut host,
+        )
+        .unwrap_err();
+        assert!(host.printed.is_empty(), "{error}");
     }
 }

@@ -45,6 +45,8 @@ pub struct ComponentPreview {
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
     sprites: Option<Arc<rot_scene::sprite::SpriteFrame>>,
+    /// Tilemap meshes, as in the Play draw plan.
+    generated: rot_scene::tilemap::GeneratedMeshes,
     cameras: Option<Arc<PreviewCameras>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
@@ -315,6 +317,7 @@ impl ComponentPreview {
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             foliage: self.foliage_rows.as_slice(),
+            generated: &self.generated,
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
             skin_ranges: self.skin.as_deref().map_or(&[][..], |s| &s.skin_ranges),
             unpickable: (!self.unpickable.is_empty()).then_some(&self.unpickable),
@@ -370,7 +373,8 @@ impl ComponentPreview {
         if objects.peek().is_none() && points.peek().is_none() {
             return None;
         }
-        let fit = Camera::fit_objects_with_points(objects, points, meshes, aspect)?;
+        let generated = &self.generated;
+        let fit = Camera::fit_objects_with_points(objects, points, meshes, generated, aspect)?;
         let mut camera = current.map_or(fit, Camera::from_state);
         camera.frame(fit);
         if let Some(direction) = direction {
@@ -632,6 +636,8 @@ pub fn project_editor_with_world(
     let mut light_budget_exceeded = false;
     let mut authored_lighting = component_scene.ambient.is_some();
     let mut ordered_sprites = Vec::new();
+    let mut tilemaps = Vec::new();
+    let mut generated = BTreeMap::new();
     let mut foliage_groups = Vec::new();
     for (index, object) in component_scene.objects.iter().enumerate() {
         authored_lighting |= object
@@ -723,6 +729,19 @@ pub fn project_editor_with_world(
                     scene.objects.push(draw);
                     ordered_sprites.push((component.id.as_str(), sprite));
                 }
+                Component::Tilemap(tilemap) => {
+                    let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
+                        continue;
+                    };
+                    let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
+                    matrices.push(draw_matrix(world[index], &object.id)?);
+                    locals.push(None);
+                    draw_skins.push(None);
+                    scene.materials.insert(id.clone(), tilemap.material());
+                    scene.objects.push(draw);
+                    generated.insert(id, mesh);
+                    tilemaps.push((component.id.as_str(), tilemap.sorting_order));
+                }
                 // Water is the built-in Plane at its size with its own lit,
                 // blended material, as in the Play draw plan.
                 Component::Water(water) => {
@@ -792,6 +811,7 @@ pub fn project_editor_with_world(
                 | Component::UiSlider(_)
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
+                | Component::NavLink(_)
                 | Component::NavAgent(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)
@@ -859,7 +879,11 @@ pub fn project_editor_with_world(
             skin,
             unpickable,
             light_budget_exceeded,
-            sprites: rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+            sprites: rot_scene::sprite::SpriteFrame::with_tilemap_orders(
+                rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+                &tilemaps,
+            ),
+            generated: rot_scene::tilemap::GeneratedMeshes::new(generated),
             cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {
                 Arc::new(PreviewCameras {
                     transform: transform_camera,
@@ -1220,6 +1244,7 @@ mod tests {
             skin_ranges: &[],
             lod_rows: None,
             foliage: &[],
+            generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             unpickable: None,
             transform_camera: None,
             camera_outputs: &[],

@@ -48,6 +48,8 @@ pub(super) mod component_game_ui;
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_tilemap.rs"]
+pub(super) mod component_tilemap;
 #[path = "component_timeline.rs"]
 pub(super) mod component_timeline;
 #[path = "component_water.rs"]
@@ -94,7 +96,7 @@ mod component_profiler;
 #[path = "component_undo_history.rs"]
 mod component_undo_history;
 #[path = "editor_scripts.rs"]
-mod editor_scripts;
+pub(super) mod editor_scripts;
 
 #[path = "component_dock.rs"]
 mod component_dock;
@@ -496,6 +498,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(target_os = "linux")]
     terrain_tool: component_collider::terrain_sculpt::Tool,
     foliage_tool: component_collider::foliage::Tool,
+    tile_tool: component_collider::tilemap_paint::Tool,
     collider_fit: Option<component_collider_fit::Picker>,
     collider_fit_feedback: Option<(u64, String, Text)>,
     rows: Vec<(usize, usize)>,
@@ -729,6 +732,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             terrain_tool: Default::default(),
             foliage_tool: Default::default(),
+            tile_tool: Default::default(),
             collider_fit: None,
             collider_fit_feedback: None,
             rows,
@@ -1685,6 +1689,7 @@ impl ComponentWorkspace {
         self.material_draft.is_some()
             || self.game_hud.is_some()
             || self.script_property.is_some()
+            || self.editor_script_dialog_open()
             || self.sound_cue.is_some()
             || self.sensor_binding.is_some()
             || self.display_draft.is_some()
@@ -1696,7 +1701,7 @@ impl ComponentWorkspace {
     }
 
     fn viewport_edit_active(&self) -> bool {
-        self.transform_tool.active() || self.collider_tool.active()
+        self.transform_tool.active() || self.collider_tool.active() || self.tile_tool.stroking()
     }
 
     fn authored_edit_pending(&self) -> bool {
@@ -2694,6 +2699,7 @@ impl ComponentWorkspace {
                 Action::CreateSprite,
                 Action::CreatePhysicsSprite,
                 Action::Create2dCamera,
+                Action::CreateTilemap,
             ] {
                 self.menu_action(ui, action);
             }
@@ -2851,16 +2857,23 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::PaintFoliage => {
+                self.tile_tool.exit();
                 self.toggle_foliage_tool();
                 return Handled::Done;
             }
+            Action::PaintTiles | Action::EraseTiles => {
+                self.toggle_tile_tool(action == Action::EraseTiles);
+                return Handled::Done;
+            }
             Action::SculptTerrain => {
+                self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.toggle_terrain_tool();
                 return Handled::Done;
             }
             Action::SelectTool => {
+                self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.terrain_tool.exit();
@@ -2873,6 +2886,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                self.tile_tool.exit();
                 self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.terrain_tool.exit();
@@ -2890,6 +2904,7 @@ impl ComponentWorkspace {
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
+                    self.tile_tool.exit();
                     self.foliage_tool.exit();
                     #[cfg(target_os = "linux")]
                     self.terrain_tool.exit();
@@ -3125,6 +3140,7 @@ impl ComponentWorkspace {
             | Action::CreateWater
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
+            | Action::CreateTilemap
             | Action::CreateLight
             | Action::CreateDirectionalLight
             | Action::CreateSpotLight => {
@@ -3506,6 +3522,7 @@ impl ComponentWorkspace {
             tools_enabled && (self.terrain_tool.active() || self.can_sculpt_terrain());
         #[cfg(not(target_os = "linux"))]
         let sculpt_tool_enabled = false;
+        let tiles_tool_enabled = tools_enabled && self.can_paint_tiles();
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
             scene,
@@ -3521,6 +3538,7 @@ impl ComponentWorkspace {
                         tools_enabled,
                         surface_tool_enabled,
                         sculpt_tool_enabled,
+                        tiles_tool_enabled,
                     );
                 },
                 diagnostics: &mut |ui| {
@@ -3670,6 +3688,9 @@ impl ComponentWorkspace {
                 }
             }
         }
+        if editing {
+            self.draw_selected_link_guides(ui, &interaction);
+        }
         #[cfg(unix)]
         let save_pending = self.pending_save.is_some();
         #[cfg(not(unix))]
@@ -3717,6 +3738,8 @@ impl ComponentWorkspace {
         let sculpting = false;
         let sculpting =
             sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
+        let sculpting =
+            sculpting || (!moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
         let marker_owner = marker
             .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
             .and_then(|marker| {
@@ -4340,6 +4363,7 @@ impl ComponentWorkspace {
         }
         self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
+        self.run_queued_editor_script();
         crate::focus::track_focus(&ctx);
         if self
             .project_switch
@@ -4544,6 +4568,7 @@ impl ComponentWorkspace {
                             | Action::CreateWater
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
+                            | Action::CreateTilemap
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight
@@ -4553,6 +4578,8 @@ impl ComponentWorkspace {
                             | Action::SculptTerrain
                             | Action::CreateFoliage
                             | Action::PaintFoliage
+                            | Action::PaintTiles
+                            | Action::EraseTiles
                             | Action::Duplicate
                             | Action::Rename
                             | Action::Delete
@@ -4610,6 +4637,8 @@ impl ComponentWorkspace {
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
                         && (action != Action::CreateFoliage || self.can_create_foliage())
                         && (action != Action::PaintFoliage || self.can_paint_foliage())
+                        && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
+                            || self.can_paint_tiles())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(
@@ -4627,7 +4656,7 @@ impl ComponentWorkspace {
             }
             match run {
                 Some(palette::Run::Action(action)) => self.command_from_ui(&ctx, action),
-                Some(palette::Run::Tool(index)) => self.run_editor_script(index),
+                Some(palette::Run::Tool(index)) => self.choose_editor_script(index, &ctx),
                 None => {}
             }
         }
@@ -4677,6 +4706,7 @@ impl ComponentWorkspace {
         self.show_music_composer(&ctx);
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
+        self.show_editor_script_dialog(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.
         if self.manual_property_menu_focus.is_some()
             && self.sound_cue.is_none()

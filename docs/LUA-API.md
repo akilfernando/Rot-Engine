@@ -375,7 +375,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Water`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -540,6 +540,16 @@ read the state at callback start.
 | `SpriteRenderer:play()` | Play the Animation. It resumes inside First Frame to Last Frame, or starts over from First Frame, including after a one-shot finished. Without an Animation it does nothing. |
 | `SpriteRenderer:stop()` | Stop on the current cell. |
 | `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. |
+
+### Tilemap
+
+Use `host.self:component("Tilemap")`, or pass its component ID as the second
+argument. Cells count from 0 at the map's bottom-left corner. Scripts read
+cells; they paint in the editor or through MCP.
+
+| Signature | Behavior |
+| --- | --- |
+| `Tilemap:get_cell(x, y)` | The tile in a cell: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
 
 ### Water
 
@@ -818,7 +828,14 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 
 ## Editor scripts
 
-A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. See [Add your own Tools commands](guide/editor-scripts.md).
+A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. See [Add your own Tools commands](guide/editor-scripts.md).
+
+| Field | Behavior |
+| --- | --- |
+| `name` | The command's name in **Tools** and the palette. |
+| `arguments` | Optional. `{ count = 20, around = "object" }`: up to 16 fields, typed by their defaults as Script `properties` are. The command asks for them in a dialog and gets the entered values as `args`. A reference is an id, or `""` when empty. |
+| `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. |
+| `run(editor, args, context)` | `context.object` is the object whose button was clicked and `context.button` its label; both are `nil` for a Tools run. |
 
 | Call | Behavior |
 | --- | --- |

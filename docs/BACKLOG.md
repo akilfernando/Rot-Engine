@@ -1,7 +1,7 @@
 # Backlog
 
 Packages follow the [parity plan](PARITY-PLAN.md) and [playbook](PLAYBOOK.md).
-Take the first open package in your lane with completed dependencies. Default to Repair, then UX.
+Take the first ready package in your lane. Default to Repair, then UX.
 Start only with a [ready brief](PLAYBOOK.md#10-briefs). S is half a session; M is one.
 Use `open`, `open — from step N`, `in progress — who, date`, `review — commit` or
 `deferred — dependency`. Record evidence in the commit. On completion, remove
@@ -24,13 +24,13 @@ Anyone may add a line. The user or planner orders them.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
-- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, a graph. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
+- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, more graph outputs. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Materials draw plain until a worker compiles the shader, including at startup; a new mesh kind compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
-- Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
-- Editor scripts next: custom inspectors, script arguments, shortcuts, a file watcher, clearer `editor.call` error messages.
-- 2D next: an edit-mode animation preview, named clips, native size, nearest filtering, sorting layers, tilemaps, a plane lock for the Character Controller. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
+- Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. Native dialogs not driven.
+- Editor scripts next: custom panels, shortcuts, a file watcher, MCP access. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested.
+- 2D next: tiles set from Lua, rule and animated tiles, tilemap layers, fill tools, sorting layers, named clips, an edit-mode animation preview, a Character Controller plane lock. `paint_tiles` arguments are not in the MCP tool list (11 bytes free); strokes: in-process tests only. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
 - Localization later: a separate default-language setting, edit-mode preview, plurals and non-Latin font coverage. The user considers the existing foundation sufficient for now.
-- Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
+- Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons reach gameplay during focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
 - Script list properties next (P5B-41 left out): lists of numbers (three numbers are a vector), vectors and references (which need remapping).
@@ -38,10 +38,10 @@ Anyone may add a line. The user or planner orders them.
 - Scrolling next: drag to scroll, a draggable bar, inertia, scroll position from Lua. Under 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
-- Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP timeline edit still closes the preview. Sheet drags, keys and focus ring: in-process tests only.
+- Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP edit still closes the preview. Sheet drags, keys and focus ring: in-process tests only.
 - Water next: a scene depth copy for shore fade, foam and depth colour; a sun glint; vertex waves; buoyancy. From above it looks quilted. Not run as a built game.
-- Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
-- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. The agent has no Height because one layer cannot use it.
+- Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested.
+- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
@@ -73,10 +73,9 @@ Anyone may add a line. The user or planner orders them.
 
 ## Now
 
-Keep shared editor workspace, Inspector and string edits small across lanes.
+Keep shared workspace, Inspector and string edits small across lanes.
 
-Repair and UX are complete. The user finished the 2026-11-29 walkthrough.
-Phase 4 is complete with the [platformer sample](../examples/rot-platformer/README.md).
+Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The user finished the Nov 29 walkthrough.
 
 ## Next
 
@@ -91,21 +90,21 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 ### Phase 5B — Production tools
 
-Physical Windows checks are deferred.
-
-Claude owns Tilemap, editor script arguments and networked spawns.
+Claude owns editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
-| [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
+| [P5B-83](briefs/P5B-83.md) | Terrain: drag sculpting | in progress — Opus helper, 2026-12-03 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
-| [P5B-MATERIAL-GRAPH](briefs/P5B-MATERIAL-GRAPH.md) | Wire a moving surface material without writing WGSL | in progress — Codex, 2026-12-03 |
-| [P5B-NAV-LINKS](briefs/P5B-NAV-LINKS.md) | Carry a parcel across a broken bridge | in progress — Codex, 2026-12-03 |
+| [P5B-REFLECTION-PROBES](briefs/P5B-REFLECTION-PROBES.md) | Bake a room’s reflections from Scene | in progress — Codex, 2026-12-03 |
+| [P5B-SEQUENCER](briefs/P5B-SEQUENCER.md) | Direct a two-camera short | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **P5B-NAV-LINKS.** [Bridge Delivery](../examples/content/bridge-delivery/README.md) crosses the gap using a directed Navigation Link.
+- **P5B-MATERIAL-GRAPH.** [Belt Crossing](../examples/content/belt-crossing/README.md) uses one graph and opposite speed settings.
 
 - **P5B-ANIMATOR-MASKS.** Layer an arm gesture over the stride. [Runner Wave](../examples/content/runner-wave/README.md) supports native and MCP authoring and standalone playback.
 
@@ -119,7 +118,7 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 
 - **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
 
-- **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80.
+- **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80. Tilemap: 79. Editor script arguments: 81.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

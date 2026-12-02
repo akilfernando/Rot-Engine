@@ -27,6 +27,7 @@ pub(super) enum AddComponent {
     AudioListener,
     ParticleSystem,
     SpriteRenderer,
+    Tilemap,
     Water,
     UiCanvas,
     UiRect,
@@ -38,6 +39,7 @@ pub(super) enum AddComponent {
     UiInputField,
     UiLayout,
     NavAgent,
+    NavLink,
     AiController,
     NetSync,
     Timeline,
@@ -61,6 +63,7 @@ impl AddComponent {
             Self::AudioListener => Text::AudioListener,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
+            Self::Tilemap => Text::Tilemap,
             Self::Water => Text::Water,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
@@ -72,6 +75,7 @@ impl AddComponent {
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
+            Self::NavLink => Text::NavLink,
             Self::AiController => Text::AiController,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
@@ -98,6 +102,7 @@ impl AddComponent {
                 Self::AudioListener => Component::AudioListener,
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
+                Self::Tilemap => Component::Tilemap(Default::default()),
                 Self::Water => Component::Water(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
@@ -109,6 +114,7 @@ impl AddComponent {
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
+                Self::NavLink => Component::NavLink(Default::default()),
                 Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
@@ -359,6 +365,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioListener => Text::AudioListener,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
+        Component::Tilemap(_) => Text::Tilemap,
         Component::Water(_) => Text::Water,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
@@ -370,6 +377,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
+        Component::NavLink(_) => Text::NavLink,
         Component::AiController(_) => Text::AiController,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
@@ -418,6 +426,7 @@ pub(super) struct ComponentControls<'a> {
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
     pub driven_by_layout: bool,
+    pub link_bindings: &'a [rot_behavior::nav_preview::NavLinkBinding],
     pub asset_browser: &'a Browser,
     pub reveal: Option<&'a str>,
     pub(super) animation_preview: Option<PreviewControls<'a>>,
@@ -435,9 +444,14 @@ pub(super) struct ComponentControls<'a> {
     pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
+    pub(super) editor_script_buttons: EditorScriptButtons<'a>,
 }
+use super::component_workspace::editor_scripts::buttons::{
+    self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
+};
 
 pub(super) struct ComponentEdits {
+    pub(super) editor_script: Option<EditorScriptClick>,
     pub(super) submit: bool,
     pub(super) menu: Option<(usize, component_menu::Action)>,
     pub(super) material: Option<super::component_workspace::component_material::Request>,
@@ -480,14 +494,17 @@ pub(super) fn components(
         allow_collider_fit,
         allow_mesh_reveal,
         collider_fit_feedback,
+        link_bindings,
         animation_preview,
         allow_animation_preview,
         reveal,
         clipboard,
         legacy_display,
+        editor_script_buttons: script_buttons,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
+    let mut editor_script = None;
     let mut sound_cue = None;
     let mut script_property = None;
     let mut manual_property_menu_focus = None;
@@ -543,6 +560,7 @@ pub(super) fn components(
                 | Component::AudioListener
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
+                | Component::Tilemap(_)
                 | Component::Water(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
@@ -553,6 +571,7 @@ pub(super) fn components(
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
+                | Component::NavLink(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
@@ -955,13 +974,15 @@ pub(super) fn components(
                         ui.label(Text::ComponentScriptUnavailable.plain());
                     }
                     ui.separator();
+                    // One id per Script card: an object can have several.
+                    let movement_id = format!("movement-{index}");
                     ui_kit::property_row_with_label(
                         ui,
                         Text::ScriptMovement.plain(),
                         |ui, label| {
-                            let focus = super::combo_focus::ComboFocus::capture(ui, "movement");
+                            let focus = super::combo_focus::ComboFocus::capture(ui, &movement_id);
                             let mut selected = false;
-                            let response = egui::ComboBox::from_id_salt("movement")
+                            let response = egui::ComboBox::from_id_salt(&movement_id)
                                 .selected_text(match movement {
                                     ScriptMovement::Ordinary => Text::ScriptOrdinary.plain(),
                                     ScriptMovement::KinematicSphere => {
@@ -1052,6 +1073,11 @@ pub(super) fn components(
                             component: component.id.clone(),
                             name: Some(name),
                         });
+                    }
+                    if let Some(click) = info.and_then(|info| {
+                        editor_script_buttons::show(ui, &script_buttons, &info.source, &draft_id)
+                    }) {
+                        editor_script = Some(click);
                     }
                     if declared.is_none() {
                         use super::component_workspace::component_property::{
@@ -1185,6 +1211,9 @@ pub(super) fn components(
             }
             Component::AudioListener => {}
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
+            Component::Tilemap(value) => {
+                super::component_workspace::component_tilemap::fields(ui, value, assets)
+            }
             Component::SpriteRenderer(sprite) => {
                 component_game_ui::sprite_fields(ui, sprite, assets)
             }
@@ -1205,6 +1234,14 @@ pub(super) fn components(
             Component::UiToggle(value) => component_game_ui::toggle_fields(ui, value),
             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
+            Component::NavLink(value) => {
+                super::component_workspace::component_navigation::link_fields(ui, value);
+                super::component_workspace::component_navigation::binding_warnings(
+                    ui,
+                    &component.id,
+                    link_bindings,
+                );
+            }
             Component::NavAgent(value) => {
                 crate::scene_editor::component_workspace::component_navigation::agent_fields(
                     ui, value,
@@ -1247,6 +1284,7 @@ pub(super) fn components(
         }
     }
     ComponentEdits {
+        editor_script,
         submit,
         menu,
         material: material_request,
@@ -3269,6 +3307,7 @@ impl ComponentPicker {
                 AddComponent::AudioListener,
                 AddComponent::ParticleSystem,
                 AddComponent::SpriteRenderer,
+                AddComponent::Tilemap,
                 AddComponent::Water,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
@@ -3280,6 +3319,7 @@ impl ComponentPicker {
                 AddComponent::Joint,
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
+                AddComponent::NavLink,
                 AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,

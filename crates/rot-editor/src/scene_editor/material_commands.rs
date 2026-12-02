@@ -157,6 +157,7 @@ pub(super) fn material(
                     "uv_tiling",
                     "uv_offset",
                     "surface_shader",
+                    "material_graph",
                     "shader_parameters",
                 ],
             )
@@ -198,29 +199,13 @@ pub(super) fn material(
                 )
             })
     };
-    // Omitted keeps the present function, null clears it, and a string is
-    // checked against the surface contract before anything is stored.
-    let surface_shader = match map.get("surface_shader") {
-        None => prior.and_then(|prior| prior.surface_shader.clone()),
-        Some(Value::Null) => None,
-        Some(Value::String(source)) => {
-            rot_render::validate_surface_shader(source)
-                .map_err(|message| error("invalid_shader", message))?;
-            Some(source.as_str().into())
-        }
-        Some(_) => {
-            return Err(error(
-                "invalid_arguments",
-                "surface_shader must be WGSL source text or null",
-            ))
-        }
-    };
     let shader_parameters = match map.get("shader_parameters") {
         None => prior.map_or_else(Default::default, |prior| prior.shader_parameters.clone()),
         Some(value) => shader_parameters(value)?,
     };
-    let candidate = OpaqueMaterial {
-        surface_shader,
+    let mut candidate = OpaqueMaterial {
+        surface_shader: prior.and_then(|prior| prior.surface_shader.clone()),
+        material_graph: prior.and_then(|prior| prior.material_graph.clone()),
         shader_parameters,
         uv_tiling: uv_pair("uv_tiling", prior.map_or([1.0; 2], |value| value.uv_tiling))?,
         uv_offset: uv_pair("uv_offset", prior.map_or([0.0; 2], |value| value.uv_offset))?,
@@ -330,8 +315,76 @@ pub(super) fn material(
         address: serde_json::from_value(map["address"].clone())
             .map_err(|_| error("invalid_arguments", "Address must be repeat or clamp"))?,
     };
+    apply_shader_fields(&mut candidate, map)?;
+    candidate
+        .restore_graph_parameter_defaults()
+        .map_err(|failure| error("invalid_arguments", failure.to_string()))?;
     candidate
         .validate()
         .map_err(|failure| error("invalid_arguments", failure.to_string()))?;
     Ok(candidate)
+}
+
+fn apply_shader_fields(
+    material: &mut OpaqueMaterial,
+    map: &Map<String, Value>,
+) -> Result<(), CommandError> {
+    let shader = map.get("surface_shader");
+    let graph = map.get("material_graph");
+    if let Some(graph) = graph.filter(|graph| !graph.is_null()) {
+        if shader.is_some_and(|shader| !shader.is_null()) {
+            return Err(error(
+                "shader_mode_conflict",
+                "Choose a material graph or WGSL.",
+            ));
+        }
+        let graph: rot_scene::MaterialGraph = serde_json::from_value(graph.clone())
+            .map_err(|failure| error("invalid_graph", failure.to_string()))?;
+        if material
+            .material_graph
+            .as_deref()
+            .map(|graph| graph.authored())
+            != Some(&graph)
+        {
+            material
+                .set_material_graph(graph)
+                .map_err(|failure| error("invalid_graph", failure.to_string()))?;
+        }
+        return Ok(());
+    }
+    if graph.is_some_and(Value::is_null) && material.material_graph.is_some() {
+        set_raw_shader(material, None)?;
+    }
+    match shader {
+        None => {}
+        Some(Value::Null) => {
+            if material.material_graph.is_none() {
+                set_raw_shader(material, None)?;
+            }
+        }
+        Some(Value::String(source)) => {
+            if material.material_graph.is_some() {
+                return Err(error(
+                    "shader_mode_conflict",
+                    "Pass material_graph:null to replace the graph with WGSL.",
+                ));
+            }
+            rot_render::validate_surface_shader(source)
+                .map_err(|message| error("invalid_shader", message))?;
+            set_raw_shader(material, Some(source))?;
+        }
+        Some(_) => {
+            return Err(error(
+                "invalid_arguments",
+                "surface_shader must be WGSL source text or null",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn set_raw_shader(material: &mut OpaqueMaterial, source: Option<&str>) -> Result<(), CommandError> {
+    material
+        .set_surface_shader(source.map(std::sync::Arc::from))
+        .map_err(|failure| error("invalid_shader", failure.to_string()))
 }
