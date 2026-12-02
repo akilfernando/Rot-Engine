@@ -884,7 +884,7 @@ fn values_reach_everyone_and_a_late_joiner_after_the_spawns() {
         has(h, &from_a) && has(a, &from_h) && has(b, &from_a) && has(b, &from_h)
     });
     assert_eq!(hs, [spawned(2, "rot-net-2-1", 1.0), from_a.clone()]);
-    assert_eq!(as_, [from_h.clone()]);
+    assert_eq!(as_, std::slice::from_ref(&from_h));
     // Each sender's frames keep their order: the spawn before its value.
     let spawn_at = bs.iter().position(|e| matches!(e, NetEvent::Spawn { .. }));
     let value_at = bs.iter().position(|e| *e == from_a);
@@ -1041,6 +1041,6 @@ fn a_sync_from_a_peer_that_does_not_control_the_object_is_not_relayed() {
     }]);
     let expected = synced(2, 2, vec![pose("cube", 1.0)]);
     let [hs, bs] = pump([&mut h, &mut b], |[h, b]| !h.is_empty() && !b.is_empty());
-    assert_eq!(hs, [expected.clone()]);
+    assert_eq!(hs, std::slice::from_ref(&expected));
     assert_eq!(bs, [expected]);
 }
