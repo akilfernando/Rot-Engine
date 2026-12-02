@@ -96,6 +96,11 @@ impl PreviewPlan {
         scene: &ComponentScene,
         frame: Option<&'a Frame>,
     ) -> Option<(TransformCameraPose, &'a SceneDrawFrame)> {
+        if let Some(draw) = frame.and_then(|frame| frame.draw_frame.as_ref()) {
+            if let Some(pose) = draw.chase_camera_pose(camera) {
+                return Some((pose, draw));
+            }
+        }
         let sample = frame.map_or((0, 0), |frame| (frame.tick, frame.commit_revision));
         if self
             .sample
@@ -1068,6 +1073,7 @@ fn camera_mode(view: &CameraView) -> &'static str {
         }
         CameraView::Orbit(view) if view.followed_target().is_some() => Text::CameraFollow.plain(),
         CameraView::Orbit(_) => Text::CameraFixed.plain(),
+        CameraView::ThirdPersonFollow(_) => Text::CameraThirdPersonFollow.plain(),
     }
 }
 

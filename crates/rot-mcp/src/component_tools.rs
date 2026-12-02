@@ -70,7 +70,10 @@ pub(super) fn list() -> [Value; 2] {
             "shape":{"type":"object"},
             "friction":{"type":"number"},
             "bounciness":{"type":"number"},
-            "view":{"type":"object"},"priority":{"type":"integer"},
+            "view":{"anyOf":[
+                rot_scene::component_catalog::chase_camera_view_schema(),
+                {"type":"object","not":{"required":["type"],"properties":{"type":{"const":"third_person_follow"}}}}
+            ]},"priority":{"type":"integer"},
             "binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},
             "start_playback":{"oneOf":[
                 object_schema(json!({"type":{"const":"on_play"}}),vec!["type"]),
@@ -589,6 +592,45 @@ mod tests {
             ]
         });
         assert!(valid("scene_components_edit", &local_shadow));
+    }
+
+    #[test]
+    fn chase_view_is_discoverable_and_a_generic_camera_replace_is_typed() {
+        let mut server = super::super::tests::ready();
+        let description = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":"scene_components_edit"}),
+            &mut |_, _| panic!("a tool description does not contact the editor"),
+        );
+        let schema = &description["result"]["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+            [0]["properties"]["component"]["properties"]["view"]["anyOf"][0];
+        let request = |view: Value| {
+            json!({
+                "expected_session_token":"scene","expected_revision":"3","edits":[
+                    {"operation":"replace","object_id":"rig","component":{
+                        "id":"chase-view","enabled":true,"type":"camera","view":view
+                    }}
+                ]
+            })
+        };
+        let view = schema["examples"][0].clone();
+        assert!(valid("scene_components_edit", &request(view.clone())));
+        let mut missing = view;
+        missing.as_object_mut().unwrap().remove("target");
+        assert!(!valid("scene_components_edit", &request(missing)));
+        assert!(valid(
+            "scene_components_edit",
+            &request(json!({
+                "type":"transform_perspective","vertical_fov_degrees":45
+            }))
+        ));
+        assert!(valid(
+            "scene_components_edit",
+            &request(json!({
+                "anchor":{"type":"fixed","position":[0,0,0]},"yaw":0,"pitch":0,
+                "distance":4,"vertical_fov_degrees":45
+            }))
+        ));
     }
 
     #[test]

@@ -45,6 +45,29 @@ fn optional(kind: &str, default: impl Serialize, range: &str) -> Value {
     json!({"kind": kind, "default": default, "range": range})
 }
 
+/// JSON shape of the authored chase rig. The target is a scene Object ID.
+pub fn chase_camera_view_schema() -> Value {
+    let numeric = |minimum: f64, maximum: f64, description: &str| json!({"type":"number","minimum":minimum,"maximum":maximum,"description":description});
+    json!({
+        "type":"object",
+        "required":["type","target","pivot_height","arm_distance","elevation_degrees",
+            "vertical_fov_degrees","probe_radius","recovery_speed"],
+        "additionalProperties":false,
+        "properties":{
+            "type":{"const":"third_person_follow"},
+            "target":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                "description":"An existing target Object ID. The Camera can be on that Object."},
+            "pivot_height":numeric(-1000.0, 1000.0, "World-up offset from the target, in scene units."),
+            "arm_distance":numeric(0.1, 1000.0, "Full camera arm in scene units when clear."),
+            "elevation_degrees":numeric(-89.0, 89.0, "Angle above horizontal in degrees."),
+            "vertical_fov_degrees":numeric(10.0, 120.0, "Perspective vertical field of view in degrees."),
+            "probe_radius":numeric(0.001, 1000.0, "Radius of the Play collision probe in scene units."),
+            "recovery_speed":numeric(0.01, 1000.0, "Outward arm extension in scene units per second.")
+        },
+        "examples":[crate::component_scene::ThirdPersonFollowView::new("cart".into())]
+    })
+}
+
 pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
@@ -195,7 +218,7 @@ pub fn catalog() -> Value {
             "bounciness": optional("number", 0, "0..1")
         },
         "camera": {
-            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°."),
+            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below."),
             "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order."),
             "output": optional("object or null", Value::Null, "{type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection.")
         },
@@ -295,6 +318,7 @@ pub fn catalog() -> Value {
         "blend": optional("enum", particle.blend, "alpha or additive"),
         "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off.")
     });
+    catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -321,6 +345,21 @@ mod tests {
         ColliderShape, LightKind, LocalShadow,
     };
     use std::collections::BTreeSet;
+
+    #[test]
+    fn chase_camera_catalog_describes_the_complete_serialized_view() {
+        let catalog = catalog();
+        let schema = &catalog["camera"]["view"]["third_person_follow"];
+        let example = &schema["examples"][0];
+        let view = serde_json::from_value::<CameraView>(example.clone()).unwrap();
+        assert_eq!(serde_json::to_value(view).unwrap(), *example);
+        assert_eq!(example["type"], "third_person_follow");
+        assert_eq!(example["target"], "cart");
+        assert_eq!(
+            schema["required"].as_array().unwrap().len(),
+            example.as_object().unwrap().len()
+        );
+    }
 
     // Construct every field explicitly. A new variant requires a match arm; a new
     // field requires a fixture value even when serde would omit its default.
