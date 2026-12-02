@@ -812,6 +812,7 @@ impl ComponentScene {
                         binding.validate_settings()?;
                         if let Some(sm) = state_machine {
                             sm.validate(&object.id)?;
+                            sm.validate_mask_roots(&object.id, binding)?;
                         }
                         for id in binding.targets.values() {
                             let mut ancestor = object_indices
@@ -1336,7 +1337,7 @@ impl ComponentScene {
             {
                 clips.insert(binding.clip.as_str());
                 if let Some(sm) = state_machine {
-                    clips.extend(sm.states.iter().flat_map(|state| state.motion_clip_ids()));
+                    clips.extend(sm.clip_ids());
                 }
             }
         }
@@ -1355,7 +1356,7 @@ impl ComponentScene {
             {
                 clips.insert(binding.clip.as_str());
                 if let Some(sm) = state_machine {
-                    clips.extend(sm.states.iter().flat_map(|state| state.motion_clip_ids()));
+                    clips.extend(sm.clip_ids());
                 }
             }
         }
@@ -4182,6 +4183,7 @@ mod tests {
         };
         *playback_speed = 0.5;
         *state_machine = Some(AnimatorStateMachine {
+            layers: Vec::new(),
             entry_state: "Idle".into(),
             parameters: BTreeMap::from([("go".into(), AnimatorParam::Bool { default: false })]),
             states: vec![
@@ -4245,6 +4247,102 @@ mod tests {
         let mut invalid = migrated;
         invalid.objects.retain(|object| object.id != "left");
         assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn animator_layer_dependencies_include_zero_weight_and_runtime_prefabs() {
+        fn machine(scene: &mut ComponentScene) -> &mut AnimatorStateMachine {
+            let rig = scene.objects.iter_mut().find(|o| o.id == "rig").unwrap();
+            let Component::Animator { state_machine, .. } = &mut rig.components[0].kind else {
+                unreachable!();
+            };
+            state_machine.as_mut().unwrap()
+        }
+
+        let mut legacy = crate::Scene::demo();
+        legacy.hierarchy.groups.insert(
+            "rig".into(),
+            crate::Group {
+                name: None,
+                transform: Transform::default(),
+            },
+        );
+        legacy.hierarchy.parents.insert("left".into(), "rig".into());
+        legacy.animations.insert(
+            "rig".into(),
+            AnimationBinding {
+                clip: "run".into(),
+                looping: true,
+                targets: BTreeMap::from([("Rig/Arm".into(), "left".into())]),
+            },
+        );
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        let rig = scene.objects.iter_mut().find(|o| o.id == "rig").unwrap();
+        let Component::Animator { state_machine, .. } = &mut rig.components[0].kind else {
+            unreachable!();
+        };
+        let legacy_machine = serde_json::json!({
+            "entry_state":"Run","states":[{"name":"Run","clip":"run","looping":true}]
+        });
+        *state_machine = Some(serde_json::from_value(legacy_machine.clone()).unwrap());
+        assert_eq!(
+            serde_json::to_value(machine(&mut scene)).unwrap(),
+            legacy_machine
+        );
+        let sm = machine(&mut scene);
+        sm.parameters
+            .insert("wave".into(), crate::AnimatorParam::Float { default: 0.5 });
+        sm.layers.push(crate::AnimatorLayer {
+            name: "Wave".into(),
+            clip: "wave".into(),
+            mask_root: "Rig/Arm".into(),
+            weight: 0.0,
+            weight_parameter: Some("wave".into()),
+        });
+        let hierarchy = scene.validate().unwrap();
+        assert_eq!(
+            scene.active_animation_clip_ids(&hierarchy),
+            BTreeSet::from(["run", "wave"])
+        );
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        assert_eq!(ComponentScene::read_json(bytes.as_slice()).unwrap(), scene);
+
+        let source = PrefabSource::from_selection(&scene, "rig").unwrap();
+        let mut other =
+            ComponentScene::from_legacy(&Session::new(crate::Scene::empty("other")).unwrap())
+                .unwrap();
+        other.runtime_prefabs.insert(
+            "wave-rig".into(),
+            super::prefab::RuntimePrefab::new("wave-rig", source.scene().clone()).unwrap(),
+        );
+        assert_eq!(
+            other.all_animation_clip_ids(),
+            BTreeSet::from(["run", "wave"])
+        );
+
+        let mut invalid = scene.clone();
+        machine(&mut invalid).layers[0].mask_root = "Rig/Ar".into();
+        assert!(invalid
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("mask root"));
+        let mut invalid = scene.clone();
+        machine(&mut invalid).layers[0].weight = f32::NAN;
+        assert!(invalid
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("weight"));
+        machine(&mut scene)
+            .parameters
+            .insert("wave".into(), crate::AnimatorParam::Bool { default: false });
+        assert!(scene
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("Float parameter"));
     }
 
     #[test]

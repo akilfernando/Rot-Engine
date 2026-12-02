@@ -97,7 +97,6 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-ANIMATOR-MASKS](briefs/P5B-ANIMATOR-MASKS.md) | Wave while running with a masked Animator layer | in progress — Codex, 2026-12-03 |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
@@ -107,6 +106,8 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **P5B-ANIMATOR-MASKS.** Layer an arm gesture over the stride. [Runner Wave](../examples/content/runner-wave/README.md) supports native and MCP authoring and standalone playback.
 
 - **P5B-CHASE-CAMERA.** An authored third-person camera follows a target, avoids walls and recovers its distance. [Cart course](../examples/content/chase-camera/README.md)
 
