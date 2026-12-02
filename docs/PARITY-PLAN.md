@@ -110,7 +110,7 @@ sufficient state in [DIRECTION](DIRECTION.md) (level 2), then the next.
 Refinements of usable areas wait in the Inbox for a later pass.
 
 1. Localization: string tables, a language setting, localized Canvas text. Runtime string lookup landed in `P5B-52` and project CSV files in `P5B-64`. `P5B-73` adds authoring those files by hand and through MCP.
-2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, animation and sorting order in `P5B-65`; sorting layers and 2D physics wait for a later pass.
+2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, animation and sorting order in `P5B-65`; a 2D physics workflow on frozen axes in `P5B-71`; sorting layers and tilemaps wait for a later pass.
 3. Timeline: activation, audio and camera tracks. Done in `P5B-67`, which also lets the runtime switch objects on and off without Lua modules.
 4. Navigation: an edit-time bake with an overlay, ground under roofs. The Play overlay is done in `P5B-56` and the edit-time outline in `P5B-69`; ground under roofs needs a multi-level grid.
 5. Terrain: sculpting and texture layers in the editor. Sculpting is done in `P5B-57` and painted texture layers in `P5B-66`.

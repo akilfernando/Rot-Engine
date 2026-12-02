@@ -37,7 +37,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
 - Editor scripts next: custom inspectors, script arguments, shortcuts, a file watcher, clearer `editor.call` error messages.
-- 2D next: an edit-mode animation preview, named clips, native size, nearest filtering (sheets look soft), sorting layers, 2D physics, tilemaps. Play Values shows the authored Frame, not the playing one.
+- 2D next: an edit-mode animation preview, named clips, native size, nearest filtering, sorting layers, tilemaps, a plane lock for the Character Controller. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
 - Localization later: a separate default-language setting, edit-mode preview, plurals and non-Latin font coverage. The user considers the existing foundation sufficient for now.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
@@ -128,7 +128,6 @@ Claude owns 70–72. Codex owns 76 (AI Controller). Check origin/main for claims
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-70](briefs/P5B-70.md) | Material shaders: read every map and take named parameters | in progress — Opus helper, 2026-12-02 |
-| [P5B-71](briefs/P5B-71.md) | 2D: a physics workflow and a platformer sample | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-72](briefs/P5B-72.md) | Networking: Net Sync replicates an object's transform | in progress — Opus helper, 2026-12-02 |
 | [P5B-76](briefs/P5B-76.md) | Author a guard that patrols and pursues without Lua | in progress — Codex / Sol, 2026-12-02 |
 
@@ -136,7 +135,7 @@ Claude owns 70–72. Codex owns 76 (AI Controller). Check origin/main for claims
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. Editor scripts: 68. Walkable ground while editing: 69.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
