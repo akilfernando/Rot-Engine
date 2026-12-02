@@ -294,10 +294,12 @@ impl CaptureGpu {
 /// Decode padded Rgba16Float rows. The standard right-handed view's
 /// horizontal axis is the inverse of the axis in ibl_bake.wgsl's cube_dir.
 fn decode_faces(bytes: &[u8]) -> Result<Vec<Vec3>, String> {
-    debug_assert_eq!(bytes.len(), FACES.len() * FACE_BYTES);
+    if bytes.len() != FACES.len() * FACE_BYTES {
+        return Err("Reflection probe readback has an unexpected byte count.".into());
+    }
     let mut pixels = Vec::with_capacity(FACES.len() * FACE_SIZE.pow(2) as usize);
-    for row in bytes.chunks_exact(ROW_PITCH) {
-        for pixel in row[..ROW_BYTES].chunks_exact(PIXEL_BYTES).rev() {
+    for row in bytes.as_chunks::<ROW_PITCH>().0 {
+        for pixel in row[..ROW_BYTES].as_chunks::<PIXEL_BYTES>().0.iter().rev() {
             let channel = |offset| {
                 f16::from_bits(u16::from_le_bytes([pixel[offset], pixel[offset + 1]])).to_f32()
             };
