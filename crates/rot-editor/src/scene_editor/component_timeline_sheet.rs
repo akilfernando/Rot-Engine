@@ -571,9 +571,18 @@ pub(super) fn sheet(
     playhead: Option<f32>,
     enabled: bool,
 ) -> (Option<PreviewEdit>, egui::Rect) {
+    let access = TimelineSheetAccess {
+        seek: enabled,
+        edit: true,
+    };
     let (edit, rect, _) =
-        sheet_with_view(ui, component_id, timeline, objects, playhead, enabled, None);
+        sheet_with_view(ui, component_id, timeline, objects, playhead, access, None);
     (edit, rect)
+}
+
+pub(in crate::scene_editor) struct TimelineSheetAccess {
+    pub seek: bool,
+    pub edit: bool,
 }
 
 pub(in crate::scene_editor) fn docked_timeline_sheet(
@@ -582,7 +591,7 @@ pub(in crate::scene_editor) fn docked_timeline_sheet(
     timeline: &mut Timeline,
     objects: &[ObjectNode],
     playhead: Option<f32>,
-    enabled: bool,
+    access: TimelineSheetAccess,
     viewport: &mut TimelineSheetViewport,
 ) -> (Option<PreviewEdit>, egui::Rect, bool) {
     sheet_with_view(
@@ -591,7 +600,7 @@ pub(in crate::scene_editor) fn docked_timeline_sheet(
         timeline,
         objects,
         playhead,
-        enabled,
+        access,
         Some(viewport),
     )
 }
@@ -602,11 +611,14 @@ fn sheet_with_view(
     timeline: &mut Timeline,
     objects: &[ObjectNode],
     playhead: Option<f32>,
-    enabled: bool,
+    access: TimelineSheetAccess,
     mut viewport: Option<&mut TimelineSheetViewport>,
 ) -> (Option<PreviewEdit>, egui::Rect, bool) {
     let docked = viewport.is_some();
-    let edit_marks = !docked || enabled;
+    let TimelineSheetAccess {
+        seek: enabled,
+        edit: edit_marks,
+    } = access;
     let id = egui::Id::unique((
         if docked {
             "docked-timeline-sheet"

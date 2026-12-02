@@ -18,7 +18,7 @@ mod lists;
 mod sheet;
 pub(in crate::scene_editor) use sheet::{
     adjacent_timeline_time, docked_timeline_sheet, drag_active as sheet_drag_active,
-    TimelineSheetViewport,
+    TimelineSheetAccess, TimelineSheetViewport,
 };
 
 use super::component_animation_preview::{self, PreviewControls, PreviewEdit};

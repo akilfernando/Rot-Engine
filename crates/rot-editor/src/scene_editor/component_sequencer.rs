@@ -2,7 +2,9 @@
 use super::{
     component_animation_preview::{PreviewEdit, PreviewKey},
     component_dock::Pane,
-    component_timeline::{adjacent_timeline_time, docked_timeline_sheet, TimelineSheetViewport},
+    component_timeline::{
+        adjacent_timeline_time, docked_timeline_sheet, TimelineSheetAccess, TimelineSheetViewport,
+    },
     ComponentWorkspace,
 };
 use crate::strings::Text;
@@ -295,7 +297,7 @@ impl ComponentWorkspace {
             && self
                 .view_flags
                 .get(prepared.owner_index)
-                .is_some_and(|flags| !flags.locked);
+                .is_none_or(|flags| !flags.locked);
         let playhead = self.sequencer.seconds;
         let mut seek = None;
         let mut toggle = false;
@@ -346,7 +348,10 @@ impl ComponentWorkspace {
             &mut prepared.timeline,
             &scene.objects,
             Some(playhead as f32),
-            can_edit,
+            TimelineSheetAccess {
+                seek: enabled,
+                edit: can_edit,
+            },
             &mut self.sequencer.viewport,
         );
         toggle |= sheet_focus
@@ -440,6 +445,78 @@ mod tests {
         editor.hide_pane(Pane::Timeline);
         assert!(editor.sequencer.frame().is_none());
         assert!(editor.sequencer.last_advance.is_none());
+    }
+
+    #[test]
+    fn sequencer_ruler_works_with_sparse_or_locked_view_flags() {
+        let (_project, mut editor, part) = fixture();
+        let ctx = egui::Context::default();
+        editor.open_sequencer("director", &part);
+        editor.update_sequencer(&ctx);
+        let revision = editor.session.revision();
+        let id = egui::Id::unique(("docked-timeline-sheet", part.as_str()));
+        let mut time = 0.0;
+        let mut frame = |editor: &mut ComponentWorkspace, events| {
+            time += 0.02;
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 400.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| editor.sequencer_pane(ui, false),
+            );
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let geometry = || {
+            ctx.data(|data| {
+                data.get_temp::<(egui::Rect, egui::Rect, egui::Rangef)>(id.with("test-geometry"))
+            })
+            .unwrap()
+        };
+        frame(&mut editor, vec![]);
+        assert!(editor.view_flags.is_empty());
+        let (ruler, _, span) = geometry();
+        let at = egui::pos2(span.center(), ruler.center().y);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        frame(&mut editor, vec![button(at, false)]);
+        assert!((editor.sequencer.seconds - 3.0).abs() < 0.001);
+
+        editor.scene_view.locked.insert("director".into());
+        editor.refresh_view();
+        frame(&mut editor, vec![]);
+        let (ruler, lanes, span) = geometry();
+        let at = egui::pos2(egui::lerp(span.min..=span.max, 0.75), ruler.center().y);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        frame(&mut editor, vec![button(at, false)]);
+        assert!((editor.sequencer.seconds - 4.5).abs() < 0.001);
+
+        let key = egui::pos2(span.min, lanes.top() + ui_kit::tokens::ROW_HEIGHT * 0.5);
+        let moved = key + egui::vec2(70.0, 0.0);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(key), button(key, true)],
+        );
+        frame(&mut editor, vec![egui::Event::PointerMoved(moved)]);
+        frame(&mut editor, vec![button(moved, false)]);
+        assert_eq!(editor.session.revision(), revision);
+        assert!(!editor.session.is_dirty());
     }
 
     #[test]

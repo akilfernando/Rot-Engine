@@ -245,7 +245,10 @@ impl Harness {
                         &mut self.timeline,
                         &[],
                         self.playhead,
-                        self.enabled,
+                        TimelineSheetAccess {
+                            seek: self.enabled,
+                            edit: self.enabled,
+                        },
                         viewport,
                     )
                     .0
