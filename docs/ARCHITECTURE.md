@@ -68,6 +68,9 @@ The editor's Play and the shipped player run the same runtime.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
+  `nav_preview.rs` bakes the same grids from the scene as authored for the
+  editor's Walkable Ground outline, on a worker owned by
+  `scene_editor/nav_overlay.rs`.
 - **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
   inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
   events before `on_update`. The engine opens no socket.
