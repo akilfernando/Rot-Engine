@@ -95,5 +95,5 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 ## Installed on this machine
 
 The Rot Engine desktop launcher uses the editor, MCP adapter and player
-built together in release mode at `a6b22cf7` on 2026-12-02. Run `python3 scripts/install_local.py
---rollback` to restore the previous installation.
+built together at `e798dfa6` on 2026-12-02. Restore the previous release
+with `python3 scripts/install_local.py --rollback`.
