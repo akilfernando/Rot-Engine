@@ -128,6 +128,8 @@ Claude owns 70–72. Codex owns 76 (AI Controller). Check origin/main for claims
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-76](briefs/P5B-76.md) | Author a guard that patrols and pursues without Lua | in progress — Codex / Sol, 2026-12-02 |
+| [P5B-77](briefs/P5B-77.md) | Timeline: play Animator states at set times | in progress — Opus helper, 2026-12-02 |
+| [P5B-78](briefs/P5B-78.md) | Timeline: a dope sheet in the Inspector | in progress — Opus helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
