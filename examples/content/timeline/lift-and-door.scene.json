@@ -436,6 +436,127 @@
         ]
       },
       {
+        "id": "lamp",
+        "name": "Lamp",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.0,
+            4.2,
+            1.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.3,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "lamp-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.82,
+              0.35,
+              1.0
+            ]
+          },
+          {
+            "id": "lamp-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.8,
+              0.45
+            ],
+            "intensity": 3.0,
+            "kind": {
+              "type": "point",
+              "range": 8.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "chime",
+        "name": "Chime",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.0,
+            3.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "chime-audio",
+            "enabled": true,
+            "type": "audio_source",
+            "clip": "timeline-chime",
+            "play_on_start": false
+          }
+        ]
+      },
+      {
+        "id": "close-up",
+        "name": "Close Up",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.0,
+            3.0,
+            7.0
+          ],
+          "rotation": [
+            -0.12,
+            -0.4,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "close-up-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 40.0
+            },
+            "priority": -1
+          }
+        ]
+      },
+      {
         "id": "director",
         "name": "Director",
         "enabled": true,
@@ -653,6 +774,32 @@
               {
                 "time": 6.0,
                 "name": "lift_down"
+              }
+            ],
+            "activations": [
+              {
+                "target": "lamp",
+                "start": 2.5,
+                "end": 3.5
+              }
+            ],
+            "audio": [
+              {
+                "time": 2.5,
+                "source": "chime-audio",
+                "volume": 0.8
+              }
+            ],
+            "camera_cuts": [
+              {
+                "time": 1.0,
+                "camera": "close-up-camera",
+                "blend": 0.5
+              },
+              {
+                "time": 4.0,
+                "camera": "camera-camera",
+                "blend": 0.0
               }
             ]
           },

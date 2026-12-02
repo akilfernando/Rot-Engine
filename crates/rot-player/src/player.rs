@@ -27,6 +27,8 @@ mod hud_controls;
 #[cfg(test)]
 mod net_session_tests;
 #[cfg(test)]
+mod timeline_sample_tests;
+#[cfg(test)]
 mod visual_script_test;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
@@ -2204,97 +2206,6 @@ mod tests {
         }
         assert!(low < 1.3 && high > 4.7, "travel {low}..{high}");
         assert!(reversals >= 3, "{reversals} reversals in fifteen seconds");
-    }
-
-    #[test]
-    fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
-        use std::{fs, path::Path};
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");
-        let temp = tempfile::tempdir().unwrap();
-        fs::create_dir(temp.path().join("Assets")).unwrap();
-        for entry in fs::read_dir(example.join("Assets")).unwrap() {
-            let entry = entry.unwrap();
-            fs::copy(
-                entry.path(),
-                temp.path().join("Assets").join(entry.file_name()),
-            )
-            .unwrap();
-        }
-        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
-        assert!(issues.is_empty(), "{issues:?}");
-        let mut scene = ComponentScene::read_json(
-            fs::File::open(example.join("lift-and-door.scene.json")).unwrap(),
-        )
-        .unwrap();
-        let sources = scene
-            .script_asset_ids()
-            .into_iter()
-            .map(|id| {
-                let (info, text) = assets.verify_script(id).unwrap();
-                let file = ScriptFile {
-                    asset_id: id.to_owned(),
-                    path: info.source.clone(),
-                    text: text.to_string(),
-                };
-                (id.to_owned(), file)
-            })
-            .collect();
-        scene.bake_script_assets(sources).unwrap();
-        let dt = rot_behavior::DEFAULT_FIXED_TICK;
-        let app = PlayerApp::from_component_scene(
-            "Timeline".into(),
-            Box::new(scene),
-            Default::default(),
-            Default::default(),
-            dt,
-        )
-        .unwrap();
-        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
-        runtime.reset().unwrap();
-        let y = |runtime: &rot_app::Runtime<PlayerApp>, id: &str| {
-            runtime.app().object_translation(id).unwrap()[1]
-        };
-        // Two loops of six seconds, sampled each tick.
-        let mut lift = Vec::new();
-        let mut door = Vec::new();
-        let mut signal = Vec::new();
-        for _ in 0..720 {
-            runtime.step().unwrap();
-            lift.push(y(&runtime, "lift"));
-            door.push(y(&runtime, "door"));
-            signal.push(y(&runtime, "director"));
-            // The ball rests on the lift all the way up and down: its centre
-            // is half the lift's thickness plus its radius above the lift.
-            let gap = y(&runtime, "ball") - y(&runtime, "lift");
-            // It is dropped from just above, so give it time to land.
-            assert!(
-                lift.len() < 40 || (0.6..0.85).contains(&gap),
-                "tick {}: gap {gap}",
-                lift.len()
-            );
-        }
-        let close = |value: f32, wanted: f32| (value - wanted).abs() < 0.02;
-        // The lift: up by 2.5 s, held to 3.5 s, down by 6 s, then again.
-        assert!(close(lift[0], 0.2) && close(lift[150], 3.2) && close(lift[200], 3.2));
-        assert!(
-            close(lift[75], 1.7),
-            "smooth is half way at half time: {}",
-            lift[75]
-        );
-        assert!(
-            close(lift[359], 0.2) && close(lift[360 + 150], 3.2),
-            "it loops"
-        );
-        // The door: closed for a second, open by 2.5 s, shut again by 6 s.
-        assert!(close(door[59], 1.5) && close(door[150], 4.3) && close(door[270], 4.3));
-        assert!(close(door[359], 1.5) && close(door[360 + 150], 4.3));
-        // The script hears lift_up at 2.5 s and lift_down as each loop ends,
-        // and raises the Director between them.
-        assert_eq!((signal[149], signal[152], signal[359]), (0.0, 1.0, 1.0));
-        assert_eq!(
-            (signal[362], signal[360 + 149], signal[360 + 152]),
-            (0.0, 0.0, 1.0)
-        );
     }
 
     #[test]
