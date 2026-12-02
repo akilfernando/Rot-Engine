@@ -79,6 +79,11 @@ The editor's Play and the shipped player run the same runtime.
   `nav_preview.rs` bakes the same grids from the scene as authored for the
   editor's Walkable Ground outline, on a worker owned by
   `scene_editor/nav_overlay.rs`.
+- **AI Controller:** `rot-scene/src/ai_controller.rs` validates ordered
+  patrol rules. `rot-behavior/src/ai_controller.rs` stages decisions and sends
+  Nav Agent commands before explicit Lua navigation. The Inspector uses
+  `scene_editor/component_ai_controller.rs`. Play Values and component
+  inspection read the same committed state IDs from the worker frame.
 - **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
   inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
   events before `on_update`. The engine opens no socket.
@@ -142,8 +147,10 @@ Controller). Run `git show --stat <hash>` to see the full file list.
 2. **Runtime.** A new module in `rot-behavior/src/` for the system. Hook it
    into `reset_component`, `step_component_with_input` and `apply_live_patch`
    in `component_runtime.rs`. Stage changes; commit at the end of the tick.
-3. **Lua.** `rot-behavior/src/lua_component.rs`: add a handle reachable as
-   `host.self:component("<Name>")`, with tests in `lua_component_tests.rs`.
+3. **Lua.** For components exposed to Lua, add a handle in
+   `rot-behavior/src/lua_component.rs` reachable as `host.self:component("<Name>")`
+   with tests in `lua_component_tests.rs`. Document interactions with
+   existing Lua handles when a component uses them.
 4. **Inspector.** `rot-editor/src/scene_editor/component_inspector.rs`: add it
    to `enum AddComponent` and the list near the end of the file, and draw its
    section with the `ui_kit` property rows. Add its labels to `strings.rs`.
