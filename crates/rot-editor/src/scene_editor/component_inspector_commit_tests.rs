@@ -10,6 +10,7 @@ struct Rig {
     editor: ComponentWorkspace,
     ctx: egui::Context,
     time: f64,
+    size: egui::Vec2,
 }
 
 impl Rig {
@@ -18,6 +19,14 @@ impl Rig {
     }
 
     fn in_dir(dir: tempfile::TempDir, build: impl FnOnce(&mut ComponentScene)) -> Self {
+        Self::with_size(dir, egui::vec2(1920.0, 1080.0), build)
+    }
+
+    fn with_size(
+        dir: tempfile::TempDir,
+        size: egui::Vec2,
+        build: impl FnOnce(&mut ComponentScene),
+    ) -> Self {
         let path = dir.path().join("scene.json");
         let mut scene = ComponentScene::from_legacy(
             &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
@@ -34,6 +43,7 @@ impl Rig {
             editor,
             ctx,
             time: 0.0,
+            size,
         };
         rig.frame(vec![]);
         rig.frame(vec![]);
@@ -45,10 +55,7 @@ impl Rig {
         let mut output = self.ctx.run_ui(
             egui::RawInput {
                 focused: true,
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1920.0, 1080.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events,
                 ..Default::default()
@@ -1298,4 +1305,65 @@ fn ai_controller_mcp_requires_companion_and_reverses_rule_edits() {
     assert!(rig.editor.save());
     let reopened = ComponentSession::open(&rig.editor.path).unwrap();
     assert_eq!(reopened.scene(), rig.editor.session.scene());
+}
+
+#[test]
+fn ai_controller_name_focus_keeps_narrow_inspector_aligned() {
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("ai-controller-width-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::with_size(dir, egui::vec2(960.0, 800.0), |scene| {
+        *scene = ComponentScene::read_json(
+            include_bytes!("../../../../examples/content/guard-patrol/guard-patrol.scene.json")
+                .as_slice(),
+        )
+        .unwrap();
+    });
+    rig.editor.select(Some("guard".into()));
+    rig.editor.show_pane(Pane::Inspector, false);
+    let mut shapes = rig.frame(vec![]);
+    for label in [
+        Text::ComponentMeshRenderer,
+        Text::ComponentCollider,
+        Text::NavAgent,
+    ] {
+        let position = shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label.plain() => {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .unwrap();
+        rig.frame(vec![egui::Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            rig.frame(vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        shapes = rig.frame(vec![]);
+    }
+    let object_name_x = |rig: &Rig| {
+        let id = component_field::test_field(&rig.ctx, Text::ComponentName).unwrap();
+        rig.ctx.read_response(id).unwrap().rect.left()
+    };
+    let prior_x = object_name_x(&rig);
+    rig.type_in(Text::AiStateName, "North Watch");
+    rig.key(egui::Key::Enter);
+    for _ in 0..20 {
+        rig.frame(vec![]);
+    }
+    let after_x = object_name_x(&rig);
+    assert!(
+        (prior_x - after_x).abs() < 0.5,
+        "focusing a state name moved other Inspector fields from {prior_x} to {after_x}"
+    );
+    assert_eq!(rig.editor.session.revision(), 1);
 }

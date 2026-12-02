@@ -39,9 +39,12 @@ pub(in crate::scene_editor) fn fields(
                         Text::ComponentName.plain(),
                         |ui, label| {
                             let before = state.name.clone();
-                            let response = component_field::text(ui, &mut state.name, |edit| edit)
-                                .labelled_by(label)
-                                .on_hover_text(Text::AiStateName.plain());
+                            let width = visible_field_width(ui);
+                            let response = component_field::text(ui, &mut state.name, |edit| {
+                                edit.desired_width(width)
+                            })
+                            .labelled_by(label)
+                            .on_hover_text(Text::AiStateName.plain());
                             crate::editor_theme::paint_focus_ring(ui, &response);
                             #[cfg(test)]
                             component_field::remember_test_field(
@@ -366,8 +369,12 @@ fn condition_picker(ui: &mut egui::Ui, condition: &mut AiCondition, tags: &Tags<
 fn tag_picker(ui: &mut egui::Ui, value: &mut String, tags: &Tags<'_>) {
     ui_kit::property_row_with_label(ui, Text::AiTargetTag.plain(), |ui, label| {
         let previous = value.clone();
-        let browse_width = ui_kit::tokens::CONTROL_HEIGHT + ui.spacing().item_spacing.x;
-        let text_width = (ui.available_width() - browse_width).max(ui.spacing().interact_size.y);
+        let spacing = ui.spacing();
+        let browse_width = (spacing.icon_width + 2.0 * spacing.button_padding.x)
+            .max(ui_kit::tokens::CONTROL_HEIGHT)
+            + 2.0 * spacing.item_spacing.x;
+        let text_width =
+            (visible_field_width(ui) - browse_width).max(ui_kit::tokens::CONTROL_HEIGHT);
         component_field::text(ui, value, |edit| edit.desired_width(text_width))
             .labelled_by(label)
             .on_hover_text(Text::AiTagHelp.plain());
@@ -399,6 +406,14 @@ fn tag_picker(ui: &mut egui::Ui, value: &mut String, tags: &Tags<'_>) {
     });
 }
 
+fn visible_field_width(ui: &egui::Ui) -> f32 {
+    // The two-axis Inspector reserves space for its scrollbar inside the
+    // layout width. Leave room for the focus stroke at the visible edge.
+    let visible = ui.clip_rect().right() - ui.cursor().left();
+    (ui.available_width().min(visible) - ui_kit::tokens::SPACE_XS)
+        .max(ui_kit::tokens::CONTROL_HEIGHT)
+}
+
 fn number(ui: &mut egui::Ui, property: Text, field: &mut f64) {
     ui_kit::property_row_with_label(ui, property.plain(), |ui, label| {
         component_field::number(ui, field, property, 0.05, 0.0..=f64::MAX)
@@ -420,7 +435,8 @@ fn picker<'a, T>(
         let mut selected_option = false;
         let response = egui::ComboBox::from_id_salt(salt)
             .selected_text(selected)
-            .width(ui.available_width())
+            .width(visible_field_width(ui))
+            .wrap_mode(egui::TextWrapMode::Truncate)
             .show_ui(ui, |ui| {
                 for (value, name) in options {
                     let active = name == selected;
