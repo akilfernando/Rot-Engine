@@ -321,6 +321,7 @@ impl ComponentWorkspace {
             }
             if self.asset_import.is_some()
                 || self.ai_asset_write.is_some()
+                || self.ai_visual_script_write.is_some()
                 || self.terrain_reply.is_some()
             {
                 return Err(failed("asset_busy", "An asset operation is running."));
@@ -447,7 +448,7 @@ impl ComponentWorkspace {
         let importing = self.asset_import.is_some();
         #[cfg(windows)]
         let importing = false;
-        if self.ai_asset_write.is_some() || importing {
+        if self.ai_asset_write.is_some() || self.ai_visual_script_write.is_some() || importing {
             return Err(failed("asset_busy", "An asset operation is running."));
         }
         if self.ai_transition_pending() || self.authored_edit_pending() {
@@ -672,9 +673,11 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
-        self.ai_asset_write
-            .as_ref()
-            .is_some_and(|pending| matches!(pending.phase, Phase::Publishing(_)))
+        self.ai_visual_script_write.is_some()
+            || self
+                .ai_asset_write
+                .as_ref()
+                .is_some_and(|pending| matches!(pending.phase, Phase::Publishing(_)))
             || self
                 .ai_music
                 .as_ref()

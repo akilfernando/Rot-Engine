@@ -5,6 +5,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_list", "List the open Rot Engine editors with their project folder and scene."),
     ("project_connect", "Connect by project name, folder, scene or project_list ID. Opens it if needed."),
     ("project_disconnect", "Disconnect from the current editor. Use project_connect to reconnect."),
+    ("visual_script_source_inspect", "Read original Visual Script JSON by asset ID. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
+    ("visual_script_source_replace", "Compile and replace a known Visual Script source. Supply the scene guards, asset revision and source digest from visual_script_source_inspect. For large sources, replace a UTF-8 byte range using start and end. Returns after import."),
     ("asset_inspect", "List assets and sound settings. Pass usage_asset_id for uses and pin guards to continue."),
     ("asset_import", "Import a file from the project. Place GLB models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),
