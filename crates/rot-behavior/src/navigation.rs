@@ -537,6 +537,7 @@ impl NavStatus {
 pub(crate) enum NavCommand {
     Destination([f64; 3]),
     Stop,
+    MissingTarget,
     Speed(f32),
 }
 
@@ -818,12 +819,17 @@ impl NavRuntime {
             let state = states.entry(slot.id.clone()).or_default();
             match *command {
                 NavCommand::Speed(speed) => state.speed = Some(speed),
-                NavCommand::Stop => {
+                NavCommand::Stop | NavCommand::MissingTarget => {
                     if token.is_some() || state.controller_request.is_some() {
                         state.stalled = 0.0;
                     }
-                    state.controller_request = None;
-                    state.status = NavStatus::Idle;
+                    let missing = *command == NavCommand::MissingTarget;
+                    state.controller_request = token.filter(|_| missing);
+                    state.status = if missing {
+                        NavStatus::Unreachable
+                    } else {
+                        NavStatus::Idle
+                    };
                     state.destination = None;
                     state.path.clear();
                 }

@@ -55,6 +55,7 @@ struct Active {
     state: usize,
     entered_at: f64,
     goal: Option<Goal>,
+    missing: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -320,11 +321,14 @@ impl AiRuntime {
                     let repath = active.goal.is_some_and(|goal| goal.target == target);
                     active.goal =
                         Some(stage.destination(row.slot, target, position, time, tick, repath));
+                    active.missing = false;
                     stage.changes.push((index, Some(active)));
-                } else if target.is_none() && active.goal.take().is_some() {
-                    if route.is_some_and(|route| route.controller_request.is_some()) {
-                        stage.commands.push((row.slot, NavCommand::Stop, tick));
-                    }
+                } else if state.tag.is_some() && target.is_none() && !active.missing {
+                    active.goal = None;
+                    active.missing = true;
+                    stage
+                        .commands
+                        .push((row.slot, NavCommand::MissingTarget, tick));
                     stage.changes.push((index, Some(active)));
                 }
             } else {
@@ -362,10 +366,16 @@ impl AiStage {
         tick: NonZeroU64,
         target: Option<(usize, DVec3, f64)>,
     ) {
+        let missing = row.states[state].tag.is_some() && target.is_none();
         let goal = if let Some((target, position, _)) = target {
             Some(self.destination(row.slot, target, position, time, tick, false))
         } else {
-            self.commands.push((row.slot, NavCommand::Stop, tick));
+            let command = if missing {
+                NavCommand::MissingTarget
+            } else {
+                NavCommand::Stop
+            };
+            self.commands.push((row.slot, command, tick));
             None
         };
         self.changes.push((
@@ -374,6 +384,7 @@ impl AiStage {
                 state,
                 entered_at: time,
                 goal,
+                missing,
             }),
         ));
     }

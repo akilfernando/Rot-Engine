@@ -1909,16 +1909,26 @@ impl Engine {
         runtime.draw_frame = next_draw;
         let colliders_changed = staged_colliders.is_some();
         if let Some(next_scene) = staged_scene {
-            let agents = NavAgentSlot::collect(&next_scene);
-            world_mut.ai.sync(
-                &world_mut.scene,
-                &next_scene,
-                staged_hierarchy.as_deref().unwrap_or(&world_mut.hierarchy),
-                &world_mut.object_indices,
-                &agents,
-                &mut world_mut.nav,
-            );
-            world_mut.nav_agents = agents;
+            let ai_metadata_changed = !patch.object_enabled.is_empty()
+                || !patch.object_tags.is_empty()
+                || patch.components.iter().any(|(_, component)| {
+                    matches!(
+                        component.kind,
+                        Component::AiController(_) | Component::NavAgent(_)
+                    )
+                });
+            if ai_metadata_changed {
+                let agents = NavAgentSlot::collect(&next_scene);
+                world_mut.ai.sync(
+                    &world_mut.scene,
+                    &next_scene,
+                    staged_hierarchy.as_deref().unwrap_or(&world_mut.hierarchy),
+                    &world_mut.object_indices,
+                    &agents,
+                    &mut world_mut.nav,
+                );
+                world_mut.nav_agents = agents;
+            }
             world_mut.scene = Arc::new(next_scene);
             world_mut.timeline.sync(&world_mut.scene);
         }
