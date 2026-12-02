@@ -130,6 +130,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-62](briefs/P5B-62.md) | Visual Script editor: events and actions as lists | in progress — Opus helper, 2026-12-02 |
 | [P5B-63](briefs/P5B-63.md) | Networking: host, join and messages from Lua | in progress — Opus helper, 2026-12-02 |
 | [P5B-64](briefs/P5B-64.md) | Localization: a string table file loads without Lua | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-65](briefs/P5B-65.md) | 2D: sprite sheets, frame animation and sorting order | in progress — Opus helper, 2026-12-02 |
