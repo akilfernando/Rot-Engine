@@ -56,6 +56,8 @@ impl ComponentWorkspace {
                     color: [0.2, 0.24, 0.28, 1.0],
                     ..UiImage::default()
                 })),
+                // A toggle's box: a light square the check mark is drawn on.
+                Action::CreateUiToggle => Some(Component::UiImage(UiImage::default())),
                 // An input field's background: a light box the text sits on.
                 Action::CreateUiInputField => Some(Component::UiImage(UiImage::default())),
                 Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
@@ -96,6 +98,13 @@ impl ComponentWorkspace {
                         offset_max: [80.0, 10.0],
                         ..UiRect::default()
                     }
+                } else if action == Action::CreateUiToggle {
+                    // A 24 by 24 box; its label sits to the right.
+                    UiRect {
+                        offset_min: [-12.0, -12.0],
+                        offset_max: [12.0, 12.0],
+                        ..UiRect::default()
+                    }
                 } else if action == Action::CreateUiInputField {
                     // Unity's default input field is a 160 by 30 box.
                     UiRect {
@@ -124,7 +133,37 @@ impl ComponentWorkspace {
                         Component::UiInputField(UiInputField::default()),
                     ));
                 }
-                if action == Action::CreateUiButton {
+                if action == Action::CreateUiToggle {
+                    components.push(component(
+                        &id,
+                        "toggle",
+                        Component::UiToggle(UiToggle::default()),
+                    ));
+                    // The label hangs off the box's right edge, as tall as the box.
+                    let label = format!("{id}-label");
+                    let rect = UiRect {
+                        anchor_min: [1.0, 0.0],
+                        anchor_max: [1.0, 1.0],
+                        offset_min: [8.0, 0.0],
+                        offset_max: [168.0, 0.0],
+                    };
+                    let text = UiText {
+                        text: Text::UiToggle.plain().into(),
+                        align_x: UiAlignX::Left,
+                        ..UiText::default()
+                    };
+                    objects.push(object(id.clone(), action.label(), Some(parent), components));
+                    let components = vec![
+                        component(&label, "rect", Component::UiRect(rect)),
+                        component(&label, "drawable", Component::UiText(text)),
+                    ];
+                    objects.push(object(
+                        label,
+                        Text::UiCaption.plain(),
+                        Some(id.clone()),
+                        components,
+                    ));
+                } else if action == Action::CreateUiButton {
                     components.push(component(
                         &id,
                         "button",

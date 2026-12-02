@@ -3410,6 +3410,79 @@ mod tests {
     }
 
     #[test]
+    fn a_toggle_is_created_from_the_menu_with_its_label_in_one_undo_step() {
+        use rot_scene::game_ui::{UiAlignX, UiImage, UiToggle};
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("menu")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let before = editor.session.scene().clone();
+        editor.command(Action::CreateUiToggle);
+        let created = editor.session.scene().clone();
+        assert_eq!(
+            created.objects.len(),
+            3,
+            "a Canvas, the Toggle and its label"
+        );
+        let canvas = &created.objects[0];
+        assert!(matches!(canvas.components[0].kind, Component::UiCanvas(_)));
+        let toggle = created
+            .objects
+            .iter()
+            .find(|object| object.name == "Toggle")
+            .unwrap();
+        assert_eq!(toggle.parent.as_deref(), Some(canvas.id.as_str()));
+        let kinds: Vec<_> = toggle.components.iter().map(|c| &c.kind).collect();
+        let Component::UiRect(rect) = kinds[0] else {
+            panic!("a Rect Transform first: {kinds:?}");
+        };
+        assert_eq!((rect.offset_min, rect.offset_max), ([-12.0; 2], [12.0; 2]));
+        assert_eq!(kinds[1], &Component::UiImage(UiImage::default()));
+        assert_eq!(kinds[2], &Component::UiToggle(UiToggle::default()));
+        // The label is its child, to the right of the box and left-aligned.
+        let label = created
+            .objects
+            .iter()
+            .find(|object| object.parent.as_deref() == Some(toggle.id.as_str()))
+            .unwrap();
+        let (Component::UiRect(rect), Component::UiText(text)) =
+            (&label.components[0].kind, &label.components[1].kind)
+        else {
+            panic!("a Rect Transform and Text: {:?}", label.components);
+        };
+        assert_eq!((rect.anchor_min, rect.anchor_max), ([1.0, 0.0], [1.0, 1.0]));
+        assert_eq!(
+            (rect.offset_min, rect.offset_max),
+            ([8.0, 0.0], [168.0, 0.0])
+        );
+        assert_eq!(
+            (text.text.as_str(), text.align_x),
+            ("Toggle", UiAlignX::Left)
+        );
+        assert_eq!(
+            editor
+                .selected_index
+                .map(|index| created.objects[index].id.as_str()),
+            Some(toggle.id.as_str()),
+            "the new Toggle is selected"
+        );
+        created.validate().unwrap();
+        // A second one, with the Canvas selected, joins that Canvas.
+        editor.select(Some(canvas.id.clone()));
+        editor.command(Action::CreateUiToggle);
+        let two = editor.session.scene().clone();
+        assert_eq!(two.objects.len(), 5, "no second Canvas");
+        assert!(editor.save());
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &created);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "one Undo step each");
+    }
+
+    #[test]
     fn a_toggle_replaces_a_button_and_is_edited_through_mcp_with_undo() {
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("scene.json");
