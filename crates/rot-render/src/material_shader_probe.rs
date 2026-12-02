@@ -57,12 +57,30 @@ fn draws_with(
     draws_pair(source, (response, 0.), (response, 0.))
 }
 
+/// What the right-hand material carries besides its function.
+#[derive(Clone, Default)]
+struct Extra {
+    /// A Roughness map, sampled nearest.
+    roughness: Option<Arc<rot_assets::Texture>>,
+    parameters: BTreeMap<String, [f32; 4]>,
+}
+
 /// The two planes with their own response and metallic value; `source`
 /// goes on the right one.
 fn draws_pair(
     source: Option<&str>,
     plain: (MaterialResponse, f32),
     shaded: (MaterialResponse, f32),
+) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
+    draws_extra(source, plain, shaded, &Extra::default())
+}
+
+/// [`draws_pair`], with maps and parameter values on the right one.
+fn draws_extra(
+    source: Option<&str>,
+    plain: (MaterialResponse, f32),
+    shaded: (MaterialResponse, f32),
+    extra: &Extra,
 ) -> (Vec<DrawGroup>, Camera, Mat4, Mat4) {
     let mesh = Arc::new(rot_assets::parse_obj(
         b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n",
@@ -79,17 +97,27 @@ fn draws_pair(
         object.transform.translation = [x, 0., 0.];
         object.transform.scale = [HALF_WIDTH, HALF_WIDTH, 1.];
         scene.objects.push(object);
-        scene.materials.insert(
-            id.into(),
-            OpaqueMaterial {
-                response,
-                metallic,
-                tint: TINT,
-                surface_shader: surface_shader.map(Into::into),
-                ..Default::default()
-            },
-        );
+        let mut material = OpaqueMaterial {
+            response,
+            metallic,
+            tint: TINT,
+            surface_shader: surface_shader.map(Into::into),
+            ..Default::default()
+        };
+        if id == "shaded" {
+            if extra.roughness.is_some() {
+                material.roughness_texture = Some("rough".into());
+                material.filter = rot_scene::TextureFilter::Nearest;
+            }
+            material.shader_parameters = extra.parameters.clone();
+        }
+        scene.materials.insert(id.into(), material);
     }
+    let textures: BTreeMap<String, Arc<rot_assets::Texture>> = extra
+        .roughness
+        .iter()
+        .map(|map| ("rough".into(), Arc::clone(map)))
+        .collect();
     let mut camera = Camera {
         distance: 2.25,
         ..Default::default()
@@ -100,7 +128,7 @@ fn draws_pair(
         &DrawScene::from(&scene),
         &scene,
         &BTreeMap::from([("plane".into(), mesh)]),
-        &BTreeMap::new(),
+        &textures,
         &[],
         false,
         projection * view,
@@ -155,6 +183,8 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     // PBR planes under a sun: the left one authored with this roughness and
     // metallic, the right one with 0.5 and 0 and the function under test.
     let pbr = std::cell::Cell::new(None::<[f32; 2]>);
+    // Maps and parameter values on the right plane.
+    let extra = std::cell::RefCell::new(Extra::default());
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
         let (groups, camera, view, projection) = if let Some([roughness, metallic]) = pbr.get() {
             draws_pair(
@@ -163,14 +193,12 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                 (MaterialResponse::Dielectric { roughness: 0.5 }, 0.),
             )
         } else {
-            draws_with(
-                source,
-                if lit.get() {
-                    MaterialResponse::LegacyDiffuse
-                } else {
-                    MaterialResponse::Unlit
-                },
-            )
+            let response = if lit.get() {
+                MaterialResponse::LegacyDiffuse
+            } else {
+                MaterialResponse::Unlit
+            };
+            draws_extra(source, (response, 0.), (response, 0.), &extra.borrow())
         };
         let groups_for_time = groups.clone();
         // One frame of the scene, with the time it took.
@@ -475,6 +503,85 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     assert!(
         far(read, plain_tint),
         "{read:?} against the tint {plain_tint:?}"
+    );
+    // The material's other maps: a function returning roughness_texture(uv).r
+    // reads each half of a 2 × 1 Roughness map, sampled nearest.
+    let reads_roughness = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(roughness_texture(uv).r); }";
+    *extra.borrow_mut() = Extra {
+        roughness: Some(Arc::new(rot_assets::Texture {
+            role: rot_assets::TextureRole::Roughness,
+            format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
+            width: 2,
+            height: 1,
+            mips: vec![rot_assets::TextureMip {
+                width: 2,
+                height: 1,
+                bytes: vec![51, 204],
+            }],
+        })),
+        ..Default::default()
+    };
+    // The first frame compiles the function and uploads the map.
+    render(hdr, Some(reads_roughness));
+    let (plain_rough, low, high, _, _, _) = render(hdr, Some(reads_roughness));
+    let (low_expected, high_expected) = ([gamma(0.2); 3], [gamma(0.8); 3]);
+    assert!(
+        close(plain_rough, tint),
+        "the plain plane: {plain_rough:?}"
+    );
+    assert!(
+        close(low, low_expected) && close(high, high_expected),
+        "roughness_texture reads 0.2 left and 0.8 right: expected {low_expected:?} {high_expected:?}, got {low:?} {high:?}"
+    );
+    // Without the map the same function reads the white fallback.
+    *extra.borrow_mut() = Extra::default();
+    let (_, unmapped, _, _, _, _) = render(hdr, Some(reads_roughness));
+    assert!(
+        unmapped.iter().all(|&channel| channel >= 250),
+        "an empty Roughness slot reads white: {unmapped:?}"
+    );
+
+    // A named parameter: one function, values changed between frames.
+    let by_parameter = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, stripe: vec3<f32>) -> vec3<f32> { return stripe; }";
+    let stripe = |value: [f32; 4]| Extra {
+        parameters: BTreeMap::from([("stripe".into(), value)]),
+        ..Default::default()
+    };
+    *extra.borrow_mut() = stripe([1., 0., 0., 0.]);
+    let (_, _, _, _, _, compiled) = render(hdr, Some(by_parameter));
+    assert!(compiled.is_some(), "a new function compiles once");
+    let (plain_red, red, _, _, red_built, red_compiled) = render(hdr, Some(by_parameter));
+    assert!(
+        close(plain_red, tint),
+        "the plain plane: {plain_red:?}"
+    );
+    assert!(close(red, [255, 0, 0]), "stripe red: {red:?}");
+    assert!(red_compiled.is_none());
+    let mut readings = vec![red];
+    for (value, expected) in [
+        ([0., 1., 0., 0.], [0, 255, 0]),
+        ([0., 0., 1., 9.], [0, 0, 255]),
+    ] {
+        *extra.borrow_mut() = stripe(value);
+        let (_, left, right, _, built, compiled) = render(hdr, Some(by_parameter));
+        assert!(
+            close(left, expected) && close(right, expected),
+            "stripe {value:?}: expected {expected:?}, got {left:?} {right:?}"
+        );
+        assert!(
+            compiled.is_none(),
+            "a new value starts no compile: {value:?}"
+        );
+        assert_eq!(built, red_built, "and builds no pipeline: {value:?}");
+        readings.push(right);
+    }
+    // A declared parameter without a value reads zero.
+    *extra.borrow_mut() = Extra::default();
+    let (_, unset, _, _, built, compiled) = render(hdr, Some(by_parameter));
+    assert!(close(unset, [0; 3]), "an unset parameter is 0: {unset:?}");
+    assert!(compiled.is_none() && built == red_built);
+    eprintln!(
+        "GPU probe: material maps and parameters passed; roughness halves {low:?} {high:?}, empty {unmapped:?}; stripe red, green, blue {readings:?}, unset {unset:?}, {red_built:?} pipeline variant(s) throughout"
     );
     eprintln!(
         "GPU probe: material texture read passed; tint {plain_tint:?}, base_texture {read:?} and moved {read_moved:?}"

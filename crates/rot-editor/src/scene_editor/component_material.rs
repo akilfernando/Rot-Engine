@@ -15,6 +15,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "material_terrain_layers.rs"]
 mod material_terrain_layers;
+#[path = "material_parameters.rs"]
+mod material_parameters;
 
 #[derive(Default)]
 pub(super) struct Usage {
@@ -1121,7 +1123,7 @@ impl ComponentWorkspace {
                                 },
                             );
                         }
-                        if surface_shader_editor(ui, &mut draft.value.surface_shader) {
+                        if surface_shader_editor(ui, &mut draft.value.surface_shader, &mut draft.value.shader_parameters) {
                             component_field::note(ui, Text::MaterialSurfaceShader);
                         }
                         if let Some(error) = &draft.error {
@@ -1225,11 +1227,17 @@ struct SurfaceDraft {
     text: String,
     error: Option<String>,
     loaded: bool,
+    /// The parameters the stored function declares.
+    declared: Vec<rot_render::ShaderParameter>,
 }
 
 /// A WGSL source box with Compile and Apply and Clear. The material changes
 /// only when a function passes the contract. Returns whether it changed.
-fn surface_shader_editor(ui: &mut egui::Ui, value: &mut Option<std::sync::Arc<str>>) -> bool {
+fn surface_shader_editor(
+    ui: &mut egui::Ui,
+    value: &mut Option<std::sync::Arc<str>>,
+    parameters: &mut BTreeMap<String, [f32; 4]>,
+) -> bool {
     let mut changed = false;
     ui.collapsing(Text::MaterialSurfaceShader.plain(), |ui| {
         let id = ui.make_persistent_id("material_surface_shader_source");
@@ -1244,6 +1252,10 @@ fn surface_shader_editor(ui: &mut egui::Ui, value: &mut Option<std::sync::Arc<st
                 text: value.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
                 error: None,
                 loaded: true,
+                declared: value
+                    .as_deref()
+                    .and_then(|source| rot_render::surface_shader_parameters(source).ok())
+                    .unwrap_or_default(),
             };
         }
         ui.label(Text::MaterialSurfaceHelp.plain());
@@ -1270,8 +1282,9 @@ fn surface_shader_editor(ui: &mut egui::Ui, value: &mut Option<std::sync::Arc<st
                 .on_hover_text(Text::ScreenColorApplyShortcut.plain())
                 .clicked();
             if apply || enter {
-                match rot_render::validate_surface_shader(&state.text) {
-                    Ok(()) => {
+                match rot_render::surface_shader_parameters(&state.text) {
+                    Ok(declared) => {
+                        state.declared = declared;
                         if value.as_deref() != Some(state.text.as_str()) {
                             *value = Some(state.text.as_str().into());
                             changed = true;
@@ -1296,6 +1309,10 @@ fn surface_shader_editor(ui: &mut egui::Ui, value: &mut Option<std::sync::Arc<st
         if let Some(error) = &state.error {
             let first_line = error.lines().next().unwrap_or(error);
             ui_kit::status_warning(ui, first_line).on_hover_text(error);
+        }
+        if value.is_some() {
+            // Rows label their own Undo step.
+            material_parameters::rows(ui, &state.declared, parameters);
         }
         ui.weak(Text::MaterialSurfaceHdrOnly.plain());
         ui.data_mut(|data| data.insert_temp(state_id, state));
@@ -1844,6 +1861,7 @@ impl ComponentWorkspace {
             if !value.terrain_layers.is_empty() {
                 row["material"]["terrain_layers"] = json!(value.terrain_layers);
             }
+            material_parameters::inspect(value, &mut row);
             row
         }).collect();
         let count = scene.materials.len();

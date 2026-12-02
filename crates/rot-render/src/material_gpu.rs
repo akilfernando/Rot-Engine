@@ -29,6 +29,10 @@ pub(super) struct BindingKey<Id = String> {
     /// The material's surface function source: draws with different
     /// functions use different pipelines, so they never share a group.
     pub surface: Option<Id>,
+    /// The surface function's parameter values by bit pattern, four lanes
+    /// per parameter; all zero without parameters. A new value is a new
+    /// binding, never a new pipeline.
+    pub parameters: [u32; 16],
 }
 
 impl BindingKey<&str> {
@@ -52,6 +56,7 @@ impl BindingKey<&str> {
             missing: self.missing,
             sampling: self.sampling,
             surface: self.surface.map(str::to_owned),
+            parameters: self.parameters,
         }
     }
 }
@@ -78,6 +83,7 @@ impl BindingKey {
             missing: self.missing,
             sampling: self.sampling,
             surface: self.surface.as_deref(),
+            parameters: self.parameters,
         }
     }
 }
@@ -254,6 +260,18 @@ impl GpuTexture {
     }
 }
 
+/// A surface function's parameter block: four `vec4<f32>` lanes.
+const PARAMETER_BYTES: u64 = 64;
+
+fn parameter_buffer(device: &wgpu::Device, bits: &[u32; 16]) -> wgpu::Buffer {
+    use wgpu::util::DeviceExt;
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("material shader parameters"),
+        contents: bytemuck::cast_slice(bits),
+        usage: wgpu::BufferUsages::UNIFORM,
+    })
+}
+
 fn resolve_secondary_view<'a>(
     slot: &Option<String>,
     src: Option<&Arc<rot_assets::Texture>>,
@@ -284,6 +302,8 @@ pub(super) struct MaterialGpu {
     normal_flat: GpuTexture,
     emissive_white: GpuTexture,
     occlusion_white: GpuTexture,
+    /// The parameter block of every material without parameters.
+    no_parameters: wgpu::Buffer,
     missing_bind: wgpu::BindGroup,
     invalid: BTreeSet<String>,
     validation: BTreeMap<String, (Weak<rot_assets::Texture>, bool)>,
@@ -350,6 +370,17 @@ impl MaterialGpu {
                 tex_entry(7),
                 tex_entry(8),
                 tex_entry(9),
+                // A surface function's named parameters.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(PARAMETER_BYTES),
+                    },
+                    count: None,
+                },
             ],
         });
         let samplers = (0..4)
@@ -409,6 +440,7 @@ impl MaterialGpu {
         );
         let occlusion_white =
             GpuTexture::solid(device, queue, rot_assets::TextureRole::Occlusion, vec![255]);
+        let no_parameters = parameter_buffer(device, &[0; 16]);
         let missing_bind = Self::binding(
             device,
             &layout,
@@ -424,6 +456,7 @@ impl MaterialGpu {
                 &white.view,
             ],
             &samplers[0],
+            &no_parameters,
         );
         Self {
             layout,
@@ -439,6 +472,7 @@ impl MaterialGpu {
             normal_flat,
             emissive_white,
             occlusion_white,
+            no_parameters,
             missing_bind,
             invalid: BTreeSet::new(),
             validation: BTreeMap::new(),
@@ -450,12 +484,20 @@ impl MaterialGpu {
         layout: &wgpu::BindGroupLayout,
         views: [&wgpu::TextureView; 9],
         sampler: &wgpu::Sampler,
+        parameters: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
-        // Binding 1 is the sampler; the views fill 0 and 2 to 9 in order.
-        let mut entries = vec![wgpu::BindGroupEntry {
-            binding: 1,
-            resource: wgpu::BindingResource::Sampler(sampler),
-        }];
+        // Binding 1 is the sampler and 10 the parameters; the views fill 0
+        // and 2 to 9 in order.
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: parameters.as_entire_binding(),
+            },
+        ];
         entries.extend([0, 2, 3, 4, 5, 6, 7, 8, 9].into_iter().zip(views).map(
             |(binding, view)| wgpu::BindGroupEntry {
                 binding,
@@ -719,6 +761,12 @@ impl MaterialGpu {
             &self.textures,
             &self.occlusion_white,
         );
+        // The group holds the buffer; a material without parameters shares one.
+        let parameters = if key.parameters == [0; 16] {
+            self.no_parameters.clone()
+        } else {
+            parameter_buffer(device, &key.parameters)
+        };
         let layer = |index: usize| {
             resolve_secondary_view(
                 &key.layers[index],
@@ -744,6 +792,7 @@ impl MaterialGpu {
                 layer(2),
             ],
             sampler,
+            &parameters,
         )
     }
 

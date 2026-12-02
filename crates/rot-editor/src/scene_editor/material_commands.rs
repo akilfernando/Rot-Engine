@@ -88,6 +88,43 @@ fn rgb(value: &Value, label: &str) -> Result<[f32; 3], CommandError> {
     Ok(channels)
 }
 
+/// Named shader parameter values: each a number or one to four numbers,
+/// padded with zeros. Null or an empty object clears them.
+fn shader_parameters(
+    value: &Value,
+) -> Result<std::collections::BTreeMap<String, [f32; 4]>, CommandError> {
+    let invalid = || {
+        error(
+            "invalid_arguments",
+            "shader_parameters must map names to a number or one to four finite numbers, or be null",
+        )
+    };
+    let entries = match value {
+        Value::Null => return Ok(Default::default()),
+        Value::Object(entries) => entries,
+        _ => return Err(invalid()),
+    };
+    entries
+        .iter()
+        .map(|(name, value)| {
+            let numbers = match value {
+                Value::Array(numbers) if (1..=4).contains(&numbers.len()) => numbers.as_slice(),
+                Value::Number(_) => std::slice::from_ref(value),
+                _ => return Err(invalid()),
+            };
+            let mut lanes = [0.0; 4];
+            for (lane, number) in lanes.iter_mut().zip(numbers) {
+                *lane = number
+                    .as_f64()
+                    .map(|number| number as f32)
+                    .filter(|number| number.is_finite())
+                    .ok_or_else(invalid)?;
+            }
+            Ok((name.clone(), lanes))
+        })
+        .collect()
+}
+
 pub(super) fn material(
     value: &Value,
     prior: Option<&OpaqueMaterial>,
@@ -120,6 +157,7 @@ pub(super) fn material(
                     "uv_tiling",
                     "uv_offset",
                     "surface_shader",
+                    "shader_parameters",
                 ],
             )
         })
@@ -177,8 +215,13 @@ pub(super) fn material(
             ))
         }
     };
+    let shader_parameters = match map.get("shader_parameters") {
+        None => prior.map_or_else(Default::default, |prior| prior.shader_parameters.clone()),
+        Some(value) => shader_parameters(value)?,
+    };
     let candidate = OpaqueMaterial {
         surface_shader,
+        shader_parameters,
         uv_tiling: uv_pair("uv_tiling", prior.map_or([1.0; 2], |value| value.uv_tiling))?,
         uv_offset: uv_pair("uv_offset", prior.map_or([0.0; 2], |value| value.uv_offset))?,
         name: optional_name(map.get("name"))?,

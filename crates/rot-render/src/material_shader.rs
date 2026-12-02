@@ -2,12 +2,14 @@
 //! material's base colour, under the same contract rules as the screen
 //! colour function, and is called from a hook in the surface shader.
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use wgpu::naga::VectorSize;
 
 use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines, WarmKey};
-use crate::screen_color::{on_compiler_stack, validated_set_with, Argument, Builtin, Contract};
+use crate::screen_color::{
+    on_compiler_stack, validated_set_with, Argument, Builtin, Checked, Contract, Extras,
+};
 use crate::{surface_shader, HDR_COLOR};
 
 pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
@@ -111,13 +113,134 @@ const CONTRACTS: [Contract; 5] = [
     },
 ];
 
-/// The material's Base Color texture, read at any UV. `surface.wgsl`
-/// defines the emitted function; the stub only gives the checker its shape.
-const BASE_TEXTURE: Builtin = Builtin {
-    name: "base_texture",
-    emitted: "rot_base_texture",
-    stub: "fn base_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+/// The material's maps, read at any UV. `surface.wgsl` defines each
+/// emitted function; the stubs only give the checker their shapes.
+const BUILTINS: [Builtin; 6] = [
+    // Base Color.
+    Builtin {
+        name: "base_texture",
+        emitted: "rot_base_texture",
+        stub: "fn base_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    Builtin {
+        name: "roughness_texture",
+        emitted: "rot_roughness_texture",
+        stub:
+            "fn roughness_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    Builtin {
+        name: "metallic_texture",
+        emitted: "rot_metallic_texture",
+        stub:
+            "fn metallic_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    // The tangent-space normal, decoded as the Normal map is.
+    Builtin {
+        name: "normal_texture",
+        emitted: "rot_normal_texture",
+        stub: "fn normal_texture(uv: vec2<f32>) -> vec3<f32> { return vec3<f32>(uv, 1.0); }",
+    },
+    Builtin {
+        name: "emissive_texture",
+        emitted: "rot_emissive_texture",
+        stub:
+            "fn emissive_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    Builtin {
+        name: "occlusion_texture",
+        emitted: "rot_occlusion_texture",
+        stub:
+            "fn occlusion_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+];
+
+/// Named parameters one material shader may declare: one uniform lane each.
+pub const MAX_SHADER_PARAMETERS: usize = 4;
+
+/// What a material source may use besides its contracts.
+const EXTRAS: Extras<'static> = Extras {
+    builtins: &BUILTINS,
+    max_parameters: MAX_SHADER_PARAMETERS,
 };
+
+/// The type of a material shader's named parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaderParameterKind {
+    Float,
+    Vec2,
+    Vec3,
+    Vec4,
+}
+
+impl ShaderParameterKind {
+    fn of(argument: Argument) -> Self {
+        match argument {
+            Argument::Scalar => Self::Float,
+            Argument::Vector(VectorSize::Bi) => Self::Vec2,
+            Argument::Vector(VectorSize::Tri) => Self::Vec3,
+            Argument::Vector(VectorSize::Quad) => Self::Vec4,
+        }
+    }
+
+    /// How WGSL spells it.
+    pub fn wgsl(self) -> &'static str {
+        match self {
+            Self::Float => "f32",
+            Self::Vec2 => "vec2<f32>",
+            Self::Vec3 => "vec3<f32>",
+            Self::Vec4 => "vec4<f32>",
+        }
+    }
+
+    /// How many of a stored value's four numbers it uses.
+    pub fn lanes(self) -> usize {
+        match self {
+            Self::Float => 1,
+            Self::Vec2 => 2,
+            Self::Vec3 => 3,
+            Self::Vec4 => 4,
+        }
+    }
+
+    /// How the uniform lane is read as this type.
+    fn swizzle(self) -> &'static str {
+        match self {
+            Self::Float => ".x",
+            Self::Vec2 => ".xy",
+            Self::Vec3 => ".xyz",
+            Self::Vec4 => "",
+        }
+    }
+}
+
+/// One named parameter a material shader declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShaderParameter {
+    pub name: String,
+    pub kind: ShaderParameterKind,
+}
+
+/// The parameters a material shader declares, in declaration order, after
+/// checking the whole source.
+pub fn surface_shader_parameters(source: &str) -> Result<Vec<ShaderParameter>, String> {
+    checked(source).map(|checked| parameters_of(&checked))
+}
+
+fn parameters_of(checked: &Checked) -> Vec<ShaderParameter> {
+    checked
+        .parameters
+        .iter()
+        .map(|(name, kind)| ShaderParameter {
+            name: name.clone(),
+            kind: ShaderParameterKind::of(*kind),
+        })
+        .collect()
+}
+
+fn checked(source: &str) -> Result<Checked, String> {
+    rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
+    on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &EXTRAS))
+}
 
 /// What happens to a function's result before the shader uses it.
 #[derive(Clone, Copy)]
@@ -155,22 +278,30 @@ pub fn validate_surface_shader(source: &str) -> Result<(), String> {
 
 /// The surface shader with the checked functions appended and called.
 fn composed(source: &str) -> Result<String, String> {
-    rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
-    let (functions, forms) =
-        on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, Some(&BASE_TEXTURE)))?;
+    let checked = checked(source)?;
+    let parameters = parameters_of(&checked);
     // Each hook becomes a call to the function the source declares for it,
     // or nothing. The renderer keeps the seconds of Play in the ambient
-    // colour's spare lane.
+    // colour's spare lane, and the parameters in the material's uniform.
     let mut shader = surface_shader().to_owned();
     for (index, (hook, value, keep)) in HOOKS.into_iter().enumerate() {
-        let call = forms[index].map_or_else(String::new, |form| {
+        let call = checked.forms[index].map_or_else(String::new, |form| {
             let time = if form == 1 {
                 ", lighting.ambient.w"
             } else {
                 ""
             };
+            let lanes: String = checked.slots[index]
+                .iter()
+                .map(|&slot| {
+                    format!(
+                        ", material_parameters[{slot}]{}",
+                        parameters[slot].kind.swizzle()
+                    )
+                })
+                .collect();
             let result = format!(
-                "{}({value}, v.uv, v.world_position{time})",
+                "{}({value}, v.uv, v.world_position{time}{lanes})",
                 CONTRACTS[index].emitted
             );
             match keep {
@@ -186,8 +317,48 @@ fn composed(source: &str) -> Result<String, String> {
         shader = shader.replacen(hook, &call, 1);
     }
     shader.push('\n');
-    shader.push_str(&functions);
+    shader.push_str(&checked.functions);
     Ok(shader)
+}
+
+/// Sources whose declared parameters were looked up for a draw, so a frame
+/// checks each source once. A failed source declares none.
+static DECLARED: Mutex<BTreeMap<Arc<str>, Arc<[ShaderParameter]>>> = Mutex::new(BTreeMap::new());
+
+/// A material's parameter values as the uniform holds them, by bit pattern:
+/// lane `i` is the shader's `i`-th declared parameter. A declared name with
+/// no value reads 0, a value with no declaration is ignored, and a material
+/// without a shader or values is all zero, the shared empty block.
+pub(crate) fn parameter_bits(material: &rot_scene::OpaqueMaterial) -> [u32; 16] {
+    let mut bits = [0; 16];
+    let Some(source) = &material.surface_shader else {
+        return bits;
+    };
+    if material.shader_parameters.is_empty() {
+        return bits;
+    }
+    let declared = {
+        let mut declared = DECLARED.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some(known) = declared.get(source) {
+            Arc::clone(known)
+        } else {
+            let parameters: Arc<[ShaderParameter]> =
+                surface_shader_parameters(source).unwrap_or_default().into();
+            if declared.len() >= MAX_BANKS {
+                declared.clear();
+            }
+            declared.insert(Arc::clone(source), Arc::clone(&parameters));
+            parameters
+        }
+    };
+    for (slot, parameter) in declared.iter().enumerate() {
+        if let Some(value) = material.shader_parameters.get(&parameter.name) {
+            for lane in 0..parameter.kind.lanes() {
+                bits[slot * 4 + lane] = value[lane].to_bits();
+            }
+        }
+    }
+    bits
 }
 
 /// Whether a material surface function is still compiling, so a view drawn
@@ -410,7 +581,6 @@ mod tests {
         assert!(!plain.contains("lighting.ambient.w)"));
         for refused in [
             "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: vec3<f32>) -> vec3<f32> { return base; }",
-            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, more: f32) -> vec3<f32> { return base; }",
             "fn shade(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base; }",
         ] {
             let error = validate_surface_shader(refused).unwrap_err();
@@ -732,6 +902,224 @@ mod tests {
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);
             assert!(error.contains(expected), "expected {expected:?}: {error}");
+        }
+    }
+
+    /// The composed module passes Naga's whole-module checks, so a call
+    /// with the wrong argument types would fail here, not on the GPU.
+    fn assert_valid_module(shader: &str) {
+        let module = wgpu::naga::front::wgsl::parse_str(shader).unwrap();
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
+
+    #[test]
+    fn every_map_reads_through_the_engine_function_of_its_name() {
+        for (name, read) in [
+            ("base_texture", "base_texture(uv).rgb"),
+            ("roughness_texture", "vec3(roughness_texture(uv).r)"),
+            ("metallic_texture", "vec3(metallic_texture(uv * 2.0).r)"),
+            ("emissive_texture", "emissive_texture(uv).rgb"),
+            ("occlusion_texture", "base * occlusion_texture(uv).r"),
+            ("normal_texture", "normal_texture(uv) * 0.5 + vec3(0.5)"),
+        ] {
+            let source = format!("{SIGNATURE} {{ return {read}; }}");
+            validate_surface_shader(&source).unwrap();
+            let shader = composed(&source).unwrap();
+            let emitted = format!("rot_{name}(");
+            assert_eq!(
+                shader.matches(&format!("fn {emitted}")).count(),
+                1,
+                "{source}: only the engine defines it"
+            );
+            assert!(
+                shader.matches(&emitted).count() >= 2,
+                "{source}: the authored function calls it"
+            );
+            assert!(!shader.contains(&format!("fn {name}(")), "{source}");
+            assert_valid_module(&shader);
+        }
+        // The normal map decodes with the built-in path's own function,
+        // which knows the two-channel (BC5) case.
+        let shader = composed(&format!("{SIGNATURE} {{ return normal_texture(uv); }}")).unwrap();
+        assert!(shader.contains("material_normal_map > 1.5"));
+        assert!(shader.contains("material_normal_map = v.pbr_maps.y;"));
+        for (source, expected) in [
+            (
+                format!("{SIGNATURE} {{ return roughness_texture(base).rgb; }}"),
+                "roughness_texture",
+            ),
+            // The decoded normal is a vec3: it has no fourth lane.
+            (
+                format!("{SIGNATURE} {{ return vec3(normal_texture(uv).w); }}"),
+                "error",
+            ),
+            (
+                format!("{SIGNATURE} {{ return base; }}\nfn occlusion_texture(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(1.0); }}"),
+                "redefinition",
+            ),
+            (
+                format!("{SIGNATURE} {{ return rot_emissive_texture(uv).rgb; }}"),
+                "rot_emissive_texture",
+            ),
+        ] {
+            let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(
+                error.to_lowercase().contains(&expected.to_lowercase()),
+                "expected {expected:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn named_parameters_follow_world_and_time_and_reach_each_call() {
+        let source = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, stripe: vec3<f32>, speed: f32) -> vec3<f32> {
+    return mix(base, stripe, step(0.5, fract(uv.x * 4.0 + time * speed)));
+}
+fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: vec4<f32>, offset: vec2<f32>) -> vec3<f32> {
+    return glow.rgb * speed + vec3(offset, 0.0);
+}";
+        let declared = surface_shader_parameters(source).unwrap();
+        let named: Vec<_> = declared
+            .iter()
+            .map(|parameter| (parameter.name.as_str(), parameter.kind))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("stripe", ShaderParameterKind::Vec3),
+                ("speed", ShaderParameterKind::Float),
+                ("glow", ShaderParameterKind::Vec4),
+                ("offset", ShaderParameterKind::Vec2),
+            ],
+            "in declaration order, a shared name once"
+        );
+        let shader = composed(source).unwrap();
+        assert!(shader.contains(
+            "rot_material_surface(albedo, v.uv, v.world_position, lighting.ambient.w, material_parameters[0].xyz, material_parameters[1].x)"
+        ));
+        assert!(shader.contains(
+            "rot_material_emission(emission, v.uv, v.world_position, material_parameters[1].x, material_parameters[2], material_parameters[3].xy)"
+        ));
+        assert_valid_module(&shader);
+        // Without parameters nothing is passed and nothing is declared.
+        let plain = format!("{SIGNATURE} {{ return base; }}");
+        assert!(surface_shader_parameters(&plain).unwrap().is_empty());
+        assert!(!composed(&plain).unwrap().contains("material_parameters["));
+        // Only an argument named time is the seconds of Play.
+        let renamed = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, t: f32) -> vec3<f32> { return base * t; }";
+        assert_eq!(
+            surface_shader_parameters(renamed).unwrap(),
+            [ShaderParameter {
+                name: "t".into(),
+                kind: ShaderParameterKind::Float
+            }]
+        );
+        assert!(composed(renamed)
+            .unwrap()
+            .contains("v.world_position, material_parameters[0].x)"));
+    }
+
+    #[test]
+    fn parameters_refuse_clashes_reserved_names_other_types_and_a_fifth() {
+        let head = "base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>";
+        for (source, expected) in [
+            (
+                format!("fn surface({head}, speed: f32) -> vec3<f32> {{ return base; }}\nfn emission({head}, speed: vec2<f32>) -> vec3<f32> {{ return base; }}"),
+                "surface shader at 2:1: parameter speed is vec2<f32> here and f32 in an earlier function",
+            ),
+            (
+                format!("fn surface({head}, a: f32, b: f32, c: f32, d: f32, e: f32) -> vec3<f32> {{ return base; }}"),
+                "surface shader at 1:1: surface shader may declare at most 4 parameters",
+            ),
+            (
+                format!("fn surface({head}, a: f32, b: f32) -> vec3<f32> {{ return base; }}\nfn emission({head}, c: f32, d: vec2<f32>, e: f32) -> vec3<f32> {{ return base; }}"),
+                "at most 4 parameters",
+            ),
+            (
+                format!("fn surface({head}, speed: f32, time: f32) -> vec3<f32> {{ return base; }}"),
+                "time is reserved and cannot name a parameter",
+            ),
+            (
+                format!("fn surface({head}, base_texture: f32) -> vec3<f32> {{ return base; }}"),
+                "base_texture is reserved",
+            ),
+            (
+                format!("fn surface({head}, normal_texture: vec3<f32>) -> vec3<f32> {{ return base; }}"),
+                "normal_texture is reserved",
+            ),
+            (
+                format!("fn surface({head}, on: bool) -> vec3<f32> {{ return base; }}"),
+                "parameter on must be f32, vec2<f32>, vec3<f32> or vec4<f32>",
+            ),
+            (
+                format!("fn surface({head}, m: mat2x2<f32>) -> vec3<f32> {{ return base; }}"),
+                "parameter m must be f32",
+            ),
+            (
+                format!("fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, grain: vec3<i32>) -> f32 {{ return base; }}"),
+                "parameter grain must be f32",
+            ),
+        ] {
+            let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(error.contains(expected), "expected {expected:?}: {error}");
+        }
+        // Four across functions, one shared, is within the limit.
+        validate_surface_shader(&format!(
+            "fn surface({head}, a: f32, b: f32) -> vec3<f32> {{ return base * a * b; }}\nfn emission({head}, b: f32, c: vec2<f32>, d: vec4<f32>) -> vec3<f32> {{ return d.rgb * b + vec3(c, 0.0); }}"
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn parameter_values_fill_the_declared_lanes_by_bit_pattern() {
+        let source: Arc<str> = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, stripe: vec3<f32>, speed: f32) -> vec3<f32> { return stripe * speed; }".into();
+        let material = rot_scene::OpaqueMaterial {
+            surface_shader: Some(Arc::clone(&source)),
+            shader_parameters: BTreeMap::from([
+                ("speed".into(), [2.0, 9.0, 9.0, 9.0]),
+                ("stripe".into(), [1.0, 0.5, 0.25, 7.0]),
+                ("unused".into(), [5.0; 4]),
+            ]),
+            ..Default::default()
+        };
+        let mut expected = [0_u32; 16];
+        for (lane, value) in [(0, 1.0_f32), (1, 0.5), (2, 0.25), (4, 2.0)] {
+            expected[lane] = value.to_bits();
+        }
+        assert_eq!(
+            parameter_bits(&material),
+            expected,
+            "lanes past a type's own are zero"
+        );
+        // A declared name without a value reads 0.
+        let partial = rot_scene::OpaqueMaterial {
+            shader_parameters: BTreeMap::from([("speed".into(), [2.0, 0.0, 0.0, 0.0])]),
+            ..material.clone()
+        };
+        let mut speed_only = [0_u32; 16];
+        speed_only[4] = 2.0_f32.to_bits();
+        assert_eq!(parameter_bits(&partial), speed_only);
+        // No values, no shader, or a failing shader: the shared empty block.
+        for empty in [
+            rot_scene::OpaqueMaterial {
+                shader_parameters: BTreeMap::new(),
+                ..material.clone()
+            },
+            rot_scene::OpaqueMaterial {
+                surface_shader: None,
+                ..material.clone()
+            },
+            rot_scene::OpaqueMaterial {
+                surface_shader: Some("fn surface(".into()),
+                ..material.clone()
+            },
+        ] {
+            assert_eq!(parameter_bits(&empty), [0; 16]);
         }
     }
 }
