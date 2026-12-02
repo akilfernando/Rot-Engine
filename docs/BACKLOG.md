@@ -64,7 +64,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
   read only after explicit disconnect. Improve the occupied-editor message.
 - `Component::Skin` stores inverse bind matrices in the scene file for every
   instance. Reference the model's skin so reimport updates them.
-- Unmet acceptance checks to close when a focused window is allowed: first-frame time of a new shadowed Basic 3D project (`P5B-11`), open time and idle frame count of the new-scene look (`P5B-08`), dragging and keying a Slider in a focused Game view and built game (`P5B-13`), typing into an Input Field (`P5B-36`) and clicking a Toggle (`P5B-46`) in a focused Game view and built game: the Game view takes input only in a focused window.
+- Unmet checks that need a focused window: first-frame time of a new shadowed Basic 3D project (`P5B-11`); open time and idle frames of the new-scene look (`P5B-08`); Slider drag and keys (`P5B-13`), Input Field typing (`P5B-36`) and Toggle clicks (`P5B-46`) in the Game view and a built game.
 - Editor RSS with the Basic 3D template measured 361 MB in a release build (365 MB with the new look, Pss 272 and 274). The 300 MB budget row does not say which metric it uses.
 - About 320 `cfg(unix)` and `cfg(target_os = "linux")` gates remain in
   `rot-editor`, 102 of them in `component_workspace.rs`. Passing
@@ -127,7 +127,9 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-No package is ready. The next one needs a brief.
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-49](briefs/P5B-49.md) | Audio bus high-pass | Audio | in progress — Claude Fable 5.2, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
