@@ -884,6 +884,7 @@ editor_text! {
     ParticleCollisionEnabled => "Collide With World",
     ParticleBounce => "Bounce",
     ParticleLifetimeLoss => "Lifetime Loss",
+    ParticleRadiusScale => "Radius Scale",
     ParticleCollisionHint => "Particles hit solid colliders in Play. The Scene preview does not collide.",
     ParticleUseFirst => "Use First Value",
     ParticlePreviewPlay => "Play",

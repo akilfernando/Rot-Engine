@@ -1804,18 +1804,19 @@ mod tests {
             let Some(frame) = game.draw_frame().particles() else {
                 continue;
             };
+            // A spark's edge, not just its centre, stays out of the floor.
             for spark in &frame.particles {
+                let (height, radius) = (spark.position[1], spark.size * 0.5);
                 assert!(
-                    spark.position[1] >= 0.0,
-                    "below the floor: {:?}",
-                    spark.position
+                    height >= radius - 0.01,
+                    "edge below the floor: {height} with radius {radius}"
                 );
             }
             landed = landed.max(
                 frame
                     .particles
                     .iter()
-                    .filter(|spark| spark.position[1] < 0.05)
+                    .filter(|spark| spark.position[1] < spark.size * 0.5 + 0.02)
                     .count(),
             );
         }

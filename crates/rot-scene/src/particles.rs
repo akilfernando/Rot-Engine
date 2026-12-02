@@ -114,6 +114,9 @@ pub struct ParticleCollision {
     pub bounce: f32,
     /// The share of its lifetime each hit costs. 1 ends it there.
     pub lifetime_loss: f32,
+    /// The share of a particle's drawn size that collides. 1 rests its edge
+    /// on a surface; 0 rests its centre there.
+    pub radius_scale: f32,
 }
 
 impl Default for ParticleCollision {
@@ -121,6 +124,7 @@ impl Default for ParticleCollision {
         Self {
             bounce: 0.5,
             lifetime_loss: 0.0,
+            radius_scale: 1.0,
         }
     }
 }
@@ -260,6 +264,7 @@ impl ParticleSystem {
         if self.collision.is_some_and(|collision| {
             !normalized.contains(&collision.bounce)
                 || !normalized.contains(&collision.lifetime_loss)
+                || !normalized.contains(&collision.radius_scale)
         }) {
             return Err(invalid("collision"));
         }
@@ -336,6 +341,7 @@ pub(crate) mod tests {
             collision: Some(ParticleCollision {
                 bounce: 0.25,
                 lifetime_loss: 0.5,
+                radius_scale: 0.75,
             }),
         }
     }
@@ -358,9 +364,14 @@ pub(crate) mod tests {
             system.collision,
             Some(ParticleCollision {
                 bounce: 0.5,
-                lifetime_loss: 0.0
+                lifetime_loss: 0.0,
+                radius_scale: 1.0
             })
         );
+        // A file written before the radius existed collides with its whole size.
+        let earlier = json!({"id": "sparks", "type": "particle_system", "enabled": true,
+            "collision": {"bounce": 0.6, "lifetime_loss": 0.0}});
+        assert_eq!(read(earlier).collision.unwrap().radius_scale, 1.0);
         let wire = serde_json::to_value(ComponentInstance {
             id: "sparks".into(),
             enabled: true,
@@ -369,7 +380,7 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(
             wire["collision"],
-            json!({"bounce": 0.5, "lifetime_loss": 0.0})
+            json!({"bounce": 0.5, "lifetime_loss": 0.0, "radius_scale": 1.0})
         );
         let unknown = json!({"id": "sparks", "type": "particle_system", "enabled": true,
             "collision": {"radius": 1.0}});
@@ -466,8 +477,21 @@ pub(crate) mod tests {
             Some(ParticleCollision {
                 bounce,
                 lifetime_loss,
+                ..Default::default()
             })
         }
+        reject("collision", |s| {
+            s.collision = Some(ParticleCollision {
+                radius_scale: 1.5,
+                ..Default::default()
+            })
+        });
+        reject("collision", |s| {
+            s.collision = Some(ParticleCollision {
+                radius_scale: -0.5,
+                ..Default::default()
+            })
+        });
         reject("collision", |s| s.collision = collision(1.1, 0.0));
         reject("collision", |s| s.collision = collision(-0.1, 0.0));
         reject("collision", |s| s.collision = collision(0.5, 1.5));

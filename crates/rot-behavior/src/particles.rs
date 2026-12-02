@@ -287,6 +287,7 @@ impl Emitter {
             SimulationSpace::Local | SimulationSpace::World => gravity,
         };
         let velocity_delta = gravity * motion_dt;
+        let [size_start, size_end] = self.authored.size_over_lifetime;
         self.particles.retain_mut(|particle| {
             particle.age += dt;
             let lifetime = f64::from(particle.lifetime);
@@ -305,9 +306,25 @@ impl Emitter {
                     None if local => return particle.position.is_finite(),
                     None => (from, particle.position),
                 };
-                if let Some((point, normal)) = collide(start, end) {
-                    // Rest just off the surface, so the next step starts outside it.
-                    let rest = point + normal * SKIN;
+                // The part of the drawn billboard that collides reaches this
+                // far from the centre, so the cast runs that much further.
+                let progress = (particle.age / lifetime) as f32;
+                let radius = particle.size
+                    * (size_start + (size_end - size_start) * progress)
+                    * 0.5
+                    * settings.radius_scale;
+                let step = end - start;
+                let Some(direction) = step.try_normalize() else {
+                    return particle.position.is_finite();
+                };
+                if let Some((point, normal)) = collide(start, end + direction * radius) {
+                    // Rest where the edge meets the surface, just off it so the
+                    // next step starts outside: back along the step until the
+                    // centre is a radius from the surface, and never behind
+                    // where the step began.
+                    let facing = (-direction.dot(normal)).max(0.2);
+                    let back = ((radius + SKIN) / facing).min(point.distance(start));
+                    let rest = point - direction * back;
                     let velocity = match to_local {
                         Some(_) => pose.transform_vector3(particle.velocity),
                         None => particle.velocity,
@@ -1049,6 +1066,8 @@ mod tests {
         Some(rot_scene::particles::ParticleCollision {
             bounce,
             lifetime_loss,
+            // The centre collides, unless a test asks for a radius.
+            radius_scale: 0.0,
         })
     }
 
@@ -1146,6 +1165,89 @@ mod tests {
             assert!(local >= -1e-3, "tick {tick}: {local}");
             assert!((world - local).abs() < 0.02, "tick {tick}: {world} {local}");
         }
+    }
+
+    /// A drop scene whose particle is `size` wide and collides with this
+    /// share of it.
+    fn sized_drop(size: f32, radius_scale: f32, space: SimulationSpace) -> ComponentScene {
+        let mut scene = drop_scene(
+            Some(rot_scene::particles::ParticleCollision {
+                bounce: 0.0,
+                lifetime_loss: 0.0,
+                radius_scale,
+            }),
+            space,
+            ColliderRole::Blocker,
+        );
+        let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+            panic!("a Particle System");
+        };
+        system.start_size = [size; 2];
+        scene
+    }
+
+    #[test]
+    fn a_colliding_particle_rests_its_edge_on_the_floor() {
+        let whole = heights(&sized_drop(0.4, 1.0, SimulationSpace::World));
+        let half = heights(&sized_drop(0.4, 0.5, SimulationSpace::World));
+        let centre = heights(&sized_drop(0.4, 0.0, SimulationSpace::World));
+        for tick in 60..120 {
+            let (whole, half, centre) = (
+                whole[tick].unwrap(),
+                half[tick].unwrap(),
+                centre[tick].unwrap(),
+            );
+            assert!((whole - 0.2).abs() < 0.01, "tick {tick}: {whole}");
+            assert!((half - 0.1).abs() < 0.01, "tick {tick}: {half}");
+            assert!((0.0..0.01).contains(&centre), "tick {tick}: {centre}");
+        }
+        // It stops when the edge arrives, so sooner than the centre would.
+        let landed = |heights: &[Option<f32>], rest: f32| {
+            heights
+                .iter()
+                .position(|y| y.unwrap() < rest + 0.01)
+                .unwrap()
+        };
+        assert!(landed(&whole, 0.2) < landed(&centre, 0.0));
+    }
+
+    #[test]
+    fn a_shrinking_particle_stays_on_the_floor_as_its_radius_changes() {
+        let mut scene = sized_drop(0.8, 1.0, SimulationSpace::World);
+        let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+            panic!("a Particle System");
+        };
+        system.size_over_lifetime = [1.0, 0.5];
+        let lifetime = system.start_lifetime[0];
+        let heights = heights(&scene);
+        for (tick, height) in heights.iter().enumerate().skip(60) {
+            // The age shown is the one after this tick's step.
+            let progress = (tick + 1) as f32 / 60.0 / lifetime;
+            let radius = 0.8 * (1.0 - 0.5 * progress) * 0.5;
+            let height = height.unwrap();
+            assert!(
+                height >= radius - 0.01,
+                "tick {tick}: {height} under {radius}"
+            );
+            assert!(
+                height <= radius + 0.03,
+                "tick {tick}: {height} over {radius}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_local_space_particle_rests_its_edge_like_a_world_space_one() {
+        let world = heights(&sized_drop(0.4, 1.0, SimulationSpace::World));
+        let mut local = sized_drop(0.4, 1.0, SimulationSpace::Local);
+        local.objects[0].transform.rotation = [0.6, 0.3, -0.4];
+        local.objects[0].transform.scale = [2.0; 3];
+        let local = heights(&local);
+        for (tick, (world, local)) in world.iter().zip(&local).enumerate() {
+            let (world, local) = (world.unwrap(), local.unwrap());
+            assert!((world - local).abs() < 0.02, "tick {tick}: {world} {local}");
+        }
+        assert!((local[119].unwrap() - 0.2).abs() < 0.01);
     }
 
     #[test]

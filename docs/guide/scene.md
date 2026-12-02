@@ -123,7 +123,9 @@ sample its own image, directly or through another camera.
 4. To make particles land on the level, open **Collision** and turn on
    **Collide With World**. In Play they hit solid colliders: **Bounce** is
    the share of speed kept after a hit, and **Lifetime Loss** the share of
-   a particle's life each hit costs, so 1 ends it on contact. Triggers do
+   a particle's life each hit costs, so 1 ends it on contact. **Radius
+   Scale** is the share of a particle's drawn size that collides: at 1 its
+   edge rests on the surface, at 0 its centre does. Triggers do
    not stop particles, and the Scene preview does not collide. The
    [fountain sample](../../examples/content/particle-collision/fountain.scene.json)
    bounces sparks on a floor.

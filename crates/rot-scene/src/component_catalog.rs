@@ -231,7 +231,7 @@ pub fn catalog() -> Value {
         "size_over_lifetime": optional("number[2]", particle.size_over_lifetime, "Start and end size multipliers, each in 0..1000000"),
         "texture": optional("ID or null", particle.texture, "Optional Base Color texture asset ID"),
         "blend": optional("enum", particle.blend, "alpha or additive"),
-        "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. null or omitted is off.")
+        "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off.")
     });
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
