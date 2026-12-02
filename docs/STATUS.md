@@ -16,11 +16,11 @@ Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B work covers Prefab Mode, material shaders, 2D physics and Net Sync.
+Phase 5B work covers material shaders, 2D physics and Net Sync.
 
 ## What a creator can do today
 
-Create HDR scenes and prefabs. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials, lights, HDRI, fog and post-processing.
+Create HDR scenes. Edit prefabs in isolation and update every linked instance with one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials, lights, HDRI, fog and post-processing.
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.

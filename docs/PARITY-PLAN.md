@@ -60,7 +60,7 @@ small projects need. **4** parity for the common jobs.
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | None found by the 2026-12-02 check; due a review | 5A |
 | Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | None found by the 2026-12-02 check; due a review | 5A |
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
-| Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, a prefab edit mode, overrides for every property | 5B |
+| Prefabs | 2 | Prefab Mode edits assemblies in isolation. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 1 | Author a scene WGSL screen color function, and per-material WGSL functions for base color, emission, roughness, metallic and the shading normal that can read the material's texture at any UV and animate with Play time, in the editor or through MCP. Shared Undo, Save and standalone builds preserve both | Reading textures other than Base Color in material shaders, a material graph and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting | Reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
@@ -123,8 +123,7 @@ The user clarified on 2026-12-02 that a localization foundation is sufficient
 for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
 P5B-74 added terrain foliage. Foxglove Ridge demonstrates painting and erasing a stand by hand or through MCP.
 The current navigation, timeline and terrain refinements remain in the Inbox.
-In the Tools lane, Prefab Mode will let a creator edit a reusable assembly
-in isolation. A later Motion candidate is masked animation layers, so a
+P5B-75 added isolated prefab editing. Builds resolve the current assembly in every included scene. A later Motion candidate is masked animation layers, so a
 character can gesture with its upper body while its legs keep running.
 
 Windows export and authoring stay behind the physical Windows evidence.
