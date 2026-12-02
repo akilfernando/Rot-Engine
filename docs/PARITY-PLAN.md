@@ -57,31 +57,31 @@ small projects need. **4** parity for the common jobs.
 | Editor shell | 2 | Docked panels, saved layouts, standard menus, Play toolbar, command palette, shortcuts, Preferences, Rot and Plain styles. The user completed the six-task Linux walkthrough | Native Windows authoring and cross-platform M1 walkthrough | 5A |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Larger production hierarchies | 5A |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for common components including Point and Spot Lights, declared script fields and reference pickers | Broader multi-object component editing | 5B |
-| Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | Consistent camera and light icons, camera preview and surface snap | 5A |
-| Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | Simultaneous Scene and Game views, Stats placement clear of game HUDs | 5A |
-| Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | Standalone JPEG/TGA/HDR, compression, import controls and model/material thumbnails. FBX, morph targets and second UVs remain later work | 5A, 5B |
+| Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | None found by the 2026-12-02 check; due a review | 5A |
+| Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | None found by the 2026-12-02 check; due a review | 5A |
+| Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, a prefab edit mode, overrides for every property | 5B |
-| Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview, the glTF material extensions | 5B |
+| Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 1 | Author a scene WGSL screen color function, and per-material WGSL functions for base color, emission, roughness, metallic and the shading normal that can animate with Play time, in the editor or through MCP. Shared Undo, Save and standalone builds preserve both | Texture sampling in material shaders, a material graph and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting | Reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | Per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
-| Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | LOD, occlusion culling, more than one 3D view per frame, streaming | 5A |
+| Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | Occlusion by meshes other than large cubes, streaming | 5A |
 | Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields including lists of text, and a [Lua reference](LUA-API.md) | Lists of numbers and references, and nested Inspector fields | Future scripting work |
-| Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, hinge and slider motors, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build | Contact and joint visualization, motors, ragdolls and vehicles | 5A, 5B |
-| Animation | 2 | Skinned clips, state machines, crossfades, 1D blend trees and events authored in Inspector or MCP. Canopy blends Idle/Walk/Run and uses markers for footsteps | Layers, 2D trees, root motion, IK, retargeting and timeline | 5B |
+| Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, hinge and slider motors, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build | Ragdolls and vehicles | 5A, 5B |
+| Animation | 2 | Skinned clips, state machines, crossfades, 1D blend trees and events authored in Inspector or MCP. Canopy blends Idle/Walk/Run and uses markers for footsteps | Layers, 2D trees, root motion, IK and retargeting | 5B |
 | Audio | 2 | WAV, OGG, MP3 and FLAC, disk streaming, spatial sources and listeners, mixer buses with low-pass and high-pass filters, reverb and echo, Lua gain and pause, Inspector Preview | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
 | Input | 2 | Keyboard, mouse, gamepad actions and dead zones, raw look, cursor lock, menu focus, saved rebinding and device-free replay. Virtual gamepad coverage includes the three courses | Broader physical controller and Windows coverage | 5A |
 | Game UI | 2 | Anchored Canvas text, images, Lua buttons, sliders, toggles with radio groups and single-line input fields, column, row and grid layout groups that can scroll, with focus, keyboard, mouse and gamepad navigation | Dropdowns, drag scrolling and scrollbars, and caret movement, selection and IME in input fields | Future UI work |
-| Cameras | 2 | Perspective and orthographic cameras, priorities, runtime switching and timed blending. Canopy orbits, avoids obstacles and blends to the finish camera | Multiple simultaneous outputs, camera preview and authorable camera rigs | 5A, 5B |
+| Cameras | 2 | Perspective and orthographic cameras, priorities, runtime switching and timed blending. Canopy orbits, avoids obstacles and blends to the finish camera | Authorable camera rigs | 5A, 5B |
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, collision with solid colliders in Play, drag and a constant force, Lua controls and editor preview | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
 | Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent | Sculpting, painting, texture layers, level of detail, large worlds, foliage, water | 5B |
 | Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents | Ground under roofs, moving obstacles, links, an edit-time bake and overlay, behaviour tools | 5B |
 | Timeline and cinematics | 1 | A Timeline component keys other objects' position, rotation and scale with three eases, loops or plays once without a script, has a Lua handle, calls scripts at named events, and scrubs in the Scene view | A dope sheet and curves, editing while previewing, tracks for activation, audio, animation and camera cuts, blending, sequence assets | 5B |
-| Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Native Windows export and editor, clean shipping presentation, cooked assets and build settings | 5A |
-| Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | Profiler, frame debugger | 5A |
-| AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Recent activity list, simultaneous approved apps and native Windows transport | 5A |
+| Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Physical Windows proof of export and editor, an installer | 5A |
+| Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | None found by the 2026-12-02 check; due a review | 5A |
+| AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
@@ -89,6 +89,34 @@ small projects need. **4** parity for the common jobs.
 
 Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 6 at level 1
 and 3 at level 0.
+
+The **Missing** column was checked against the code on 2026-12-02 by an
+agent and corrected in eleven rows where it named things that exist: the
+Profiler and frame debugger, mesh LOD, JPEG, TGA and HDR import, cooked
+and compressed build assets, asset thumbnails, camera preview, surface
+snap, Scene icons, side-by-side Scene and Game, physics diagnostics, joint
+motors, several camera outputs, Recent Activity and several AI apps at
+once. The levels were not changed: they are the reviewer's, and several
+rows are due a new judgement at the next review.
+
+### Breadth-first queue
+
+The agent's proposed order on 2026-12-02, after the user reaffirmed
+breadth first; the user may reorder it. One area at a time, each to the
+sufficient state in [DIRECTION](DIRECTION.md) (level 2), then the next.
+Refinements of usable areas wait in the Inbox for a later pass.
+
+1. Localization: string tables, a language setting, localized Canvas text.
+2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders.
+3. Timeline: activation, audio and camera tracks.
+4. Navigation: an edit-time bake with an overlay, ground under roofs.
+5. Terrain: sculpting and texture layers in the editor.
+6. Extensibility: packages of assets and scripts shared between projects.
+7. Shaders: textures in material shaders.
+8. Networking: a first replicated session on one machine.
+9. Visual scripting.
+
+Windows export and authoring stay behind the physical Windows evidence.
 
 The Phase 4 review reproduced 905 Rust tests, 28 Python tests and 11 native
 Vulkan probes. In a fresh relocated folder, Level 1 completed with 10/10

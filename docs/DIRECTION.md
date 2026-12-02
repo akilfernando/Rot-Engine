@@ -26,6 +26,16 @@ The user also wants to minimize the cost of maintaining Rot and Plain.
 They share the editor's functional paths. Verification covers shared
 behavior once and checks presentation differences where affected.
 
+Reaffirmed on 2026-12-02, after 26 packages had deepened areas already at
+level 2 without moving any area up a level. The user's words: "instead of
+focusing on highly refining the areas we have, try to cover as much ground
+as possible, getting each new feature up to a defined 'sufficient state'
+before moving onto the next." Later breadth-first passes polish. The agent
+reads "sufficient state" as level 2 in [PARITY-PLAN](PARITY-PLAN.md): the
+common job can be done by hand and through MCP, with tests, a sample and a
+guide entry. That reading is the agent's and is open to the user's
+correction.
+
 ## Plan review and cost-efficient implementation — 2026-11-27
 
 The user asked for an evaluation of the status, backlog and roadmap against
