@@ -43,6 +43,8 @@ pub(crate) struct PeerInfo {
     pub(crate) key: PeerKey,
     pub(crate) app: Option<String>,
     pub(crate) activity: Option<Instant>,
+    pub(crate) working_since: Option<Instant>,
+    pub(crate) last_request: Option<Instant>,
 }
 
 struct PeerEntry {
@@ -106,6 +108,9 @@ struct AuthorityState {
     /// Approved by Allow Always, so a later revoke in the store ends it.
     remembered: bool,
     activity: Option<Instant>,
+    active_work: usize,
+    working_since: Option<Instant>,
+    last_request: Option<Instant>,
     requests: usize,
     listener_owned: bool,
     receipts: Arc<Mutex<std::collections::VecDeque<Value>>>,
@@ -170,6 +175,9 @@ impl Authority {
                 client: None,
                 remembered: false,
                 activity: None,
+                active_work: 0,
+                working_since: None,
+                last_request: None,
                 requests: 0,
                 listener_owned: false,
                 receipts: Default::default(),
@@ -255,6 +263,8 @@ impl Authority {
             key: state.owner.clone()?,
             app: state.client.as_ref().map(|(name, _)| name.clone()),
             activity: state.activity,
+            working_since: state.working_since,
+            last_request: state.last_request,
         })
     }
 
@@ -271,8 +281,14 @@ impl Authority {
             }
         }
     }
-    fn finish_request(&self) {
+    fn finish_request(&self, working: bool) {
         if let Ok(mut state) = self.state.lock() {
+            if working {
+                state.active_work -= 1;
+                if state.active_work == 0 {
+                    state.working_since = None;
+                }
+            }
             state.requests -= 1;
             if let Some(group) = &self.generation {
                 group.requests.fetch_sub(1, Ordering::AcqRel);
@@ -304,12 +320,18 @@ enum Phase {
     Expired,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EditorWork {
+    Read,
+    Edit,
+}
+
 /// Pre-publication authority for one request. Dropping it cancels preparation.
 /// This is intentionally not Clone: publication has one consuming handoff.
 #[must_use]
 pub struct RequestLease {
     shared: Arc<RequestState>,
-    edit: bool,
+    work: Option<EditorWork>,
 }
 
 /// Publication was authorized before expiry. Retain through acknowledgement and
@@ -317,7 +339,7 @@ pub struct RequestLease {
 #[must_use]
 pub struct CommitLease {
     shared: Arc<RequestState>,
-    edit: bool,
+    work: Option<EditorWork>,
 }
 
 #[derive(Debug)]
@@ -349,7 +371,7 @@ fn new_pending_authorized(
         request,
         lease: RequestLease {
             shared: shared.clone(),
-            edit: false,
+            work: None,
         },
     };
     (pending, shared, receiver)
@@ -427,7 +449,7 @@ impl RequestLease {
     /// Complete a rejection or read-only result before publication. This method
     /// grants no mutation authority; mutating callbacks must use run_immediate.
     pub fn respond(self, response: Value) -> bool {
-        let authority = self.shared.authority.as_ref().map(|a| a.state.lock());
+        let mut authority = self.shared.authority.as_ref().map(|a| a.state.lock());
         if authority
             .as_ref()
             .is_some_and(|s| s.as_ref().map_or(true, |s| !s.admitted()))
@@ -444,6 +466,11 @@ impl RequestLease {
             if Instant::now() >= self.shared.deadline {
                 *phase = Phase::Expired;
                 return false;
+            }
+            if self.work.is_some() && response["ok"] == true {
+                if let Some(Ok(state)) = &mut authority {
+                    state.last_request = Some(Instant::now());
+                }
             }
             *phase = Phase::Completed(Some(response));
             true
@@ -479,7 +506,7 @@ impl RequestLease {
         }
         Ok(CommitLease {
             shared: self.shared.clone(),
-            edit: self.edit,
+            work: self.work,
         })
     }
 
@@ -487,8 +514,24 @@ impl RequestLease {
         self.shared.authority.clone()
     }
 
-    pub(crate) fn track_edit(&mut self) {
-        self.edit = true;
+    /// Called by the editor when an approved request reaches its command handler.
+    pub(crate) fn track_work(&mut self, editing: bool) {
+        let Some(mut state) = self
+            .shared
+            .authority
+            .as_ref()
+            .and_then(|a| a.state.lock().ok())
+        else {
+            return;
+        };
+        debug_assert!(self.work.is_none());
+        self.work = Some(if editing {
+            EditorWork::Edit
+        } else {
+            EditorWork::Read
+        });
+        state.active_work += 1;
+        state.working_since = Some(Instant::now());
     }
 
     /// Display name from this lease's socket owner, independent of editor UI state.
@@ -525,7 +568,7 @@ impl Drop for RequestLease {
         }
         if !transferred {
             if let Some(authority) = &self.shared.authority {
-                authority.finish_request();
+                authority.finish_request(self.work.is_some());
             }
         }
     }
@@ -538,8 +581,12 @@ impl CommitLease {
     pub fn complete(self, response: Value) {
         if let Some(authority) = &self.shared.authority {
             let receipts = authority.state.lock().ok().map(|mut state| {
-                if self.edit && response["ok"] == true {
-                    state.activity = Some(Instant::now());
+                if self.work.is_some() && response["ok"] == true {
+                    let now = Instant::now();
+                    state.last_request = Some(now);
+                    if self.work == Some(EditorWork::Edit) {
+                        state.activity = Some(now);
+                    }
                 }
                 state.receipts.clone()
             });
@@ -575,7 +622,7 @@ impl CommitLease {
 impl Drop for CommitLease {
     fn drop(&mut self) {
         if let Some(authority) = &self.shared.authority {
-            authority.finish_request();
+            authority.finish_request(self.work.is_some());
         }
     }
 }
@@ -1445,6 +1492,49 @@ pub(crate) mod tests {
     use super::*;
     use std::io::BufReader;
     use std::os::unix::fs::FileTypeExt;
+
+    #[test]
+    fn editor_work_follows_dispatch_cancellation_and_successful_completion() {
+        let authority = Authority::test_approved();
+        authority.state.lock().unwrap().owner = Some(("test-peer".into(), 1));
+        let pending = || {
+            let (request, state, _) = new_pending_authorized(
+                json!({}),
+                Instant::now() + connection::DEADLINE,
+                Some(authority.clone()),
+            );
+            assert!(state.begin_prepare());
+            request.lease
+        };
+        let peer = || authority.info(true).unwrap();
+        let mut read = pending();
+        assert!(peer().working_since.is_none());
+        read.track_work(false);
+        assert!(peer().working_since.is_some());
+        assert!(read.respond(json!({"ok":true})));
+        let after_read = peer();
+        assert!(after_read.working_since.is_none());
+        assert!(after_read.last_request.is_some() && after_read.activity.is_none());
+
+        let mut cancelled = pending();
+        cancelled.track_work(true);
+        assert!(peer().working_since.is_some());
+        drop(cancelled);
+        assert!(peer().working_since.is_none());
+        assert_eq!(peer().last_request, after_read.last_request);
+
+        let mut edit = pending();
+        edit.track_work(true);
+        let commit = edit.try_commit().unwrap();
+        assert!(peer().working_since.is_some());
+        commit.complete(json!({"ok":true}));
+        let after_edit = peer();
+        assert!(after_edit.working_since.is_none());
+        assert!(after_edit.activity.is_some());
+        assert_eq!(after_edit.activity, after_edit.last_request);
+        authority.revoke();
+        assert!(authority.info(true).is_none());
+    }
 
     #[test]
     fn terminal_receipt_retention_bounds_count_and_bytes() {

@@ -606,13 +606,15 @@ impl SharedComponent {
             !matches!(self.properties, Properties::EnabledOnly),
         )
         .show_header(ui, |ui| {
-            let title = ui.add(egui::Label::new(name).sense(egui::Sense::click()));
+            let title = ui.add(
+                egui::Label::new(egui::RichText::new(name).strong()).sense(egui::Sense::click()),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 command = component_menu::show(ui, can_paste, self.move_up, self.move_down);
             });
             title
         });
-        let (_, title, _) = header.body(|ui| {
+        let (_, title, _) = header.body_unindented(|ui| {
                 self.enabled
                     .checkbox(ui, format!("{} {name}", Text::ComponentEnable.plain()));
                 match &mut self.properties {
@@ -988,8 +990,16 @@ impl MultiInspector {
 
     pub(super) fn header(&mut self, ui: &mut egui::Ui) -> TransformEdit {
         self.enabled.checkbox(ui, Text::ComponentEnabled.plain());
-        ui.separator();
-        ui.heading(Text::ComponentTransform.plain());
+        ui_kit::inspector_card(ui)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.transform_fields(ui)
+            })
+            .inner
+    }
+
+    fn transform_fields(&mut self, ui: &mut egui::Ui) -> TransformEdit {
+        ui.strong(Text::ComponentTransform.plain());
         let max_rotation = f64::from(10_000.0_f32.to_degrees());
         let mut edit = self.position.show(
             ui,
@@ -1063,7 +1073,9 @@ impl MultiInspector {
         let mut edit = TransformEdit::default();
         let mut menu = None;
         for component in &mut self.components {
-            let (field, chosen) = component.show(ui, assets, clipboard, mixer);
+            let (field, chosen) = ui_kit::inspector_card(ui)
+                .show(ui, |ui| component.show(ui, assets, clipboard, mixer))
+                .inner;
             edit.merge(field);
             menu = menu.or(chosen);
         }

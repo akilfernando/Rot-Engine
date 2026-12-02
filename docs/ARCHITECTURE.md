@@ -97,7 +97,12 @@ The editor's Play and the shipped player run the same runtime.
   after Nav Agents and stages the owner's `Sync` after the commit.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
-  Game and the player, beneath the legacy HUD. `rot-app/src/game_ui_navigation.rs`
+  Game and the player, beneath the legacy HUD. The stopped Game pane's
+  **Edit Canvas** tool (`component_canvas_design.rs`) uses optional geometry
+  capture from that same paint pass for clipped picking and handles. A drag
+  previews one Rect Transform against the existing draw plan, including its
+  descendants, then commits one guarded object edit on release.
+  `rot-app/src/game_ui_navigation.rs`
   resolves Button hit targets and focus before the native gameplay latch.
   Button, menu and binding events use the behavior transaction in
   `rot-behavior/src/component_ui.rs` without advancing the simulation clock.

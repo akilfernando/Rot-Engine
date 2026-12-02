@@ -111,6 +111,10 @@ Use tokens from the UI kit, never raw numbers in panel code.
 | Tree indent | 14 px per level | Hierarchy, folder tree |
 | Focus ring | 2 px accent, 1 px offset | Keyboard focus |
 
+Center single-line hints, values and carets on the same baseline. Use 8 px
+horizontal and 4 px vertical padding for standard fields and buttons. Multiline
+text and source editors start at the top of their content area.
+
 Ship one UI font (Inter, SIL OFL) and one monospace font for the Console and
 code. The UI scale preference multiplies everything.
 
@@ -134,7 +138,7 @@ calls `ui.button` or `ui.label` directly for one of these is a defect.
   simple math (`2*3`, `+=1`). Show units as a suffix. Mixed values show `—`.
 - **Section header.** A collapsible row: chevron, icon, title, optional enable
   checkbox, and a `⋮` menu on the right with Reset, Copy, Paste and Remove.
-  Used for every component in the Inspector.
+  Keep each component heading and its properties together inside one subtly outlined card. Use the same left edge for property labels across cards.
 - **Reference field.** Icon and name of the linked asset or object, a picker
   button, accepts drag and drop, click reveals the target.
 - **Dropdown, checkbox, slider, color field.** Standard forms only.
@@ -156,7 +160,7 @@ calls `ui.button` or `ui.label` directly for one of these is a defect.
 
 ## 6. Panels
 
-**Hierarchy.** Tree of the scene's objects. `+` button and search in the
+**Hierarchy.** Tree of the scene's objects on a continuous, unstriped surface. Reserve alternating row shading for flat lists such as Console and Undo History. `+` button and search in the
 header. Drag to reparent or reorder, with an insertion line. Click selects,
 Ctrl-click toggles, Shift-click selects a range. Double-click or F frames the
 object in the viewport. Eye and lock toggles appear on hover. Right-click
@@ -314,9 +318,8 @@ it lightly. A creator should notice it in the corners, not in their way.
 - **Artwork.** Thin line drawings of mycelium threads or a small mushroom, at
   low contrast (within 6% of the surface color). No textures behind controls.
 - **The AI indicator.** The mushroom is grey when no AI app is connected, Rot
-  red when one is, and pulses slowly while the AI is making changes.
-- **Motion.** 120 ms ease-out for hover, press and open. Nothing loops except
-  the loading indicator and the AI pulse. Honor a reduced-motion preference.
+  red when one is. The Scene viewport shows the app name during work.
+- **Motion.** 120 ms ease-out for hover, press and open. The Rot mushroom grows from its base, then rests between cycles. **Animate Rot Logo** in Appearance turns the animation off. Plain uses static controls.
 
 ### Themed wording
 
