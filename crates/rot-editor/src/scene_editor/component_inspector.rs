@@ -405,6 +405,7 @@ pub(super) struct ComponentControls<'a> {
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
+    pub driven_by_layout: bool,
     pub asset_browser: &'a Browser,
     pub reveal: Option<&'a str>,
     pub(super) animation_preview: Option<PreviewControls<'a>>,
@@ -454,6 +455,7 @@ pub(super) fn components(
         references,
         actions,
         scene_objects,
+        driven_by_layout,
         asset_browser,
         allow_new_material,
         allow_light_aim,
@@ -500,17 +502,6 @@ pub(super) fn components(
         .iter()
         .any(|component| component.enabled && matches!(component.kind, Component::Skin { .. }));
     let collider_body_type = attached_body_type(draft, scene_objects);
-    // A parent's Layout Group places this object's Rect Transform.
-    let driven_by_layout = draft
-        .parent
-        .as_ref()
-        .and_then(|parent| scene_objects.iter().find(|object| &object.id == parent))
-        .is_some_and(|parent| {
-            parent
-                .components
-                .iter()
-                .any(|part| part.enabled && matches!(part.kind, Component::UiLayout(_)))
-        });
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
     for (index, component) in draft.components.iter_mut().enumerate() {

@@ -34,8 +34,18 @@ impl CanvasGeometry {
     }
 
     pub fn pick(&self, pos: Pos2) -> Option<&CanvasRowGeometry> {
+        self.pick_including(pos, None)
+    }
+
+    /// A Rect selected from the Hierarchy participates at its own depth,
+    /// even when it has no visual or interactive components.
+    pub fn pick_including(
+        &self,
+        pos: Pos2,
+        selected_owner: Option<usize>,
+    ) -> Option<&CanvasRowGeometry> {
         self.rows.iter().rev().find(|row| {
-            row.pickable
+            (row.pickable || selected_owner == Some(row.owner_index))
                 && row.rect.is_positive()
                 && row.clip.is_positive()
                 && row.rect.contains(pos)
