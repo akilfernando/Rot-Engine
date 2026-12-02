@@ -356,7 +356,7 @@ fn unused_value(value: &PropertyValue) -> String {
     }
 }
 
-fn field(
+pub(in crate::scene_editor) fn field(
     ui: &mut egui::Ui,
     name: &str,
     value: &mut PropertyValue,

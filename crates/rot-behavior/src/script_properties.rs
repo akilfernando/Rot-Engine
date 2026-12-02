@@ -14,82 +14,88 @@ pub(super) type Defaults = BTreeMap<String, PropertyValue>;
 pub(super) fn defaults(module: &Table) -> mlua::Result<Option<Defaults>> {
     let table: Option<Table> = module.raw_get("properties")?;
     table
-        .map(|table| {
-            let mut defaults = BTreeMap::new();
-            for field in table.pairs::<mlua::LuaString, Value>() {
-                let (name, value) = field?;
-                let name = name.to_str()?.to_owned();
-                rot_scene::validate_id(&name).map_err(mlua::Error::external)?;
-                let value = match value {
-                    Value::Number(value) => PropertyValue::Number(value),
-                    Value::Integer(value) => PropertyValue::Number(value as f64),
-                    Value::Boolean(value) => PropertyValue::Bool(value),
-                    Value::String(value) => match value.to_str()?.as_ref() {
-                        "object" => PropertyValue::ObjectRef(None),
-                        "asset" => PropertyValue::AssetRef(None),
-                        "prefab" => PropertyValue::PrefabRef(None),
-                        "sound" => PropertyValue::SoundRef(SoundRef {
-                            asset_id: None,
-                            gain: 1.0,
-                            playback: Default::default(),
-                        }),
-                        value => PropertyValue::Text(value.into()),
-                    },
-                    // A table of strings, indexed from 1 without gaps, is a list.
-                    Value::Table(table)
-                        if matches!(table.raw_get::<Value>(1)?, Value::String(_)) =>
-                    {
-                        let length = table.raw_len();
-                        let mut entries = Vec::with_capacity(length);
-                        for pair in table.pairs::<Value, Value>() {
-                            let (Value::Integer(index), Value::String(entry)) = pair? else {
-                                return Err(invalid(&name));
-                            };
-                            if index != entries.len() as i64 + 1 {
-                                return Err(invalid(&name));
-                            }
-                            entries.push(entry.to_str()?.to_owned());
-                        }
-                        if entries.len() != length {
-                            return Err(invalid(&name));
-                        }
-                        PropertyValue::TextList(entries)
-                    }
-                    Value::Table(table) => {
-                        let mut vector = [0.0; 3];
-                        let mut count = 0;
-                        for pair in table.pairs::<Value, Value>() {
-                            let (Value::Integer(index @ 1..=3), value) = pair? else {
-                                return Err(invalid(&name));
-                            };
-                            vector[(index - 1) as usize] = match value {
-                                Value::Integer(value) => value as f64,
-                                Value::Number(value) => value,
-                                _ => return Err(invalid(&name)),
-                            };
-                            count += 1;
-                        }
-                        if count != 3 {
-                            return Err(invalid(&name));
-                        }
-                        PropertyValue::Vec3(vector)
-                    }
-                    _ => return Err(invalid(&name)),
-                };
-                value.validate().map_err(mlua::Error::external)?;
-                defaults.insert(name, value);
-                if defaults.len() > rot_scene::MAX_PROPERTIES {
-                    return Err(mlua::Error::runtime("script property limit exceeded"));
-                }
-            }
-            Ok(defaults)
-        })
+        .map(|table| declared(table, "script property", rot_scene::MAX_PROPERTIES))
         .transpose()
 }
 
-fn invalid(name: &str) -> mlua::Error {
+/// Read a table of fields with the Script property rules: each field's
+/// default value gives its type. `noun` names a field in errors.
+pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<Defaults> {
+    let invalid = |name: &str| invalid(noun, name);
+    let mut defaults = BTreeMap::new();
+    for field in table.pairs::<mlua::LuaString, Value>() {
+        let (name, value) = field?;
+        let name = name.to_str()?.to_owned();
+        rot_scene::validate_id(&name)
+            .map_err(|error| mlua::Error::runtime(format!("{noun} {name:?}: {error}")))?;
+        let value = match value {
+            Value::Number(value) => PropertyValue::Number(value),
+            Value::Integer(value) => PropertyValue::Number(value as f64),
+            Value::Boolean(value) => PropertyValue::Bool(value),
+            Value::String(value) => match value.to_str()?.as_ref() {
+                "object" => PropertyValue::ObjectRef(None),
+                "asset" => PropertyValue::AssetRef(None),
+                "prefab" => PropertyValue::PrefabRef(None),
+                "sound" => PropertyValue::SoundRef(SoundRef {
+                    asset_id: None,
+                    gain: 1.0,
+                    playback: Default::default(),
+                }),
+                value => PropertyValue::Text(value.into()),
+            },
+            // A table of strings, indexed from 1 without gaps, is a list.
+            Value::Table(table) if matches!(table.raw_get::<Value>(1)?, Value::String(_)) => {
+                let length = table.raw_len();
+                let mut entries = Vec::with_capacity(length);
+                for pair in table.pairs::<Value, Value>() {
+                    let (Value::Integer(index), Value::String(entry)) = pair? else {
+                        return Err(invalid(&name));
+                    };
+                    if index != entries.len() as i64 + 1 {
+                        return Err(invalid(&name));
+                    }
+                    entries.push(entry.to_str()?.to_owned());
+                }
+                if entries.len() != length {
+                    return Err(invalid(&name));
+                }
+                PropertyValue::TextList(entries)
+            }
+            Value::Table(table) => {
+                let mut vector = [0.0; 3];
+                let mut count = 0;
+                for pair in table.pairs::<Value, Value>() {
+                    let (Value::Integer(index @ 1..=3), value) = pair? else {
+                        return Err(invalid(&name));
+                    };
+                    vector[(index - 1) as usize] = match value {
+                        Value::Integer(value) => value as f64,
+                        Value::Number(value) => value,
+                        _ => return Err(invalid(&name)),
+                    };
+                    count += 1;
+                }
+                if count != 3 {
+                    return Err(invalid(&name));
+                }
+                PropertyValue::Vec3(vector)
+            }
+            _ => return Err(invalid(&name)),
+        };
+        value
+            .validate()
+            .map_err(|error| mlua::Error::runtime(format!("{noun} {name:?}: {error}")))?;
+        defaults.insert(name, value);
+        if defaults.len() > limit {
+            return Err(mlua::Error::runtime(format!("{noun} limit exceeded")));
+        }
+    }
+    Ok(defaults)
+}
+
+fn invalid(noun: &str, name: &str) -> mlua::Error {
     mlua::Error::runtime(format!(
-        "script property {name:?} needs a number, Boolean, string, three-number vector or list of strings"
+        "{noun} {name:?} needs a number, Boolean, string, three-number vector or list of strings"
     ))
 }
 
@@ -118,19 +124,30 @@ pub fn inspect_script_properties(
         defaults(&module)
     };
     evaluate()
-        .map(|defaults| defaults.map(|values| ordered(&engine.lua, &file.text, values)))
+        .map(|defaults| {
+            defaults.map(|values| ordered(&engine.lua, &file.text, "properties", values))
+        })
         .map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))
 }
 
-fn ordered(lua: &Lua, source: &str, mut values: Defaults) -> Vec<(String, PropertyValue)> {
+/// The fields in the order the `key = { ... }` literal in `source` writes
+/// them. Fields built in code follow in name order.
+pub(super) fn ordered(
+    lua: &Lua,
+    source: &str,
+    key: &str,
+    mut values: Defaults,
+) -> Vec<(String, PropertyValue)> {
     let tokens = tokens(source);
     let mut fields = Vec::with_capacity(values.len());
     for (index, token) in tokens.iter().enumerate() {
         let opening = match *token {
-            "properties" if tokens.get(index + 1..index + 3) == Some(&["=", "{"]) => index + 3,
+            token if token == key && tokens.get(index + 1..index + 3) == Some(&["=", "{"]) => {
+                index + 3
+            }
             "[" if tokens
                 .get(index + 1)
-                .is_some_and(|token| literal(lua, token).as_deref() == Some("properties"))
+                .is_some_and(|token| literal(lua, token).as_deref() == Some(key))
                 && tokens.get(index + 2..index + 5) == Some(&["]", "=", "{"]) =>
             {
                 index + 5

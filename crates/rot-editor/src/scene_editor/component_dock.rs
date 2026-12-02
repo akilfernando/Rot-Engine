@@ -1924,6 +1924,9 @@ impl ComponentWorkspace {
                                 .as_ref()
                                 .map(component_animation_preview::AnimationPreview::controls);
                             let property_metadata = self.selected_script_metadata();
+                            let script_block = self
+                                .editor_script_block()
+                                .or(blocked.then_some(Text::EditorScriptUnavailable.plain()));
                             let references = super::component_declared_properties::References {
                                 revision: self.session.revision(),
                                 audio: &self.audio_settings,
@@ -1983,6 +1986,11 @@ impl ComponentWorkspace {
                                         .asset_use_reveal
                                         .as_ref()
                                         .map(|(_, id)| id.as_str()),
+                                    editor_script_buttons:
+                                        super::editor_scripts::buttons::Buttons::new(
+                                            &self.editor_scripts,
+                                            script_block,
+                                        ),
                                 },
                             );
                             submit |= edits.submit;
@@ -2059,6 +2067,9 @@ impl ComponentWorkspace {
                             }
                             if let Some(request) = edits.material {
                                 self.begin_material(request);
+                            }
+                            if let Some(click) = edits.editor_script {
+                                self.press_editor_script_button(click, ui.ctx());
                             }
                         }
                         self.draw_foliage_inspector(ui, blocked);
