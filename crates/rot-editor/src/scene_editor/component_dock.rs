@@ -20,10 +20,11 @@ pub(super) enum Pane {
     FrameDebugger,
     UndoHistory,
     Timeline,
+    ScriptPanels,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -35,6 +36,7 @@ impl Pane {
         Self::FrameDebugger,
         Self::UndoHistory,
         Self::Timeline,
+        Self::ScriptPanels,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Pane {
             Self::Profiler => Action::ToggleProfiler.label(),
             Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
             Self::Timeline => Text::SequencerTitle.plain(),
+            Self::ScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
         }
     }
@@ -102,6 +105,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
     insert_hidden_pane(&mut tree, Pane::Timeline);
+    insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     tree
 }
 
@@ -160,6 +164,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
     insert_hidden_pane(&mut tree, Pane::Timeline);
+    insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     tree
 }
 
@@ -226,6 +231,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
                         Pane::FrameDebugger,
                         Pane::UndoHistory,
                         Pane::Timeline,
+                        Pane::ScriptPanels,
                     ] {
                         if tile_of(&tree, pane).is_none() {
                             insert_hidden_pane(&mut tree, pane);
@@ -441,6 +447,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::Timeline => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.sequencer_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::ScriptPanels => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.script_panels_pane(ui, env.blocked || env.transform_active);
                 });
             }
             Pane::UndoHistory => {
@@ -1059,6 +1070,7 @@ impl ComponentWorkspace {
             (Action::ToggleFrameDebugger, Pane::FrameDebugger),
             (Action::ToggleUndoHistory, Pane::UndoHistory),
             (Action::ToggleTimeline, Pane::Timeline),
+            (Action::ToggleScriptPanels, Pane::ScriptPanels),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;

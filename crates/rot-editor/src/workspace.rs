@@ -129,6 +129,7 @@ pub(super) enum Action {
     ToggleProfiler,
     ToggleFrameDebugger,
     ToggleTimeline,
+    ToggleScriptPanels,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -172,7 +173,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 120] = [
+    pub const ALL: [Self; 121] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -265,6 +266,7 @@ impl Action {
         Self::ToggleProfiler,
         Self::ToggleFrameDebugger,
         Self::ToggleTimeline,
+        Self::ToggleScriptPanels,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -389,6 +391,7 @@ impl Action {
             Self::ToggleProfiler => Text::LabelToggleProfiler.plain(),
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
+            Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -513,6 +516,7 @@ impl Action {
             Self::ToggleProfiler => "Toggle Profiler",
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
             Self::ToggleTimeline => "Toggle Timeline",
+            Self::ToggleScriptPanels => "Toggle Script Panels",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -821,6 +825,7 @@ impl Default for Preferences {
                         Action::ToggleProfiler,
                         Action::ToggleFrameDebugger,
                         Action::ToggleTimeline,
+                        Action::ToggleScriptPanels,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,

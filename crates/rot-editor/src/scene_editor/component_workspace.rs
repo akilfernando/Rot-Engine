@@ -3043,6 +3043,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Timeline);
                 return Handled::Done;
             }
+            Action::ToggleScriptPanels => {
+                self.toggle_pane(Pane::ScriptPanels);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -4667,6 +4671,7 @@ impl ComponentWorkspace {
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
                             | Action::ToggleTimeline
+                            | Action::ToggleScriptPanels
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences

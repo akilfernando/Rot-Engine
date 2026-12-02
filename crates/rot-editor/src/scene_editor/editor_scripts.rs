@@ -23,6 +23,8 @@ use std::path::Path;
 pub(in crate::scene_editor) mod buttons;
 #[path = "editor_script_dialog.rs"]
 mod dialog;
+#[path = "editor_script_panel.rs"]
+mod panel;
 
 const FOLDER: &str = "Editor";
 const MAX_FILES: usize = 64;
@@ -44,6 +46,8 @@ struct Run {
     file: String,
     arguments: Arguments,
     context: EditorScriptContext,
+    /// A Script Panels button: `context.button` is its label.
+    panel: bool,
 }
 
 #[derive(Default)]
@@ -56,6 +60,7 @@ pub(in crate::scene_editor) struct EditorScripts {
     remembered: HashMap<String, Arguments>,
     dialog: Option<dialog::Draft>,
     queued: Option<Run>,
+    panel: panel::Panel,
 }
 
 impl EditorScripts {
@@ -143,9 +148,15 @@ impl EditorScripts {
             .filter_map(|entry| Some((entry, entry.declaration.as_ref().ok()?)))
     }
 
+    /// What Tools and the palette list: a panel script only with `menu = true`.
+    fn tools(&self) -> impl Iterator<Item = (&Entry, &EditorScriptDeclaration)> {
+        self.listed()
+            .filter(|(_, declaration)| declaration.in_tools())
+    }
+
     /// Menu labels. A command that asks for arguments ends in an ellipsis.
     fn names(&self) -> Vec<String> {
-        self.listed()
+        self.tools()
             .map(|(_, declaration)| {
                 if declaration.arguments.is_empty() {
                     declaration.name.clone()
@@ -184,6 +195,7 @@ impl ComponentWorkspace {
     /// Read the project's editor scripts, as the project opens.
     pub(super) fn load_editor_scripts(&mut self) {
         let messages = self.editor_scripts.scan(project_directory(&self.path));
+        self.editor_scripts.forget_missing_panels();
         for message in messages {
             self.console
                 .push(Level::Warning, Text::EditorScriptSource.plain(), message);
@@ -194,7 +206,7 @@ impl ComponentWorkspace {
     pub(super) fn reload_editor_scripts(&mut self) {
         self.editor_scripts.entries.clear();
         self.load_editor_scripts();
-        let count = self.editor_scripts.names().len();
+        let count = self.editor_scripts.listed().count();
         self.console.push(
             Level::Info,
             Text::EditorScriptSource.plain(),
@@ -262,7 +274,7 @@ impl ComponentWorkspace {
     /// The Tools menu or the palette chose the `index`th listed script: ask
     /// for its arguments, or run it.
     pub(super) fn choose_editor_script(&mut self, index: usize, ctx: &egui::Context) {
-        let Some((entry, declaration)) = self.editor_scripts.listed().nth(index) else {
+        let Some((entry, declaration)) = self.editor_scripts.tools().nth(index) else {
             return;
         };
         let file = entry.file.clone();
@@ -304,6 +316,7 @@ impl ComponentWorkspace {
             file,
             arguments,
             context,
+            panel: false,
         });
         ctx.request_repaint();
     }
@@ -323,69 +336,96 @@ impl ComponentWorkspace {
         };
         let (text, name) = (entry.text.clone(), declaration.name.clone());
         if !self.editor_scripts_runnable() {
-            self.console.push(
-                Level::Warning,
-                Text::EditorScriptSource.plain(),
-                self.editor_script_block()
-                    .unwrap_or(Text::EditorScriptUnavailable.plain()),
-            );
+            let reason = self
+                .editor_script_block()
+                .unwrap_or(Text::EditorScriptUnavailable.plain());
+            self.console
+                .push(Level::Warning, Text::EditorScriptSource.plain(), reason);
+            if run.panel {
+                self.editor_scripts.panel.failed(&run.file, reason.into());
+            }
             return;
         }
         // Run exactly the text whose declaration was shown.
         if read_script(project_directory(&self.path), &run.file).as_deref() != Some(text.as_str()) {
+            let message = Text::EditorScriptChanged.plain().replace("{name}", &name);
+            if run.panel {
+                self.editor_scripts.panel.failed(&run.file, message.clone());
+            }
             self.load_editor_scripts();
-            self.console.push(
-                Level::Warning,
-                Text::EditorScriptSource.plain(),
-                Text::EditorScriptChanged.plain().replace("{name}", &name),
-            );
+            self.console
+                .push(Level::Warning, Text::EditorScriptSource.plain(), message);
             return;
         }
         self.error = None;
         let (start, _) = self.session.history_position();
         let selection = (self.selection.clone(), self.selection_anchor.clone());
-        let result = rot_behavior::run_editor_script(
-            &format!("{FOLDER}/{}", run.file),
-            &text,
-            &run.arguments,
-            &run.context,
-            &mut Host { editor: self },
-        );
-        self.finish_editor_script(start, &name, selection, result);
+        let chunk = format!("{FOLDER}/{}", run.file);
+        let mut host = Host {
+            editor: self,
+            report: Vec::new(),
+        };
+        let result = match (run.panel, &run.context.button) {
+            (true, Some(button)) => rot_behavior::run_editor_panel_script(
+                &chunk,
+                &text,
+                &run.arguments,
+                button,
+                &mut host,
+            ),
+            _ => rot_behavior::run_editor_script(
+                &chunk,
+                &text,
+                &run.arguments,
+                &run.context,
+                &mut host,
+            ),
+        };
+        let report = std::mem::take(&mut host.report);
+        let outcome = self.finish_editor_script(start, &name, selection, result);
+        if run.panel {
+            match outcome {
+                None => self.editor_scripts.panel.succeeded(&run.file, report),
+                Some(message) => self.editor_scripts.panel.failed(&run.file, message),
+            }
+        }
     }
 
     /// Join what a run committed into one Undo step. A run whose steps cannot
-    /// be joined (one edited a file) is undone like a failed run.
+    /// be joined (one edited a file) is undone like a failed run. A failure
+    /// returns the message it put in the Console.
     fn finish_editor_script(
         &mut self,
         start: usize,
         name: &str,
         selection: (HashSet<String>, Option<String>),
         result: Result<(), String>,
-    ) {
+    ) -> Option<String> {
         let error = match result {
             Err(error) => error,
             // Nothing was committed: nothing to join.
-            Ok(()) if self.session.history_position().0 <= start => return,
+            Ok(()) if self.session.history_position().0 <= start => return None,
             Ok(()) => {
                 if self
                     .session
                     .squash_history_since(start, name, HistoryOrigin::Script)
                 {
-                    return;
+                    return None;
                 }
                 Text::EditorScriptNotOneStep.plain().to_owned()
             }
         };
         self.roll_back_editor_script(start, selection);
+        let message = Text::EditorScriptFailed
+            .plain()
+            .replace("{name}", name)
+            .replace("{error}", &error);
         self.console.push(
             Level::Error,
             Text::EditorScriptSource.plain(),
-            Text::EditorScriptFailed
-                .plain()
-                .replace("{name}", name)
-                .replace("{error}", &error),
+            message.clone(),
         );
+        Some(message)
     }
 
     /// Undo what a failed run committed, forget those steps, and restore the
@@ -423,6 +463,8 @@ fn read_script(project: &Path, file: &str) -> Option<String> {
 /// What a running script reaches: the selection and the allowed operations.
 struct Host<'a> {
     editor: &'a mut ComponentWorkspace,
+    /// A panel run's report, kept only if the run succeeds.
+    report: Vec<rot_behavior::EditorScriptReportLine>,
 }
 
 impl rot_behavior::EditorScriptHost for Host<'_> {
@@ -516,6 +558,10 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         self.editor
             .console
             .push(Level::Info, Text::EditorScriptSource.plain(), line);
+    }
+
+    fn report(&mut self, line: rot_behavior::EditorScriptReportLine) {
+        self.report.push(line);
     }
 }
 

@@ -40,6 +40,11 @@ const MAX_CALLS: usize = 1_024;
 const MAX_NAME_CHARS: usize = 80;
 const MAX_PRINT_LINES: usize = 1_000;
 const MAX_PRINT_BYTES: usize = 4_096;
+/// Most lines in a panel run's report.
+pub const MAX_EDITOR_SCRIPT_REPORT_LINES: usize = 500;
+const MAX_REPORT_LINES: usize = MAX_EDITOR_SCRIPT_REPORT_LINES;
+/// Most bytes in one report line.
+const MAX_REPORT_BYTES: usize = 512;
 const MAX_SELECTION: usize = 65_536;
 const ARGUMENT_LIMITS: JsonLimits = JsonLimits {
     noun: "editor.call argument",
@@ -57,6 +62,17 @@ pub trait EditorScriptHost {
     /// Run an allowed operation. The editor fills the session guards.
     fn call(&mut self, operation: &str, args: Json) -> Result<Json, String>;
     fn print(&mut self, line: String);
+    /// A line `editor.report` or `editor.report_object` added during a run
+    /// from the Script Panels pane. Other runs print instead.
+    fn report(&mut self, line: EditorScriptReportLine);
+}
+
+/// One line of a panel run's report. `object` is set by
+/// `editor.report_object`: clicking the line selects that object.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorScriptReportLine {
+    pub object: Option<String>,
+    pub text: String,
 }
 
 fn limits() -> Limits {
@@ -83,6 +99,25 @@ pub struct EditorScriptDeclaration {
     /// `arguments`, in the order the file writes them, with their defaults.
     pub arguments: Vec<(String, PropertyValue)>,
     pub inspector: Option<EditorScriptInspector>,
+    /// `panel = { buttons = { ... } }`: the script is a tool in the Script
+    /// Panels pane.
+    pub panel: Option<EditorScriptPanel>,
+    /// `menu = true`: a panel script is also listed in Tools.
+    pub menu: bool,
+}
+
+impl EditorScriptDeclaration {
+    /// Whether Tools and the command palette list the script. A panel
+    /// script is listed only when it also sets `menu = true`.
+    pub fn in_tools(&self) -> bool {
+        self.panel.is_none() || self.menu
+    }
+}
+
+/// `panel = { buttons = { "Refresh" } }`: the buttons the pane shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorScriptPanel {
+    pub buttons: Vec<String>,
 }
 
 /// `inspector = { script = "door.lua", buttons = { "Open" } }`: buttons on
@@ -132,10 +167,17 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
                 ))
             }
         };
+        let menu = match module.raw_get::<Value>("menu")? {
+            Value::Nil => false,
+            Value::Boolean(menu) => menu,
+            _ => return Err(mlua::Error::runtime("menu needs true or false")),
+        };
         Ok(EditorScriptDeclaration {
             name,
             arguments,
             inspector: inspector(module.raw_get::<Value>("inspector")?)?,
+            panel: panel(module.raw_get::<Value>("panel")?)?,
+            menu,
         })
     };
     evaluate().map_err(|error| {
@@ -158,6 +200,34 @@ pub fn run_editor_script(
     context: &EditorScriptContext,
     host: &mut dyn EditorScriptHost,
 ) -> Result<(), String> {
+    run(chunk, source, arguments, context, false, host)
+}
+
+/// Run a script from the Script Panels pane: `context.button` is the
+/// pressed label, `context.panel` is true, and `editor.report` lines go to
+/// `host.report`.
+pub fn run_editor_panel_script(
+    chunk: &str,
+    source: &str,
+    arguments: &[(String, PropertyValue)],
+    button: &str,
+    host: &mut dyn EditorScriptHost,
+) -> Result<(), String> {
+    let context = EditorScriptContext {
+        object: None,
+        button: Some(button.to_owned()),
+    };
+    run(chunk, source, arguments, &context, true, host)
+}
+
+fn run(
+    chunk: &str,
+    source: &str,
+    arguments: &[(String, PropertyValue)],
+    context: &EditorScriptContext,
+    panel: bool,
+    host: &mut dyn EditorScriptHost,
+) -> Result<(), String> {
     check_arguments(arguments)?;
     let mut engine = Engine::new(limits()).map_err(|error| error.message)?;
     engine.begin().map_err(|error| error.message)?;
@@ -166,35 +236,84 @@ pub fn run_editor_script(
         .map_err(|error| short(&error.message))?;
     let host = RefCell::new(host);
     let lines = Cell::new(0usize);
+    let reported = Cell::new(0usize);
     let calls = Cell::new(0usize);
     let lua = &engine.lua;
+    // The Console's line budget, shared by print and reports outside panels.
+    let print = |line: &dyn Fn() -> mlua::Result<String>| -> mlua::Result<()> {
+        let count = lines.get() + 1;
+        lines.set(count);
+        if count > MAX_PRINT_LINES + 1 {
+            return Ok(());
+        }
+        let line = if count > MAX_PRINT_LINES {
+            format!("Further output dropped after {MAX_PRINT_LINES} lines.")
+        } else {
+            truncate(line()?, MAX_PRINT_BYTES)
+        };
+        host.borrow_mut().print(line);
+        Ok(())
+    };
+    let report = |object: Option<String>, text: Value| -> mlua::Result<()> {
+        if !panel {
+            return print(&|| text.to_string());
+        }
+        let count = reported.get() + 1;
+        reported.set(count);
+        if count > MAX_REPORT_LINES + 1 {
+            return Ok(());
+        }
+        let line = if count > MAX_REPORT_LINES {
+            EditorScriptReportLine {
+                object: None,
+                text: format!("Report truncated after {MAX_REPORT_LINES} lines."),
+            }
+        } else {
+            EditorScriptReportLine {
+                object,
+                text: truncate(one_line(&text.to_string()?), MAX_REPORT_BYTES),
+            }
+        };
+        host.borrow_mut().report(line);
+        Ok(())
+    };
     let result = lua.scope(|scope| {
         let environment = engine.component_cache.new_environment(lua)?;
         environment.raw_set(
             "print",
             scope.create_function(|_, values: MultiValue| {
-                let count = lines.get() + 1;
-                lines.set(count);
-                if count > MAX_PRINT_LINES + 1 {
-                    return Ok(());
-                }
-                let line = if count > MAX_PRINT_LINES {
-                    format!("Further output dropped after {MAX_PRINT_LINES} lines.")
-                } else {
-                    let parts = values
+                print(&|| {
+                    Ok(values
                         .iter()
                         .map(Value::to_string)
-                        .collect::<mlua::Result<Vec<_>>>()?;
-                    truncate(parts.join("\t"))
-                };
-                host.borrow_mut().print(line);
-                Ok(())
+                        .collect::<mlua::Result<Vec<_>>>()?
+                        .join("\t"))
+                })
             })?,
         )?;
         main.set_environment(environment)?;
         let (_, run) = declaration(main.call::<Value>(())?)?;
 
-        let editor = lua.create_table_with_capacity(0, 3)?;
+        let editor = lua.create_table_with_capacity(0, 5)?;
+        editor.raw_set(
+            "report",
+            scope.create_function(|_, text: Value| report(None, text))?,
+        )?;
+        editor.raw_set(
+            "report_object",
+            scope.create_function(|_, (id, text): (Value, Value)| {
+                let id = match &id {
+                    Value::String(id) => id.to_str()?.to_owned(),
+                    _ => String::new(),
+                };
+                if rot_scene::validate_id(&id).is_err() {
+                    return Err(mlua::Error::runtime(
+                        "editor.report_object needs an object id and text",
+                    ));
+                }
+                report(Some(id), text)
+            })?,
+        )?;
         editor.raw_set(
             "selection",
             scope.create_function(|lua, ()| {
@@ -252,9 +371,10 @@ pub fn run_editor_script(
         for (name, value) in arguments {
             args.raw_set(name.as_str(), argument_value(lua, value)?)?;
         }
-        let details = lua.create_table_with_capacity(0, 2)?;
+        let details = lua.create_table_with_capacity(0, 3)?;
         details.raw_set("object", context.object.as_deref())?;
         details.raw_set("button", context.button.as_deref())?;
+        details.raw_set("panel", panel)?;
         run.call::<()>((editor, args, details))
     });
     result.map_err(|error| {
@@ -334,12 +454,33 @@ fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
             "inspector.script needs the file name of a script, such as \"door.lua\"",
         ));
     }
+    let buttons = button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?;
+    Ok(Some(EditorScriptInspector { script, buttons }))
+}
+
+/// The optional `panel` table: 1 to 8 button labels.
+fn panel(value: Value) -> mlua::Result<Option<EditorScriptPanel>> {
+    let table = match value {
+        Value::Nil => return Ok(None),
+        Value::Table(table) => table,
+        _ => {
+            return Err(mlua::Error::runtime(
+                "panel needs a table such as { buttons = { \"Refresh\" } }",
+            ))
+        }
+    };
+    let buttons = button_list(table.raw_get::<Value>("buttons")?, "panel.buttons")?;
+    Ok(Some(EditorScriptPanel { buttons }))
+}
+
+/// A list of 1 to 8 different, trimmed labels of at most 40 characters.
+fn button_list(value: Value, field: &str) -> mlua::Result<Vec<String>> {
     let invalid = || {
         mlua::Error::runtime(format!(
-            "inspector.buttons needs a list of 1 to {MAX_EDITOR_SCRIPT_BUTTONS} different labels of at most {MAX_BUTTON_CHARS} characters"
+            "{field} needs a list of 1 to {MAX_EDITOR_SCRIPT_BUTTONS} different labels of at most {MAX_BUTTON_CHARS} characters"
         ))
     };
-    let Value::Table(list) = table.raw_get::<Value>("buttons")? else {
+    let Value::Table(list) = value else {
         return Err(invalid());
     };
     let length = list.raw_len();
@@ -365,7 +506,7 @@ fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
     if buttons.len() != length {
         return Err(invalid());
     }
-    Ok(Some(EditorScriptInspector { script, buttons }))
+    Ok(buttons)
 }
 
 /// The `{ name = ..., run = function(editor) ... end }` table a file returns.
@@ -430,9 +571,17 @@ fn printable(name: &str) -> String {
     }
 }
 
-fn truncate(mut line: String) -> String {
-    if line.len() > MAX_PRINT_BYTES {
-        let mut end = MAX_PRINT_BYTES;
+/// A report line shows on one row: line breaks and other control
+/// characters except tabs become spaces.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() && c != '\t' { ' ' } else { c })
+        .collect()
+}
+
+fn truncate(mut line: String, max: usize) -> String {
+    if line.len() > max {
+        let mut end = max;
         while !line.is_char_boundary(end) {
             end -= 1;
         }
