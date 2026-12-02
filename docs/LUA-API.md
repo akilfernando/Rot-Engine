@@ -806,7 +806,14 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 
 ## Editor scripts
 
-A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. See [Add your own Tools commands](guide/editor-scripts.md).
+A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. See [Add your own Tools commands](guide/editor-scripts.md).
+
+| Field | Behavior |
+| --- | --- |
+| `name` | The command's name in **Tools** and the palette. |
+| `arguments` | Optional. `{ count = 20, around = "object" }`: up to 16 fields, typed by their defaults as Script `properties` are. The command asks for them in a dialog and gets the entered values as `args`. A reference is an id, or `""` when empty. |
+| `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. |
+| `run(editor, args, context)` | `context.object` is the object whose button was clicked and `context.button` its label; both are `nil` for a Tools run. |
 
 | Call | Behavior |
 | --- | --- |

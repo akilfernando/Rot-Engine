@@ -30,9 +30,11 @@ when the project opens.
   **Alcove Spot Light** (Command-click on macOS). Enter `+=2` in their shared
   **Range** field to change 14 and 12 to 16 and 14 while keeping their
   distinct colors and cone angles. Undo once to restore the starting ranges.
-- **Editor script.** Select an object and choose **Tools → Scatter Copies**
-  to place twenty copies in a ring around it. One **Undo** removes them.
-  The command is `Editor/scatter_copies.lua`; see
+- **Editor scripts.** Select an object and choose **Tools → Scatter
+  Copies…**, then press **Enter** to place twenty copies in a ring around
+  it. One **Undo** removes them. In `lift.scene.json`, select **Sliding
+  Gate** and click **Open** or **Close** under its **Sliding Gate Motion**
+  Script in the Inspector. The commands are in `Editor/`; see
   [Add your own Tools commands](../../docs/guide/editor-scripts.md).
 - **Standalone.** From the title scene, choose **File → Build…** and select
   a Linux output folder. Run `application` from that folder and click

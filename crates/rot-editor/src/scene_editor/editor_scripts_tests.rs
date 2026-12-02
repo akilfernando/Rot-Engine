@@ -1,6 +1,7 @@
 use super::super::ComponentWorkspace;
 use crate::console::Level;
 use crate::workspace::{Action, Workspace};
+use eframe::egui;
 use rot_scene::component_scene::{ComponentScene, ComponentSession, HistoryOrigin};
 use rot_scene::{Scene, Session};
 use std::path::Path;
@@ -75,6 +76,12 @@ fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
         .unwrap()
 }
 
+/// Choose a command as the Tools menu does, then start the next frame.
+fn choose(editor: &mut ComponentWorkspace, name: &str) {
+    editor.choose_editor_script(index_of(editor, name), &egui::Context::default());
+    editor.run_queued_editor_script();
+}
+
 #[test]
 fn a_run_of_three_edits_is_one_script_undo_step_and_not_an_ai_edit() {
     let (_folder, mut editor) = project(&[("rename_copy_move.lua", THREE_EDITS)]);
@@ -83,7 +90,7 @@ fn a_run_of_three_edits_is_one_script_undo_step_and_not_an_ai_edit() {
     let (cursor, total) = editor.session.history_position();
     assert_eq!((cursor, total), (0, 0));
 
-    editor.run_editor_script(index_of(&editor, "Rename Copy Move"));
+    choose(&mut editor, "Rename Copy Move");
 
     assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
     let after = scene_bytes(&editor);
@@ -121,7 +128,7 @@ fn a_failed_run_leaves_the_scene_history_and_selection_as_they_were() {
         ("two_then_fail.lua", TWO_THEN_FAIL),
     ]);
     // One earlier step and one pending Redo must survive the failed run.
-    editor.run_editor_script(index_of(&editor, "Rename Copy Move"));
+    choose(&mut editor, "Rename Copy Move");
     editor.command(Action::Undo);
     let first = editor.session.scene().objects[0].id.clone();
     editor.select(Some(first));
@@ -131,7 +138,7 @@ fn a_failed_run_leaves_the_scene_history_and_selection_as_they_were() {
     let history = editor.session.history_position();
     assert_eq!(history, (0, 1));
 
-    editor.run_editor_script(index_of(&editor, "Two Then Fail"));
+    choose(&mut editor, "Two Then Fail");
 
     assert_eq!(scene_bytes(&editor), before);
     assert_eq!(editor.selection, selection);
@@ -151,9 +158,9 @@ fn a_failed_run_with_no_pending_redo_keeps_the_earlier_history() {
         ("rename_copy_move.lua", THREE_EDITS),
         ("two_then_fail.lua", TWO_THEN_FAIL),
     ]);
-    editor.run_editor_script(index_of(&editor, "Rename Copy Move"));
+    choose(&mut editor, "Rename Copy Move");
     let before = scene_bytes(&editor);
-    editor.run_editor_script(index_of(&editor, "Two Then Fail"));
+    choose(&mut editor, "Two Then Fail");
     assert_eq!(scene_bytes(&editor), before);
     assert_eq!(editor.session.history_position(), (1, 1));
     assert_eq!(editor.session.history_label(true), Some("Rename Copy Move"));
@@ -174,7 +181,7 @@ fn refused_operations_and_endless_loops_end_with_a_console_error() {
     let (_folder, mut editor) = project(&[("refused.lua", refused), ("spin.lua", endless)]);
     let before = scene_bytes(&editor);
 
-    editor.run_editor_script(index_of(&editor, "Save It"));
+    choose(&mut editor, "Save It");
     let errors_after_refusal = errors(&editor);
     assert_eq!(errors_after_refusal.len(), 1);
     assert!(
@@ -185,7 +192,7 @@ fn refused_operations_and_endless_loops_end_with_a_console_error() {
     assert_eq!(scene_bytes(&editor), before);
     assert_eq!(editor.session.history_position(), (0, 0));
 
-    editor.run_editor_script(index_of(&editor, "Spin"));
+    choose(&mut editor, "Spin");
     let errors = errors(&editor);
     assert_eq!(errors.len(), 2);
     assert!(
@@ -256,7 +263,8 @@ fn a_project_without_an_editor_folder_lists_nothing() {
     assert!(editor.editor_scripts.names().is_empty());
     assert_eq!(editor.console.count(Level::Warning), 0);
     let before = scene_bytes(&editor);
-    editor.run_editor_script(0);
+    editor.choose_editor_script(0, &egui::Context::default());
+    editor.run_queued_editor_script();
     assert_eq!(scene_bytes(&editor), before);
     assert!(Path::new(&folder.path().join("Editor"))
         .symlink_metadata()
@@ -272,7 +280,7 @@ fn the_guide_example_raises_the_selection() {
     let id = editor.session.scene().objects[0].id.clone();
     let y = editor.session.scene().objects[0].transform.translation[1];
     editor.select(Some(id));
-    editor.run_editor_script(index_of(&editor, "Raise Selection"));
+    choose(&mut editor, "Raise Selection");
     assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
     assert_eq!(
         editor.session.scene().objects[0].transform.translation[1],
@@ -297,7 +305,12 @@ fn the_sample_scatter_copies_places_twenty_copies_in_one_step() {
         .filter(|object| object.parent.as_deref() == Some(source.id.as_str()))
         .count();
 
-    editor.run_editor_script(index_of(&editor, "Scatter Copies"));
+    // The command asks for its count and radius; Enter accepts the defaults.
+    let dialog = Frames::new();
+    choose(&mut editor, "Scatter Copies…");
+    dialog.settle(&mut editor);
+    dialog.frame(&mut editor, key(egui::Key::Enter));
+    dialog.frame(&mut editor, vec![]);
 
     assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
     let objects = &editor.session.scene().objects;
@@ -327,5 +340,466 @@ fn the_sample_scatter_copies_places_twenty_copies_in_one_step() {
         .entries()
         .any(|entry| entry.text == "Placed 20 copies."));
     editor.command(Action::Undo);
+    assert_eq!(scene_bytes(&editor), before);
+}
+
+/// Frames of the arguments dialog alone, as `show_workspace` draws it. A
+/// queued run starts the next frame, as it does in the editor.
+struct Frames {
+    ctx: egui::Context,
+    size: egui::Vec2,
+}
+
+impl Frames {
+    fn new() -> Self {
+        Self::sized(egui::vec2(960.0, 640.0), 1.0)
+    }
+
+    /// `size` in pixels at UI scale `scale`.
+    fn sized(size: egui::Vec2, scale: f32) -> Self {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        ctx.set_pixels_per_point(scale);
+        Self {
+            ctx,
+            size: size / scale,
+        }
+    }
+
+    fn frame(&self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+        editor.run_queued_editor_script();
+        self.ctx
+            .run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| editor.show_editor_script_dialog(ui.ctx()),
+            )
+            .textures_delta
+            .clear();
+    }
+
+    /// Let the dialog open and move focus to its first field.
+    fn settle(&self, editor: &mut ComponentWorkspace) {
+        for _ in 0..3 {
+            self.frame(editor, vec![]);
+        }
+    }
+
+    fn focused(&self) -> Option<egui::Id> {
+        self.ctx.memory(|memory| memory.focused())
+    }
+}
+
+fn key(key: egui::Key) -> Vec<egui::Event> {
+    [true, false]
+        .map(|pressed| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        })
+        .into()
+}
+
+fn typed(text: &str) -> Vec<egui::Event> {
+    vec![egui::Event::Text(text.into())]
+}
+
+const MAKE_COPIES: &str = r#"
+return {
+    name = "Make Copies",
+    arguments = { count = 2, offset = 1.5, label = "Copy" },
+    run = function(editor, args, context)
+        assert(context.object == nil and context.button == nil)
+        local id = editor.selection()[1]
+        for n = 1, args.count do
+            local copy = editor.call("scene_duplicate", { object_ids = { id } })
+            editor.call("scene_rename", { object_id = copy.root_ids[1], name = args.label .. " " .. n })
+        end
+        print("offset", args.offset)
+    end,
+}
+"#;
+
+fn renamed(editor: &ComponentWorkspace, prefix: &str) -> usize {
+    editor
+        .session
+        .scene()
+        .objects
+        .iter()
+        .filter(|object| object.name.starts_with(prefix))
+        .count()
+}
+
+#[test]
+fn enter_in_the_arguments_dialog_runs_the_typed_values_as_one_undo_step() {
+    let (_folder, mut editor) = project(&[
+        ("make_copies.lua", MAKE_COPIES),
+        ("rename_copy_move.lua", THREE_EDITS),
+    ]);
+    assert_eq!(
+        editor.editor_scripts.names(),
+        ["Make Copies…", "Rename Copy Move"]
+    );
+    // An earlier run, undone: Redo is pending when the dialog runs.
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first.clone()));
+    choose(&mut editor, "Rename Copy Move");
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.history_position(), (0, 1));
+    editor.select(Some(first));
+    let before = scene_bytes(&editor);
+    let count = editor.session.scene().objects.len();
+
+    let dialog = Frames::new();
+    choose(&mut editor, "Make Copies…");
+    assert_eq!(scene_bytes(&editor), before, "choosing only asks");
+    assert!(
+        editor.surface_edit_pending(),
+        "shortcuts wait for the dialog"
+    );
+    dialog.settle(&mut editor);
+    assert!(dialog.ctx.text_edit_focused(), "focus starts in Count");
+    dialog.frame(&mut editor, typed("4"));
+    dialog.frame(&mut editor, key(egui::Key::Enter));
+    assert!(!editor.editor_script_dialog_open());
+    dialog.frame(&mut editor, vec![]);
+
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    assert_eq!(editor.session.scene().objects.len(), count + 4);
+    assert_eq!(renamed(&editor, "Copy "), 4);
+    assert_eq!(editor.session.history_position(), (1, 1));
+    assert_eq!(editor.session.history_label(true), Some("Make Copies"));
+    assert!(editor
+        .console
+        .entries()
+        .any(|entry| entry.text == "offset\t1.5"));
+    editor.command(Action::Undo);
+    assert_eq!(scene_bytes(&editor), before);
+}
+
+#[test]
+fn escape_runs_nothing_and_the_dialog_remembers_the_last_run_values() {
+    let (_folder, mut editor) = project(&[("make_copies.lua", MAKE_COPIES)]);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    let dialog = Frames::new();
+
+    choose(&mut editor, "Make Copies…");
+    dialog.settle(&mut editor);
+    dialog.frame(&mut editor, typed("3"));
+    dialog.frame(&mut editor, key(egui::Key::Enter));
+    dialog.frame(&mut editor, vec![]);
+    assert_eq!(renamed(&editor, "Copy "), 3);
+    let after = scene_bytes(&editor);
+    let history = editor.session.history_position();
+
+    choose(&mut editor, "Make Copies…");
+    dialog.settle(&mut editor);
+    assert_eq!(
+        editor.editor_script_dialog_values().unwrap()[0],
+        ("count".to_owned(), rot_scene::PropertyValue::Number(3.0))
+    );
+    dialog.frame(&mut editor, typed("9"));
+    dialog.frame(&mut editor, key(egui::Key::Escape));
+    assert!(!editor.editor_script_dialog_open());
+    dialog.frame(&mut editor, vec![]);
+    dialog.frame(&mut editor, vec![]);
+    assert_eq!(scene_bytes(&editor), after);
+    assert_eq!(editor.session.history_position(), history);
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+}
+
+#[test]
+fn tab_reaches_every_field_then_cancel_then_run_at_960_pixels_and_scale_one_and_a_half() {
+    let script = r#"return {
+        name = "Every Kind",
+        arguments = {
+            count = 1, offset = { 0, 0, 0 }, snap = false, around = "object", label = "x",
+        },
+        run = function() end,
+    }"#;
+    let (_folder, mut editor) = project(&[("every_kind.lua", script)]);
+    let dialog = Frames::sized(egui::vec2(960.0, 1080.0), 1.5);
+    choose(&mut editor, "Every Kind…");
+    dialog.settle(&mut editor);
+    let (cancel, run) = editor.editor_script_dialog_buttons().unwrap();
+    let mut stops = vec![dialog.focused().unwrap()];
+    for _ in 0..20 {
+        dialog.frame(&mut editor, key(egui::Key::Tab));
+        let Some(focused) = dialog.focused() else {
+            break;
+        };
+        if focused == stops[0] {
+            break;
+        }
+        stops.push(focused);
+    }
+    let at = |id| stops.iter().position(|stop| *stop == id).unwrap();
+    // Count, X, Y, Z, Snap, the object and its picker, Label.
+    assert!(at(cancel) >= 8, "{} stops before Cancel", at(cancel));
+    assert_eq!(at(run), at(cancel) + 1, "Cancel, then Run");
+    assert_eq!(at(run), stops.len() - 1, "Run is the last stop");
+    // Both buttons are on screen, Cancel left of Run.
+    let screen = dialog.ctx.content_rect();
+    let cancel = dialog.ctx.read_response(cancel).unwrap().rect;
+    let run = dialog.ctx.read_response(run).unwrap().rect;
+    assert!(screen.contains_rect(cancel) && screen.contains_rect(run));
+    assert!(cancel.right() <= run.left());
+    // Enter on Cancel cancels.
+    while dialog.focused() != Some(editor.editor_script_dialog_buttons().unwrap().0) {
+        dialog.frame(&mut editor, key(egui::Key::Tab));
+    }
+    dialog.frame(&mut editor, key(egui::Key::Enter));
+    assert!(!editor.editor_script_dialog_open());
+    assert!(editor.editor_scripts.queued.is_none());
+}
+
+#[test]
+fn a_changed_file_is_read_again_and_not_run() {
+    let (folder, mut editor) = project(&[("rename_copy_move.lua", THREE_EDITS)]);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    let before = scene_bytes(&editor);
+    editor.choose_editor_script(
+        index_of(&editor, "Rename Copy Move"),
+        &egui::Context::default(),
+    );
+    std::fs::write(
+        folder.path().join("Editor/rename_copy_move.lua"),
+        THREE_EDITS.replace("Rename Copy Move", "Renamed Command"),
+    )
+    .unwrap();
+    editor.run_queued_editor_script();
+    assert_eq!(scene_bytes(&editor), before);
+    assert!(editor
+        .console
+        .entries()
+        .any(|entry| entry.level == Level::Warning
+            && entry.text == "Rename Copy Move changed on disk and was read again. Run it again."));
+    assert_eq!(editor.editor_scripts.names(), ["Renamed Command"]);
+    choose(&mut editor, "Renamed Command");
+    assert_eq!(editor.session.history_label(true), Some("Renamed Command"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_run_whose_steps_cannot_be_joined_is_undone_with_a_console_error() {
+    use serde_json::json;
+    let (_folder, mut editor) = project(&[]);
+    let before = scene_bytes(&editor);
+    let selection = (editor.selection.clone(), editor.selection_anchor.clone());
+    let (start, _) = editor.session.history_position();
+    // A scene edit, then one that also writes a project file (scripts cannot
+    // reach that operation; it stands in for any step with a file).
+    let mut object = editor.session.scene().objects[0].clone();
+    object.name = "Changed".into();
+    editor
+        .session
+        .put_object(editor.session.revision(), object)
+        .unwrap();
+    let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+    let reply = editor.ai_command(
+        "session",
+        "project_player_edit",
+        &json!({
+            "expected_session_token": "session",
+            "expected_revision": observed["revision"],
+            "expected_player_fingerprint": observed["project_player"]["fingerprint"],
+            "profile": {"title": "Mixed"},
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(editor.session.history_position(), (start + 2, start + 2));
+
+    editor.finish_editor_script(start, "Mixed", selection, Ok(()));
+
+    assert_eq!(scene_bytes(&editor), before);
+    assert_eq!(editor.session.history_position(), (start, start));
+    let errors = errors(&editor);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("Mixed stopped and changed nothing."),
+        "{}",
+        errors[0]
+    );
+}
+
+const DOOR_TOOLS: &str = r#"
+return {
+    name = "Door",
+    arguments = { lift = 2 },
+    inspector = { script = "door.lua", buttons = { "Open", "Close" } },
+    run = function(editor, args, context)
+        local id = context.object
+        local found = editor.call("scene_inspect", { search = id })
+        for _, object in ipairs(found.objects) do
+            if object.id == id then
+                local t = object.transform
+                t.translation[2] = t.translation[2] + args.lift
+                editor.call("scene_transform", { object_id = id, transform = t })
+                editor.call("scene_rename", { object_id = id, name = "Door " .. context.button })
+            end
+        end
+    end,
+}
+"#;
+
+/// A project whose first object has a Script using `door.lua`; the
+/// second has none.
+fn door_project() -> (tempfile::TempDir, ComponentWorkspace, String) {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("Editor")).unwrap();
+    std::fs::write(folder.path().join("Editor/door_tools.lua"), DOOR_TOOLS).unwrap();
+    std::fs::write(
+        folder.path().join("door.lua"),
+        "return { on_update = function() end }",
+    )
+    .unwrap();
+    let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+    let door = scene.objects[0].id.clone();
+    scene.objects[0].components.push(
+        serde_json::from_value(serde_json::json!({
+            "id":"door-script","enabled":true,"type":"script","source_kind":"asset",
+            "binding":{"object_id":door,"enabled":true,"source_id":"door","properties":{}}
+        }))
+        .unwrap(),
+    );
+    let path = folder.path().join("scene.scene.json");
+    scene.save_new(&path).unwrap();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+    let mut store = rot_assets::AssetStore::open(folder.path()).unwrap();
+    store.import("door", "door.lua").unwrap();
+    editor.assets = Some(store);
+    (folder, editor, door)
+}
+
+struct TallWorkspace {
+    ctx: egui::Context,
+    time: f64,
+}
+
+impl TallWorkspace {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        Self { ctx, time: 0.0 }
+    }
+
+    fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+        self.time += 1.0 / 60.0;
+        self.ctx
+            .run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 1600.0),
+                    )),
+                    time: Some(self.time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_workspace(ui, false);
+                },
+            )
+            .textures_delta
+            .clear();
+    }
+
+    /// The first Inspector button the last frame drew.
+    fn button(&self) -> Option<egui::Response> {
+        let id = super::super::component_field::test_field(
+            &self.ctx,
+            crate::strings::Text::EditorScriptButtonTip,
+        )?;
+        self.ctx.read_response(id)
+    }
+
+    fn click(&mut self, editor: &mut ComponentWorkspace, pos: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.frame(editor, vec![egui::Event::PointerMoved(pos)]);
+        self.frame(editor, vec![button(true)]);
+        self.frame(editor, vec![button(false)]);
+    }
+}
+
+#[test]
+fn an_inspector_button_runs_with_its_object_as_one_undo_step() {
+    let (_folder, mut editor, door) = door_project();
+    let mut workspace = TallWorkspace::new();
+    // Another object has no Script using door.lua: no buttons.
+    let other = editor.session.scene().objects[1].id.clone();
+    editor.select(Some(other));
+    workspace.frame(&mut editor, vec![]);
+    workspace.frame(&mut editor, vec![]);
+    assert!(workspace.button().is_none());
+
+    editor.select(Some(door.clone()));
+    workspace.frame(&mut editor, vec![]);
+    workspace.frame(&mut editor, vec![]);
+    let open = workspace.button().expect("the Open button");
+    assert!(open.enabled());
+    let before = scene_bytes(&editor);
+    let y = editor.session.scene().objects[0].transform.translation[1];
+
+    workspace.click(&mut editor, open.rect.center());
+    workspace.frame(&mut editor, vec![]);
+
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    let object = &editor.session.scene().objects[0];
+    assert_eq!(object.name, "Door Open");
+    assert_eq!(object.transform.translation[1], y + 2.0);
+    assert_eq!(editor.session.history_position(), (1, 1));
+    assert_eq!(editor.session.history_label(true), Some("Door"));
+    editor.command(Action::Undo);
+    assert_eq!(scene_bytes(&editor), before);
+}
+
+#[test]
+fn inspector_buttons_are_disabled_in_play() {
+    let (_folder, mut editor, door) = door_project();
+    let mut workspace = TallWorkspace::new();
+    editor.select(Some(door));
+    // Keep the Inspector beside the Game view.
+    editor.workspace.prefs.switch_to_game_on_play = false;
+    editor.command(Action::Play);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !editor.runtime.in_play_mode() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{}",
+            editor.runtime.status
+        );
+        workspace.frame(&mut editor, vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    // Play Values shows no buttons; Scene Values shows them disabled.
+    editor.edit_scene_during_play = true;
+    workspace.frame(&mut editor, vec![]);
+    workspace.frame(&mut editor, vec![]);
+    assert_eq!(
+        editor.editor_script_block(),
+        Some(crate::strings::Text::EditorScriptStopPlay.plain())
+    );
+    let open = workspace.button().expect("the Open button");
+    assert!(!open.enabled());
+    let before = scene_bytes(&editor);
+    workspace.click(&mut editor, open.rect.center());
+    workspace.frame(&mut editor, vec![]);
+    assert!(editor.editor_scripts.queued.is_none());
     assert_eq!(scene_bytes(&editor), before);
 }

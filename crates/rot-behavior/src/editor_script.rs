@@ -7,9 +7,11 @@
 use std::cell::{Cell, RefCell};
 
 use mlua::{Function, MultiValue, Value};
+use rot_scene::PropertyValue;
 use serde_json::Value as Json;
 
 use crate::lua_json::{to_json, to_lua, JsonLimits};
+use crate::script_properties::{declared, ordered};
 use crate::{DiagnosticCode, Engine, Limits, Phase};
 
 /// Scene operations an editor script may call. Anything that writes a file,
@@ -66,23 +68,75 @@ fn limits() -> Limits {
     }
 }
 
-/// Evaluate a script file and return the command name it declares, without
-/// running it. `chunk` names the file in error messages.
-pub fn editor_script_name(chunk: &str, source: &str) -> Result<String, String> {
+/// Most `arguments` a script declares.
+pub const MAX_EDITOR_SCRIPT_ARGUMENTS: usize = 16;
+/// Most Inspector buttons a script declares.
+pub const MAX_EDITOR_SCRIPT_BUTTONS: usize = 8;
+const MAX_BUTTON_CHARS: usize = 40;
+const MAX_SCRIPT_MATCH_BYTES: usize = 256;
+
+/// What a script file declares, read once per file text. Plain data: the
+/// editor draws menus, dialogs and Inspector buttons from it without Lua.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorScriptDeclaration {
+    pub name: String,
+    /// `arguments`, in the order the file writes them, with their defaults.
+    pub arguments: Vec<(String, PropertyValue)>,
+    pub inspector: Option<EditorScriptInspector>,
+}
+
+/// `inspector = { script = "door.lua", buttons = { "Open" } }`: buttons on
+/// every object with a Script whose file is `script`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorScriptInspector {
+    pub script: String,
+    pub buttons: Vec<String>,
+}
+
+/// Why a script runs: `run`'s third parameter. Tools runs have neither.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditorScriptContext {
+    pub object: Option<String>,
+    pub button: Option<String>,
+}
+
+/// Evaluate a script file and return what it declares, without running it.
+/// `chunk` names the file in error messages.
+pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDeclaration, String> {
     let mut engine = Engine::new(limits()).map_err(|error| error.message)?;
     engine.begin().map_err(|error| error.message)?;
     let main = engine
         .compile_lua(chunk, source)
         .map_err(|error| short(&error.message))?;
-    let evaluate = || -> mlua::Result<String> {
+    let evaluate = || -> mlua::Result<EditorScriptDeclaration> {
         let environment = engine.component_cache.new_environment(&engine.lua)?;
         environment.raw_set(
             "print",
             engine.lua.create_function(|_, _: MultiValue| Ok(()))?,
         )?;
         main.set_environment(environment)?;
-        let (name, _) = declaration(main.call::<Value>(())?)?;
-        Ok(name)
+        let value = main.call::<Value>(())?;
+        let (name, _) = declaration(value.clone())?;
+        let Value::Table(module) = value else {
+            unreachable!("declaration accepts only a table");
+        };
+        let arguments = match module.raw_get::<Value>("arguments")? {
+            Value::Nil => Vec::new(),
+            Value::Table(table) => {
+                let values = declared(table, "argument", MAX_EDITOR_SCRIPT_ARGUMENTS)?;
+                ordered(&engine.lua, source, "arguments", values)
+            }
+            _ => {
+                return Err(mlua::Error::runtime(
+                    "arguments needs a table such as { count = 20 }",
+                ))
+            }
+        };
+        Ok(EditorScriptDeclaration {
+            name,
+            arguments,
+            inspector: inspector(module.raw_get::<Value>("inspector")?)?,
+        })
     };
     evaluate().map_err(|error| {
         short(
@@ -93,14 +147,18 @@ pub fn editor_script_name(chunk: &str, source: &str) -> Result<String, String> {
     })
 }
 
-/// Run a script's `run(editor)` function against `host`. An error, a refused
-/// operation or the instruction budget ends the run with a message; the
-/// caller rolls back what the run changed.
+/// Run a script's `run(editor, args, context)` function against `host`.
+/// `arguments` are the values for its declared arguments. An error, a
+/// refused operation or the instruction budget ends the run with a message;
+/// the caller rolls back what the run changed.
 pub fn run_editor_script(
     chunk: &str,
     source: &str,
+    arguments: &[(String, PropertyValue)],
+    context: &EditorScriptContext,
     host: &mut dyn EditorScriptHost,
 ) -> Result<(), String> {
+    check_arguments(arguments)?;
     let mut engine = Engine::new(limits()).map_err(|error| error.message)?;
     engine.begin().map_err(|error| error.message)?;
     let main = engine
@@ -190,7 +248,14 @@ pub fn run_editor_script(
                 }
             })?,
         )?;
-        run.call::<()>(editor)
+        let args = lua.create_table_with_capacity(0, arguments.len())?;
+        for (name, value) in arguments {
+            args.raw_set(name.as_str(), argument_value(lua, value)?)?;
+        }
+        let details = lua.create_table_with_capacity(0, 2)?;
+        details.raw_set("object", context.object.as_deref())?;
+        details.raw_set("button", context.button.as_deref())?;
+        run.call::<()>((editor, args, details))
     });
     result.map_err(|error| {
         short(
@@ -205,11 +270,109 @@ fn arguments_error() -> mlua::Error {
     mlua::Error::runtime("editor.call arguments are a table with string keys")
 }
 
+/// The values a run receives obey the Script property limits.
+fn check_arguments(arguments: &[(String, PropertyValue)]) -> Result<(), String> {
+    if arguments.len() > MAX_EDITOR_SCRIPT_ARGUMENTS {
+        return Err(format!(
+            "an editor script takes at most {MAX_EDITOR_SCRIPT_ARGUMENTS} arguments"
+        ));
+    }
+    for (name, value) in arguments {
+        rot_scene::validate_id(name)
+            .and_then(|()| value.validate())
+            .map_err(|error| format!("argument {}: {error}", printable(name)))?;
+        if matches!(value, PropertyValue::SensorRef(_)) {
+            return Err(format!(
+                "argument {} has a type arguments cannot have",
+                printable(name)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// An argument as Lua sees it. A reference is its id, or "" when empty.
+fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Result<Value> {
+    Ok(match value {
+        PropertyValue::Number(number) => Value::Number(*number),
+        PropertyValue::Bool(value) => Value::Boolean(*value),
+        PropertyValue::Text(text) | PropertyValue::SensorRef(text) => {
+            Value::String(lua.create_string(text)?)
+        }
+        PropertyValue::Vec3(vector) => Value::Table(lua.create_sequence_from(*vector)?),
+        PropertyValue::TextList(entries) => {
+            Value::Table(lua.create_sequence_from(entries.iter().map(String::as_str))?)
+        }
+        PropertyValue::ObjectRef(_)
+        | PropertyValue::AssetRef(_)
+        | PropertyValue::PrefabRef(_)
+        | PropertyValue::SoundRef(_) => {
+            Value::String(lua.create_string(value.reference_id().unwrap_or_default())?)
+        }
+    })
+}
+
+/// The optional `inspector` table: a script file name and 1 to 8 labels.
+fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
+    let table =
+        match value {
+            Value::Nil => return Ok(None),
+            Value::Table(table) => table,
+            _ => return Err(mlua::Error::runtime(
+                "inspector needs a table such as { script = \"door.lua\", buttons = { \"Open\" } }",
+            )),
+        };
+    let script = match table.raw_get::<Value>("script")? {
+        Value::String(script) => script.to_str()?.trim().to_owned(),
+        _ => String::new(),
+    };
+    if script.is_empty()
+        || script.len() > MAX_SCRIPT_MATCH_BYTES
+        || script.chars().any(char::is_control)
+    {
+        return Err(mlua::Error::runtime(
+            "inspector.script needs the file name of a script, such as \"door.lua\"",
+        ));
+    }
+    let invalid = || {
+        mlua::Error::runtime(format!(
+            "inspector.buttons needs a list of 1 to {MAX_EDITOR_SCRIPT_BUTTONS} different labels of at most {MAX_BUTTON_CHARS} characters"
+        ))
+    };
+    let Value::Table(list) = table.raw_get::<Value>("buttons")? else {
+        return Err(invalid());
+    };
+    let length = list.raw_len();
+    if length == 0 || length > MAX_EDITOR_SCRIPT_BUTTONS {
+        return Err(invalid());
+    }
+    let mut buttons: Vec<String> = Vec::with_capacity(length);
+    for pair in list.pairs::<Value, Value>() {
+        let (Value::Integer(index), Value::String(label)) = pair? else {
+            return Err(invalid());
+        };
+        let label = label.to_str()?.trim().to_owned();
+        if index != buttons.len() as i64 + 1
+            || label.is_empty()
+            || label.chars().count() > MAX_BUTTON_CHARS
+            || label.chars().any(char::is_control)
+            || buttons.contains(&label)
+        {
+            return Err(invalid());
+        }
+        buttons.push(label);
+    }
+    if buttons.len() != length {
+        return Err(invalid());
+    }
+    Ok(Some(EditorScriptInspector { script, buttons }))
+}
+
 /// The `{ name = ..., run = function(editor) ... end }` table a file returns.
 fn declaration(value: Value) -> mlua::Result<(String, Function)> {
     let Value::Table(module) = value else {
         return Err(mlua::Error::runtime(
-            "an editor script returns { name = \"...\", run = function(editor) ... end }",
+            "an editor script returns { name = \"...\", run = function(editor, args, context) ... end }",
         ));
     };
     let name = match module.raw_get::<Value>("name")? {
