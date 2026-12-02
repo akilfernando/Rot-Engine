@@ -235,6 +235,7 @@ pub fn catalog() -> Value {
         "start_size": optional("number[2]", particle.start_size, "Ordered [min,max] in 0..1000000 scene units"),
         "start_color": optional("RGBA", particle.start_color, "Each channel 0..1"),
         "gravity_modifier": optional("number", particle.gravity_modifier, "-100..100, multiplied by scene gravity"),
+        "drag": optional("number", particle.drag, "0..100 per second: how fast particles lose speed. 0 keeps their speed for life; with gravity they approach a fall speed of gravity divided by drag"),
         "simulation_space": optional("enum", particle.simulation_space, "local or world"),
         "emission_rate": optional("number", particle.emission_rate, "0..1000000 particles per second"),
         "bursts": optional("object array", particle.bursts, "[{time,count}]; time in seconds from 0 to Duration; count is an integer in 1..1000000"),

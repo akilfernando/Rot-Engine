@@ -35,7 +35,7 @@ macro_rules! property_list {
 property_list! {
     Duration => duration, Looping => looping, PlayOnStart => play_on_start,
     MaxParticles => max_particles, Lifetime => start_lifetime, Speed => start_speed,
-    Size => start_size, Color => start_color, Gravity => gravity_modifier,
+    Size => start_size, Color => start_color, Gravity => gravity_modifier, Drag => drag,
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
     Texture => texture, Blend => blend, Collision => collision,
@@ -201,6 +201,18 @@ fn draw_fields(
                 0.05,
                 -100.0..=100.0,
                 mixed(Gravity),
+                "",
+            ),
+        );
+        record(
+            Drag,
+            number(
+                ui,
+                Text::ParticleDrag,
+                &mut value.drag,
+                0.05,
+                0.0..=100.0,
+                mixed(Drag),
                 "",
             ),
         );
