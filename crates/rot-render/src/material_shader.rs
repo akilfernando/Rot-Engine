@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use wgpu::naga::VectorSize;
 
 use crate::scene_pipeline::{scene_pipeline_lazy, ScenePipelines, WarmKey};
-use crate::screen_color::{on_compiler_stack, validated_set, Argument, Contract};
+use crate::screen_color::{on_compiler_stack, validated_set_with, Argument, Builtin, Contract};
 use crate::{surface_shader, HDR_COLOR};
 
 pub use rot_scene::MAX_SURFACE_SHADER_BYTES;
@@ -111,6 +111,14 @@ const CONTRACTS: [Contract; 5] = [
     },
 ];
 
+/// The material's Base Color texture, read at any UV. `surface.wgsl`
+/// defines the emitted function; the stub only gives the checker its shape.
+const BASE_TEXTURE: Builtin = Builtin {
+    name: "base_texture",
+    emitted: "rot_base_texture",
+    stub: "fn base_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+};
+
 /// What happens to a function's result before the shader uses it.
 #[derive(Clone, Copy)]
 enum Keep {
@@ -148,7 +156,8 @@ pub fn validate_surface_shader(source: &str) -> Result<(), String> {
 /// The surface shader with the checked functions appended and called.
 fn composed(source: &str) -> Result<String, String> {
     rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
-    let (functions, forms) = on_compiler_stack(|| validated_set(source, LABEL, &CONTRACTS))?;
+    let (functions, forms) =
+        on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, Some(&BASE_TEXTURE)))?;
     // Each hook becomes a call to the function the source declares for it,
     // or nothing. The renderer keeps the seconds of Play in the ambient
     // colour's spare lane.
@@ -537,6 +546,68 @@ mod tests {
             shader.contains("rot_material_normal(n, v.uv, v.world_position, lighting.ambient.w)")
         );
         wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+    }
+
+    #[test]
+    fn a_function_may_read_the_materials_texture_and_call_nothing_else() {
+        let scroll = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base_texture(uv + vec2<f32>(time * 0.1, 0.0)).rgb; }";
+        let blend = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { let near = base_texture(uv * 2.0); let far = base_texture(uv * 0.5); return mix(near.rgb, far.rgb, far.a); }";
+        let bump = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { let height = base_texture(uv).r; return base + vec3<f32>(height - 0.5, 0.0, 0.0); }";
+        for (source, calls) in [(scroll, 1), (blend, 2), (bump, 1)] {
+            validate_surface_shader(source).unwrap();
+            let shader = composed(source).unwrap();
+            // The engine's own definition is the only one, and the authored
+            // functions call it.
+            assert_eq!(
+                shader.matches("fn rot_base_texture(").count(),
+                1,
+                "{source}"
+            );
+            assert_eq!(
+                shader.matches("rot_base_texture(").count(),
+                calls + 1,
+                "{source}"
+            );
+            assert!(!shader.contains("fn base_texture"), "{source}");
+            assert!(shader.contains("material_uv_dx = uv_dx;"));
+            wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        }
+        // A source that reads no texture composes as before.
+        let plain = composed(&format!("{SIGNATURE} {{ return base; }}")).unwrap();
+        assert_eq!(plain.matches("rot_base_texture(").count(), 1);
+        for (source, expected) in [
+            (
+                // Its own function of that name.
+                format!("{SIGNATURE} {{ return base; }}\nfn base_texture(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(0.0); }}"),
+                "redefinition",
+            ),
+            (
+                // Any other call.
+                format!("fn helper(x: f32) -> f32 {{ return x; }}\n{SIGNATURE} {{ return base * helper(0.5); }}"),
+                "expected fn surface",
+            ),
+            (
+                // The engine's emitted name is not callable from a source.
+                format!("{SIGNATURE} {{ return rot_base_texture(uv).rgb; }}"),
+                "rot_base_texture",
+            ),
+            (
+                // A wrong argument is naga's type error.
+                format!("{SIGNATURE} {{ return base_texture(base).rgb; }}"),
+                "base_texture",
+            ),
+            (
+                // The built-in alone is no function at all.
+                "// nothing here".to_owned(),
+                "must declare only",
+            ),
+        ] {
+            let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(
+                error.to_lowercase().contains(&expected.to_lowercase()),
+                "expected {expected:?}: {error}"
+            );
+        }
     }
 
     #[test]

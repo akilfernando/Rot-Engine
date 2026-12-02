@@ -454,6 +454,31 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         near(flat, no_normal),
         "a result with no direction keeps the surface's own normal: {flat:?} {no_normal:?}"
     );
+    // A function that reads the material's texture compiles into the real
+    // pipeline and samples what is bound: without a texture, the white
+    // fallback, at any UV, in place of the tint.
+    let texel = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base_texture(uv).rgb; }";
+    let moved = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base_texture(uv * 3.0 + vec2<f32>(time, 0.25)).rgb; }";
+    let (_, plain_tint, _, _, _, _) = render(hdr, None);
+    let (_, read, _, _, _, _) = render(hdr, Some(texel));
+    let (_, read_moved, _, _, _, _) = render(hdr, Some(moved));
+    assert!(
+        close(plain_tint, tint),
+        "the plain material: {plain_tint:?}"
+    );
+    for (name, pixel) in [("at its own UV", read), ("at a moved UV", read_moved)] {
+        assert!(
+            pixel.iter().all(|&channel| channel >= 250),
+            "the fallback texture is white {name}: {pixel:?}"
+        );
+    }
+    assert!(
+        far(read, plain_tint),
+        "{read:?} against the tint {plain_tint:?}"
+    );
+    eprintln!(
+        "GPU probe: material texture read passed; tint {plain_tint:?}, base_texture {read:?} and moved {read_moved:?}"
+    );
     eprintln!(
         "GPU probe: material normal function passed; flat {flat:?} = same {same_normal:?} = zero {no_normal:?}, tilted {tilted_normal:?}"
     );

@@ -424,6 +424,14 @@ fn hdr_storage(radiance: vec3<f32>) -> vec4<f32> {
 @fragment fn fs_double_sided(v: Output, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     return shade(v, select(-v.normal, v.normal, front));
 }
+// The surface's own UV gradients, for a material function that samples
+// the Base Color texture at another UV after a discard.
+var<private> material_uv_dx: vec2<f32>;
+var<private> material_uv_dy: vec2<f32>;
+// What a material function's base_texture(uv) reads.
+fn rot_base_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(base_color_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
 fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let sampled_rgba = textureSample(base_color_texture, base_color_sampler, v.uv);
     let sampled = sampled_rgba.rgb;
@@ -432,6 +440,8 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     // No-map draws preserve scalar arithmetic and avoid extra texture fetches.
     let uv_dx = dpdx(v.uv);
     let uv_dy = dpdy(v.uv);
+    material_uv_dx = uv_dx;
+    material_uv_dy = uv_dy;
     let edge_delta = length(dpdx(v.normal)) + length(dpdy(v.normal));
     if v.pbr_maps.w >= 0.0 && alpha < v.pbr_maps.w {
         discard;
