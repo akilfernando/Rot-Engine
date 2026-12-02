@@ -85,7 +85,7 @@ small projects need. **4** parity for the common jobs.
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
 | Networking | 0 | | Everything | 6 |
-| 2D, visual scripting, localization | 0 | Localization only: Canvas Text shows the current language's string for its key, with languages registered and chosen from Lua and kept across scenes | 2D and visual scripting entirely; string table files, an editor table, plurals, fonts for other scripts | 5B, 6 |
+| 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, with languages registered and chosen from Lua and kept across scenes. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | Visual scripting entirely; sprite sheets and animation, sorting layers, 2D physics and tilemaps; string table files, an editor table, plurals, fonts for other scripts | 5B, 6 |
 
 Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 6 at level 1
 and 3 at level 0.
@@ -107,7 +107,7 @@ sufficient state in [DIRECTION](DIRECTION.md) (level 2), then the next.
 Refinements of usable areas wait in the Inbox for a later pass.
 
 1. Localization: string tables, a language setting, localized Canvas text. Done to the first step in `P5B-52`; table files wait for a later pass.
-2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders.
+2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, sorting layers and 2D physics wait for a later pass.
 3. Timeline: activation, audio and camera tracks.
 4. Navigation: an edit-time bake with an overlay, ground under roofs.
 5. Terrain: sculpting and texture layers in the editor.

@@ -79,15 +79,16 @@ impl SpriteRenderer {
         }
     }
 
-    /// Takes the built-in Plane, 10 by 10 in XZ, to this sprite's rectangle
-    /// in XY: the plane's X stays X, its Z becomes Y, and the texture's top
-    /// row is the sprite's top edge. The determinant is positive.
+    /// Takes the built-in Plane, 10 by 10 in XZ facing +Y, to this sprite's
+    /// rectangle in XY facing +Z: the plane's X stays X and its Z becomes
+    /// down, which puts the texture's top row on the sprite's top edge. The
+    /// determinant is positive.
     pub fn plane_matrix(&self) -> DMat4 {
         let [width, height] = self.size.map(|side| f64::from(side) / 10.0);
         DMat4::from_cols(
             DVec4::new(width, 0.0, 0.0, 0.0),
-            DVec4::new(0.0, 0.0, -1.0, 0.0),
-            DVec4::new(0.0, height, 0.0, 0.0),
+            DVec4::new(0.0, 0.0, 1.0, 0.0),
+            DVec4::new(0.0, -height, 0.0, 0.0),
             DVec4::W,
         )
     }
@@ -131,8 +132,10 @@ mod tests {
         reject("size", |s| s.size = [1.0, -2.0]);
         reject("size", |s| s.size = [1.0, 10_001.0]);
         reject("size", |s| s.size = [f32::NAN, 1.0]);
-        let mut bad = SpriteRenderer::default();
-        bad.texture = Some("bad id".into());
+        let bad = SpriteRenderer {
+            texture: Some("bad id".into()),
+            ..SpriteRenderer::default()
+        };
         assert!(bad.validate("s").is_err());
     }
 
@@ -178,10 +181,11 @@ mod tests {
             ..SpriteRenderer::default()
         };
         let matrix = sprite.plane_matrix();
-        // The plane's corner with texture coordinates (0, 0) is (-5, 0, 5):
-        // the sprite's top left.
-        let top_left = matrix.transform_point3(DVec3::new(-5.0, 0.0, 5.0));
-        let bottom_right = matrix.transform_point3(DVec3::new(5.0, 0.0, -5.0));
+        // The plane's far-left corner is the sprite's top left, and its
+        // upward normal becomes the sprite's +Z face.
+        let top_left = matrix.transform_point3(DVec3::new(-5.0, 0.0, -5.0));
+        let bottom_right = matrix.transform_point3(DVec3::new(5.0, 0.0, 5.0));
+        assert_eq!(matrix.transform_vector3(DVec3::Y), DVec3::Z);
         assert!(
             (top_left - DVec3::new(-1.0, 1.5, 0.0)).length() < 1e-12,
             "{top_left}"
