@@ -1882,10 +1882,10 @@
             "id": "status-card-ui_rect",
             "enabled": true,
             "type": "ui_rect",
-            "anchor_min": [ 0.5, 0 ],
-            "anchor_max": [ 0.5, 0 ],
-            "offset_min": [ -198, 19 ],
-            "offset_max": [ 198, 94 ]
+            "anchor_min": [ 0.5, 1 ],
+            "anchor_max": [ 0.5, 1 ],
+            "offset_min": [ -198, -94 ],
+            "offset_max": [ 198, -19 ]
           },
           {
             "id": "status-card-ui_image",
@@ -1912,8 +1912,8 @@
             "type": "ui_rect",
             "anchor_min": [ 0, 0 ],
             "anchor_max": [ 0, 0 ],
-            "offset_min": [ 8, 5 ],
-            "offset_max": [ 388, 40 ]
+            "offset_min": [ 8, 38 ],
+            "offset_max": [ 388, 70 ]
           },
           {
             "id": "hud-title-ui_text",
@@ -1944,8 +1944,8 @@
             "type": "ui_rect",
             "anchor_min": [ 0, 0 ],
             "anchor_max": [ 0, 0 ],
-            "offset_min": [ 8, 39 ],
-            "offset_max": [ 388, 69 ]
+            "offset_min": [ 8, 7 ],
+            "offset_max": [ 388, 38 ]
           },
           {
             "id": "delivery-status-ui_text",
@@ -1974,10 +1974,10 @@
             "id": "call-carrier-ui_rect",
             "enabled": true,
             "type": "ui_rect",
-            "anchor_min": [ 0.5, 1 ],
-            "anchor_max": [ 0.5, 1 ],
-            "offset_min": [ -207, -72 ],
-            "offset_max": [ -9, -21 ]
+            "anchor_min": [ 0.5, 0 ],
+            "anchor_max": [ 0.5, 0 ],
+            "offset_min": [ -207, 21 ],
+            "offset_max": [ -9, 72 ]
           },
           {
             "id": "call-carrier-ui_image",
@@ -2056,10 +2056,10 @@
             "id": "send-back-ui_rect",
             "enabled": true,
             "type": "ui_rect",
-            "anchor_min": [ 0.5, 1 ],
-            "anchor_max": [ 0.5, 1 ],
-            "offset_min": [ 9, -72 ],
-            "offset_max": [ 207, -21 ]
+            "anchor_min": [ 0.5, 0 ],
+            "anchor_max": [ 0.5, 0 ],
+            "offset_min": [ 9, 21 ],
+            "offset_max": [ 207, 72 ]
           },
           {
             "id": "send-back-ui_image",
