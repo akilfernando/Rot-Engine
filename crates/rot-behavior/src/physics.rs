@@ -1414,19 +1414,26 @@ impl PhysicsState {
                 }
                 if let Some((linvel, angvel)) = prev.component_velocities(&slot.component_id) {
                     if let Some(body) = next.world.bodies.get_mut(slot.handle) {
+                        let axes = body.locked_axes();
                         body.set_linvel(
-                            Vector::new(
-                                f64::from(linvel[0]),
-                                f64::from(linvel[1]),
-                                f64::from(linvel[2]),
+                            super::physics_lock::mask_linear(
+                                axes,
+                                Vector::new(
+                                    f64::from(linvel[0]),
+                                    f64::from(linvel[1]),
+                                    f64::from(linvel[2]),
+                                ),
                             ),
                             false,
                         );
                         body.set_angvel(
-                            Vector::new(
-                                f64::from(angvel[0]),
-                                f64::from(angvel[1]),
-                                f64::from(angvel[2]),
+                            super::physics_lock::mask_angular(
+                                axes,
+                                Vector::new(
+                                    f64::from(angvel[0]),
+                                    f64::from(angvel[1]),
+                                    f64::from(angvel[2]),
+                                ),
                             ),
                             false,
                         );
@@ -1644,15 +1651,22 @@ impl PhysicsState {
             let Some(body) = self.world.bodies.get_mut(handle) else {
                 continue;
             };
+            let axes = body.locked_axes();
             if let Some(v) = write.velocity {
                 body.set_linvel(
-                    Vector::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2])),
+                    super::physics_lock::mask_linear(
+                        axes,
+                        Vector::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2])),
+                    ),
                     true,
                 );
             }
             if let Some(w) = write.angular_velocity {
                 body.set_angvel(
-                    Vector::new(f64::from(w[0]), f64::from(w[1]), f64::from(w[2])),
+                    super::physics_lock::mask_angular(
+                        axes,
+                        Vector::new(f64::from(w[0]), f64::from(w[1]), f64::from(w[2])),
+                    ),
                     true,
                 );
             }

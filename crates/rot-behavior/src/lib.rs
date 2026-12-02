@@ -75,6 +75,7 @@ mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod navigation;
 mod physics;
+mod physics_lock;
 pub mod physics_debug;
 mod physics_mesh;
 mod timeline;
@@ -2292,6 +2293,8 @@ mod audio_filter_tests;
 mod group_rotation_tests;
 #[cfg(test)]
 mod joint_motor_tests;
+#[cfg(test)]
+mod physics_lock_tests;
 #[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]
