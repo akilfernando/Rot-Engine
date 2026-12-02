@@ -20,6 +20,8 @@ mod audio;
 mod game_ui;
 #[path = "component_multi_light.rs"]
 mod light;
+#[path = "component_multi_lock.rs"]
+mod lock;
 
 struct Field<T> {
     common: Option<T>,
@@ -331,6 +333,7 @@ struct RigidBodyFields {
     linear_damping: Number,
     angular_damping: Number,
     gravity_scale: Number,
+    locks: lock::Locks,
     ccd: Field<bool>,
 }
 
@@ -413,6 +416,8 @@ impl SharedComponent {
                 linear_damping,
                 angular_damping,
                 gravity_scale,
+                lock_translation,
+                lock_rotation,
                 ccd,
                 ..
             } => Properties::RigidBody(Box::new(RigidBodyFields {
@@ -421,6 +426,7 @@ impl SharedComponent {
                 linear_damping: Number::new(*linear_damping),
                 angular_damping: Number::new(*angular_damping),
                 gravity_scale: Number::new(*gravity_scale),
+                locks: lock::Locks::new(*lock_translation, *lock_rotation),
                 ccd: Field::new(*ccd),
             })),
             Component::AudioSource(source) => {
@@ -500,10 +506,13 @@ impl SharedComponent {
                     linear_damping,
                     angular_damping,
                     gravity_scale,
+                    lock_translation,
+                    lock_rotation,
                     ccd,
                     ..
                 },
             ) => {
+                fields.locks.observe(*lock_translation, *lock_rotation);
                 fields.body_type.observe(body_type);
                 fields.mass.observe(*mass);
                 fields.linear_damping.observe(*linear_damping);
@@ -560,6 +569,7 @@ impl SharedComponent {
                         || fields.linear_damping.dirty()
                         || fields.angular_damping.dirty()
                         || fields.gravity_scale.dirty()
+                        || fields.locks.dirty()
                         || fields.ccd.edit.is_some()
                 }
                 Properties::GameUi(fields) => fields.dirty(),
@@ -751,6 +761,12 @@ impl SharedComponent {
                                 )
                             },
                         );
+                        if matches!(
+                            fields.body_type.current(),
+                            None | Some(RigidBodyType::Dynamic)
+                        ) {
+                            edit.submit |= fields.locks.show(ui);
+                        }
                         fields
                             .ccd
                             .checkbox(ui, Text::ComponentContinuousCollision.plain());
@@ -849,10 +865,13 @@ impl SharedComponent {
                     linear_damping,
                     angular_damping,
                     gravity_scale,
+                    lock_translation,
+                    lock_rotation,
                     ccd,
                     ..
                 },
             ) => {
+                fields.locks.write(lock_translation, lock_rotation);
                 fields.body_type.write(body_type);
                 *mass = fields.mass.write(*mass, Text::ComponentMass)?;
                 *linear_damping = fields
@@ -1170,6 +1189,77 @@ mod tests {
             .unwrap();
         assert!(session.put_objects(2, invalid).is_err());
         assert_eq!(session.revision(), 2);
+        assert_eq!(session.scene(), &scene);
+    }
+
+    #[test]
+    fn constrain_to_2d_edits_every_selected_body_in_one_undo_step() {
+        let mut source = Scene::demo();
+        source.objects.truncate(1);
+        let mut scene = ComponentScene::from_legacy(&Session::new(source).unwrap()).unwrap();
+        let body = |id: &str, lock_rotation: [bool; 3]| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind: Component::RigidBody {
+                body_type: RigidBodyType::Dynamic,
+                mass: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.05,
+                gravity_scale: 1.0,
+                lock_translation: [false; 3],
+                lock_rotation,
+                ccd: false,
+            },
+        };
+        let first = &mut scene.objects[0];
+        first.components.push(body("first-rb", [false; 3]));
+        let mut other = first.clone();
+        other.id = "other".into();
+        other.components[0].id = "other-mesh".into();
+        other.components.last_mut().unwrap().id = "other-rb".into();
+        other.components.last_mut().unwrap().kind = body("x", [false, false, true]).kind;
+        scene.objects.push(other);
+
+        let mut batch = MultiInspector::new(scene.objects.iter()).unwrap();
+        let shared = batch
+            .components
+            .iter_mut()
+            .find_map(|shared| match &mut shared.properties {
+                Properties::RigidBody(fields) => Some(fields),
+                _ => None,
+            })
+            .expect("shared rigid body");
+        assert!(shared.locks.rotation[2].current().is_none(), "mixed");
+        shared.locks.constrain_to_2d();
+        let mut session = ComponentSession::new(scene.clone()).unwrap();
+        let edited = scene
+            .objects
+            .iter()
+            .map(|object| batch.edit(object))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(session.put_objects(0, edited).unwrap(), 1);
+        for object in &session.scene().objects {
+            let Some(Component::RigidBody {
+                lock_translation,
+                lock_rotation,
+                ..
+            }) = object.components.last().map(|component| &component.kind)
+            else {
+                panic!("rigid body")
+            };
+            assert_eq!(*lock_translation, [false, false, true], "{}", object.id);
+            assert_eq!(lock_rotation[..2], [true, true], "{}", object.id);
+        }
+        let Some(Component::RigidBody { lock_rotation, .. }) = session.scene().objects[1]
+            .components
+            .last()
+            .map(|c| &c.kind)
+        else {
+            panic!("rigid body")
+        };
+        assert!(lock_rotation[2], "an untouched flag keeps its value");
+        session.undo(1).unwrap();
         assert_eq!(session.scene(), &scene);
     }
 }
