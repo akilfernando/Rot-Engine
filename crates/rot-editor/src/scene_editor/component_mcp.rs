@@ -1723,7 +1723,7 @@ impl ComponentWorkspace {
                 response["vector3_property_guidance"] = json!(
                     r#"Read three axes as properties["offset"][1], [2], [3] in Lua. Use scene_components_edit operation set_script_vec3 with exact object_id, component_id, name and value:[x,y,z]. Use value:null to remove. [0,0,0] is an explicit value."#
                 );
-                response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value. Use null to reset to the declaration.");
+                response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value, or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab or sound) and a stable ID in value. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
@@ -2360,6 +2360,12 @@ enum ComponentEdit {
         name: String,
         value: Value,
     },
+    SetScriptTextList {
+        object_id: String,
+        component_id: String,
+        name: String,
+        value: Value,
+    },
     SetScriptReference {
         object_id: String,
         component_id: String,
@@ -2434,6 +2440,18 @@ impl ComponentEdit {
                 PropertyValue::Text(String::new()),
                 None,
             ),
+            Self::SetScriptTextList {
+                component_id,
+                name,
+                value,
+                ..
+            } => (
+                component_id,
+                name,
+                value,
+                PropertyValue::TextList(Vec::new()),
+                None,
+            ),
             Self::SetScriptReference {
                 component_id,
                 name,
@@ -2460,6 +2478,9 @@ impl ComponentEdit {
                     PropertyValue::Number(_) => raw.as_f64().map(PropertyValue::Number),
                     PropertyValue::Bool(_) => raw.as_bool().map(PropertyValue::Bool),
                     PropertyValue::Text(_) => raw.as_str().map(|s| PropertyValue::Text(s.into())),
+                    PropertyValue::TextList(_) => serde_json::from_value(raw.clone())
+                        .ok()
+                        .map(PropertyValue::TextList),
                     PropertyValue::Vec3(_) => serde_json::from_value(raw.clone())
                         .ok()
                         .map(PropertyValue::Vec3),
@@ -2492,6 +2513,7 @@ impl ComponentEdit {
             | Self::SetScriptBool { object_id, .. }
             | Self::SetScriptVec3 { object_id, .. }
             | Self::SetScriptText { object_id, .. }
+            | Self::SetScriptTextList { object_id, .. }
             | Self::SetScriptReference { object_id, .. }
             | Self::SetTags { object_id, .. }
             | Self::SetEnabled { object_id, .. }
@@ -2572,6 +2594,7 @@ impl ComponentEdit {
             | Self::SetScriptBool { .. }
             | Self::SetScriptVec3 { .. }
             | Self::SetScriptText { .. }
+            | Self::SetScriptTextList { .. }
             | Self::SetScriptReference { .. } => {
                 unreachable!("script property handled with project metadata")
             }
@@ -3903,6 +3926,80 @@ mod tests {
                 if movement == if explicit { ScriptMovement::Ordinary } else { ScriptMovement::KinematicSphere })
             );
         }
+    }
+
+    #[test]
+    fn a_script_text_list_is_edited_through_mcp_with_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let id = scene.objects[0].id.clone();
+        scene.objects[0].components.push(
+            serde_json::from_value(json!({
+                "id":"talk", "enabled":true, "type":"script", "source_kind":"asset",
+                "binding":{"object_id":id, "enabled":true, "source_id":"talk-lua",
+                    "properties":{
+                        "lines":{"type":"text_list", "value":["Hello", "Mind the gap"]},
+                        "title":{"type":"text", "value":"Guide"}
+                    }}
+            }))
+            .unwrap(),
+        );
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let set = |editor: &mut ComponentWorkspace, operation: &str, name: &str, value: Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":operation, "object_id":id, "component_id":"talk",
+                        "name":name, "value":value}]
+                }),
+            )
+        };
+        let lines = |editor: &mut ComponentWorkspace| {
+            editor
+                .inspect_components(&json!({"object_id":id, "component_id":"talk"}))
+                .unwrap()["component"]["binding"]["properties"]["lines"]
+                .clone()
+        };
+        let edited = set(
+            &mut editor,
+            "set_script_text_list",
+            "lines",
+            json!(["Hello", "Mind the gap", "Goodbye"]),
+        );
+        assert_eq!(edited["ok"], true, "{edited}");
+        assert_eq!(
+            lines(&mut editor),
+            json!({"type":"text_list", "value":["Hello", "Mind the gap", "Goodbye"]})
+        );
+        // A list is not text, and text is not a list.
+        let revision = editor.session.revision();
+        for (operation, name, value) in [
+            ("set_script_text", "lines", json!("one line")),
+            ("set_script_text_list", "title", json!(["a"])),
+            ("set_script_text_list", "lines", json!(["ok", 2])),
+            ("set_script_text_list", "lines", json!("not a list")),
+        ] {
+            let refused = set(&mut editor, operation, name, value.clone());
+            assert_eq!(
+                refused["ok"], false,
+                "{operation} {name} {value}: {refused}"
+            );
+        }
+        assert_eq!(editor.session.revision(), revision);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene, "one Undo step");
+        editor.command(Action::Redo);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
     }
 
     #[test]

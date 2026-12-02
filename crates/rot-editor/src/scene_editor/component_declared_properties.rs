@@ -449,7 +449,10 @@ fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
                     change = Some((index, Some(index - 1)));
                 }
                 let width = ui.available_width();
-                component_field::text(ui, entry, |edit| {
+                // Its own ID per entry: the rows are laid out alike, and a
+                // shared ID would let one row drop another's typing.
+                let id = ui.make_persistent_id(("list-entry", index));
+                component_field::text_with_id(ui, id, entry, |edit| {
                     edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
                         .desired_width(width)
                 })
@@ -664,5 +667,111 @@ pub(in crate::scene_editor) fn tags(ui: &mut egui::Ui, object: &mut ObjectNode) 
                 component_field::note(ui, Text::ObjectTags);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One focused frame of the list editor with these events.
+    fn frame(ctx: &egui::Context, entries: &mut Vec<String>, events: Vec<egui::Event>) {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ui| list_field(ui, "lines", entries),
+        );
+        output.textures_delta.clear();
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn typing_in_one_list_entry_changes_only_that_entry() {
+        let original = vec!["Hello".to_owned(), "Mind the gap".to_owned(), String::new()];
+        // Walk focus through the editor. Wherever a text field has it, typing
+        // and Enter must change exactly that entry; a button may add, remove
+        // or reorder, which is not what this test is about.
+        let mut typed_into = Vec::new();
+        for stops in 1..=16 {
+            let ctx = egui::Context::default();
+            let mut entries = original.clone();
+            frame(&ctx, &mut entries, Vec::new());
+            for _ in 0..stops {
+                frame(&ctx, &mut entries, vec![key(egui::Key::Tab)]);
+            }
+            if !ctx.text_edit_focused() {
+                continue;
+            }
+            frame(&ctx, &mut entries, vec![egui::Event::Text("Z".into())]);
+            frame(&ctx, &mut entries, vec![egui::Event::Text("z".into())]);
+            assert_eq!(
+                entries, original,
+                "nothing is stored before the field is left"
+            );
+            frame(&ctx, &mut entries, vec![key(egui::Key::Enter)]);
+            frame(&ctx, &mut entries, Vec::new());
+            let changed: Vec<_> = (0..3)
+                .filter(|&index| entries[index] != original[index])
+                .collect();
+            assert_eq!(changed.len(), 1, "stop {stops}: {entries:?}");
+            assert!(
+                entries[changed[0]].contains("Zz"),
+                "stop {stops}: {entries:?}"
+            );
+            typed_into.push(changed[0]);
+        }
+        typed_into.sort_unstable();
+        typed_into.dedup();
+        assert_eq!(typed_into, [0, 1, 2], "every entry can be typed into");
+    }
+
+    #[test]
+    fn the_list_buttons_add_remove_and_reorder() {
+        // Enter on each button in turn, from a fresh list each time.
+        let original = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let mut outcomes = std::collections::BTreeSet::new();
+        for stops in 1..=16 {
+            let ctx = egui::Context::default();
+            let mut entries = original.clone();
+            frame(&ctx, &mut entries, Vec::new());
+            for _ in 0..stops {
+                frame(&ctx, &mut entries, vec![key(egui::Key::Tab)]);
+            }
+            if ctx.text_edit_focused() {
+                continue;
+            }
+            frame(&ctx, &mut entries, vec![key(egui::Key::Enter)]);
+            frame(&ctx, &mut entries, Vec::new());
+            outcomes.insert(entries.join(""));
+        }
+        for expected in ["abc", "bc", "ac", "ab", "bac", "acb"] {
+            assert!(
+                outcomes.contains(expected),
+                "{expected} missing from {outcomes:?}"
+            );
+        }
+        // Add Entry appends an empty one; a full list cannot grow.
+        assert!(outcomes.iter().all(|list| list.len() <= 3), "{outcomes:?}");
+        let ctx = egui::Context::default();
+        let mut full = vec![String::new(); rot_scene::MAX_PROPERTY_LIST_ENTRIES];
+        for _ in 0..(rot_scene::MAX_PROPERTY_LIST_ENTRIES * 4 + 4) {
+            frame(&ctx, &mut full, vec![key(egui::Key::Tab)]);
+            if !ctx.text_edit_focused() {
+                frame(&ctx, &mut full, vec![key(egui::Key::Enter)]);
+            }
+            assert!(full.len() <= rot_scene::MAX_PROPERTY_LIST_ENTRIES);
+        }
     }
 }

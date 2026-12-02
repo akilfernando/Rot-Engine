@@ -45,6 +45,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Audio effects next (P5B-22 and P5B-23 left out): reverb size, decay and damping, delay, EQ, effects on Master, effect chains with a mixer panel, snapshots. The bus low-pass and reverb are measured in rendered audio by tests but have not been listened to, and a build with an authored effect was not captured.
 - Material shaders next: Animate Materials for the Game view's edit preview and remembering the setting, a normal output, emission on Unlit, texture sampling, Legacy SDR, a graph. A new function compiles on a worker (the starting frame took 1.7 ms in a debug build, 97 to 237 ms before); until it is ready the material draws plain, also in a build's first frames, and a pipeline for a mesh kind that appears later still compiles on first draw. The repaint an idle editor gets when the worker finishes was not checked on its own. Material thumbnails are drawn by a software rasteriser (`asset_thumbnails/render.rs`) and show the material without its functions. The material editor's shader box was driven by injected keys only.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
+- Script list properties next (P5B-41 left out): lists of numbers (a three-number table is a vector), of vectors and of references, which need remapping wherever references are tracked.
+- The Inspector's text fields keep a typed draft only while the editor window is focused (`Response::has_focus`), so the hidden test window cannot type into them; test typing with a focused `egui` context, as `component_declared_properties.rs` does.
 - Scrolling next (P5B-39 left out): drag to scroll, a draggable bar, inertia, scroll position from Lua. With less than 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
@@ -122,15 +124,13 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-41](briefs/P5B-41.md) | Scripting: a list of text as a script property | Scripting | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, Play time, background compile, Animate Materials): 29 to 32, 34, 35. Game UI (Slider, Layout Group with grid and scroll, Input Field): 13, 14, 21, 36 to 40. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, Play time, background compile, Animate Materials): 29 to 32, 34, 35. Game UI (Slider, Layout Group with grid and scroll, Input Field): 13, 14, 21, 36 to 40. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

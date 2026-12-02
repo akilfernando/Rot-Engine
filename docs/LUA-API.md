@@ -89,6 +89,7 @@ return {
         sprint = false,
         label = "Player",
         offset = {0, 1, 0},
+        lines = { "Hello", "Mind the gap" },
         target = "object",
         model = "asset",
         projectile = "prefab",
@@ -103,7 +104,9 @@ return {
 ```
 
 A number, Boolean, string, or three-number table declares the corresponding
-type and default. The strings `"object"`, `"asset"`, `"prefab"`, and
+type and default. A table of one or more strings declares a list of text:
+the Inspector shows a row per entry with Add Entry, Remove Entry, Move Up
+and Move Down, and Lua receives an array of strings, up to 64 entries. The strings `"object"`, `"asset"`, `"prefab"`, and
 `"sound"` declare empty references. The Inspector shows literal fields in
 declaration order and sorts keys constructed at runtime by name. Values
 you change in the Inspector override the defaults for that attachment.
