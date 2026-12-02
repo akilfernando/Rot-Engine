@@ -1239,6 +1239,7 @@ fn surface_shader_editor(ui: &mut egui::Ui, value: &mut Option<std::sync::Arc<st
             };
         }
         ui.label(Text::MaterialSurfaceHelp.plain());
+        ui.label(Text::MaterialSurfaceTextureHelp.plain());
         let enter = ui.memory(|memory| memory.has_focus(id))
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Enter));
         let label = ui.label(Text::MaterialSurfaceSource.plain()).id;

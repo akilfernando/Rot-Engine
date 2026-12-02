@@ -125,7 +125,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
-                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."}
+                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. A function may call base_texture(uv: vec2<f32>) -> vec4<f32> to read this material's Base Color texture at any UV, and no other function. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."}
             }),
             vec!["tint", "base_color_texture", "filter", "address"],
         ),

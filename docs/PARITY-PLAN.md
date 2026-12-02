@@ -62,7 +62,7 @@ small projects need. **4** parity for the common jobs.
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | Prefab assets, linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, a prefab edit mode, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
-| Shaders | 1 | Author a scene WGSL screen color function, and per-material WGSL functions for base color, emission, roughness, metallic and the shading normal that can animate with Play time, in the editor or through MCP. Shared Undo, Save and standalone builds preserve both | Texture sampling in material shaders, a material graph and per-camera shader settings | 5B |
+| Shaders | 1 | Author a scene WGSL screen color function, and per-material WGSL functions for base color, emission, roughness, metallic and the shading normal that can read the material's texture at any UV and animate with Play time, in the editor or through MCP. Shared Undo, Save and standalone builds preserve both | Reading textures other than Base Color in material shaders, a material graph and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting | Reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | Per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | Occlusion by meshes other than large cubes, streaming | 5A |
@@ -112,7 +112,7 @@ Refinements of usable areas wait in the Inbox for a later pass.
 4. Navigation: an edit-time bake with an overlay, ground under roofs.
 5. Terrain: sculpting and texture layers in the editor.
 6. Extensibility: packages of assets and scripts shared between projects. Done to the first step in `P5B-54`.
-7. Shaders: textures in material shaders.
+7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture).
 8. Networking: a first replicated session on one machine.
 9. Visual scripting.
 

@@ -538,6 +538,17 @@ mod tests {
     }
 
     #[test]
+    fn the_flow_sample_passes_the_contract() {
+        let source = include_str!("../../../examples/content/material-shader/flow.wgsl");
+        validate_surface_shader(source).unwrap();
+        let shader = composed(source).unwrap();
+        assert!(shader
+            .contains("rot_material_surface(albedo, v.uv, v.world_position, lighting.ambient.w)"));
+        assert_eq!(shader.matches("rot_base_texture(").count(), 2);
+        wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+    }
+
+    #[test]
     fn the_ripples_sample_passes_the_contract() {
         let source = include_str!("../../../examples/content/material-shader/ripples.wgsl");
         validate_surface_shader(source).unwrap();

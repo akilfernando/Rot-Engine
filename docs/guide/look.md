@@ -97,7 +97,12 @@ stripes, checks, gradients or a grid in world space.
    texture, and Unlit materials ignore it. The
    [ripples sample](../../examples/content/material-shader/ripples.wgsl)
    is ready to paste.
-7. To make the surface move, add a fourth argument, `time: f32`. It is the
+7. To move or bend the material's picture, call `base_texture(uv)` with
+   a UV of your own. It returns the Base Color texture there as a
+   `vec4<f32>`, before the tint; a material without a texture reads
+   white. The [flow sample](../../examples/content/material-shader/flow.wgsl)
+   makes a texture flow like water.
+8. To make the surface move, add a fourth argument, `time: f32`. It is the
    seconds of Play, the same clock scripts read with `host.time()`: it
    pauses with **Pause** and is 0 while you edit. To see the motion without
    pressing **Play**, tick **Animate Materials** in the Scene view's
@@ -106,7 +111,7 @@ stripes, checks, gradients or a grid in world space.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It cannot change transparency or shape, so shadows and cutouts
+It may call `base_texture` and nothing else. It cannot change transparency or shape, so shadows and cutouts
 stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
