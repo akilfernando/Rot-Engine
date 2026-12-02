@@ -6191,6 +6191,149 @@ mod tests {
     }
 
     #[test]
+    fn mcp_animator_layers_guard_dormant_clips_and_share_history() {
+        use rot_assets::{
+            fixtures::{animated_glb, AnimatedFixture},
+            AssetStore,
+        };
+
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let project = tempfile::Builder::new()
+            .prefix("animator-layers-mcp-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        let path = project.path().join("runner.scene");
+        let fixture = animated_glb(AnimatedFixture {
+            clip_name: "Run",
+            second_clip_name: Some("Wave"),
+            ..Default::default()
+        });
+        for file in ["Rig.glb", "Foreign.glb"] {
+            std::fs::write(project.path().join(file), &fixture).unwrap();
+        }
+        let mut assets = AssetStore::open(project.path()).unwrap();
+        let model = assets.import_glb_at(0, "rig", "Rig.glb").unwrap();
+        let other = assets.import_glb_at(1, "foreign", "Foreign.glb").unwrap();
+        ComponentScene::from_legacy(&Session::new(Scene::empty("runner")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.meshes = assets.mesh_snapshots();
+        let asset_revision = assets.revision().to_string();
+        editor.assets = Some(assets);
+        let owner = editor.place_model(&model.id, None, None).unwrap();
+        let baseline = editor.session.scene().clone();
+        let component = baseline
+            .objects
+            .iter()
+            .find(|object| object.id == owner)
+            .unwrap()
+            .components
+            .iter()
+            .find(|component| matches!(component.kind, Component::Animator { .. }))
+            .unwrap();
+        let Component::Animator { binding, .. } = &component.kind else {
+            unreachable!();
+        };
+        let mask = binding.targets.first_key_value().unwrap().0;
+        let layer = json!({
+            "name":"Wave","clip":model.clips["Wave"].id,"mask_root":mask,
+            "weight":0.0,"weight_parameter":"wave"
+        });
+        let mut animator = serde_json::to_value(component).unwrap();
+        animator["state_machine"] = json!({
+            "entry_state":"Run",
+            "parameters":{"wave":{"type":"float","default":1.0},"ready":{"type":"bool"}},
+            "states":[{"name":"Run","clip":model.clips["Run"].id}],
+            "layers":[layer]
+        });
+        let revision = editor.session.revision();
+        let edit = json!({
+            "expected_session_token":"session","expected_revision":revision.to_string(),
+            "expected_asset_revision":asset_revision,
+            "edits":[
+                {"operation":"set_tags","object_id":owner,"tags":["runner"]},
+                {"operation":"replace","object_id":owner,"component":animator}
+            ]
+        });
+        let layer_pointer = "/edits/1/component/state_machine/layers/0";
+        for (pointer, value, error) in [
+            (
+                "/expected_asset_revision",
+                json!("1"),
+                "stale_asset_revision",
+            ),
+            (
+                &format!("{layer_pointer}/clip"),
+                json!(other.clips["Wave"].id),
+                "invalid_clip",
+            ),
+            (
+                &format!("{layer_pointer}/mask_root"),
+                json!("Unmapped"),
+                "invalid_arguments",
+            ),
+            (
+                &format!("{layer_pointer}/weight_parameter"),
+                json!("ready"),
+                "invalid_arguments",
+            ),
+            (
+                &format!("{layer_pointer}/weight"),
+                json!(1.25),
+                "invalid_arguments",
+            ),
+        ] {
+            let mut bad = edit.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            let reply = editor.ai_command("session", "scene_components_edit", &bad);
+            assert_eq!(reply["error"]["code"], error, "{reply}");
+            assert_eq!(editor.session.revision(), revision);
+            assert_eq!(editor.session.scene(), &baseline);
+        }
+        let mut unpinned = edit.clone();
+        unpinned
+            .as_object_mut()
+            .unwrap()
+            .remove("expected_asset_revision");
+        let reply = editor.ai_command("session", "scene_components_edit", &unpinned);
+        assert_eq!(reply["error"]["code"], "asset_revision_required", "{reply}");
+        assert_eq!(editor.session.scene(), &baseline);
+
+        let reply = editor.ai_command("session", "scene_components_edit", &edit);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":owner,"component_id":component.id}),
+        );
+        assert_eq!(
+            inspected["result"]["animation"]["state_machine"]["layers"],
+            json!([layer])
+        );
+        let updated = editor.session.scene().clone();
+        let resources = crate::scene_editor::play_checks::component_check_assets(
+            &updated,
+            editor.assets.as_ref(),
+        )
+        .unwrap();
+        assert!(resources
+            .assets
+            .unwrap()
+            .clips()
+            .contains_key(&model.clips["Wave"].id));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &baseline);
+        editor.command(Action::Redo);
+        assert_eq!(editor.session.scene(), &updated);
+        assert!(editor.save());
+        assert_eq!(ComponentSession::open(&path).unwrap().scene(), &updated);
+    }
+
+    #[test]
     fn mcp_inspect_and_edit_roundtrip_animator_state_machine_and_reject_invalid_clips() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
@@ -6284,6 +6427,7 @@ mod tests {
             *state_machine = Some(rot_scene::AnimatorStateMachine {
                 entry_state: "Idle".into(),
                 parameters: BTreeMap::from([("go".into(), rot_scene::AnimatorParam::Trigger {})]),
+                layers: Vec::new(),
                 states: vec![
                     rot_scene::AnimatorState {
                         name: "Idle".into(),
