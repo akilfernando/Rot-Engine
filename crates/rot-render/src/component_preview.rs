@@ -355,16 +355,21 @@ impl ComponentPreview {
     ) -> Option<CameraState> {
         let draw = self.draw_scene();
         let included = |object: &Object| mesh_owner_ids.contains(object.id.as_str());
-        let objects = draw
+        let mut objects = draw
             .ordinary_objects()
-            .filter(|(object, _)| included(object));
+            .filter(|(object, _)| included(object))
+            .peekable();
         let lights = light_component_ids
             .filter_map(|id| self.scene.lighting.light(id))
             .filter(|light| light.enabled)
             .map(|light| DVec3::from(light.transform.translation.map(f64::from)));
-        let points = lights
+        let mut points = lights
             .chain(draw.lod_fit_points(meshes, included))
-            .chain(draw.foliage_fit_points(meshes, included));
+            .chain(draw.foliage_fit_points(meshes, included))
+            .peekable();
+        if objects.peek().is_none() && points.peek().is_none() {
+            return None;
+        }
         let fit = Camera::fit_objects_with_points(objects, points, meshes, aspect)?;
         let mut camera = current.map_or(fit, Camera::from_state);
         camera.frame(fit);
