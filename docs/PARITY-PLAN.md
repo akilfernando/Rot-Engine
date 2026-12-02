@@ -85,7 +85,7 @@ small projects need. **4** parity for the common jobs.
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux) | Editor plugins, custom inspectors, a package registry | 5B |
 | Networking | 0 | Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A two-window sample moves a capsule each | Replicated components, UDP, encryption, discovery, prediction | 5B, 6 |
-| 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, from a project `strings.csv` or from Lua, and the chosen language is saved. Visual scripting: a `.vscript` file of events and actions runs as a script, by hand-written JSON or an AI app. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A Visual Script editor and a node canvas; sprite sheets and animation, sorting layers, 2D physics and tilemaps; an editor table for strings, plurals, fonts for other scripts | 5B, 6 |
+| 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, from a project `strings.csv` or from Lua, and the chosen language is saved. Visual scripting: a `.vscript` file of events and actions runs as a script and is edited as lists of events and actions in a Visual Script editor. 2D: sprite sheets, frame animation and a sorting order. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A node canvas, loops and math; sorting layers, 2D physics and tilemaps; an editor table for strings, plurals, fonts for other scripts | 5B, 6 |
 
 Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 6 at level 1
 and 3 at level 0.
@@ -107,14 +107,14 @@ sufficient state in [DIRECTION](DIRECTION.md) (level 2), then the next.
 Refinements of usable areas wait in the Inbox for a later pass.
 
 1. Localization: string tables, a language setting, localized Canvas text. Done to the first step in `P5B-52`; table files wait for a later pass.
-2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, sorting layers and 2D physics wait for a later pass.
+2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, animation and sorting order in `P5B-65`; sorting layers and 2D physics wait for a later pass.
 3. Timeline: activation, audio and camera tracks. Deferred on 2026-12-02: switching objects on and off at runtime goes through script writes and `rebuild_population` requires Lua modules, so a scriptless activation track needs a runtime change first. A script on a timeline event can do each of these today.
 4. Navigation: an edit-time bake with an overlay, ground under roofs. The Play overlay is done in `P5B-56`; an edit-time bake needs physics in edit mode.
 5. Terrain: sculpting and texture layers in the editor. Sculpting is done in `P5B-57`; texture layers need a terrain material.
 6. Extensibility: packages of assets and scripts shared between projects. Done to the first step in `P5B-54`.
 7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture).
 8. Networking: a first replicated session on one machine. Done to the first step in `P5B-63` (host, join, messages).
-9. Visual scripting. Files run in `P5B-60`; the editor is `P5B-62`.
+9. Visual scripting. Files run in `P5B-60`; the list editor in `P5B-62`.
 
 Windows export and authoring stay behind the physical Windows evidence.
 
