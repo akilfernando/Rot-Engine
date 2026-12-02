@@ -112,6 +112,74 @@ fn domain_error(code: &str, message: &str) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message}})
 }
 
+/// Refuses arguments, naming a wrong or missing key where the schema shows
+/// one, so a client can correct its call without guessing.
+fn invalid_arguments(schema: &Value, arguments: &Value) -> Value {
+    let message = match key_hint(schema, arguments, "arguments", 0) {
+        Some(hint) => format!("Arguments must match the tool schema: {hint}"),
+        None => "Arguments must match the tool schema.".into(),
+    };
+    domain_error("invalid_arguments", &message)
+}
+
+/// The first key the schema does not take, or required key that is absent.
+/// Only names come from the client, each shortened, so the reply stays small.
+fn key_hint(schema: &Value, value: &Value, path: &str, depth: usize) -> Option<String> {
+    if depth > 4 {
+        return None;
+    }
+    let object = value.as_object()?;
+    if let Some(variants) = schema["oneOf"].as_array() {
+        // Edits are told apart by their operation.
+        let operation = &object.get("operation")?;
+        let variant = variants.iter().find(|variant| {
+            let allowed = &variant["properties"]["operation"];
+            &&allowed["const"] == operation
+                || allowed["enum"]
+                    .as_array()
+                    .is_some_and(|names| names.contains(operation))
+        });
+        return match variant {
+            Some(variant) => key_hint(variant, value, path, depth + 1),
+            None => Some(format!("{path}.operation is not one this tool takes.")),
+        };
+    }
+    let properties = schema["properties"].as_object()?;
+    if schema["additionalProperties"] == false {
+        if let Some(key) = object.keys().find(|key| !properties.contains_key(*key)) {
+            let key: String = key.chars().take(48).collect();
+            let takes: Vec<_> = properties.keys().map(String::as_str).collect();
+            return Some(format!(
+                "{path} has an unexpected key `{key}`; it takes {}.",
+                takes.join(", ")
+            ));
+        }
+    }
+    if let Some(missing) = schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|key| !object.contains_key(*key))
+    {
+        return Some(format!("{path} is missing `{missing}`."));
+    }
+    properties.iter().find_map(|(key, schema)| {
+        let child = object.get(key)?;
+        match child.as_array() {
+            Some(items) => items.iter().take(64).enumerate().find_map(|(index, item)| {
+                key_hint(
+                    &schema["items"],
+                    item,
+                    &format!("{path}.{key}[{index}]"),
+                    depth + 1,
+                )
+            }),
+            None => key_hint(schema, child, &format!("{path}.{key}"), depth + 1),
+        }
+    })
+}
+
 /// Retains at most limit bytes even if a peer sends an arbitrarily long line.
 /// A truncated or oversized frame is fatal: it must never become another request.
 fn read_frame(reader: &mut impl BufRead, limit: usize) -> io::Result<Option<Vec<u8>>> {
@@ -1300,7 +1368,7 @@ impl Server {
             return if valid_arguments(name, &arguments) {
                 bridge(name, &arguments)
             } else {
-                domain_error("invalid_arguments", "Arguments must match the tool schema.")
+                invalid_arguments(schema, &arguments)
             };
         }
         let pinned = SCENE_GUARDS
@@ -1308,7 +1376,7 @@ impl Server {
             .any(|(guard, _)| arguments.get(*guard).is_some());
         let filled = self.fill_scene_guards(name, &mut arguments, bridge);
         if !valid_arguments(name, &arguments) {
-            return domain_error("invalid_arguments", "Arguments must match the tool schema.");
+            return invalid_arguments(schema, &arguments);
         }
         let mut result = wait_while_paused(bridge, name, &arguments);
         for _ in 0..2 {
@@ -3187,6 +3255,79 @@ mod tests {
         assert_eq!(
             text["result"]["point"][0].as_f64().unwrap().to_bits(),
             coordinate.to_bits()
+        );
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+
+    fn refusal(name: &str, arguments: Value) -> String {
+        let schema = &tool_definition(name).unwrap()["inputSchema"];
+        assert!(!valid_arguments(name, &arguments), "{arguments}");
+        invalid_arguments(schema, &arguments)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn a_refusal_names_the_wrong_or_missing_key() {
+        let system = json!({"id":"sparks", "enabled":true, "type":"particle_system",
+            "collision":{"bounce":0.33}});
+        let guards = json!({"expected_session_token":"owner", "expected_revision":"2"});
+        let edits = |edits: Value| {
+            let mut arguments = guards.clone();
+            arguments["edits"] = edits;
+            arguments
+        };
+        // A real client sent this: the ID beside the component that holds it.
+        assert_eq!(
+            refusal(
+                "scene_components_edit",
+                edits(json!([{"operation":"replace", "object_id":"emitter",
+                    "component_id":"sparks", "component":system}]))
+            ),
+            "Arguments must match the tool schema: arguments.edits[0] has an unexpected key \
+             `component_id`; it takes component, object_id, operation."
+        );
+        assert!(valid_arguments(
+            "scene_components_edit",
+            &edits(json!([{"operation":"replace", "object_id":"emitter", "component":system}]))
+        ));
+        assert_eq!(
+            refusal(
+                "scene_components_edit",
+                edits(json!([
+                    {"operation":"replace", "object_id":"emitter", "component":system},
+                    {"operation":"remove", "object_id":"emitter"}
+                ]))
+            ),
+            "Arguments must match the tool schema: arguments.edits[1] is missing `component_id`."
+        );
+        assert_eq!(
+            refusal(
+                "scene_components_edit",
+                edits(json!([{"operation":"paint", "object_id":"emitter"}]))
+            ),
+            "Arguments must match the tool schema: arguments.edits[0].operation is not one this \
+             tool takes."
+        );
+        let mut extra = edits(json!([{"operation":"remove", "object_id":"e", "component_id":"c"}]));
+        extra["dry_run"] = json!(true);
+        assert!(refusal("scene_components_edit", extra)
+            .contains("arguments has an unexpected key `dry_run`; it takes "));
+        // A long key is cut short, and a wrong value still gets the plain refusal.
+        let mut long = edits(json!([{"operation":"remove", "object_id":"e", "component_id":"c"}]));
+        long["k".repeat(500)] = json!(1);
+        assert!(refusal("scene_components_edit", long).len() < 300);
+        assert_eq!(
+            refusal(
+                "scene_components_edit",
+                edits(json!([{"operation":"remove", "object_id":"e", "component_id":7}]))
+            ),
+            "Arguments must match the tool schema."
         );
     }
 }

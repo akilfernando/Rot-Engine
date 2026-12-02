@@ -1778,6 +1778,51 @@ mod tests {
     }
 
     #[test]
+    fn collision_sample_keeps_its_sparks_above_the_floor() {
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
+        let scene =
+            ComponentScene::read_json(fs::File::open(example.join("fountain.scene.json")).unwrap())
+                .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Fountain".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        // Four seconds: sparks rise, fall for about 1.3 s and bounce.
+        let mut landed = 0;
+        for _ in 0..240 {
+            runtime.step().unwrap();
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let Some(frame) = game.draw_frame().particles() else {
+                continue;
+            };
+            for spark in &frame.particles {
+                assert!(
+                    spark.position[1] >= 0.0,
+                    "below the floor: {:?}",
+                    spark.position
+                );
+            }
+            landed = landed.max(
+                frame
+                    .particles
+                    .iter()
+                    .filter(|spark| spark.position[1] < 0.05)
+                    .count(),
+            );
+        }
+        assert!(landed > 0, "some sparks reached the floor");
+    }
+
+    #[test]
     fn layout_sample_stacks_its_menu_and_its_icons() {
         use rot_scene::game_ui::UiRect;
         use std::{fs, path::Path};
