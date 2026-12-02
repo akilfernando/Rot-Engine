@@ -166,10 +166,18 @@ pub struct ProjectMaterialEdit {
     pub after: Arc<[u8]>,
 }
 
+/// Exact bytes (or absence) of the project-root string table.
+#[derive(Clone, Debug)]
+pub struct ProjectStringsEdit {
+    pub before: Option<Arc<[u8]>>,
+    pub after: Option<Arc<[u8]>>,
+}
+
 #[derive(Clone, Debug)]
 pub enum ProjectFileEdit {
     Player(ProjectPlayerEdit),
     Material(ProjectMaterialEdit),
+    Strings(ProjectStringsEdit),
 }
 
 impl ProjectFileEdit {
@@ -177,6 +185,7 @@ impl ProjectFileEdit {
         match &mut self {
             Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
+            Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
         }
         self
     }
@@ -2101,14 +2110,18 @@ impl ComponentSession {
         edit: ProjectPlayerEdit,
         publish: impl FnOnce() -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        self.edit_project_file(expected, label, ProjectFileEdit::Player(edit), publish)
+    }
+
+    pub fn edit_project_file(
+        &mut self,
+        expected: u64,
+        label: &str,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
-        let next = self.commit_with_project(
-            [],
-            None,
-            no_prefab_publisher,
-            Some(ProjectFileEdit::Player(edit)),
-            publish,
-        )?;
+        let next = self.commit_with_project([], None, no_prefab_publisher, Some(edit), publish)?;
         self.label_edit(expected, label);
         Ok(next)
     }

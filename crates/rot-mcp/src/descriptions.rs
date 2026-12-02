@@ -22,6 +22,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_duplicate", "Duplicate selected subtrees as siblings in one Undo. Pass object_ids; returns old-to-new IDs."),
     ("scene_components_inspect", "Inspect component fields, object layer and Foliage pages."),
     ("project_audio_edit", "Edit one project mixer bus in shared Undo. Read project_audio from scene_inspect first."),
+    ("project_localization_inspect", "Read project languages, the default language, and paged keys using limit and next_after_key as after_key. Supply key to see translated languages, or key and language to read one complete cell. Returns the guards for project_localization_edit."),
+    ("project_localization_edit", "Edit the project's string table immediately in shared Undo. Add a language or key, set a translation, or clear it for fallback. Supply the session, revision and exact table identity from project_localization_inspect."),
     ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),
     ("scene_components_edit", "Edit components and stamp foliage. See rot_tools describe."),
     ("scene_delete", "Delete an object and its descendants."),

@@ -12,15 +12,17 @@ pub(super) enum ProjectPage {
     InputActions,
     Audio,
     Physics,
+    Localization,
     Player,
     Build,
 }
 impl ProjectPage {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Project,
         Self::InputActions,
         Self::Audio,
         Self::Physics,
+        Self::Localization,
         Self::Player,
         Self::Build,
     ];
@@ -30,6 +32,7 @@ impl ProjectPage {
             Self::InputActions => "Input Actions",
             Self::Audio => Text::AudioPage.plain(),
             Self::Physics => Text::PhysicsPage.plain(),
+            Self::Localization => Text::LocalizationPage.plain(),
             Self::Player => Text::PlayerPage.plain(),
             Self::Build => "Build",
         }
@@ -76,6 +79,7 @@ pub(super) fn settings_window(
         ))
         .show(ctx, |ui| {
             let body = (ui.available_height() - 8.0).max(48.0);
+            let previous = *page;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(120.0);
@@ -90,6 +94,13 @@ pub(super) fn settings_window(
                 });
                 ui.separator();
                 ui.vertical(|ui| {
+                    // A page click should blur the active translation before
+                    // the old page and its draft are discarded.
+                    if previous == ProjectPage::Localization || *page == ProjectPage::Localization {
+                        ui.set_height(body);
+                        body_ui(ui, ProjectPage::Localization);
+                        return;
+                    }
                     if matches!(
                         *page,
                         ProjectPage::InputActions

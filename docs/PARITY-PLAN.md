@@ -85,7 +85,7 @@ small projects need. **4** parity for the common jobs.
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | Lua files in a project's `Editor/` folder add Tools commands that edit the scene as one Undo step. Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux) | Custom inspectors and panels, script arguments, a package registry | 5B |
 | Networking | 0 | Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A two-window sample moves a capsule each | Replicated components, UDP, encryption, discovery, prediction | 5B, 6 |
-| 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, from a project `strings.csv` or from Lua, and the chosen language is saved. Visual scripting: a `.vscript` file of events and actions runs as a script and is edited as lists of events and actions in a Visual Script editor. 2D: sprite sheets, frame animation and a sorting order. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A node canvas, loops and math; sorting layers, 2D physics and tilemaps; an editor table for strings, plurals, fonts for other scripts | 5B, 6 |
+| 2D, visual scripting, localization | 0 | Localization: edit the project string table in Project Settings or through MCP. Canvas Text resolves its key at runtime and the built player remembers the chosen language. Visual scripting: a `.vscript` file of events and actions runs as a script and is edited as lists of events and actions in a Visual Script editor. 2D: sprite sheets, frame animation and a sorting order. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A node canvas, loops and math; sorting layers, 2D physics and tilemaps; plurals and fonts for other scripts | 5B, 6 |
 
 Of 32 areas, 0 are at level 4, 1 at level 3, 23 at level 2, 5 at level 1
 and 3 at level 0.
@@ -120,9 +120,12 @@ Refinements of usable areas wait in the Inbox for a later pass.
 9. Visual scripting. Files run in `P5B-60`; the list editor in `P5B-62`.
 
 The user clarified on 2026-12-02 that a localization foundation is sufficient
-for now. Finish P5B-73 and leave further language features for a later pass.
+for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
 The coordinator selected terrain foliage next, an absent World workflow.
 The current navigation, timeline and terrain refinements remain in the Inbox.
+In the Tools lane, Prefab Mode will let a creator edit a reusable assembly
+in isolation. A later Motion candidate is masked animation layers, so a
+character can gesture with its upper body while its legs keep running.
 
 Windows export and authoring stay behind the physical Windows evidence.
 

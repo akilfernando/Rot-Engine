@@ -203,6 +203,7 @@ impl ComponentWorkspace {
     pub(super) fn prefab_history(&mut self, revision: u64, undo: bool) -> Result<u64, SceneError> {
         let mut published = None;
         let mut material_published = None;
+        let mut localization_published = false;
         use super::component_player::HistoryChange;
         let mut project_change = HistoryChange::default();
         let root = project_directory(&self.path);
@@ -238,6 +239,14 @@ impl ComponentWorkspace {
                         material_published = Some(edit.clone());
                         Ok(())
                     }
+                    ProjectFileEdit::Strings(edit) => {
+                        project
+                            .map_err(Clone::clone)
+                            .and_then(|project| project.replace_strings(edit))
+                            .map_err(SceneError::Invalid)?;
+                        localization_published = true;
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -256,6 +265,9 @@ impl ComponentWorkspace {
         }
         if let Some(edit) = material_published {
             self.accept_material_history(edit);
+        }
+        if localization_published {
+            self.refresh_localization_settings();
         }
         if let Some(edit) = published {
             self.accept_prefab_edit(edit);
