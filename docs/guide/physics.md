@@ -186,6 +186,43 @@ obstacles when Play starts is not reflected until you press **Play**; in
 Play the lines show the ground agents have baked once one has asked for a
 path. With several agent sizes, each size gets its own outline.
 
+## Patrol or pursue without a script
+
+1. Give your destinations and visitor distinct **Tags** in the Inspector.
+   Give the ground and walls colliders.
+2. Select the guard and choose **Add Component → AI Controller**. Rot adds
+   a **Nav Agent** in the same Undo step if the guard needs one.
+3. Use **Add State** to set up the route. Choose **Move To** and pick a
+   **Target Tag** for each leg, then set the **Entry State**. Use **Wait**
+   for states where the guard should stop.
+4. Add an **Arrived** transition from each patrol leg to the next. Put
+   **Target Within** above it to give pursuit priority. On the pursuit
+   state, use **Target Outside** to return to patrol. Set the release
+   distance greater than the acquire distance so a guard near the
+   boundary stays in the same state.
+5. Press **Play** and select the guard. Under **Play Values → AI
+   Controller**, **Current State** shows the committed decision.
+
+Transitions are checked from top to bottom starting on the tick after a
+state begins. **After** counts scaled game seconds. **Arrived** and
+**Unreachable** report the movement started by the current state.
+Tag rules use the nearest active object with that tag in world space and
+break ties in scene order. The guard ignores its own tags. If no object
+matches, **Target Within** is false, **Target Outside** is true and **Move
+To** reports **Unreachable**. A tag can refer to a target that appears
+later in the game. For a moving target, **Move To** refreshes the path when
+the destination shifts at least 0.25 units, up to four times per scaled
+second.
+
+Use the **Move Up** and **Move Down** buttons to change priorities. If you
+remove a state, the entry and transitions that used it point at the
+first remaining state. Use **Next State** on a transition to choose
+another destination.
+
+Open [Guard Patrol](../../examples/content/guard-patrol/guard-patrol.scene.json)
+to watch a guard patrol two markers and pursue a visitor around the wall.
+The sample uses a Timeline for the visitor and can build from a fresh copy.
+
 ## Control which layers collide
 
 1. Open **Edit → Project Settings → Physics** and name the layers you need.

@@ -67,6 +67,7 @@ pub(super) struct Frame {
     pub component_world_matrices: Option<Arc<Vec<glam::DMat4>>>,
     pub component_visual_overrides: Option<Arc<rot_scene::RuntimeVisualOverrides>>,
     pub component_animators: Option<Arc<Vec<rot_behavior::AnimatorRuntimeSnapshot>>>,
+    pub component_ai_controller_states: Option<Arc<std::collections::BTreeMap<String, String>>>,
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
@@ -78,6 +79,13 @@ pub(super) struct Frame {
     pub script_profile: Option<Arc<PlayProfile>>,
 }
 impl Frame {
+    pub(crate) fn ai_controller_state(&self, component: &str) -> Option<&str> {
+        self.component_ai_controller_states
+            .as_ref()?
+            .get(component)
+            .map(String::as_str)
+    }
+
     pub(crate) fn visit_number(&self) -> Option<u64> {
         self.scene_visit.as_ref().map(|visit| visit.number)
     }
@@ -1646,6 +1654,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             component_animators: {
                 let snapshots = runtime.animator_snapshots();
                 (!snapshots.is_empty()).then(|| Arc::new(snapshots))
+            },
+            component_ai_controller_states: {
+                let states = runtime.ai_controller_states();
+                (!states.is_empty()).then(|| Arc::new(states))
             },
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),

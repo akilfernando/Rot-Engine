@@ -697,6 +697,14 @@ A Nav Agent walks its object to a destination across the ground, around fixed co
 | `NavAgent:stop()` | Drops the path and the destination. |
 | `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
 
+### AI Controller and Lua navigation
+
+An AI Controller can manage a Nav Agent directly from its state rules.
+A Lua script on the same object can still call the Nav Agent methods.
+Explicit Lua navigation commands take precedence for that tick. The
+controller continues to evaluate its own state and can issue a new
+command after a transition or when its target moves.
+
 ### Timeline
 
 A Timeline keys the position, rotation and scale of other objects and plays without a script. Each tick it poses its targets before scripts run, so a script that writes the same object in that tick wins. Requests from a script apply at the start of the next tick.

@@ -1173,3 +1173,129 @@ fn camera_output_rejects_and_repairs_a_viewport_with_the_keyboard() {
         assert_eq!(width(&scene.objects[0]), 0.25);
     });
 }
+
+#[test]
+fn ai_controller_keyboard_rename_uses_one_edit_and_keeps_local_id() {
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("ai-controller-ui-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |_| {});
+    let before = rig.editor.session.scene().clone();
+    rig.editor.add_component(AddComponent::AiController);
+    let stored = |rig: &Rig| {
+        rig.editor.session.scene().objects[0]
+            .components
+            .iter()
+            .filter_map(|item| match &item.kind {
+                Component::AiController(controller) => Some(controller.clone()),
+                _ => None,
+            })
+            .next()
+            .unwrap()
+    };
+    let initial = stored(&rig);
+    assert_eq!(initial.entry, "idle");
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    assert!(rig.editor.session.scene().objects[0]
+        .components
+        .iter()
+        .any(|part| matches!(part.kind, Component::NavAgent(_))));
+
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    rig.type_in(Text::AiStateName, "Abandoned");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(stored(&rig), initial);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+
+    rig.type_in(Text::AiStateName, "Hold the Gate");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let renamed = stored(&rig);
+    assert_eq!(renamed.states[0].name, "Hold the Gate");
+    assert_eq!(renamed.states[0].id, initial.states[0].id);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::AiStateName.plain())
+    );
+
+    assert!(rig.editor.save());
+    let reopened = ComponentSession::open(&rig.editor.path).unwrap();
+    assert_eq!(reopened.scene(), rig.editor.session.scene());
+    rig.editor.command(Action::Undo);
+    assert_eq!(stored(&rig), initial);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn ai_controller_mcp_requires_companion_and_reverses_rule_edits() {
+    use serde_json::json;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("ai-controller-mcp-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |_| {});
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    let controller = json!({
+        "id":"guard-ai", "enabled":true, "type":"ai_controller", "entry":"watch",
+        "states":[{"id":"watch","name":"Watch","action":{"type":"wait"},"transitions":[
+            {"target":"follow","condition":{"type":"target_within","tag":"visitor","distance":7.8}}
+        ]},{"id":"follow","name":"Follow","action":{"type":"move_to","tag":"visitor"}}]
+    });
+    let add = json!({"operation":"add","object_id":object,"component":controller});
+    let guard = |revision: &str, edits: serde_json::Value| json!({"expected_session_token":"scene","expected_revision":revision,"edits":edits});
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &guard("0", json!([add])));
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert_eq!(rig.editor.session.revision(), 0);
+
+    let add_agent = json!({"operation":"add","object_id":object,
+        "component":{"id":"guard-nav","enabled":true,"type":"nav_agent"}});
+    let reply = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &guard("0", json!([add, add_agent])),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let target = json!({"object_id":object,"component_id":"guard-ai"});
+    let initial = rig
+        .editor
+        .ai_command("scene", "scene_components_inspect", &target);
+    assert_eq!(initial["result"]["component"], controller);
+    let mut changed = controller.clone();
+    changed["states"][0]["transitions"][0]["condition"]["distance"] = json!(3.5);
+    let replace = json!([{"operation":"replace","object_id":object,"component":changed}]);
+    let stale = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &guard("0", replace.clone()),
+    );
+    assert_eq!(stale["error"]["code"], "stale_revision");
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &guard("1", replace));
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    rig.editor.command(Action::Undo);
+    let undone = rig
+        .editor
+        .ai_command("scene", "scene_components_inspect", &target);
+    assert_eq!(undone["result"]["component"], controller);
+    rig.editor.command(Action::Redo);
+    let redone = rig
+        .editor
+        .ai_command("scene", "scene_components_inspect", &target);
+    assert_eq!(redone["result"]["component"], changed);
+    assert!(rig.editor.save());
+    let reopened = ComponentSession::open(&rig.editor.path).unwrap();
+    assert_eq!(reopened.scene(), rig.editor.session.scene());
+}
