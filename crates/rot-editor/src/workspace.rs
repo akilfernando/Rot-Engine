@@ -92,6 +92,7 @@ pub(super) enum Action {
     InputActions,
     ClearPlaySaveData,
     ProjectSettings,
+    MusicComposer,
     Preferences,
     ImportAsset,
     ExportPackage,
@@ -167,7 +168,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 115] = [
+    pub const ALL: [Self; 116] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -223,6 +224,7 @@ impl Action {
         Self::InputActions,
         Self::ClearPlaySaveData,
         Self::ProjectSettings,
+        Self::MusicComposer,
         Self::Preferences,
         Self::ImportAsset,
         Self::ExportPackage,
@@ -342,6 +344,7 @@ impl Action {
             Self::InputActions => Text::LabelInputActions.plain(),
             Self::ClearPlaySaveData => Text::ClearPlaySaveData.plain(),
             Self::ProjectSettings => Text::LabelProjectSettings.plain(),
+            Self::MusicComposer => Text::LabelMusicComposer.plain(),
             Self::Preferences => Text::LabelPreferences.plain(),
             Self::ImportAsset => Text::LabelImportAsset.plain(),
             Self::ExportPackage => Text::LabelExportPackage.plain(),
@@ -461,6 +464,7 @@ impl Action {
             Self::InputActions => "Input actions",
             Self::ClearPlaySaveData => "Clear Play save data",
             Self::ProjectSettings => "Project settings",
+            Self::MusicComposer => "Music Composer",
             Self::Preferences => "Preferences",
             Self::ImportAsset => "Import asset",
             Self::ExportPackage => "Export asset package",
@@ -769,6 +773,7 @@ impl Default for Preferences {
                         Action::InputActions,
                         Action::ClearPlaySaveData,
                         Action::ProjectSettings,
+                        Action::MusicComposer,
                         Action::ImportAsset,
                         Action::ExportPackage,
                         Action::ImportPackage,

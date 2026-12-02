@@ -111,6 +111,7 @@ pub(super) enum FileAction {
     /// Replace a `.vscript` with text that compiles, then reimport it.
     WriteVisualScript {
         source: PathBuf,
+        expected_digest: String,
         text: String,
     },
     ClearFailedBaseColor {
@@ -165,6 +166,17 @@ struct FileJob {
     result: SyncSender<ImportResult>,
 }
 
+/// A source write admitted for this exact asset and catalog.
+pub(super) struct VisualScriptWrite {
+    pub(super) id: String,
+    pub(super) source: String,
+    pub(super) expected_digest: String,
+    pub(super) text: String,
+    pub(super) catalog: rot_assets::AssetStateIdentity,
+}
+
+pub(super) type VisualScriptResult = Result<(u64, String), (String, String)>;
+
 enum Job {
     Refresh,
     #[cfg(target_os = "linux")]
@@ -172,6 +184,7 @@ enum Job {
     #[cfg(target_os = "linux")]
     FileAction(FileJob),
     AssetWrite(Box<AssetJob>),
+    VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
 }
 
 pub(super) struct ProjectAssets {
@@ -270,6 +283,15 @@ impl ProjectAssets {
             publish: authorize,
             result: reply,
         })
+    }
+
+    pub(super) fn write_visual_script(
+        &self,
+        request: VisualScriptWrite,
+    ) -> Result<Receiver<VisualScriptResult>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::VisualScriptWrite(request, result))?;
+        Ok(reply)
     }
 
     fn submit(&self, job: Job) -> Result<(), String> {
@@ -376,7 +398,7 @@ fn run(
         #[cfg(target_os = "linux")]
         let mut import = None;
         let mut asset_write = None;
-        #[cfg(target_os = "linux")]
+        let mut visual_script_write = None;
         let mut reimport = None;
         #[cfg(target_os = "linux")]
         let mut moved = None;
@@ -483,6 +505,15 @@ fn run(
                 };
                 import = Some((job.result, failures));
             }
+            Ok(Job::VisualScriptWrite(job, result)) => {
+                let outcome = publish_visual_script(&store, &job, active);
+                if outcome.is_ok() {
+                    let path = PathBuf::from(&job.source);
+                    paths.insert(path.clone());
+                    reimport = Some(path);
+                }
+                visual_script_write = Some((result, job, outcome));
+            }
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
                     &mut store,
@@ -498,9 +529,10 @@ fn run(
             Err(_) => {}
         }
         #[cfg(target_os = "linux")]
-        let operation_pending = import.is_some() || asset_write.is_some();
+        let operation_pending =
+            import.is_some() || asset_write.is_some() || visual_script_write.is_some();
         #[cfg(windows)]
-        let operation_pending = asset_write.is_some();
+        let operation_pending = asset_write.is_some() || visual_script_write.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
                 break;
@@ -511,8 +543,6 @@ fn run(
         let write_succeeded = asset_write
             .as_ref()
             .is_some_and(|(_, outcome)| outcome.is_ok());
-        #[cfg(windows)]
-        let reimport: Option<PathBuf> = None;
         let (issues, prefabs, materials): (
             Vec<ProjectFileIssue>,
             Vec<PrefabFile>,
@@ -647,6 +677,22 @@ fn run(
             });
             _context.request_repaint();
         }
+        if let Some((result, job, outcome)) = visual_script_write {
+            let outcome = outcome.and_then(|digest| {
+                if store.ready_script(&job.id).is_some_and(|(info, _)| {
+                    info.source == job.source && info.hash.as_deref() == Some(&digest)
+                }) {
+                    Ok((store.revision(), digest))
+                } else {
+                    Err((
+                        "source_import_failed".into(),
+                        "The Visual Script was written, but Assets could not confirm the new source. Inspect the source and import status.".into(),
+                    ))
+                }
+            });
+            let _ = result.try_send(outcome);
+            _context.request_repaint();
+        }
         if let Some((result, outcome)) = asset_write {
             let _ = result.try_send(outcome.map(|outcome| PublishedAsset {
                 outcome,
@@ -663,6 +709,34 @@ fn run(
         return Err("The project folder moved or was replaced.".into());
     }
     Ok(())
+}
+
+fn publish_visual_script(
+    store: &AssetStore,
+    job: &VisualScriptWrite,
+    active: impl Fn() -> bool,
+) -> Result<String, (String, String)> {
+    use rot_assets::visual_script::{replace_catalog_visual_script, source_digest, SOURCE_CHANGED};
+    if !store.matches_identity(&job.catalog)
+        || store.asset_info(&job.id).is_none_or(|info| {
+            info.kind != rot_assets::AssetKind::Script || info.source != job.source
+        })
+    {
+        return Err((
+            "stale_asset_revision".into(),
+            "Inspect the active Visual Script again.".into(),
+        ));
+    }
+    replace_catalog_visual_script(store, &job.source, &job.expected_digest, &job.text, active)
+        .map_err(|error| {
+            let code = match error.0.as_str() {
+                SOURCE_CHANGED => "source_changed",
+                "asset catalog changed on disk; reopen before retrying" => "stale_asset_revision",
+                _ => "source_write_failed",
+            };
+            (code.into(), error.0.chars().take(1024).collect())
+        })?;
+    Ok(source_digest(&job.text))
 }
 
 fn finish_asset_write(
@@ -768,13 +842,20 @@ fn file_action(
             terrain_undo.remove(newest);
             Ok(source)
         }
-        FileAction::WriteVisualScript { source, text } => {
+        FileAction::WriteVisualScript {
+            source,
+            expected_digest,
+            text,
+        } => {
             let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
-            if !active() {
-                return Err(crate::strings::Text::VisualScriptSaveClosed.plain().into());
-            }
-            rot_assets::visual_script::write_project_visual_script(root, relative, &text)
-                .map_err(|error| error.to_string())?;
+            rot_assets::visual_script::replace_catalog_visual_script(
+                store,
+                relative,
+                &expected_digest,
+                &text,
+                active,
+            )
+            .map_err(|error| error.to_string())?;
             Ok(source)
         }
         FileAction::Reimport(source) => {
@@ -1714,6 +1795,92 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     use std::time::Duration;
+
+    #[test]
+    fn visual_script_worker_reimports_and_rejects_stale_source_or_asset_mapping() {
+        use rot_assets::visual_script::{replace_project_visual_script, source_digest};
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let source = "Assets/Door.vscript";
+        fs::create_dir(root.join("Assets")).unwrap();
+        fs::write(root.join(source), VISUAL_SCRIPT_TEMPLATE).unwrap();
+        let context = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &context).unwrap();
+        let next_store = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap().store;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let store = next_store();
+        let id = store
+            .infos()
+            .find(|info| info.source == source)
+            .unwrap()
+            .id
+            .clone();
+        let text = format!("{VISUAL_SCRIPT_TEMPLATE}\n");
+        let write = |store: &AssetStore, id: &str, expected: &str, text: &str| VisualScriptWrite {
+            id: id.into(),
+            source: source.into(),
+            expected_digest: source_digest(expected),
+            text: text.into(),
+            catalog: store.state_identity(),
+        };
+        let (revision, digest) = worker
+            .write_visual_script(write(&store, &id, VISUAL_SCRIPT_TEMPLATE, &text))
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        let accepted = next_store();
+        assert_eq!(revision, accepted.revision());
+        assert_eq!(digest, source_digest(&text));
+        assert_eq!(accepted.verify_script(&id).unwrap().0.hash, Some(digest));
+        assert_eq!(fs::read_to_string(root.join(source)).unwrap(), text);
+
+        drop(worker);
+        assert_eq!(
+            publish_visual_script(
+                &accepted,
+                &write(&store, &id, &text, VISUAL_SCRIPT_TEMPLATE),
+                || true
+            )
+            .unwrap_err()
+            .0,
+            "stale_asset_revision",
+        );
+        assert_eq!(
+            publish_visual_script(
+                &accepted,
+                &write(&accepted, "unknown", &text, VISUAL_SCRIPT_TEMPLATE),
+                || true
+            )
+            .unwrap_err()
+            .0,
+            "stale_asset_revision",
+        );
+
+        // A disk change can arrive before the watcher publishes a new revision.
+        let newer = format!("{text}\n");
+        replace_project_visual_script(root, source, &source_digest(&text), &newer).unwrap();
+        assert_eq!(
+            publish_visual_script(
+                &accepted,
+                &write(&accepted, &id, &text, VISUAL_SCRIPT_TEMPLATE),
+                || true
+            )
+            .unwrap_err()
+            .0,
+            "source_changed",
+        );
+        assert_eq!(fs::read_to_string(root.join(source)).unwrap(), newer);
+    }
 
     #[test]
     fn dropping_worker_cancels_pending_asset_authorization() {

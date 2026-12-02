@@ -1285,6 +1285,7 @@ impl Engine {
             return Ok(false);
         }
         let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, None);
+        let previous_chase = runtime.draw_frame.chase_camera_samples().cloned();
         let Some(world) = &runtime.component_world else {
             return Ok(false);
         };
@@ -2082,6 +2083,7 @@ impl Engine {
                 ));
             }
         }
+        world_mut.publish_chase_cameras(&mut runtime.draw_frame, previous_chase.as_ref(), 0.0);
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, None);
         }
@@ -2549,6 +2551,7 @@ impl Engine {
             world.timeline.sync(&world.scene);
             world.visual_overrides = Arc::new(overrides);
             world.draw_plan = draw_plan;
+            world.publish_chase_cameras(&mut draw, runtime.draw_frame.chase_camera_samples(), 0.0);
             if let Some(presentation) = presentation {
                 presentation.commit(&mut draw, world, switch);
             }
@@ -3444,9 +3447,6 @@ impl Engine {
                     )
                     .map_err(invalid_commit)?;
             }
-            if let Some(presentation) = camera_presentation {
-                presentation.commit(&mut runtime.draw_frame, world, camera_switch);
-            }
             if let Some(physics) = PhysicsState::build(
                 &world.scene,
                 &world.hierarchy,
@@ -3473,6 +3473,10 @@ impl Engine {
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
                 }
                 world.physics = Some(physics_rc);
+            }
+            world.publish_chase_cameras(&mut runtime.draw_frame, None, 0.0);
+            if let Some(presentation) = camera_presentation {
+                presentation.commit(&mut runtime.draw_frame, world, camera_switch);
             }
             world.publish_particles(
                 &mut runtime.draw_frame,
@@ -3526,6 +3530,8 @@ impl Engine {
         let unscaled_dt = self.limits.fixed_dt;
         let dt = runtime.time_scale() * unscaled_dt;
         let simulate = advance && dt > 0.0;
+        let previous_chase = runtime.draw_frame.chase_camera_samples().cloned();
+        let chase_dt = if simulate { unscaled_dt } else { 0.0 };
         let elapsed = if advance { dt } else { 0.0 };
         let time = runtime.scene_flow.time() + elapsed;
         if !time.is_finite() {
@@ -3576,11 +3582,22 @@ impl Engine {
             && !runtime.scene_flow.net.is_idle();
         if world.is_static() && advance && !net_active {
             runtime.scene_flow.net.consume_unheard();
-            runtime
+            let world_mut = runtime
                 .component_world
                 .as_mut()
-                .expect("component world checked above")
-                .publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+                .expect("component world checked above");
+            let presentation = previous_chase
+                .as_ref()
+                .and_then(|_| CameraPresentation::stage(&runtime.draw_frame, None));
+            world_mut.publish_chase_cameras(
+                &mut runtime.draw_frame,
+                previous_chase.as_ref(),
+                chase_dt,
+            );
+            if let Some(presentation) = presentation {
+                presentation.commit(&mut runtime.draw_frame, world_mut, None);
+            }
+            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
@@ -3619,6 +3636,9 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("component world checked above");
+            let presentation = previous_chase
+                .as_ref()
+                .and_then(|_| CameraPresentation::stage(&runtime.draw_frame, None));
             let (moved, staged_local) = {
                 let mut physics = world_mut
                     .physics
@@ -3663,6 +3683,14 @@ impl Engine {
                 if let Ok(vec) = Arc::try_unwrap(prev_rot) {
                     world_mut.spare_rotations.put(vec);
                 }
+            }
+            world_mut.publish_chase_cameras(
+                &mut runtime.draw_frame,
+                previous_chase.as_ref(),
+                chase_dt,
+            );
+            if let Some(presentation) = presentation {
+                presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
             world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
             runtime
@@ -3812,6 +3840,7 @@ impl Engine {
                             st.started = true;
                             st.current_state = sm.entry_state;
                             st.state_time = 0.0;
+                            st.layer_time = 0.0;
                             st.blend = None;
                         } else if st.started {
                             animator::step_state_machine(
@@ -4808,6 +4837,8 @@ impl Engine {
                 .pending
                 .extend(writes.timeline_commands.iter().cloned());
         }
+        // Keep the last published draw frame until post-physics validation succeeds.
+        let mut staged_draw = None;
         let topology_changed = rebuilt.is_some();
         let had_pre_physics_transforms = staged_transforms.is_some();
         let layers_changed = layer_overrides.is_some();
@@ -4825,17 +4856,17 @@ impl Engine {
                 runtime.authoring = Arc::clone(&spawned.authoring);
             }
             runtime.kinematic_owner = rebuilt.kinematic_owner.clone();
-            runtime.draw_frame = rebuilt.install(
+            staged_draw = Some(rebuilt.install(
                 world_mut,
                 modules.as_deref_mut(),
                 self,
                 &mut runtime.animation_starts,
-            );
+            ));
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
             world_mut.nav.grids.clear();
             world_mut.net_sync.refresh(&world_mut.scene);
         } else if let Some((next_world, next_rot, next_draw)) = staged_frames {
-            runtime.draw_frame = next_draw;
+            staged_draw = Some(next_draw);
             let changed_owners = if had_pre_physics_transforms && world_mut.physics.is_some() {
                 staged_transforms
                     .as_deref()
@@ -4896,7 +4927,7 @@ impl Engine {
                 }
             }
         } else if let Some(frame) = staged_light_frame {
-            runtime.draw_frame = frame;
+            staged_draw = Some(frame);
         }
         if !topology_changed && visual_changed {
             if let Some(next_overrides) = trial_overrides_owned.take() {
@@ -4951,7 +4982,7 @@ impl Engine {
                     &next_local,
                     &world_mut.visual_overrides,
                 )?;
-                runtime.draw_frame = next_draw;
+                staged_draw = Some(next_draw);
                 let prev_local =
                     std::mem::replace(&mut world_mut.local_transforms, Arc::new(next_local));
                 if let Ok(vec) = Arc::try_unwrap(prev_local) {
@@ -4977,6 +5008,10 @@ impl Engine {
         if let Some(next_anim_states) = staged_animator_states {
             world_mut.animator_states = next_anim_states;
         }
+        if let Some(draw) = staged_draw {
+            runtime.draw_frame = draw;
+        }
+        world_mut.publish_chase_cameras(&mut runtime.draw_frame, previous_chase.as_ref(), chase_dt);
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
         }

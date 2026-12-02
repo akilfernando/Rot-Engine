@@ -606,8 +606,8 @@ pub fn project_editor_with_world(
     scene.screen_color = component_scene.screen_color.clone();
     let selection = component_scene.camera_selection(&hierarchy);
     let transform_camera = match selection.map(|camera| (camera.owner, camera.view)) {
-        Some((index, CameraView::Transform(lens))) => {
-            Some(component_scene.transform_camera_pose(index, &hierarchy, &world, lens)?)
+        Some((index, view @ (CameraView::Transform(_) | CameraView::ThirdPersonFollow(_)))) => {
+            Some(component_scene.camera_view_pose(index, &hierarchy, &world, view)?)
         }
         Some((_, CameraView::Orbit(view))) if view.followed_target().is_none() => {
             scene.player_view = Some(view.clone());

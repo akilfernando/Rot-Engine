@@ -28,6 +28,14 @@ pub const LIMIT: usize = 65536;
 pub const POLL: Duration = Duration::from_millis(20);
 pub const DEADLINE: Duration = Duration::from_secs(2);
 
+/// Response and admission limit after a complete command frame.
+pub fn operation_timeout(operation: &str) -> Duration {
+    match operation {
+        "project_music_render_sound" | "project_music_export_midi" => Duration::from_secs(30),
+        _ => DEADLINE,
+    }
+}
+
 pub fn unpredictable() -> io::Result<String> {
     let mut bytes = [0u8; 32];
     crate::platform::ipc::unpredictable_bytes(&mut bytes)?;
@@ -419,10 +427,13 @@ impl Client {
         &self.locator == locator
     }
     fn exchange(stream: &mut Stream, request: Value) -> io::Result<Value> {
+        let timeout = request["operation"]
+            .as_str()
+            .map_or(DEADLINE, operation_timeout);
         send(stream, &request)?;
         let start = Instant::now();
         let mut framing = Framing::default();
-        while start.elapsed() < DEADLINE + POLL {
+        while start.elapsed() < timeout + POLL {
             if let Some(reply) = framing.poll(stream)? {
                 return Ok(reply);
             }
@@ -519,5 +530,26 @@ impl Client {
     }
     pub fn call(&mut self, _operation: &str, _arguments: &Value) -> Value {
         json!({"ok":false,"error":{"code":"bridge_unavailable","message":"Local editor IPC is not yet implemented on this platform."}})
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::*;
+
+    #[test]
+    fn music_exports_get_a_long_response_window_but_regular_calls_keep_two_seconds() {
+        for operation in ["project_music_render_sound", "project_music_export_midi"] {
+            assert_eq!(operation_timeout(operation), Duration::from_secs(30));
+        }
+        for operation in [
+            "",
+            "project_music_inspect",
+            "project_music_edit",
+            "scene_save",
+        ] {
+            assert_eq!(operation_timeout(operation), DEADLINE);
+        }
+        assert_eq!(DEADLINE, Duration::from_secs(2));
     }
 }

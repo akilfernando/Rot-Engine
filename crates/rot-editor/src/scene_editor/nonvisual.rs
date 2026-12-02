@@ -119,7 +119,11 @@ impl Host {
             return;
         };
         #[cfg(any(target_os = "linux", windows))]
-        component.poll_asset_write(ctx, self.editor.ai_status.paused);
+        {
+            component.poll_asset_write(ctx, self.editor.ai_status.paused);
+            component.poll_music_request(ctx, self.editor.ai_status.paused);
+            component.poll_visual_script_write(ctx);
+        }
         #[cfg(unix)]
         {
             let grant = component
@@ -207,6 +211,20 @@ impl Host {
                     }
                     return;
                 }
+                #[cfg(any(target_os = "linux", windows))]
+                match op {
+                    "visual_script_source_inspect" => {
+                        if !lease.is_expired() {
+                            lease.respond(component.inspect_visual_script_source(&token, &args));
+                        }
+                        return;
+                    }
+                    "visual_script_source_replace" => {
+                        component.dispatch_visual_script_replace(&token, &args, lease);
+                        return;
+                    }
+                    _ => {}
+                }
                 #[cfg(target_os = "linux")]
                 if super::component_workspace::asset_writes::supported(op) {
                     component.dispatch_asset_write(&token, op, &args, lease);
@@ -215,6 +233,11 @@ impl Host {
                 #[cfg(target_os = "linux")]
                 if op == "terrain_create" || op == "terrain_sculpt" {
                     component.dispatch_terrain_job(&token, &args, lease, op == "terrain_sculpt");
+                    return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
+                if super::component_workspace::music_mcp::supported(op) {
+                    component.dispatch_music_request(ctx, &token, op, &args, lease);
                     return;
                 }
                 let app = lease.client_display_name();

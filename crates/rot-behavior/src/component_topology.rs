@@ -522,10 +522,19 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                         return false;
                     }
                 }
-                Component::Animator { binding, .. } => {
+                Component::Animator {
+                    binding,
+                    state_machine,
+                    ..
+                } => {
                     binding.targets.retain(|_, target| live.contains(target));
                     if binding.targets.is_empty() {
                         return false;
+                    }
+                    if let Some(machine) = state_machine {
+                        machine
+                            .layers
+                            .retain(|layer| binding.targets.contains_key(&layer.mask_root));
                     }
                 }
                 Component::Script { binding, .. } => {

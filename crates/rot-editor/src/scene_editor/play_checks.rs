@@ -158,7 +158,7 @@ pub(super) fn component_check_assets(
             } => {
                 clips.insert(binding.clip.as_str());
                 if let Some(sm) = state_machine {
-                    clips.extend(sm.states.iter().flat_map(|state| state.motion_clip_ids()));
+                    clips.extend(sm.clip_ids());
                 }
             }
             Component::Script { binding, .. } if binding.enabled => {

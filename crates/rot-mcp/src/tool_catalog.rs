@@ -13,8 +13,11 @@ const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
         name,
-        "project_audio_edit" | "project_player_edit" | "project_localization_edit"
-    )
+        "project_audio_edit"
+            | "project_player_edit"
+            | "project_localization_edit"
+            | "visual_script_source_replace"
+    ) || super::music_tools::mutates(name)
 }
 
 pub(super) fn advertised(name: &str) -> bool {

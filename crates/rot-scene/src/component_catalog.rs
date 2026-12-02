@@ -45,6 +45,54 @@ fn optional(kind: &str, default: impl Serialize, range: &str) -> Value {
     json!({"kind": kind, "default": default, "range": range})
 }
 
+/// Shared schema for the ordered Animator layers described by the component tools.
+pub fn animator_layers_schema() -> Value {
+    let name = json!({"type":"string","minLength":1,"maxLength":crate::MAX_ANIMATOR_NAME_LEN});
+    json!({
+        "type":"array",
+        "maxItems":crate::MAX_ANIMATOR_LAYERS,
+        "description":"Looping overrides applied in list order after the base motion. Omit for no layers.",
+        "items":{
+            "type":"object",
+            "additionalProperties":false,
+            "required":["name","clip","mask_root","weight"],
+            "properties":{
+                "name":name,
+                "clip":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                    "description":"Looping clip from the placed model."},
+                "mask_root":{"type":"string","minLength":1,
+                    "description":"Exact source node key in binding.targets. Includes its placed descendants."},
+                "weight":{"type":"number","minimum":0,"maximum":1},
+                "weight_parameter":{"anyOf":[name,{"type":"null"}],
+                    "description":"Optional declared Float parameter. Multiplies weight, clamped to 0..1."}
+            }
+        }
+    })
+}
+
+/// JSON shape of the authored chase rig. The target is a scene Object ID.
+pub fn chase_camera_view_schema() -> Value {
+    let numeric = |minimum: f64, maximum: f64, description: &str| json!({"type":"number","minimum":minimum,"maximum":maximum,"description":description});
+    json!({
+        "type":"object",
+        "required":["type","target","pivot_height","arm_distance","elevation_degrees",
+            "vertical_fov_degrees","probe_radius","recovery_speed"],
+        "additionalProperties":false,
+        "properties":{
+            "type":{"const":"third_person_follow"},
+            "target":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                "description":"An existing target Object ID. The Camera can be on that Object."},
+            "pivot_height":numeric(-1000.0, 1000.0, "World-up offset from the target, in scene units."),
+            "arm_distance":numeric(0.1, 1000.0, "Full camera arm in scene units when clear."),
+            "elevation_degrees":numeric(-89.0, 89.0, "Angle above horizontal in degrees."),
+            "vertical_fov_degrees":numeric(10.0, 120.0, "Perspective vertical field of view in degrees."),
+            "probe_radius":numeric(0.001, 1000.0, "Radius of the Play collision probe in scene units."),
+            "recovery_speed":numeric(0.01, 1000.0, "Outward arm extension in scene units per second.")
+        },
+        "examples":[crate::component_scene::ThirdPersonFollowView::new("cart".into())]
+    })
+}
+
 pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
@@ -195,7 +243,7 @@ pub fn catalog() -> Value {
             "bounciness": optional("number", 0, "0..1")
         },
         "camera": {
-            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°."),
+            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below."),
             "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order."),
             "output": optional("object or null", Value::Null, "{type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection.")
         },
@@ -203,7 +251,7 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions")
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order")
         },
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
@@ -247,6 +295,7 @@ pub fn catalog() -> Value {
             "inverse_bind_matrices": required("matrix array", "One 16-number finite column-major inverse bind matrix per joint")
         }
     });
+    catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
     let particle = crate::particles::ParticleSystem::default();
     let sprite = crate::sprite::SpriteRenderer::default();
     catalog["sprite_renderer"] = json!({
@@ -295,6 +344,7 @@ pub fn catalog() -> Value {
         "blend": optional("enum", particle.blend, "alpha or additive"),
         "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off.")
     });
+    catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -316,11 +366,26 @@ mod tests {
         RigidBodyType, ScriptMovement, ScriptSourceKind,
     };
     use crate::{
-        AnimationBinding, AnimatorBlendChild, AnimatorBlendTree, AnimatorEvent, AnimatorParam,
-        AnimatorState, AnimatorStateMachine, BehaviorBinding, BindingTarget, ColliderRole,
-        ColliderShape, LightKind, LocalShadow,
+        AnimationBinding, AnimatorBlendChild, AnimatorBlendTree, AnimatorEvent, AnimatorLayer,
+        AnimatorParam, AnimatorState, AnimatorStateMachine, BehaviorBinding, BindingTarget,
+        ColliderRole, ColliderShape, LightKind, LocalShadow,
     };
     use std::collections::BTreeSet;
+
+    #[test]
+    fn chase_camera_catalog_describes_the_complete_serialized_view() {
+        let catalog = catalog();
+        let schema = &catalog["camera"]["view"]["third_person_follow"];
+        let example = &schema["examples"][0];
+        let view = serde_json::from_value::<CameraView>(example.clone()).unwrap();
+        assert_eq!(serde_json::to_value(view).unwrap(), *example);
+        assert_eq!(example["type"], "third_person_follow");
+        assert_eq!(example["target"], "cart");
+        assert_eq!(
+            schema["required"].as_array().unwrap().len(),
+            example.as_object().unwrap().len()
+        );
+    }
 
     // Construct every field explicitly. A new variant requires a match arm; a new
     // field requires a fixture value even when serde would omit its default.
@@ -477,6 +542,13 @@ mod tests {
                         speed: 2.,
                     }],
                     transitions: vec![],
+                    layers: vec![AnimatorLayer {
+                        name: "Wave".into(),
+                        clip: "wave".into(),
+                        mask_root: "Root".into(),
+                        weight: 0.5,
+                        weight_parameter: Some("speed".into()),
+                    }],
                 }),
             },
             Component::Camera {
@@ -610,6 +682,15 @@ mod tests {
                     .unwrap();
                 assert!(description.contains("{parameter,children:[{clip,threshold}]}"));
                 assert!(description.contains("[{name,time,clip?}]"));
+                assert_eq!(
+                    wire["state_machine"]["layers"][0],
+                    json!({"name":"Wave","clip":"wave","mask_root":"Root",
+                        "weight":0.5,"weight_parameter":"speed"})
+                );
+                assert_eq!(
+                    catalog["animator"]["state_machine"]["layers"]["maxItems"],
+                    crate::MAX_ANIMATOR_LAYERS
+                );
             }
             let fields = catalog[&component.id].as_object().unwrap();
             let encoded = wire.as_object().unwrap();

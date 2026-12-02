@@ -171,16 +171,18 @@ impl CameraPresentation {
         let now = Instant::now();
         let previous = self.previous_blend.filter(|blend| blend.in_progress(now));
         let pose = |id: &str| {
-            world
-                .draw_plan
-                .camera_pose(
-                    id,
-                    &world.world_matrices,
-                    &world.world_rotations,
-                    &world.visual_overrides,
-                )
-                .ok()
-                .flatten()
+            draw.chase_camera_pose(id).or_else(|| {
+                world
+                    .draw_plan
+                    .camera_pose(
+                        id,
+                        &world.world_matrices,
+                        &world.world_rotations,
+                        &world.visual_overrides,
+                    )
+                    .ok()
+                    .flatten()
+            })
         };
         let blend = (|| {
             let active = &draw.active_camera()?.component_id;

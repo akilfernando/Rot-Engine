@@ -19,6 +19,7 @@ log = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+half = "2"
 tempfile = "3"
 
 [lints]

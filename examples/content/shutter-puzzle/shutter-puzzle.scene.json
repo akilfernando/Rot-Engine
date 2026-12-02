@@ -1,0 +1,612 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "shutter-puzzle",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            4.4,
+            12.0
+          ],
+          "rotation": [
+            -0.17,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 42.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.75,
+            -0.48,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "kind": {
+              "type": "directional"
+            },
+            "color": [
+              1.0,
+              0.93,
+              0.84
+            ],
+            "intensity": 1.1
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Workshop Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.25,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            11,
+            0.5,
+            7
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.29,
+              0.33,
+              1
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "shutter-left",
+        "name": "Left Shutter",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.45,
+            1.25,
+            -0.35
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.55,
+            2.5,
+            0.28
+          ]
+        },
+        "components": [
+          {
+            "id": "shutter-left-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.14,
+              0.61,
+              0.69,
+              1
+            ]
+          }
+        ],
+        "tags": [
+          "gate"
+        ]
+      },
+      {
+        "id": "shutter-left-rail",
+        "name": "Left Shutter Frame",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.45,
+            2.45,
+            -0.6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.88,
+            0.22,
+            0.24
+          ]
+        },
+        "components": [
+          {
+            "id": "shutter-left-rail-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.33,
+              0.39,
+              0.43,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "shutter-middle",
+        "name": "Middle Shutter",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.15,
+            1.25,
+            -0.35
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.55,
+            2.5,
+            0.28
+          ]
+        },
+        "components": [
+          {
+            "id": "shutter-middle-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.16,
+              0.54,
+              0.64,
+              1
+            ]
+          }
+        ],
+        "tags": [
+          "gate"
+        ]
+      },
+      {
+        "id": "shutter-middle-rail",
+        "name": "Middle Shutter Frame",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.15,
+            2.45,
+            -0.6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.88,
+            0.22,
+            0.24
+          ]
+        },
+        "components": [
+          {
+            "id": "shutter-middle-rail-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.33,
+              0.39,
+              0.43,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "shutter-right",
+        "name": "Right Shutter",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.15,
+            1.25,
+            -0.35
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.55,
+            2.5,
+            0.28
+          ]
+        },
+        "components": [
+          {
+            "id": "shutter-right-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.17,
+              0.46,
+              0.59,
+              1
+            ]
+          }
+        ],
+        "tags": [
+          "gate"
+        ]
+      },
+      {
+        "id": "shutter-right-rail",
+        "name": "Right Shutter Frame",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.15,
+            2.45,
+            -0.6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.88,
+            0.22,
+            0.24
+          ]
+        },
+        "components": [
+          {
+            "id": "shutter-right-rail-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.33,
+              0.39,
+              0.43,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "untagged-prop",
+        "name": "Fixed Orange Panel",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.45,
+            1.25,
+            -0.35
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.55,
+            2.5,
+            0.28
+          ]
+        },
+        "components": [
+          {
+            "id": "untagged-prop-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.82,
+              0.36,
+              0.16,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "untagged-prop-rail",
+        "name": "Fixed Orange Panel Frame",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.45,
+            2.45,
+            -0.6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.88,
+            0.22,
+            0.24
+          ]
+        },
+        "components": [
+          {
+            "id": "untagged-prop-rail-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.33,
+              0.39,
+              0.43,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pressure-plate",
+        "name": "Pressure Plate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.09,
+            1.85
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.65,
+            0.18,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "pressure-plate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.68,
+              0.46,
+              0.13,
+              1
+            ]
+          },
+          {
+            "id": "pressure-plate-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                2,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "pressure-plate-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "pressure-plate",
+              "source_id": "asset-563e0b11a167377893fb182d",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "visitor",
+        "name": "Test Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            4.1,
+            1.85
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.58,
+            0.58,
+            0.58
+          ]
+        },
+        "components": [
+          {
+            "id": "visitor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.88,
+              0.72,
+              0.19,
+              1
+            ]
+          },
+          {
+            "id": "visitor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "visitor-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "linear_damping": 0.45
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.09,
+      0.13,
+      0.16
+    ],
+    "ambient": {
+      "color": [
+        0.79,
+        0.91,
+        1.0
+      ],
+      "intensity": 0.27
+    },
+    "gameplay_camera": "camera-camera",
+    "gravity": [
+      0,
+      -9.81,
+      0
+    ]
+  }
+}

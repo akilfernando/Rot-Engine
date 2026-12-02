@@ -49,6 +49,32 @@ covers setting parameters, firing triggers and choosing states from code.
 Between thresholds, both clips share the same phase of the motion. At or
 beyond either end threshold, only that end clip plays.
 
+## Wave while running
+
+1. Place a rig with Run and Wave clips from the same model. Set Run as the
+   entry state under **Animator → State Machine**.
+2. Open **Layers** and choose **Add Layer**. Name the layer Wave, choose the
+   Wave clip, and set **Mask Root** to the shoulder or upper spine. The mask
+   includes the chosen node and its descendants. The picker shows source paths
+   so you can tell bones with the same name apart.
+3. Set **Weight** between 0 and 1. To control it in Play, add a **Float**
+   parameter such as `wave`, select it under the layer’s **Parameter**, and set
+   it from Lua with `Animator:set_float`. The Animator multiplies the two
+   values and clamps the result to 0–1. Leave the parameter at **None** for a
+   constant weight.
+
+Each layer loops and overrides only the channels its clip keys inside the
+mask. **Move Up** and **Move Down** set the order. A later layer blends over
+the pose left by the preceding layers. The layer clock keeps running through
+base-state changes and while its weight is zero.
+
+**Preview** scrubs a single clip. Choose **Play** to see the layers together.
+The [Runner Wave sample](../../examples/content/runner-wave/) demonstrates
+a Wave button that cycles the weight while the character keeps running.
+In MCP, describe `scene_components_edit` through `rot_tools` to see the
+ordered `state_machine.layers` fields. Use the current asset revision when
+changing which clips the Animator uses.
+
 ## Add a footstep event
 
 Open **Events** on Locomotion and add a marker at the point where the foot

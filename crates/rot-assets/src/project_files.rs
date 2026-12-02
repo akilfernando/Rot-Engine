@@ -1274,7 +1274,7 @@ fn settings(
     ))
 }
 
-fn sidecar_path(source: &Path) -> PathBuf {
+pub(super) fn sidecar_path(source: &Path) -> PathBuf {
     let mut path = source.as_os_str().to_os_string();
     path.push(METADATA_EXTENSION);
     path.into()
