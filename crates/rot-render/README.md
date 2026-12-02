@@ -12,6 +12,31 @@ cargo run --locked --release -p rot-render -- --objects 256 --frames 180
 
 Use a new filename for `demo`; existing destinations are protected. Use a valid saved scene path for `--scene`. `--objects 256` generates a 16×16 grid of unit-cube instances; `--objects 3` uses the default three-object scene. These options cannot be combined with `--scene`. `--ticks 0..10000` advances the shared static `Preview` lifecycle before rendering: it counts explicit ticks, without application-specific animation. The shutdown summary includes scene fingerprint, revision and tick for comparison with CLI/editor. `--frames 1..10000` repaints and exits after at least that many rendered scene frames. Without it the window sleeps when no redraw is requested.
 
+## SDR display reference
+
+```sh
+cargo test --locked -p rot-render --lib sdr_display_reference_gpu_probe -- --ignored --nocapture
+```
+
+The probe clears 13 neutral swatches and five chromatic swatches into the
+linear Rec. 709 `Rgba16Float` scene attachment, then runs the production
+composite at −1, 0 and +1 EV with neutral grading. It covers black, the
+near-black toe, middle gray, both sides of the highlight knee, and
+saturated highlights. The CPU reference evaluates the published
+equations in double precision.
+[Khronos PBR Neutral specification](https://github.com/KhronosGroup/ToneMapping/blob/180b1a7bddec33f73fe41712a2963cc3ad8e5547/PBR_Neutral/README.md#pbr-neutral-specification)
+· [sRGB encoding](https://www.w3.org/Graphics/Color/srgb)
+
+Both `Rgba8Unorm` (shader transfer) and `Rgba8UnormSrgb` (attachment
+transfer) allow one code of error against the rounded CPU value, covering
+GPU arithmetic and encoder rounding. A `Rgba32Float` diagnostic holds the
+same encoded SDR values before integer quantization and allows 0.00002
+absolute error for shader arithmetic. It also checks finite channels,
+neutrality and a monotonic gray ramp. The wrong-EV control checks that
+omitting a one-stop exposure change exceeds the same 8-bit tolerance.
+The probe prints the adapter and maximum errors. It measures offscreen
+SDR readback.
+
 ## Large-scene benchmark
 
 ```sh

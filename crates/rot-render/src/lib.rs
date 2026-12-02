@@ -5,6 +5,8 @@ mod cluster_gpu;
 pub mod component_preview;
 #[cfg(test)]
 mod debug_views_probe;
+#[cfg(test)]
+mod display_probe;
 mod editor_grid;
 pub mod frame_debugger;
 mod frustum;
