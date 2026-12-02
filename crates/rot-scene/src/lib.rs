@@ -82,7 +82,9 @@ pub use animation::{
     MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
     MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS, MAX_TRANSITION_DURATION_SECS,
 };
-pub use material_asset::MaterialSource;
+pub use material_asset::{
+    MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
+};
 mod player_view;
 pub use player_view::{PlayerAnchor, PlayerView, ResolvedPlayerView};
 use rot_support::strict_json;
@@ -241,9 +243,6 @@ pub struct OpaqueMaterial {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
 }
-/// Safety limits on stored shader parameter values.
-pub const MAX_SHADER_PARAMETER_VALUES: usize = 64;
-pub const MAX_SHADER_PARAMETER_NAME_BYTES: usize = 64;
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
 /// Ground textures a terrain paints besides its Base Color map.
@@ -312,31 +311,6 @@ fn is_zero_uv_offset(value: &[f32; 2]) -> bool {
     *value == [0.0; 2]
 }
 
-/// Names are identifiers of bounded length; values are finite.
-fn validate_shader_parameters(values: &BTreeMap<String, [f32; 4]>) -> Result<(), SceneError> {
-    if values.len() > MAX_SHADER_PARAMETER_VALUES {
-        return Err(SceneError::Invalid(format!(
-            "a material has at most {MAX_SHADER_PARAMETER_VALUES} shader parameter values"
-        )));
-    }
-    for (name, value) in values {
-        let identifier = !name.is_empty()
-            && name.len() <= MAX_SHADER_PARAMETER_NAME_BYTES
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-            && name.chars().all(|c| c == '_' || c.is_alphanumeric());
-        if !identifier {
-            return Err(SceneError::Invalid(format!(
-                "shader parameter name {name:?} must be a WGSL identifier of at most {MAX_SHADER_PARAMETER_NAME_BYTES} bytes"
-            )));
-        }
-        if !value.iter().all(|lane| lane.is_finite()) {
-            return Err(SceneError::Invalid(format!(
-                "shader parameter {name} must be finite"
-            )));
-        }
-    }
-    Ok(())
-}
 
 impl OpaqueMaterial {
     pub fn validate(&self) -> Result<(), SceneError> {
@@ -362,7 +336,7 @@ impl OpaqueMaterial {
         if let Some(source) = &self.surface_shader {
             validate_surface_shader_size(source)?;
         }
-        validate_shader_parameters(&self.shader_parameters)?;
+        material_asset::validate_shader_parameters(&self.shader_parameters)?;
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(
                 "material emission intensity must be finite in 0..=1000".into(),

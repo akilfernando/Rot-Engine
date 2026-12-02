@@ -118,6 +118,38 @@ impl From<MaterialFields> for OpaqueMaterial {
     }
 }
 
+/// Safety limits on stored shader parameter values.
+pub const MAX_SHADER_PARAMETER_VALUES: usize = 64;
+pub const MAX_SHADER_PARAMETER_NAME_BYTES: usize = 64;
+
+/// Names are identifiers of bounded length; values are finite.
+pub(crate) fn validate_shader_parameters(
+    values: &std::collections::BTreeMap<String, [f32; 4]>,
+) -> Result<(), SceneError> {
+    if values.len() > MAX_SHADER_PARAMETER_VALUES {
+        return Err(SceneError::Invalid(format!(
+            "a material has at most {MAX_SHADER_PARAMETER_VALUES} shader parameter values"
+        )));
+    }
+    for (name, value) in values {
+        let identifier = !name.is_empty()
+            && name.len() <= MAX_SHADER_PARAMETER_NAME_BYTES
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c == '_' || c.is_alphanumeric());
+        if !identifier {
+            return Err(SceneError::Invalid(format!(
+                "shader parameter name {name:?} must be a WGSL identifier of at most {MAX_SHADER_PARAMETER_NAME_BYTES} bytes"
+            )));
+        }
+        if !value.iter().all(|lane| lane.is_finite()) {
+            return Err(SceneError::Invalid(format!(
+                "shader parameter {name} must be finite"
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct MaterialWriteEnvelope<'a> {
     format: &'static str,
