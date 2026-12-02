@@ -43,7 +43,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Decision for the user: should a gray PNG import as a gray Base Color, as Unity and Unreal do? Today it is refused on purpose and offered Import as Roughness, with a failed Base Color reservation and Clear Failed Base Color built on that. P5B-18 tried the change on 2026-12-01 and was withdrawn: it would leave that flow unreachable for PNG.
 - Decision for the user: a joint's limits and motor are measured as the connected body relative to the owning object, so with a world anchor a positive value moves the owning object the negative way. Should both flip to follow the owning object? It would change existing scenes with limits. Found in P5B-20; the motor follows the existing limits.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
-- Material shaders next: Animate Materials for the Game view's edit preview and remembering the setting, emission on Unlit, texture sampling, Legacy SDR, a graph. A new function compiles on a worker (the starting frame took 1.7 ms in a debug build, 97 to 237 ms before); until it is ready the material draws plain, also in a build's first frames, and a pipeline for a mesh kind that appears later still compiles on first draw. The repaint an idle editor gets when the worker finishes was not checked on its own. Material thumbnails are drawn by a software rasteriser (`asset_thumbnails/render.rs`) and show the material without its functions. The material editor's shader box was driven by injected keys only.
+- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, texture sampling, Legacy SDR, a graph. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - 2D next: sprite sheets and animation, native size, sorting layers, 2D physics, tilemaps, a Lua handle.
 - Localization next: string table files, an editor table, plurals, non-Latin fonts, saving the choice.
@@ -129,7 +129,9 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-No package is ready. The next one needs a brief.
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5B-54](briefs/P5B-54.md) | Asset packages | Reach | in progress — Claude Fable 5.2, 2026-12-01 |
 
 - **Phase 6 — High end and reach.**
 
