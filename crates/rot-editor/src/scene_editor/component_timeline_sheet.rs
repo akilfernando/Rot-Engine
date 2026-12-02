@@ -873,7 +873,7 @@ fn paint(
             (label_width - SPACE_S).max(1.0),
             egui::TextStyle::Body,
         );
-        let at = egui::pos2(rect.left() + SPACE_XS, middle - galley.size().y / 2.0);
+        let at = egui::pos2(rect.left(), middle - galley.size().y / 2.0);
         lane_painter.galley(at, galley, palette.text);
         for index in 0..mark_count(timeline, row) {
             let mark = Mark { row, index };
