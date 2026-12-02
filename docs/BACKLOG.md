@@ -83,8 +83,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 
 ## Now
 
-Three lanes. They mostly touch different files and can run at the same
-time. Files several packages edit: `rot-editor/src/strings.rs`,
+Lanes can run concurrently. Commonly edited files: `rot-editor/src/strings.rs`,
 `scene_editor/component_workspace.rs` and `component_inspector.rs`. Keep
 changes there small and merge often.
 
