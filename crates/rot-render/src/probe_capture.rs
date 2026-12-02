@@ -208,13 +208,13 @@ impl CaptureGpu {
                 })?;
                 std::thread::sleep(POLL_INTERVAL);
             }
-            packet.prepare_surface_shaders(device, &mut self.shared, 1);
+            packet.prepare_surface_shaders(device, &mut self.shared, (1, false));
             while self.shared.surface_banks.pending() {
                 job.check()?;
                 std::thread::sleep(POLL_INTERVAL);
             }
             // A finished worker is promoted by the next prepare.
-            packet.prepare_surface_shaders(device, &mut self.shared, 1);
+            packet.prepare_surface_shaders(device, &mut self.shared, (1, false));
             if packet.groups.iter().any(|group| {
                 group
                     .binding

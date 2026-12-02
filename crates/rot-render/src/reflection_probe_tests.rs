@@ -160,6 +160,30 @@ fn center(harness: &Harness, key: ViewKey) -> Vec3 {
     Vec3::from_array(linear_at(harness, key, [0.5, 0.5]))
 }
 
+pub(super) fn local_pipeline_variants(harness: &Harness) -> usize {
+    let renderer = harness.render.renderer.read();
+    renderer
+        .callback_resources
+        .get::<Resources>()
+        .unwrap()
+        .reflection_pipelines
+        .values()
+        .map(|bank| bank.built_variant_count() + bank.painted_variant_count())
+        .sum()
+}
+
+fn finish_material_shaders(harness: &Harness) -> bool {
+    harness
+        .render
+        .renderer
+        .write()
+        .callback_resources
+        .get_mut::<Resources>()
+        .unwrap()
+        .surface_banks
+        .finish_pending()
+}
+
 #[test]
 #[ignore = "offscreen Vulkan scene-linear local specular, asset sharing and view isolation"]
 fn local_reflection_gpu_probe() {
@@ -180,10 +204,12 @@ fn local_reflection_gpu_probe() {
     let control = draw(&scene, true);
     let global = center(&harness, ViewKey::Scene);
     assert_eq!(metrics.lock().unwrap().reflection_cube_bytes, 0);
+    assert_eq!(local_pipeline_variants(&harness), 0);
 
     scene.reflection_probes = vec![probe("warm", "warm", [0.0; 3])];
     let full = draw(&scene, true);
     let warm = center(&harness, ViewKey::Scene);
+    assert_eq!(local_pipeline_variants(&harness), 1);
     let separation = (warm - global).abs();
     assert!(
         separation.max_element() >= 0.2,
@@ -249,10 +275,15 @@ fn local_reflection_gpu_probe() {
 
     // Both viewport prepare callbacks run in the same encoder submission.
     scene.reflection_probes = vec![probe("warm", "warm-copy", [0.0; 3])];
+    let zero_scene = fixture();
     harness.composite(false, |ui| {
         egui::CentralPanel::no_frame().show(ui, |parent| {
             let rect = parent.available_rect_before_wrap();
-            for (key, scene) in [(ViewKey::Scene, &scene), (ViewKey::Game, &cool_scene)] {
+            for (key, scene) in [
+                (ViewKey::Scene, &scene),
+                (ViewKey::Game, &cool_scene),
+                (ViewKey::CameraPreview, &zero_scene),
+            ] {
                 let mut ui =
                     parent.new_child(egui::UiBuilder::new().id_salt(key.index()).max_rect(rect));
                 let mut nav = NavigationOptions {
@@ -277,7 +308,9 @@ fn local_reflection_gpu_probe() {
     });
     assert!(center(&harness, ViewKey::Scene).abs_diff_eq(warm, 0.005));
     assert!(center(&harness, ViewKey::Game).abs_diff_eq(cool, 0.005));
+    assert!(center(&harness, ViewKey::CameraPreview).abs_diff_eq(global, 0.005));
     assert_eq!(metrics.lock().unwrap().reflection_bakes, 2);
+    assert_eq!(local_pipeline_variants(&harness), 1);
 
     // Reimport a panorama in place: a new snapshot uses the new content.
     let mut reimported = textures;
@@ -319,6 +352,76 @@ fn local_reflection_gpu_probe() {
         );
     }
     assert_eq!(metrics.lock().unwrap().reflection_bakes, 4);
+}
+
+#[test]
+#[ignore = "offscreen Vulkan lazy local variant and authored material shader transitions"]
+fn reflection_shader_specialization_gpu_probe() {
+    let harness = Harness::new([128, 128], 1);
+    let textures = BTreeMap::from([("warm".into(), panorama(WARM))]);
+    let mut scene = fixture();
+    let chrome = scene.materials.get_mut("chrome").unwrap();
+    let mut graph = rot_scene::MaterialGraph::default();
+    graph.nodes[0].kind = rot_scene::MaterialNodeKind::Color {
+        value: [0.35, 0.7, 0.8],
+    };
+    chrome.set_material_graph(graph).unwrap();
+    let source = chrome.surface_shader.clone().unwrap();
+    let draw = |scene: &Scene| {
+        harness.draw_from(
+            &SceneDrawFrame::new(scene.clone(), None),
+            &textures,
+            false,
+            ShadingMode::Lit,
+            camera(3.0),
+        );
+    };
+    let shader_counts = || {
+        let renderer = harness.render.renderer.read();
+        let banks = &renderer
+            .callback_resources
+            .get::<Resources>()
+            .unwrap()
+            .surface_banks;
+        [false, true].map(|local| {
+            banks
+                .get_for((1, local), &source)
+                .map_or(0, |bank| bank.built_variant_count())
+        })
+    };
+
+    draw(&scene);
+    assert!(finish_material_shaders(&harness));
+    draw(&scene);
+    assert_eq!(
+        shader_counts(),
+        [1, 0],
+        "zero probes warm only the ordinary shader"
+    );
+    assert_eq!(local_pipeline_variants(&harness), 0);
+    let ordinary = center(&harness, ViewKey::Scene);
+
+    scene.reflection_probes = vec![probe("warm", "warm", [0.0; 3])];
+    draw(&scene);
+    assert!(
+        center(&harness, ViewKey::Scene).abs_diff_eq(ordinary, 0.005),
+        "the warmed graph stays active while its local variant compiles"
+    );
+    assert!(finish_material_shaders(&harness));
+    draw(&scene);
+    let local = center(&harness, ViewKey::Scene);
+    assert!(
+        local.x > ordinary.x + 0.15 && local.x < WARM[0] * 0.75,
+        "the local shader uses the authored graph, {ordinary} to {local}"
+    );
+    assert_eq!(shader_counts(), [1, 1]);
+    assert_eq!(local_pipeline_variants(&harness), 1);
+
+    scene.reflection_probes.clear();
+    draw(&scene);
+    assert!(center(&harness, ViewKey::Scene).abs_diff_eq(ordinary, 0.005));
+    assert!(!finish_material_shaders(&harness));
+    assert_eq!(shader_counts(), [1, 1], "both warmed variants are retained");
 }
 
 #[test]

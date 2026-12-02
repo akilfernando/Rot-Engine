@@ -135,6 +135,19 @@ pub fn surface_shader() -> &'static str {
     )
 }
 
+fn surface_shader_with_reflections() -> &'static str {
+    static SOURCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SOURCE.get_or_init(|| {
+        let shader = surface_shader();
+        let disabled = "const LOCAL_REFLECTIONS: bool = false;";
+        assert!(
+            shader.contains(disabled),
+            "surface shader declares its local reflection variation"
+        );
+        shader.replacen(disabled, "const LOCAL_REFLECTIONS: bool = true;", 1)
+    })
+}
+
 /// Latest prepared display state; this is not GPU completion or HDR monitor output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DisplayStatus {
@@ -4261,6 +4274,7 @@ pub use screen_color::{
 struct SharedResources {
     builtin_sdr: ScenePipelines,
     hdr_pipelines: BTreeMap<u32, ScenePipelines>,
+    reflection_pipelines: BTreeMap<u32, ScenePipelines>,
     /// Pipelines for materials with a surface function, made during prepare.
     surface_banks: material_shader::SurfaceBanks,
     wireframe_supported: bool,
@@ -4483,6 +4497,7 @@ impl SharedResources {
         Self {
             builtin_sdr: pipeline.clone(),
             hdr_pipelines: BTreeMap::new(),
+            reflection_pipelines: BTreeMap::new(),
             surface_banks: Default::default(),
             wireframe_supported: device
                 .features()
@@ -4528,12 +4543,35 @@ impl SharedResources {
     }
     /// The bank for a material's surface function, when `base` is an HDR bank.
     fn surface_pipelines(&self, base: &ScenePipelines, source: &str) -> Option<&ScenePipelines> {
-        let (&samples, _) = self
+        let target = self
             .hdr_pipelines
             .iter()
-            .find(|(_, bank)| bank.same(base))?;
-        self.surface_banks.get(samples, source)
+            .find(|(_, bank)| bank.same(base))
+            .map(|(&samples, _)| (samples, false))
+            .or_else(|| {
+                self.reflection_pipelines
+                    .iter()
+                    .find(|(_, bank)| bank.same(base))
+                    .map(|(&samples, _)| (samples, true))
+            })?;
+        self.surface_banks.get_for(target, source).or_else(|| {
+            // Keep a material's authored functions while its other variant
+            // warms. The local shader also respects the view's disabled flag.
+            self.surface_banks.get_for((target.0, !target.1), source)
+        })
     }
+    fn ensure_reflection_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
+        self.reflection_pipelines.entry(samples).or_insert_with(|| {
+            scene_pipeline::scene_pipeline_lazy(
+                device,
+                &self.pipeline_layout,
+                surface_shader_with_reflections(),
+                samples,
+                HDR_COLOR,
+            )
+        });
+    }
+
     fn ensure_hdr_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
         self.hdr_pipelines.entry(samples).or_insert_with(|| {
             scene_pipeline_format(
@@ -5127,7 +5165,7 @@ impl SceneCallback {
         &self,
         device: &wgpu::Device,
         r: &mut SharedResources,
-        samples: u32,
+        target: (u32, bool),
     ) {
         // Each surface function with the pipelines this frame draws it
         // with, so its worker has them ready before its first draw.
@@ -5146,7 +5184,7 @@ impl SceneCallback {
             r.surface_banks.ensure(
                 device,
                 &r.pipeline_layout,
-                samples,
+                target,
                 source,
                 keys,
                 &self.context,
@@ -5194,7 +5232,6 @@ impl SceneCallback {
         let wireframe_fallback = effective_mode == ShadingMode::Wireframe && !r.wireframe_supported;
         if applied_hdr {
             r.ensure_hdr_pipelines(device, samples);
-            self.prepare_surface_shaders(device, r, samples);
         }
         r.ensure_debug_pipelines(
             device,
@@ -5431,6 +5468,13 @@ impl SceneCallback {
         } else {
             view.ibl.local.disable()
         };
+        let use_local_reflections = view.ibl.local.enabled;
+        if use_local_reflections {
+            r.ensure_reflection_pipelines(device, samples);
+        }
+        if applied_hdr {
+            self.prepare_surface_shaders(device, r, (samples, use_local_reflections));
+        }
         let sky_bind_changed = view.ibl.prepare(
             &mut r.ibl_shared,
             device,
@@ -5568,6 +5612,8 @@ impl SceneCallback {
             } else {
                 r.wireframe_sdr.as_ref().expect("wireframe sdr pipeline")
             }
+        } else if use_local_reflections {
+            &r.reflection_pipelines[&samples]
         } else if applied_hdr {
             &r.hdr_pipelines[&samples]
         } else if effective_mode != ShadingMode::Lit {

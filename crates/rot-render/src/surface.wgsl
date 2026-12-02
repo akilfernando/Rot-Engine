@@ -1,3 +1,5 @@
+const LOCAL_REFLECTIONS: bool = false;
+
 struct Camera { view_projection: mat4x4<f32>, eye_mode: vec4<f32> };
 struct Instance {
     model0: vec4<f32>,
@@ -348,7 +350,7 @@ fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     o.tangent = vec4<f32>(safe_unit(world_tangent), v.tangent.w);
     o.pbr_params = inst.pbr_params;
     o.pbr_maps = inst.pbr_maps;
-    o.reflection_instance = instance_index;
+    o.reflection_instance = select(0u, instance_index, LOCAL_REFLECTIONS);
     return o;
 }
 // Direct-lit metallic-roughness PBR: GGX NDF, height-correlated Smith visibility,
@@ -588,7 +590,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     var ibl_total = vec3<f32>(0.0);
     let global_ibl = ibl.params.x > 0.5;
     var local = vec4<f32>(0.0);
-    if ibl.ground.w > 0.5 && response.x > 0.5 {
+    if LOCAL_REFLECTIONS && ibl.ground.w > 0.5 && response.x > 0.5 {
         local = reflection_rows[v.reflection_instance];
     }
     if (global_ibl || local.z > 0.0) && response.x > 0.5 {

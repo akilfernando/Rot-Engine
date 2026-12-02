@@ -92,6 +92,7 @@ fn bench_local_reflections_256_instances() {
     });
 
     draw(&frames[0]); // Warm shared renderer, global sky and target first.
+    assert_eq!(reflection_probe_tests::local_pipeline_variants(&harness), 0);
     let started = Instant::now();
     draw(&frames[1]);
     let cold = started.elapsed();
@@ -99,6 +100,7 @@ fn bench_local_reflections_256_instances() {
     draw(&frames[1]);
     let warm = started.elapsed();
     let cube_bytes = metrics.lock().unwrap().reflection_cube_bytes;
+    assert_eq!(reflection_probe_tests::local_pipeline_variants(&harness), 1);
     assert!(cube_bytes > 0 && cube_bytes <= 9 * 1024 * 1024);
     assert_eq!(metrics.lock().unwrap().reflection_bakes, 2);
     eprintln!(
@@ -158,4 +160,10 @@ fn bench_local_reflections_256_instances() {
     draw(&SceneDrawFrame::new(eight, None));
     assert_eq!(metrics.lock().unwrap().reflection_bakes, 2);
     assert_eq!(metrics.lock().unwrap().draw_calls, 1);
+    let local_variants = reflection_probe_tests::local_pipeline_variants(&harness);
+    assert_eq!(
+        local_variants, 1,
+        "moving a probe or surface warms no new variant"
+    );
+    eprintln!("Local surface variants: zero on initial zero-probe frame, {local_variants} warmed with probes, unchanged on movement");
 }
