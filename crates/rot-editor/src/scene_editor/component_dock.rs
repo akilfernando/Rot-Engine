@@ -1922,6 +1922,10 @@ impl ComponentWorkspace {
                                 self.probe_bake_controls(allow_inspector_actions && !blocked);
                             #[cfg(not(any(target_os = "linux", windows)))]
                             let probe = Default::default();
+                            let link_bindings = self.physics_debug.current_link_bindings(
+                                self.session.revision(),
+                                self.material_asset_revision(),
+                            );
                             let edits = component_inspector::components(
                                 ui,
                                 self.draft.as_mut().expect("selected draft"),
@@ -1930,6 +1934,7 @@ impl ComponentWorkspace {
                                 &self.session.scene().materials,
                                 &self.material_files,
                                 component_inspector::ComponentControls {
+                                    link_bindings,
                                     property_metadata: &property_metadata,
                                     references: &references,
                                     actions: &self.session.scene().actions,

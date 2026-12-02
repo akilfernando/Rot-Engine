@@ -26,6 +26,16 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
 }
 
 impl Overlay {
+    pub(in crate::scene_editor::component_workspace) fn current_link_bindings(
+        &self,
+        scene_revision: u64,
+        asset_revision: u64,
+    ) -> &[rot_behavior::nav_preview::NavLinkBinding] {
+        self.preview
+            .current((scene_revision, asset_revision))
+            .map_or(&[], |preview| preview.link_bindings.as_slice())
+    }
+
     pub(in crate::scene_editor::component_workspace) fn epoch(&self) -> u64 {
         if self.any() {
             self.generation

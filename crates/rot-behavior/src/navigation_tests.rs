@@ -400,11 +400,13 @@ return {
     }
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
-    // The first tick stages every destination; the second bakes and paths.
-    engine.step(&mut runtime).unwrap();
+    crate::navigation::take_binding_attempts();
     let start = Instant::now();
     engine.step(&mut runtime).unwrap();
     let first_ms = start.elapsed().as_secs_f64() * 1_000.0;
+    let start = Instant::now();
+    engine.step(&mut runtime).unwrap();
+    let second_ms = start.elapsed().as_secs_f64() * 1_000.0;
 
     let mut samples = Vec::with_capacity(600);
     for _ in 0..600 {
@@ -417,9 +419,10 @@ return {
     let p99 = samples[samples.len() * 99 / 100];
     let worst = samples[samples.len() - 1];
     println!(
-        "nav bench: bake + 100 paths {first_ms:.2} ms; whole tick with 100 scripted agents \
+        "nav bench: bake + 100 paths {first_ms:.2} ms, next tick {second_ms:.3} ms; whole tick with 100 scripted agents \
          median {median:.3} ms, p99 {p99:.3} ms, worst {worst:.3} ms"
     );
+    assert_eq!(crate::navigation::take_binding_attempts(), 0);
     assert!(median <= 0.5, "median tick {median:.3} ms");
 }
 
@@ -821,3 +824,6 @@ fn agents_with_avoidance_off_cross_through_each_other() {
 
 #[path = "ai_controller_tests.rs"]
 mod ai_controller_tests;
+
+#[path = "navigation_link_tests.rs"]
+mod link_tests;

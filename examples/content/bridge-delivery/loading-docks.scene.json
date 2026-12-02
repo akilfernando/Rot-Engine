@@ -1,0 +1,2181 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "bridge-delivery",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Overlook",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 5.9945, 10.78191, 12.85525 ],
+          "rotation": [ -0.6632251, 0.4363323, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 12.2,
+              "clip": {
+                "near": 0.1,
+                "far": 100
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Afternoon Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ -0.89, -0.63, -0.12 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "kind": {
+              "type": "directional"
+            },
+            "color": [ 1, 0.91, 0.77 ],
+            "intensity": 2.1
+          }
+        ]
+      },
+      {
+        "id": "creek",
+        "name": "Paper-blue Creek",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0, -1.12, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 18, 0.17, 10 ]
+        },
+        "components": [
+          {
+            "id": "creek-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.23, 0.53, 0.59, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-0",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ -0.75, -1.02, -3.1 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.4, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-1",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0.6, -1.02, -2.3 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.2, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-2",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0.25, -1.02, -1.45 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.8, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-3",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ -0.25, -1.02, 0.7 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.3, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-3-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-4",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0.25, -1.02, 1.5 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.3, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-4-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-5",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ -0.1, -1.02, 2.35 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.4, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-5-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-6",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0.4, -1.02, 3.0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.9, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-6-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-7",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ -0.5, -1.02, 3.8 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.6, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-7-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "ripple-8",
+        "name": "Water Glint",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0.15, -1.02, 4.35 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 2.8, 0.014, 0.034 ]
+        },
+        "components": [
+          {
+            "id": "ripple-8-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.42, 0.69, 0.72, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "west",
+        "name": "Dispatch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": []
+      },
+      {
+        "id": "west-island",
+        "name": "Rock Bank",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -4.5, -0.63, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 6, 0.92, 7 ]
+        },
+        "components": [
+          {
+            "id": "west-island-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.092, 0.124, 0.15, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-bank",
+        "name": "Walkable Bank",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -4.5, -0.16, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 6, 0.32, 7 ]
+        },
+        "components": [
+          {
+            "id": "west-bank-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.22, 0.47, 0.4, 1 ]
+          },
+          {
+            "id": "west-bank-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [ 0, 0, 0 ],
+            "shape": {
+              "type": "box",
+              "half_extents": [ 0.5, 0.5, 0.5 ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "west-lane",
+        "name": "Dock Approach",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -4.25, 0.016, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 5.35, 0.032, 1.32 ]
+        },
+        "components": [
+          {
+            "id": "west-lane-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.57, 0.44, 0.27, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-plank-0",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -1.64, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "west-plank-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.46, 0.28, 0.15, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-plank-1",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -1.99, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "west-plank-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-plank-2",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -2.34, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "west-plank-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.46, 0.28, 0.15, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-plank-3",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -2.69, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "west-plank-3-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-post-0",
+        "name": "Bridge Marker",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -1.76, 0.33, -0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.18, 0.66, 0.18 ]
+        },
+        "components": [
+          {
+            "id": "west-post-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-cap-0",
+        "name": "Bridge Marker Cap",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -1.76, 0.69, -0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.22, 0.1, 0.22 ]
+        },
+        "components": [
+          {
+            "id": "west-cap-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.72, 0.21, 0.099, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-post-1",
+        "name": "Bridge Marker",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -1.76, 0.33, 0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.18, 0.66, 0.18 ]
+        },
+        "components": [
+          {
+            "id": "west-post-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-cap-1",
+        "name": "Bridge Marker Cap",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -1.76, 0.69, 0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.22, 0.1, 0.22 ]
+        },
+        "components": [
+          {
+            "id": "west-cap-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.72, 0.21, 0.099, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-pad-0",
+        "name": "Dock Mark",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -5.0, 0.067, -0.55 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.76, 0.06, 0.1 ]
+        },
+        "components": [
+          {
+            "id": "west-pad-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.72, 0.21, 0.099, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-pad-1",
+        "name": "Dock Mark",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -5.0, 0.067, 0.55 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.76, 0.06, 0.1 ]
+        },
+        "components": [
+          {
+            "id": "west-pad-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.72, 0.21, 0.099, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-shed",
+        "name": "Parcel Office",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -6.4, 0.57, -2.34 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.63, 1.14, 1.2 ]
+        },
+        "components": [
+          {
+            "id": "west-shed-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.82, 0.89, 0.89, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-roof",
+        "name": "Parcel Office Roof",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -6.4, 1.21, -2.34 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.82, 0.21, 1.45 ]
+        },
+        "components": [
+          {
+            "id": "west-roof-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.72, 0.21, 0.099, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-opening",
+        "name": "Parcel Office Window",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -6.4, 0.66, -1.72 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.01, 0.46, 0.06 ]
+        },
+        "components": [
+          {
+            "id": "west-opening-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-trunk-0",
+        "name": "River Tree Trunk",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -3.35, 0.31, -2.6 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.62, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "west-trunk-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-leaf-0",
+        "name": "River Tree Crown",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -3.35, 0.84, -2.6 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.87, 1.0, 0.84 ]
+        },
+        "components": [
+          {
+            "id": "west-leaf-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.34, 0.59, 0.32, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-trunk-1",
+        "name": "River Tree Trunk",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -4.26, 0.31, 2.18 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.62, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "west-trunk-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-leaf-1",
+        "name": "River Tree Crown",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -4.26, 1.0, 2.18 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.87, 1.0, 0.84 ]
+        },
+        "components": [
+          {
+            "id": "west-leaf-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.25, 0.47, 0.3, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-trunk-2",
+        "name": "River Tree Trunk",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -6.12, 0.31, 2.65 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.62, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "west-trunk-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-leaf-2",
+        "name": "River Tree Crown",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -6.12, 0.84, 2.65 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.87, 1.0, 0.84 ]
+        },
+        "components": [
+          {
+            "id": "west-leaf-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.34, 0.59, 0.32, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-rock-0",
+        "name": "River Rock",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -2.35, 0.1, 2.9 ],
+          "rotation": [ 0, 0.35, 0 ],
+          "scale": [ 0.58, 0.33, 0.47 ]
+        },
+        "components": [
+          {
+            "id": "west-rock-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.26, 0.35, 0.38, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-rock-1",
+        "name": "River Rock",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -3.07, 0.1, 2.99 ],
+          "rotation": [ 0, 0.6, 0 ],
+          "scale": [ 0.58, 0.33, 0.47 ]
+        },
+        "components": [
+          {
+            "id": "west-rock-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.26, 0.35, 0.38, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "west-rock-2",
+        "name": "River Rock",
+        "enabled": true,
+        "parent": "west",
+        "transform": {
+          "translation": [ -4.12, 0.1, -2.85 ],
+          "rotation": [ 0, 0.14, 0 ],
+          "scale": [ 0.58, 0.33, 0.47 ]
+        },
+        "components": [
+          {
+            "id": "west-rock-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.26, 0.35, 0.38, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east",
+        "name": "Receiving",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": []
+      },
+      {
+        "id": "east-island",
+        "name": "Rock Bank",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 4.5, -0.63, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 6, 0.92, 7 ]
+        },
+        "components": [
+          {
+            "id": "east-island-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.092, 0.124, 0.15, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-bank",
+        "name": "Walkable Bank",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 4.5, -0.16, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 6, 0.32, 7 ]
+        },
+        "components": [
+          {
+            "id": "east-bank-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.22, 0.47, 0.4, 1 ]
+          },
+          {
+            "id": "east-bank-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [ 0, 0, 0 ],
+            "shape": {
+              "type": "box",
+              "half_extents": [ 0.5, 0.5, 0.5 ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "east-lane",
+        "name": "Dock Approach",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 4.25, 0.016, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 5.35, 0.032, 1.32 ]
+        },
+        "components": [
+          {
+            "id": "east-lane-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.57, 0.44, 0.27, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-plank-0",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 1.64, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "east-plank-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.46, 0.28, 0.15, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-plank-1",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 1.99, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "east-plank-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-plank-2",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 2.34, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "east-plank-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.46, 0.28, 0.15, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-plank-3",
+        "name": "Broken Bridge Plank",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 2.69, 0.053, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.31, 0.1, 1.6 ]
+        },
+        "components": [
+          {
+            "id": "east-plank-3-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-post-0",
+        "name": "Bridge Marker",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 1.76, 0.33, -0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.18, 0.66, 0.18 ]
+        },
+        "components": [
+          {
+            "id": "east-post-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-cap-0",
+        "name": "Bridge Marker Cap",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 1.76, 0.69, -0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.22, 0.1, 0.22 ]
+        },
+        "components": [
+          {
+            "id": "east-cap-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-post-1",
+        "name": "Bridge Marker",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 1.76, 0.33, 0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.18, 0.66, 0.18 ]
+        },
+        "components": [
+          {
+            "id": "east-post-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-cap-1",
+        "name": "Bridge Marker Cap",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 1.76, 0.69, 0.86 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.22, 0.1, 0.22 ]
+        },
+        "components": [
+          {
+            "id": "east-cap-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-pad-0",
+        "name": "Dock Mark",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 5.0, 0.067, -0.55 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.76, 0.06, 0.1 ]
+        },
+        "components": [
+          {
+            "id": "east-pad-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-pad-1",
+        "name": "Dock Mark",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 5.0, 0.067, 0.55 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.76, 0.06, 0.1 ]
+        },
+        "components": [
+          {
+            "id": "east-pad-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-shed",
+        "name": "Parcel Office",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 6.4, 0.57, -2.34 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.63, 1.14, 1.2 ]
+        },
+        "components": [
+          {
+            "id": "east-shed-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.82, 0.89, 0.89, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-roof",
+        "name": "Parcel Office Roof",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 6.4, 1.21, -2.34 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.82, 0.21, 1.45 ]
+        },
+        "components": [
+          {
+            "id": "east-roof-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-opening",
+        "name": "Parcel Office Window",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 6.4, 0.66, -1.72 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.01, 0.46, 0.06 ]
+        },
+        "components": [
+          {
+            "id": "east-opening-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-trunk-0",
+        "name": "River Tree Trunk",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 3.35, 0.31, -2.6 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.62, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "east-trunk-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-leaf-0",
+        "name": "River Tree Crown",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 3.35, 0.84, -2.6 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.87, 1.0, 0.84 ]
+        },
+        "components": [
+          {
+            "id": "east-leaf-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.34, 0.59, 0.32, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-trunk-1",
+        "name": "River Tree Trunk",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 4.26, 0.31, 2.18 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.62, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "east-trunk-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-leaf-1",
+        "name": "River Tree Crown",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 4.26, 1.0, 2.18 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.87, 1.0, 0.84 ]
+        },
+        "components": [
+          {
+            "id": "east-leaf-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.25, 0.47, 0.3, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-trunk-2",
+        "name": "River Tree Trunk",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 6.12, 0.31, 2.65 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.62, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "east-trunk-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.33, 0.22, 0.13, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-leaf-2",
+        "name": "River Tree Crown",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 6.12, 0.84, 2.65 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.87, 1.0, 0.84 ]
+        },
+        "components": [
+          {
+            "id": "east-leaf-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.34, 0.59, 0.32, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-rock-0",
+        "name": "River Rock",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 2.35, 0.1, 2.9 ],
+          "rotation": [ 0, 0.35, 0 ],
+          "scale": [ 0.58, 0.33, 0.47 ]
+        },
+        "components": [
+          {
+            "id": "east-rock-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.26, 0.35, 0.38, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-rock-1",
+        "name": "River Rock",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 3.07, 0.1, 2.99 ],
+          "rotation": [ 0, 0.6, 0 ],
+          "scale": [ 0.58, 0.33, 0.47 ]
+        },
+        "components": [
+          {
+            "id": "east-rock-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.26, 0.35, 0.38, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "east-rock-2",
+        "name": "River Rock",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 4.12, 0.1, -2.85 ],
+          "rotation": [ 0, 0.14, 0 ],
+          "scale": [ 0.58, 0.33, 0.47 ]
+        },
+        "components": [
+          {
+            "id": "east-rock-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.26, 0.35, 0.38, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "crossing",
+        "name": "Broken Bridge Link",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "bridge-link",
+            "enabled": true,
+            "type": "nav_link",
+            "start": [ -2, 0, 0 ],
+            "end": [ 2, 0, 0 ],
+            "bidirectional": false,
+            "arc_height": 1
+          }
+        ]
+      },
+      {
+        "id": "carrier",
+        "name": "Parcel Carrier",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ -5, 0.6, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "carrier-nav_agent",
+            "enabled": true,
+            "type": "nav_agent",
+            "speed": 2,
+            "stopping_distance": 0.07,
+            "radius": 0.22,
+            "max_slope_degrees": 45,
+            "avoidance": false
+          },
+          {
+            "id": "carrier-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "carrier",
+              "source_id": "bridge-delivery-control",
+              "enabled": true,
+              "properties": {
+                "side": {
+                  "type": "text",
+                  "value": "carrier"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "carrier-body",
+        "name": "Carrier Chassis",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ 0, -0.285, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1.02, 0.37, 0.66 ]
+        },
+        "components": [
+          {
+            "id": "carrier-body-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "carrier-cab",
+        "name": "Carrier Cab",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ -0.2, 0.02, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.52, 0.37, 0.58 ]
+        },
+        "components": [
+          {
+            "id": "carrier-cab-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.82, 0.89, 0.89, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "carrier-eye",
+        "name": "Carrier Visor",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ -0.16, 0.055, 0.296 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.38, 0.125, 0.05 ]
+        },
+        "components": [
+          {
+            "id": "carrier-eye-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "carrier-light",
+        "name": "Carrier Visor Light",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ -0.059, 0.055, 0.327 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.075, 0.06, 0.025 ]
+        },
+        "components": [
+          {
+            "id": "carrier-light-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.2, 0.74, 0.34, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "carrier-wheel-0",
+        "name": "Carrier Wheel",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ -0.33, -0.465, -0.3 ],
+          "rotation": [ 1.5707963, 0, 0 ],
+          "scale": [ 0.27, 0.15, 0.27 ]
+        },
+        "components": [
+          {
+            "id": "carrier-wheel-0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "carrier-wheel-1",
+        "name": "Carrier Wheel",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ 0.33, -0.465, -0.3 ],
+          "rotation": [ 1.5707963, 0, 0 ],
+          "scale": [ 0.27, 0.15, 0.27 ]
+        },
+        "components": [
+          {
+            "id": "carrier-wheel-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "carrier-wheel-2",
+        "name": "Carrier Wheel",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ -0.33, -0.465, 0.3 ],
+          "rotation": [ 1.5707963, 0, 0 ],
+          "scale": [ 0.27, 0.15, 0.27 ]
+        },
+        "components": [
+          {
+            "id": "carrier-wheel-2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "carrier-wheel-3",
+        "name": "Carrier Wheel",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ 0.33, -0.465, 0.3 ],
+          "rotation": [ 1.5707963, 0, 0 ],
+          "scale": [ 0.27, 0.15, 0.27 ]
+        },
+        "components": [
+          {
+            "id": "carrier-wheel-3-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [ 0.046, 0.073, 0.11, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "onboard-parcel",
+        "name": "Loaded Parcel",
+        "enabled": true,
+        "parent": "carrier",
+        "transform": {
+          "translation": [ 0.24, 0.07, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": []
+      },
+      {
+        "id": "loaded-box",
+        "name": "Parcel Box",
+        "enabled": true,
+        "parent": "onboard-parcel",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.43, 0.36, 0.46 ]
+        },
+        "components": [
+          {
+            "id": "loaded-box-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.75, 0.49, 0.24, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "loaded-band",
+        "name": "Parcel Tape",
+        "enabled": true,
+        "parent": "onboard-parcel",
+        "transform": {
+          "translation": [ 0, 0.186, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.108, 0.017, 0.46 ]
+        },
+        "components": [
+          {
+            "id": "loaded-band-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.92, 0.54, 0.09, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "drop-plinth",
+        "name": "Receiving Parcel Stand",
+        "enabled": true,
+        "parent": "east",
+        "transform": {
+          "translation": [ 5, 0.27, 1.13 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.64, 0.54, 0.64 ]
+        },
+        "components": [
+          {
+            "id": "drop-plinth-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.1, 0.45, 0.54, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "received-parcel",
+        "name": "Received Parcel",
+        "enabled": false,
+        "parent": "east",
+        "transform": {
+          "translation": [ 5, 0.76, 1.13 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": []
+      },
+      {
+        "id": "delivered-box",
+        "name": "Delivered Box",
+        "enabled": true,
+        "parent": "received-parcel",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.48, 0.41, 0.46 ]
+        },
+        "components": [
+          {
+            "id": "delivered-box-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.75, 0.49, 0.24, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "delivered-tape",
+        "name": "Delivered Tape",
+        "enabled": true,
+        "parent": "received-parcel",
+        "transform": {
+          "translation": [ 0, 0.211, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.115, 0.018, 0.46 ]
+        },
+        "components": [
+          {
+            "id": "delivered-tape-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [ 0.92, 0.54, 0.09, 1 ]
+          }
+        ]
+      },
+      {
+        "id": "delivery-beacon",
+        "name": "Delivery Ready Beacon",
+        "enabled": true,
+        "parent": "received-parcel",
+        "transform": {
+          "translation": [ 0, 0.56, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 0.17, 0.17, 0.17 ]
+        },
+        "components": [
+          {
+            "id": "delivery-beacon-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [ 0.2, 0.74, 0.34, 1 ],
+            "material": "flat"
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "Bridge Delivery HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "hud-ui_canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "status-card",
+        "name": "Delivery Card",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "status-card-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0.5, 1 ],
+            "anchor_max": [ 0.5, 1 ],
+            "offset_min": [ -198, -94 ],
+            "offset_max": [ 198, -19 ]
+          },
+          {
+            "id": "status-card-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [ 0.052, 0.105, 0.142, 0.96 ]
+          }
+        ]
+      },
+      {
+        "id": "hud-title",
+        "name": "Game Title",
+        "enabled": true,
+        "parent": "status-card",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "hud-title-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0, 0 ],
+            "anchor_max": [ 0, 0 ],
+            "offset_min": [ 8, 38 ],
+            "offset_max": [ 388, 70 ]
+          },
+          {
+            "id": "hud-title-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Bridge Delivery",
+            "font_size": 26,
+            "color": [ 0.97, 0.94, 0.85, 1 ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "delivery-status",
+        "name": "Delivery Status",
+        "enabled": true,
+        "parent": "status-card",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "delivery-status-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0, 0 ],
+            "anchor_max": [ 0, 0 ],
+            "offset_min": [ 8, 7 ],
+            "offset_max": [ 388, 38 ]
+          },
+          {
+            "id": "delivery-status-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Parcel ready at Dispatch",
+            "font_size": 19,
+            "color": [ 0.69, 0.91, 0.87, 1 ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "call-carrier",
+        "name": "Call Carrier",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "call-carrier-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0.5, 0 ],
+            "anchor_max": [ 0.5, 0 ],
+            "offset_min": [ -207, 21 ],
+            "offset_max": [ -9, 72 ]
+          },
+          {
+            "id": "call-carrier-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [ 0.1, 0.38, 0.42, 1 ]
+          },
+          {
+            "id": "call-carrier-ui_button",
+            "enabled": true,
+            "type": "ui_button"
+          },
+          {
+            "id": "call-carrier-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "call-carrier",
+              "source_id": "bridge-delivery-control",
+              "enabled": true,
+              "properties": {
+                "side": {
+                  "type": "text",
+                  "value": "east"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "call-carrier-label",
+        "name": "Call Carrier Label",
+        "enabled": true,
+        "parent": "call-carrier",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "call-carrier-label-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0, 0 ],
+            "anchor_max": [ 0, 0 ],
+            "offset_min": [ 0, 0 ],
+            "offset_max": [ 198, 51 ]
+          },
+          {
+            "id": "call-carrier-label-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Call Carrier   [Space]",
+            "font_size": 20,
+            "color": [ 0.97, 0.94, 0.85, 1 ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "send-back",
+        "name": "Send Back",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "send-back-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0.5, 0 ],
+            "anchor_max": [ 0.5, 0 ],
+            "offset_min": [ 9, 21 ],
+            "offset_max": [ 207, 72 ]
+          },
+          {
+            "id": "send-back-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [ 0.43, 0.225, 0.15, 1 ]
+          },
+          {
+            "id": "send-back-ui_button",
+            "enabled": true,
+            "type": "ui_button"
+          },
+          {
+            "id": "send-back-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "send-back",
+              "source_id": "bridge-delivery-control",
+              "enabled": true,
+              "properties": {
+                "side": {
+                  "type": "text",
+                  "value": "west"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "send-back-label",
+        "name": "Send Back Label",
+        "enabled": true,
+        "parent": "send-back",
+        "transform": {
+          "translation": [ 0, 0, 0 ],
+          "rotation": [ 0, 0, 0 ],
+          "scale": [ 1, 1, 1 ]
+        },
+        "components": [
+          {
+            "id": "send-back-label-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [ 0, 0 ],
+            "anchor_max": [ 0, 0 ],
+            "offset_min": [ 0, 0 ],
+            "offset_max": [ 198, 51 ]
+          },
+          {
+            "id": "send-back-label-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Send Back   [R]",
+            "font_size": 20,
+            "color": [ 0.97, 0.94, 0.85, 1 ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      }
+    ],
+    "background": [ 0.33, 0.61, 0.67 ],
+    "sky": {
+      "zenith": [ 0.28, 0.57, 0.69 ],
+      "horizon": [ 0.57, 0.75, 0.73 ],
+      "ground": [ 0.18, 0.38, 0.42 ],
+      "intensity": 0.43,
+      "show_backdrop": true
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0
+    },
+    "ambient": {
+      "color": [ 0.67, 0.83, 1 ],
+      "intensity": 0.26
+    },
+    "gameplay_camera": "camera-camera",
+    "materials": {
+      "flat": {
+        "tint": [ 1, 1, 1 ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "unlit"
+        }
+      }
+    },
+    "actions": {
+      "call_carrier": {
+        "label": "Call Carrier",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      },
+      "send_back": {
+        "label": "Send Back",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "r"
+          ],
+          "gamepad_buttons": [
+            "east"
+          ]
+        }
+      }
+    }
+  }
+}
