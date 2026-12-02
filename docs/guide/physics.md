@@ -142,11 +142,15 @@ obstacles that are not agents. Open the
 for a patrol around three walls, and see the
 [NavAgent API](../LUA-API.md#navagent) for every field.
 
-To see where a **Nav Agent** can walk, press **Play**, open the Scene
-view's **View Presets → Physics Diagnostics** and tick **Walkable
-Ground**. Blue lines outline the ground an agent can stand on, with the
-gap it keeps from walls and edges. They appear once an agent has asked
-for a path, and a destination outside them is one it will refuse.
+To see where a **Nav Agent** can walk, open the Scene view's **View
+Presets → Physics Diagnostics** and tick **Walkable Ground**. Blue lines
+outline the ground an agent can stand on, with the gap it keeps from walls
+and edges, and a destination outside them is one it will refuse. The
+outline follows your edits: move a wall and it redraws a moment later.
+While editing it uses the scene as you built it, so a script that moves
+obstacles when Play starts is not reflected until you press **Play**; in
+Play the lines show the ground agents have baked once one has asked for a
+path. With several agent sizes, each size gets its own outline.
 
 ## Control which layers collide
 

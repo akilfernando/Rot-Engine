@@ -84,6 +84,57 @@ pub(crate) struct ComponentColliderSlot {
     pub bounciness: f32,
 }
 
+/// The enabled Collider in `component`, as physics addresses it.
+pub(crate) fn collider_slot(
+    owner_index: usize,
+    owner_id: &str,
+    component: &rot_scene::component_scene::ComponentInstance,
+) -> Option<ComponentColliderSlot> {
+    let rot_scene::component_scene::Component::Collider {
+        role,
+        offset,
+        shape,
+        friction,
+        bounciness,
+    } = component.kind
+    else {
+        return None;
+    };
+    component.enabled.then(|| ComponentColliderSlot {
+        owner_index,
+        owner_id: owner_id.to_owned(),
+        component_id: component.id.clone(),
+        friction,
+        bounciness,
+        collider: Collider {
+            enabled: true,
+            role,
+            offset,
+            shape,
+        },
+    })
+}
+
+/// Every enabled Collider on an object that is itself enabled, in object
+/// and component order: what physics is built from.
+pub(crate) fn collider_slots(
+    scene: &rot_scene::component_scene::ComponentScene,
+    effectively_enabled: &[bool],
+) -> Vec<ComponentColliderSlot> {
+    scene
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(owner, _)| effectively_enabled[*owner])
+        .flat_map(|(owner, object)| {
+            object
+                .components
+                .iter()
+                .filter_map(move |component| collider_slot(owner, &object.id, component))
+        })
+        .collect()
+}
+
 /// Resolve the primitive collider transform used by the physics solver.
 pub fn world_collider_transform(
     local: &Transform,
