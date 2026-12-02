@@ -281,11 +281,14 @@ fn truncate(mut line: String) -> String {
 
 /// The message without Lua's stack traceback, which names engine internals.
 fn short(message: &str) -> String {
-    message
+    let message = message
         .split("\nstack traceback:")
         .next()
         .unwrap_or(message)
-        .trim()
+        .trim();
+    message
+        .strip_prefix("runtime error: ")
+        .unwrap_or(message)
         .to_owned()
 }
 

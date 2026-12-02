@@ -4,6 +4,14 @@ use crate::strings::Text;
 use crate::workspace::{Action, Workspace};
 use eframe::egui;
 
+/// A palette row the creator chose: a registered command, or a project
+/// editor script by its index in the Tools menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Run {
+    Action(Action),
+    Tool(usize),
+}
+
 #[derive(Default)]
 pub(super) struct Palette {
     query: String,
@@ -22,6 +30,24 @@ pub(super) fn matches(query: &str) -> Vec<Action> {
             words.iter().all(|word| haystack.contains(word))
         })
         .collect()
+}
+
+/// Editor scripts whose "Tools: <name>" row contains every word of the query.
+pub(super) fn matching_tools(query: &str, tools: &[String]) -> Vec<usize> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    tools
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| {
+            let haystack = tool_label(name).to_lowercase();
+            words.iter().all(|word| haystack.contains(word))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn tool_label(name: &str) -> String {
+    Text::PaletteTool.plain().replace("{name}", name)
 }
 
 /// What the palette shows: menu labels that only make sense inside their
@@ -70,11 +96,25 @@ impl Palette {
         &mut self,
         ctx: &egui::Context,
         workspace: &Workspace,
+        tools: &[String],
+        tools_enabled: bool,
         available: impl Fn(Action) -> bool,
         enabled: impl Fn(Action) -> bool,
-    ) -> (Option<Action>, bool) {
-        let mut found = matches(&self.query);
-        found.retain(|&action| available(action));
+    ) -> (Option<Run>, bool) {
+        let mut found: Vec<Run> = matches(&self.query)
+            .into_iter()
+            .filter(|&action| available(action))
+            .map(Run::Action)
+            .collect();
+        found.extend(
+            matching_tools(&self.query, tools)
+                .into_iter()
+                .map(Run::Tool),
+        );
+        let enabled = |run: Run| match run {
+            Run::Action(action) => enabled(action),
+            Run::Tool(_) => tools_enabled,
+        };
         self.selected = self.selected.min(found.len().saturating_sub(1));
         let (up, down, enter, escape) = ctx.input_mut(|input| {
             (
@@ -90,7 +130,7 @@ impl Palette {
         if down && self.selected + 1 < found.len() {
             self.selected += 1;
         }
-        let mut run = enter.then(|| found.get(self.selected).copied()).flatten();
+        let mut chosen = enter.then(|| found.get(self.selected).copied()).flatten();
         let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 560.0);
         egui::Area::new(egui::Id::unique("rot_command_palette"))
             .order(egui::Order::Foreground)
@@ -117,20 +157,26 @@ impl Palette {
                             ui.with_layout(
                                 egui::Layout::top_down_justified(egui::Align::Min),
                                 |ui| {
-                                    for (index, action) in found.iter().enumerate() {
+                                    for (index, run) in found.iter().enumerate() {
+                                        let (label, shortcut) = match *run {
+                                            Run::Action(action) => (
+                                                palette_label(action),
+                                                workspace.shortcut_hint(action),
+                                            ),
+                                            Run::Tool(tool) => {
+                                                (tool_label(&tools[tool]), String::new())
+                                            }
+                                        };
                                         let row = ui.add_enabled(
-                                            enabled(*action),
-                                            egui::Button::selectable(
-                                                index == self.selected,
-                                                palette_label(*action),
-                                            )
-                                            .shortcut_text(workspace.shortcut_hint(*action)),
+                                            enabled(*run),
+                                            egui::Button::selectable(index == self.selected, label)
+                                                .shortcut_text(shortcut),
                                         );
                                         if index == self.selected && (up || down) {
                                             row.scroll_to_me(None);
                                         }
                                         if row.clicked() {
-                                            run = Some(*action);
+                                            chosen = Some(*run);
                                         }
                                     }
                                     if found.is_empty() {
@@ -144,8 +190,8 @@ impl Palette {
                         });
                 });
             });
-        let run = run.filter(|&action| enabled(action));
-        (run, !escape && run.is_none())
+        let chosen = chosen.filter(|&run| enabled(run));
+        (chosen, !escape && chosen.is_none())
     }
 }
 
@@ -164,5 +210,15 @@ mod tests {
         }
         assert!(matches("und").contains(&Action::Undo));
         assert!(matches("view iso").contains(&Action::Isometric));
+    }
+
+    #[test]
+    fn palette_lists_editor_scripts_as_tools_rows() {
+        let tools = ["Scatter Copies".to_owned(), "Align to Grid".to_owned()];
+        assert_eq!(matching_tools("", &tools), [0, 1]);
+        assert_eq!(matching_tools("tools scatter", &tools), [0]);
+        assert_eq!(matching_tools("grid", &tools), [1]);
+        assert!(matching_tools("undo", &tools).is_empty());
+        assert_eq!(tool_label(&tools[0]), "Tools: Scatter Copies");
     }
 }

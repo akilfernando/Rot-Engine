@@ -87,6 +87,8 @@ mod component_profiler;
 
 #[path = "component_undo_history.rs"]
 mod component_undo_history;
+#[path = "editor_scripts.rs"]
+mod editor_scripts;
 
 #[path = "component_dock.rs"]
 mod component_dock;
@@ -428,6 +430,7 @@ pub(super) struct ComponentWorkspace {
     hud_controls: hud_interaction::HudControls,
     workspace: Workspace,
     palette: Option<palette::Palette>,
+    editor_scripts: editor_scripts::EditorScripts,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
@@ -713,6 +716,7 @@ impl ComponentWorkspace {
             scene_view: SceneViewState::default(),
             view_flags: Vec::new(),
             palette: None,
+            editor_scripts: Default::default(),
             project_settings: None,
             startup_settings: None,
             player_settings: None,
@@ -894,6 +898,7 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
+        editor.load_editor_scripts();
         editor
     }
 
@@ -2892,6 +2897,10 @@ impl ComponentWorkspace {
                 self.asset_browser.focus_search = true;
                 return Handled::Done;
             }
+            Action::ReloadEditorScripts => {
+                self.reload_editor_scripts();
+                return Handled::Done;
+            }
             Action::RecoveryCheckpoints => {
                 self.recovery_requested = true;
                 return Handled::Done;
@@ -4345,9 +4354,13 @@ impl ComponentWorkspace {
         let status_rect = Self::reserve_status_bar(ui);
         self.workspace.settings_ui(&ctx);
         if let Some(mut palette) = self.palette.take() {
-            let (action, keep_open) = palette.show(
+            let tools = self.editor_script_names(&ctx);
+            let tools_enabled = !blocked && self.editor_scripts_runnable();
+            let (run, keep_open) = palette.show(
                 &ctx,
                 &self.workspace,
+                &tools,
+                tools_enabled,
                 |action| {
                     matches!(
                         action,
@@ -4356,6 +4369,7 @@ impl ComponentWorkspace {
                             | Action::Save
                             | Action::SaveAs
                             | Action::RecoveryCheckpoints
+                            | Action::ReloadEditorScripts
                             | Action::SelectTool
                             | Action::Move
                             | Action::Rotate
@@ -4452,8 +4466,10 @@ impl ComponentWorkspace {
             if keep_open {
                 self.palette = Some(palette);
             }
-            if let Some(action) = action {
-                self.command_from_ui(&ctx, action);
+            match run {
+                Some(palette::Run::Action(action)) => self.command_from_ui(&ctx, action),
+                Some(palette::Run::Tool(index)) => self.run_editor_script(index),
+                None => {}
             }
         }
         let env = component_dock::PaneEnv {
