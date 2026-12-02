@@ -96,6 +96,7 @@ pub(super) enum Action {
     CreateUiImage,
     CreateUiButton,
     CreateUiSlider,
+    CreateUiToggle,
     CreateUiInputField,
     GroupSelection,
     PlaceSelectionOnGround,
@@ -156,7 +157,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 104] = [
+    pub const ALL: [Self; 105] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -216,6 +217,7 @@ impl Action {
         Self::CreateUiImage,
         Self::CreateUiButton,
         Self::CreateUiSlider,
+        Self::CreateUiToggle,
         Self::CreateUiInputField,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
@@ -324,6 +326,7 @@ impl Action {
             Self::CreateUiImage => Text::UiImage.plain(),
             Self::CreateUiButton => Text::UiButton.plain(),
             Self::CreateUiSlider => Text::UiSlider.plain(),
+            Self::CreateUiToggle => Text::UiToggle.plain(),
             Self::CreateUiInputField => Text::UiInputField.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
@@ -432,6 +435,7 @@ impl Action {
             Self::CreateUiImage => "Create UI Image",
             Self::CreateUiButton => "Create UI Button",
             Self::CreateUiSlider => "Create UI Slider",
+            Self::CreateUiToggle => "Create UI Toggle",
             Self::CreateUiInputField => "Create UI Input Field",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
@@ -722,6 +726,7 @@ impl Default for Preferences {
                         Action::CreateUiImage,
                         Action::CreateUiButton,
                         Action::CreateUiSlider,
+                        Action::CreateUiToggle,
                         Action::CreateUiInputField,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,

@@ -2505,6 +2505,7 @@ impl ComponentWorkspace {
                 Action::CreateUiImage,
                 Action::CreateUiButton,
                 Action::CreateUiSlider,
+                Action::CreateUiToggle,
                 Action::CreateUiInputField,
             ] {
                 self.menu_action(ui, action);
@@ -2839,6 +2840,7 @@ impl ComponentWorkspace {
             | Action::CreateUiImage
             | Action::CreateUiButton
             | Action::CreateUiSlider
+            | Action::CreateUiToggle
             | Action::CreateUiInputField => {
                 self.create_game_ui(action);
                 return Handled::Done;
@@ -4195,6 +4197,7 @@ impl ComponentWorkspace {
                             | Action::CreateUiImage
                             | Action::CreateUiButton
                             | Action::CreateUiSlider
+                            | Action::CreateUiToggle
                             | Action::CreateUiInputField
                             | Action::CreateCube
                             | Action::CreateSphere

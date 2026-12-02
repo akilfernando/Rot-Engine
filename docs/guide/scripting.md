@@ -129,9 +129,9 @@ with an `on_value_changed` callback and read
 [Slider sample](../../examples/content/ui-slider/slider.scene.json) as a
 project to try one that sets the Music volume.
 
-For a checkbox, such as sound, subtitles or fullscreen, select an object
-with a **Rect Transform** and an **Image** and choose **Add Component →
-Toggle**. The Image is its box; **Is On** sets how it starts and **Check
+Choose **Object → UI → Toggle** for a checkbox, such as sound, subtitles
+or fullscreen. It makes a box with a label beside it; the box's Image is
+what the mark is drawn on. **Is On** sets how it starts and **Check
 Color** the mark drawn while it is on. In Play, click it, or focus it and
 press Enter, Space or the gamepad's South button. Attach a Script with an
 `on_value_changed` callback and read
