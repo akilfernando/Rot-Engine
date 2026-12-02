@@ -129,6 +129,17 @@ with an `on_value_changed` callback and read
 [Slider sample](../../examples/content/ui-slider/slider.scene.json) as a
 project to try one that sets the Music volume.
 
+For a checkbox, such as sound, subtitles or fullscreen, select an object
+with a **Rect Transform** and an **Image** and choose **Add Component →
+Toggle**. The Image is its box; **Is On** sets how it starts and **Check
+Color** the mark drawn while it is on. In Play, click it, or focus it and
+press Enter, Space or the gamepad's South button. Attach a Script with an
+`on_value_changed` callback and read
+`host.self:component("UiToggle").is_on`, as the
+[Lua API](../LUA-API.md#canvas-toggles) describes. Open the
+[Toggle sample](../../examples/content/ui-toggle/options.scene.json) as a
+project to try one that mutes all sound.
+
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max
 Length** for the most characters a player may type. In Play, click the
