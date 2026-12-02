@@ -102,7 +102,7 @@ fn valid_id(id: &str) -> bool {
         && id.len() <= 80
         && id
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || [b'-', b'_'].contains(&byte))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
 }
 
 fn validate_pattern(pattern: &Pattern) -> Result<(), String> {

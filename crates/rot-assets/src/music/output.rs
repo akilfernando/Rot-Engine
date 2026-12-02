@@ -62,7 +62,7 @@ fn check_name(id: &str) -> Result<(), String> {
     let device = upper
         .strip_prefix("COM")
         .or_else(|| upper.strip_prefix("LPT"))
-        .is_some_and(|suffix| suffix.len() == 1 && matches!(suffix.as_bytes()[0], b'0'..=b'9'));
+        .is_some_and(|suffix| suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit());
     if !valid_id(id) || device || matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
         return Err(
             "Use 1–80 ASCII letters, digits, hyphens or underscores in a score or output name."
