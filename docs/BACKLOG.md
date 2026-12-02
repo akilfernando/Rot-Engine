@@ -133,6 +133,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | [P5B-65](briefs/P5B-65.md) | 2D: sprite sheets, frame animation and sorting order | in progress — Opus helper, 2026-12-02 |
 | [P5B-66](briefs/P5B-66.md) | Terrain: paint texture layers | in progress — Opus helper, 2026-12-02 |
 | [P5B-67](briefs/P5B-67.md) | Timeline: activation, audio and camera cuts without a script | in progress — Opus helper, 2026-12-02 |
+| [P5B-68](briefs/P5B-68.md) | Editor scripts: a project's own Tools commands | ready |
 
 - **Phase 6 — High end and reach.**
 
