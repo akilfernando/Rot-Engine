@@ -1292,8 +1292,17 @@ fn listed() -> Value {
             component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
             component["placements"] = json!({"type":"array"});
             component["states"] = json!({"type":"array"});
-            component.as_object_mut().unwrap().remove("start_playback");
-            for field in ["panorama", "radius", "blend_distance", "yaw_degrees"] {
+            for field in [
+                "start_playback",
+                "start",
+                "end",
+                "bidirectional",
+                "arc_height",
+                "panorama",
+                "radius",
+                "blend_distance",
+                "yaw_degrees",
+            ] {
                 component.as_object_mut().unwrap().remove(field);
             }
             // The list of component types grows with the engine; the tool

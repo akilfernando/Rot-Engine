@@ -16,6 +16,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "light",
     "mesh_renderer",
     "nav_agent",
+    "nav_link",
     "net_sync",
     "particle_system",
     "rigid_body",
@@ -140,6 +141,12 @@ pub fn catalog() -> Value {
             "radius": optional("number", 0.4, "Clearance kept from obstacles. 0.05..100."),
             "max_slope_degrees": optional("number", 45, "Steepest walkable ground. 0..89."),
             "avoidance": optional("boolean", true, "Keep clear of other Nav Agents that also have it on. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body.")
+        },
+        "nav_link": {
+            "start": optional("array", [-1.0, 0.0, 0.0], "Local takeoff position [x,y,z]. Must bind to walkable ground for the agent's radius and slope."),
+            "end": optional("array", [1.0, 0.0, 0.0], "Local landing position [x,y,z], horizontally separated from Start."),
+            "bidirectional": optional("boolean", false, "Allow travel from End back to Start."),
+            "arc_height": optional("number", 0.5, "Finite nonnegative height above the takeoff-to-landing line, in world units.")
         },
         "net_sync": {
             "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),
@@ -441,6 +448,7 @@ mod tests {
             Component::UiToggle(_) => "ui_toggle",
             Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
+            Component::NavLink(_) => "nav_link",
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::UiLayout(_) => "ui_layout",
@@ -526,6 +534,7 @@ mod tests {
             Component::UiInputField(Default::default()),
             Component::UiToggle(Default::default()),
             Component::NavAgent(Default::default()),
+            Component::NavLink(Default::default()),
             Component::NetSync(Default::default()),
             Component::Timeline(Default::default()),
             Component::UiLayout(Default::default()),

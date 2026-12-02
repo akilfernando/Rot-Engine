@@ -1,7 +1,7 @@
 # Backlog
 
 Packages follow the [parity plan](PARITY-PLAN.md) and [playbook](PLAYBOOK.md).
-Take the first open package in your lane with completed dependencies. Default to Repair, then UX.
+Take the first ready package in your lane. Default to Repair, then UX.
 Start only with a [ready brief](PLAYBOOK.md#10-briefs). S is half a session; M is one.
 Use `open`, `open — from step N`, `in progress — who, date`, `review — commit` or
 `deferred — dependency`. Record evidence in the commit. On completion, remove
@@ -40,8 +40,8 @@ Anyone may add a line. The user or planner orders them.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
 - Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP edit still closes the preview. Sheet drags, keys and focus ring: in-process tests only.
 - Water next: a scene depth copy for shore fade, foam and depth colour; a sun glint; vertex waves; buoyancy. From above it looks quilted. Not run as a built game.
-- Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
-- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. The agent has no Height because one layer cannot use it.
+- Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested.
+- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
@@ -75,8 +75,7 @@ Anyone may add a line. The user or planner orders them.
 
 Keep shared editor workspace, Inspector and string edits small across lanes.
 
-Repair and UX are complete. The user finished the 2026-11-29 walkthrough.
-Phase 4 is complete with the [platformer sample](../examples/rot-platformer/README.md).
+Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The user finished the Nov 29 walkthrough.
 
 ## Next
 
@@ -91,19 +90,21 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 ### Phase 5B — Production tools
 
-Claude owns Tilemap, editor script arguments and networked spawns.
+Claude owns editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
-| [P5B-NAV-LINKS](briefs/P5B-NAV-LINKS.md) | Carry a parcel across a broken bridge | in progress — Codex, 2026-12-03 |
+| [P5B-SEQUENCER](briefs/P5B-SEQUENCER.md) | Direct and scrub a two-camera short | open |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
 - **P5B-REFLECTION-PROBES.** [Beacon Workshop](../examples/content/beacon-workshop/README.md) bakes local reflections.
+
+- **P5B-NAV-LINKS.** [Bridge Delivery](../examples/content/bridge-delivery/README.md) crosses gaps using a directed Navigation Link.
 
 - **P5B-MATERIAL-GRAPH.** [Belt Crossing](../examples/content/belt-crossing/README.md) uses one graph and opposite speed settings.
 
