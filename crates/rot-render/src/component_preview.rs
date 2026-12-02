@@ -36,6 +36,8 @@ struct PreviewSkin {
 pub struct ComponentPreview {
     scene: Arc<Scene>,
     matrices: Vec<Mat4>,
+    /// A draw's own matrix under its object's, such as a sprite's rectangle.
+    locals: Vec<Option<DMat4>>,
     lod_rows: rot_scene::MeshLodRows,
     skin: Option<Box<PreviewSkin>>,
     unpickable: BTreeSet<String>,
@@ -164,7 +166,7 @@ impl ComponentPreview {
     ) -> Result<(), SceneError> {
         for (row, world) in draws {
             let object = &self.scene.objects[row];
-            self.matrices[row] = draw_matrix(world, &object.id)?;
+            self.matrices[row] = draw_matrix(local_world(&self.locals, row, world), &object.id)?;
         }
         let mut lights = lights.peekable();
         if lights.peek().is_some() {
@@ -202,7 +204,11 @@ impl ComponentPreview {
     ) -> Result<(), SceneError> {
         let draws = draws
             .map(|(row, world)| {
-                draw_matrix(world, &self.scene.objects[row].id).map(|matrix| (row, matrix))
+                draw_matrix(
+                    local_world(&self.locals, row, world),
+                    &self.scene.objects[row].id,
+                )
+                .map(|matrix| (row, matrix))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let lights = lights
@@ -475,6 +481,11 @@ pub fn validate_draw_world(world: DMat4, id: &str) -> Result<(), SceneError> {
     draw_matrix(world, id).map(drop)
 }
 
+/// A draw's world matrix: its object's, times its own when it has one.
+fn local_world(locals: &[Option<DMat4>], row: usize, world: DMat4) -> DMat4 {
+    locals[row].map_or(world, |local| world * local)
+}
+
 fn draw_matrix(world: DMat4, id: &str) -> Result<Mat4, SceneError> {
     let matrix = world.as_mat4();
     let linear = Mat3::from_mat4(matrix);
@@ -601,6 +612,7 @@ pub fn project_editor_with_world(
     };
     let mut lights = BTreeMap::new();
     let mut matrices = Vec::new();
+    let mut locals = Vec::new();
     let mut lod_rows = Vec::new();
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
@@ -661,6 +673,7 @@ pub fn project_editor_with_world(
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
                     matrices.push(draw_matrix(world[index], &object.id)?);
+                    locals.push(None);
                     draw_skins.push(object_skin);
                     draw.color = *tint;
                     draw.material.clone_from(material);
@@ -676,6 +689,25 @@ pub fn project_editor_with_world(
                             Arc::from(lod_levels.as_slice()),
                         );
                     }
+                    scene.objects.push(draw);
+                }
+                // A sprite is the built-in Plane stood up in XY with its own
+                // unlit, blended material, as in the Play draw plan.
+                Component::SpriteRenderer(sprite) => {
+                    let mut draw = Object::procedural(
+                        object.id.clone(),
+                        Some(object.name.clone()),
+                        Some(rot_scene::Primitive::Plane),
+                    );
+                    draw.transform = object.transform.clone();
+                    let local = sprite.plane_matrix();
+                    matrices.push(draw_matrix(world[index] * local, &object.id)?);
+                    locals.push(Some(local));
+                    draw_skins.push(None);
+                    draw.color = [1.0; 4];
+                    let material = rot_scene::sprite::SpriteRenderer::material_id(&component.id);
+                    scene.materials.insert(material.clone(), sprite.material());
+                    draw.material = Some(material);
                     scene.objects.push(draw);
                 }
                 Component::Light {
@@ -779,6 +811,7 @@ pub fn project_editor_with_world(
             }),
             scene: Arc::new(scene),
             matrices,
+            locals,
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             skin,
             unpickable,

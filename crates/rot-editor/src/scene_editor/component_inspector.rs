@@ -26,6 +26,7 @@ pub(super) enum AddComponent {
     AudioSource,
     AudioListener,
     ParticleSystem,
+    SpriteRenderer,
     UiCanvas,
     UiRect,
     UiText,
@@ -55,6 +56,7 @@ impl AddComponent {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
             Self::ParticleSystem => Text::ParticleSystem,
+            Self::SpriteRenderer => Text::SpriteRenderer,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -87,6 +89,7 @@ impl AddComponent {
                 Self::AudioSource => Component::AudioSource(Default::default()),
                 Self::AudioListener => Component::AudioListener,
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
+                Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -343,6 +346,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioSource(_) => Text::AudioSource,
         Component::AudioListener => Text::AudioListener,
         Component::ParticleSystem(_) => Text::ParticleSystem,
+        Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -528,6 +532,7 @@ pub(super) fn components(
                 | Component::AudioSource(_)
                 | Component::AudioListener
                 | Component::ParticleSystem(_)
+                | Component::SpriteRenderer(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1184,6 +1189,9 @@ pub(super) fn components(
             }
             Component::AudioListener => {}
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
+            Component::SpriteRenderer(sprite) => {
+                component_game_ui::sprite_fields(ui, sprite, assets)
+            }
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => {
                 if driven_by_layout {
@@ -3231,6 +3239,7 @@ impl ComponentPicker {
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
                 AddComponent::ParticleSystem,
+                AddComponent::SpriteRenderer,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
                 AddComponent::UiToggle,

@@ -226,6 +226,14 @@ pub fn catalog() -> Value {
         }
     });
     let particle = crate::particles::ParticleSystem::default();
+    let sprite = crate::sprite::SpriteRenderer::default();
+    catalog["sprite_renderer"] = json!({
+        "texture": optional("ID or null", sprite.texture, "Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle."),
+        "color": optional("RGBA", sprite.color, "Multiplies the texture, alpha included. Channels 0..1."),
+        "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones."),
+        "flip_x": optional("boolean", sprite.flip_x, "Mirror left to right."),
+        "flip_y": optional("boolean", sprite.flip_y, "Mirror top to bottom.")
+    });
     catalog["particle_system"] = json!({
         "duration": optional("number", particle.duration, "0.001..1000000 seconds"),
         "looping": optional("boolean", particle.looping, "Restart emission at the end of Duration."),
@@ -280,6 +288,7 @@ mod tests {
     fn instance(kind: Component) -> ComponentInstance {
         let id = match &kind {
             Component::ParticleSystem(_) => "particle_system",
+            Component::SpriteRenderer(_) => "sprite_renderer",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
@@ -328,6 +337,10 @@ mod tests {
                 rolloff: crate::component_audio::Rolloff::Linear,
             }),
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
+            Component::SpriteRenderer(crate::sprite::SpriteRenderer {
+                texture: Some("image".into()),
+                ..Default::default()
+            }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
             Component::UiInputField(Default::default()),

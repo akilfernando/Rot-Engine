@@ -24,6 +24,7 @@ enum Slot {
     Occlusion,
     UiImage,
     ParticleTexture,
+    Sprite,
 }
 
 impl Slot {
@@ -38,6 +39,7 @@ impl Slot {
             Self::Occlusion => "occlusion",
             Self::UiImage => "ui_image",
             Self::ParticleTexture => "particle_system",
+            Self::Sprite => "sprite_renderer",
         }
     }
 
@@ -51,6 +53,7 @@ impl Slot {
             Self::Occlusion => Text::TextureUsesOcclusion.plain(),
             Self::UiImage => Text::UiImage.plain(),
             Self::ParticleTexture => Text::ParticleSystem.plain(),
+            Self::Sprite => Text::SpriteRenderer.plain(),
         }
     }
 }
@@ -211,6 +214,11 @@ impl TextureUses {
                         if system.texture.as_deref() == Some(asset_id) =>
                     {
                         Slot::ParticleTexture
+                    }
+                    Component::SpriteRenderer(sprite)
+                        if sprite.texture.as_deref() == Some(asset_id) =>
+                    {
+                        Slot::Sprite
                     }
                     _ => continue,
                 };

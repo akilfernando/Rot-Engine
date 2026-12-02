@@ -629,6 +629,7 @@ impl ComponentScene {
                     Component::AudioSource(source) => source.validate(&component.id)?,
                     Component::AudioListener => {}
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
+                    Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)
@@ -2048,6 +2049,7 @@ pub enum Component {
     AudioSource(crate::component_audio::AudioSource),
     AudioListener,
     ParticleSystem(crate::particles::ParticleSystem),
+    SpriteRenderer(crate::sprite::SpriteRenderer),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),
