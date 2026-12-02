@@ -119,7 +119,7 @@ Claude owns Tilemap and Water.
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus helper, 2026-12-02 |
 | [P5B-VSCRIPT-TAGS](briefs/P5B-VSCRIPT-TAGS.md) | Open a row of tagged shutters with one Visual Script | in progress — Codex, 2026-12-02 |
-| [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | open |
+| [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | in progress — Codex, 2026-12-02 |
 | [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | in progress — Codex, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
