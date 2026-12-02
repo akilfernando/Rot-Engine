@@ -805,39 +805,6 @@ fn paint_box(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rot_scene::ColliderRole;
-
-    #[test]
-    fn rounded_center_retains_the_stationary_face_at_large_offsets() {
-        let original = Collider {
-            enabled: true,
-            role: ColliderRole::Sensor,
-            offset: [8192.0, 0.0, 0.0],
-            shape: ColliderShape::Box {
-                half_extents: [0.5; 3],
-            },
-        };
-        for positive in [false, true] {
-            let face = Face { axis: 0, positive };
-            let result = resize(original, face, face.sign() * 0.0033).unwrap();
-            assert_ne!(result, original);
-            assert_eq!(result.role, original.role);
-            let ColliderShape::Box { half_extents } = result.shape else {
-                unreachable!()
-            };
-            let fixed =
-                |center: f32, extent: f32| f64::from(center) - face.sign() * f64::from(extent);
-            assert_eq!(
-                fixed(original.offset[0], 0.5),
-                fixed(result.offset[0], half_extents[0])
-            );
-        }
-    }
-}
-
 // A ring follows the sampled surface. Parts beyond its edge keep the center height.
 fn draw_terrain_brush_ring(
     ui: &egui::Ui,
@@ -871,5 +838,38 @@ fn draw_terrain_brush_ring(
     if let Some((pixel, _)) = projector.screen(middle) {
         painter.circle_filled(pixel, 4.0, egui::Color32::BLACK);
         painter.circle_filled(pixel, 2.5, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::ColliderRole;
+
+    #[test]
+    fn rounded_center_retains_the_stationary_face_at_large_offsets() {
+        let original = Collider {
+            enabled: true,
+            role: ColliderRole::Sensor,
+            offset: [8192.0, 0.0, 0.0],
+            shape: ColliderShape::Box {
+                half_extents: [0.5; 3],
+            },
+        };
+        for positive in [false, true] {
+            let face = Face { axis: 0, positive };
+            let result = resize(original, face, face.sign() * 0.0033).unwrap();
+            assert_ne!(result, original);
+            assert_eq!(result.role, original.role);
+            let ColliderShape::Box { half_extents } = result.shape else {
+                unreachable!()
+            };
+            let fixed =
+                |center: f32, extent: f32| f64::from(center) - face.sign() * f64::from(extent);
+            assert_eq!(
+                fixed(original.offset[0], 0.5),
+                fixed(result.offset[0], half_extents[0])
+            );
+        }
     }
 }
