@@ -513,11 +513,19 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
             width: 2,
             height: 1,
-            mips: vec![rot_assets::TextureMip {
-                width: 2,
-                height: 1,
-                bytes: vec![51, 204],
-            }],
+            // A complete mip chain, as an imported map has.
+            mips: vec![
+                rot_assets::TextureMip {
+                    width: 2,
+                    height: 1,
+                    bytes: vec![51, 204],
+                },
+                rot_assets::TextureMip {
+                    width: 1,
+                    height: 1,
+                    bytes: vec![128],
+                },
+            ],
         })),
         ..Default::default()
     };
