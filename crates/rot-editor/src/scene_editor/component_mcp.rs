@@ -3563,11 +3563,24 @@ mod tests {
         );
         assert_eq!(on["ok"], true, "{on}");
         assert_eq!(stored(&mut editor)["is_on"], true);
+        // A group is stored, and read back by the Inspector's own reader.
+        let grouped = edit(
+            &mut editor,
+            json!([{"operation":"replace", "object_id":object_id,
+                "component":toggle(json!({"is_on":true, "check_color":[0.1, 0.8, 0.2, 1.0],
+                    "group":"difficulty"}))}]),
+        );
+        assert_eq!(grouped["ok"], true, "{grouped}");
+        assert_eq!(stored(&mut editor)["group"], "difficulty");
+        editor.command(Action::Undo);
+        assert_eq!(stored(&mut editor)["group"], "", "one Undo step");
         let revision = editor.session.revision();
         for invalid in [
             json!({"check_color":[2, 0, 0, 1]}),
             json!({"is_on":"yes"}),
             json!({"value":1}),
+            json!({"group":"g".repeat(65)}),
+            json!({"group":" difficulty"}),
         ] {
             let refused = edit(
                 &mut editor,

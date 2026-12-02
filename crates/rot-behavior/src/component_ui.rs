@@ -20,9 +20,11 @@ impl Engine {
                 UiInput::ValueChanged(owner, value) => runtime.draw_frame.ui().is_some_and(|ui| {
                     ui.slider(owner).is_some_and(|(entry, slider)| {
                         ui.slider_value(entry) != Some(slider.clamp(*value))
-                    }) || ui
-                        .toggle(owner)
-                        .is_some_and(|(entry, _)| ui.toggle_on(entry) != Some(*value >= 0.5))
+                    }) || ui.toggle(owner).is_some_and(|(entry, toggle)| {
+                        // The one that is on in a group stays on.
+                        ui.toggle_on(entry) != Some(*value >= 0.5)
+                            && (*value >= 0.5 || toggle.group.is_empty())
+                    })
                 }),
                 // An input field accepts text it may hold that differs from what it shows.
                 UiInput::TextChanged(owner, text) => runtime.draw_frame.ui().is_some_and(|ui| {
@@ -73,12 +75,15 @@ pub(super) fn invoke(
     attempt: u64,
     transforms: &mut Option<Vec<Transform>>,
 ) -> Result<(), Diagnostic> {
+    // The other toggles of a group that this change turned off.
+    let mut switched_off = Vec::new();
     let (name, owner) = match event {
         UiInput::Click(owner) => ("ui_click", Some(owner.as_str())),
         UiInput::ValueChanged(owner, value) => {
-            if !callback.stage_slider_value(owner, *value) {
+            let Some(others) = callback.stage_slider_value(owner, *value) else {
                 return Ok(());
-            }
+            };
+            switched_off = others;
             ("ui_value_changed", Some(owner.as_str()))
         }
         UiInput::TextChanged(owner, text) => {
@@ -92,57 +97,66 @@ pub(super) fn invoke(
         UiInput::BindingChange => return Ok(()),
         UiInput::CancelCapture => ("binding_capture_cancelled", None),
     };
-    if let Some(owner) = owner {
-        for (index, slot) in world.scripts.iter().enumerate() {
-            if slot.owner_id != owner
-                || !slot.active
-                || !world.hierarchy.effectively_enabled[slot.owner_index]
-            {
-                continue;
-            }
-            let changed = matches!(event, UiInput::ValueChanged(..) | UiInput::TextChanged(..));
-            let submitted = matches!(event, UiInput::Submit(_));
-            let Some(module) = modules.instances[index].as_mut().filter(|module| {
-                if changed {
-                    module.handles_value_changed()
-                } else if submitted {
-                    module.handles_submit()
-                } else {
-                    module.handles_click()
+    // The changed control first, then each toggle its group switched off:
+    // every one has its own scripts called and its own event.
+    let owners: Vec<Option<&str>> = std::iter::once(owner)
+        .chain(switched_off.iter().map(|other| Some(other.as_str())))
+        .collect();
+    for owner in owners {
+        if let Some(owner) = owner {
+            for (index, slot) in world.scripts.iter().enumerate() {
+                if slot.owner_id != owner
+                    || !slot.active
+                    || !world.hierarchy.effectively_enabled[slot.owner_index]
+                {
+                    continue;
                 }
-            }) else {
-                continue;
-            };
-            modules.max_attempt = modules.max_attempt.max(attempt);
-            callback.set_active_slot(index);
-            engine.binding_count.set(0);
-            let before =
-                transforms.as_deref().unwrap_or(&world.local_transforms)[slot.owner_index].clone();
-            let output = if changed {
-                module.invoke_value_changed(engine, &before, attempt)
-            } else if submitted {
-                module.invoke_submit(engine, &before, attempt)
-            } else {
-                module.invoke_click(engine, &before, attempt)
+                let changed = matches!(event, UiInput::ValueChanged(..) | UiInput::TextChanged(..));
+                let submitted = matches!(event, UiInput::Submit(_));
+                let Some(module) = modules.instances[index].as_mut().filter(|module| {
+                    if changed {
+                        module.handles_value_changed()
+                    } else if submitted {
+                        module.handles_submit()
+                    } else {
+                        module.handles_click()
+                    }
+                }) else {
+                    continue;
+                };
+                modules.max_attempt = modules.max_attempt.max(attempt);
+                callback.set_active_slot(index);
+                engine.binding_count.set(0);
+                let before = transforms.as_deref().unwrap_or(&world.local_transforms)
+                    [slot.owner_index]
+                    .clone();
+                let output = if changed {
+                    module.invoke_value_changed(engine, &before, attempt)
+                } else if submitted {
+                    module.invoke_submit(engine, &before, attempt)
+                } else {
+                    module.invoke_click(engine, &before, attempt)
+                }
+                .map_err(|error| {
+                    let binding = &authoring.bindings[&slot.component_id];
+                    error.context(
+                        &slot.component_id,
+                        binding,
+                        authoring.sources.get(&binding.source_id),
+                    )
+                })?;
+                callback.flush_transform_writes(
+                    &world.local_transforms,
+                    transforms,
+                    slot.owner_index,
+                    output,
+                );
             }
-            .map_err(|error| {
-                let binding = &authoring.bindings[&slot.component_id];
-                error.context(
-                    &slot.component_id,
-                    binding,
-                    authoring.sources.get(&binding.source_id),
-                )
-            })?;
-            callback.flush_transform_writes(
-                &world.local_transforms,
-                transforms,
-                slot.owner_index,
-                output,
-            );
         }
+        mark_event_attempt(modules, name, attempt);
+        callback
+            .emit_ui(name, owner)
+            .map_err(|error| engine.error(error, Phase::Update, DiagnosticCode::Runtime))?;
     }
-    mark_event_attempt(modules, name, attempt);
-    callback
-        .emit_ui(name, owner)
-        .map_err(|error| engine.error(error, Phase::Update, DiagnosticCode::Runtime))
+    Ok(())
 }

@@ -140,6 +140,12 @@ press Enter, Space or the gamepad's South button. Attach a Script with an
 [Toggle sample](../../examples/content/ui-toggle/options.scene.json) as a
 project to try one that mutes all sound.
 
+To offer one choice of several, such as a difficulty, give the Toggles the
+same **Group** name. A player turning one on turns the others off, and the
+one that is on stays on until another is picked. Start exactly one of
+them with **Is On** ticked. Each Toggle that changes runs its own
+`on_value_changed`.
+
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max
 Length** for the most characters a player may type. In Play, click the
