@@ -17,6 +17,8 @@ mod instancing;
 #[cfg(test)]
 mod khronos_probe;
 mod lighting_gpu;
+#[cfg(test)]
+mod matched_sdr;
 mod material_gpu;
 mod mesh_lod;
 mod occlusion;

@@ -3675,6 +3675,7 @@ dependencies = [
  "bytemuck",
  "eframe",
  "glam 0.30.10",
+ "half",
  "log",
  "naga",
  "pollster 0.4.0",

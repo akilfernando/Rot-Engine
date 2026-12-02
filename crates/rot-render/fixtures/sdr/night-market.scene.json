@@ -1,0 +1,265 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "night-market-sdr",
+    "display": {"type": "surface_hdr", "exposure_stops": 0},
+    "background": [0.004, 0.005, 0.008],
+    "ambient": {"color": [0.58, 0.7, 0.92], "intensity": 0.042},
+    "post_process": {"anti_aliasing": "msaa4x"},
+    "gameplay_camera": "camera-item",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Night Market Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 2.7, 9.3], "rotation": [-0.095, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "camera-item", "enabled": true, "type": "camera", "view": {"type": "transform_perspective", "vertical_fov_degrees": 46, "aspect_ratio": 1.7777777777777777, "clip": {"near": 0.1, "far": 40}}}]
+      },
+      {
+        "id": "floor",
+        "name": "Basalt Pavers",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, -0.24, 0.1], "rotation": [0, 0, 0], "scale": [18, 0.45, 20]},
+        "components": [{"id": "floor-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "paving"}]
+      },
+      {
+        "id": "facade",
+        "name": "Market Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 2.3, -2.2], "rotation": [0, 0, 0], "scale": [12, 4.6, 0.4]},
+        "components": [{"id": "facade-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "brick"}]
+      },
+      {
+        "id": "canopy",
+        "name": "Canopy",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 4.65, -1.65], "rotation": [0, 0, 0], "scale": [11, 0.32, 1.7]},
+        "components": [{"id": "canopy-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "trim"}]
+      },
+      {
+        "id": "left-pillar",
+        "name": "left pillar",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.9, 2.24, -1.89], "rotation": [0, 0, 0], "scale": [0.22, 4.45, 0.45]},
+        "components": [{"id": "left-pillar-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "trim"}]
+      },
+      {
+        "id": "right-pillar",
+        "name": "right pillar",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.9, 2.24, -1.89], "rotation": [0, 0, 0], "scale": [0.22, 4.45, 0.45]},
+        "components": [{"id": "right-pillar-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "trim"}]
+      },
+      {
+        "id": "plinth",
+        "name": "Ceramic Stand",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.1, 0.42, 0.5], "rotation": [0, 0, 0], "scale": [1.32, 0.84, 1.12]},
+        "components": [{"id": "plinth-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "brick"}]
+      },
+      {
+        "id": "vase-body",
+        "name": "Terracotta Vessel",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.1, 1.39, 0.5], "rotation": [0, 0, 0], "scale": [1.05, 1.38, 1.05]},
+        "components": [{"id": "vase-body-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "sphere"}, "tint": [1, 1, 1, 1], "material": "clay"}]
+      },
+      {
+        "id": "vase-neck",
+        "name": "Vessel Neck",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.1, 2.02, 0.5], "rotation": [0, 0, 0], "scale": [0.48, 0.42, 0.48]},
+        "components": [{"id": "vase-neck-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "clay"}]
+      },
+      {
+        "id": "vase-lip",
+        "name": "Vessel Lip",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.1, 2.22, 0.5], "rotation": [0, 0, 0], "scale": [0.58, 0.12, 0.58]},
+        "components": [{"id": "vase-lip-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "clay"}]
+      },
+      {
+        "id": "half-tone-patch",
+        "name": "Recessed Near-black Material",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.63, 0.87, -1.95], "rotation": [0, 0, 0], "scale": [1.5, 1.65, 0.22]},
+        "components": [{"id": "half-tone-patch-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "coal"}]
+      },
+      {
+        "id": "dark-strips",
+        "name": "Dark Recess Frame",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.63, 1.75, -1.94], "rotation": [0, 0, 0], "scale": [1.72, 0.13, 0.24]},
+        "components": [{"id": "dark-strips-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "trim"}]
+      },
+      {
+        "id": "cyan-housing",
+        "name": "Cyan Sign Housing",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.56, 3.04, -1.9], "rotation": [0, 0, 0], "scale": [2.32, 1.22, 0.21]},
+        "components": [{"id": "cyan-housing-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "trim"}]
+      },
+      {
+        "id": "cyan0",
+        "name": "Cyan Emissive Bar 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.41, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "cyan0-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "cyan0"}]
+      },
+      {
+        "id": "cyan1",
+        "name": "Cyan Emissive Bar 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.0700000000000003, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "cyan1-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "cyan1"}]
+      },
+      {
+        "id": "cyan2",
+        "name": "Cyan Emissive Bar 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.73, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "cyan2-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "cyan2"}]
+      },
+      {
+        "id": "cyan3",
+        "name": "Cyan Emissive Bar 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.39, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "cyan3-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "cyan3"}]
+      },
+      {
+        "id": "cyan4",
+        "name": "Cyan Emissive Bar 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.05, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "cyan4-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "cyan4"}]
+      },
+      {
+        "id": "cyan5",
+        "name": "Cyan Emissive Bar 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-1.71, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "cyan5-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "cyan5"}]
+      },
+      {
+        "id": "rose-housing",
+        "name": "Rose Sign Housing",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.56, 3.04, -1.9], "rotation": [0, 0, 0], "scale": [2.32, 1.22, 0.21]},
+        "components": [{"id": "rose-housing-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "trim"}]
+      },
+      {
+        "id": "rose0",
+        "name": "Rose Emissive Bar 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [1.71, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "rose0-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "rose0"}]
+      },
+      {
+        "id": "rose1",
+        "name": "Rose Emissive Bar 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.05, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "rose1-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "rose1"}]
+      },
+      {
+        "id": "rose2",
+        "name": "Rose Emissive Bar 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.39, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "rose2-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "rose2"}]
+      },
+      {
+        "id": "rose3",
+        "name": "Rose Emissive Bar 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.73, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "rose3-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "rose3"}]
+      },
+      {
+        "id": "rose4",
+        "name": "Rose Emissive Bar 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.0700000000000003, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "rose4-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "rose4"}]
+      },
+      {
+        "id": "rose5",
+        "name": "Rose Emissive Bar 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.41, 3.04, -1.75], "rotation": [0, 0, 0], "scale": [0.26, 0.8, 0.13]},
+        "components": [{"id": "rose5-item", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "rose5"}]
+      },
+      {
+        "id": "key",
+        "name": "Warm Key",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.6, 3.1, 3.0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "key-item", "enabled": true, "type": "light", "color": [1, 0.76, 0.55], "intensity": 16, "kind": {"type": "point", "range": 6.2}}]
+      },
+      {
+        "id": "cyan-spill",
+        "name": "Cyan Sign Spill",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.55, 3.15, -0.96], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "cyan-spill-item", "enabled": true, "type": "light", "color": [0.03, 0.55, 1], "intensity": 2.2, "kind": {"type": "point", "range": 3.05}}]
+      },
+      {
+        "id": "rose-spill",
+        "name": "Rose Sign Spill",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.55, 3.15, -0.96], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "rose-spill-item", "enabled": true, "type": "light", "color": [1, 0.027, 0.38], "intensity": 1.75, "kind": {"type": "point", "range": 2.7}}]
+      }
+    ],
+    "materials": {
+      "paving": {"name": "Basalt", "tint": [0.06, 0.071, 0.088], "response": {"type": "dielectric", "roughness": 0.46}, "filter": "linear", "address": "repeat"},
+      "brick": {"name": "Slate Wall", "tint": [0.046, 0.061, 0.088], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat"},
+      "trim": {"name": "Mullions", "tint": [0.019, 0.026, 0.044], "response": {"type": "dielectric", "roughness": 0.5}, "filter": "linear", "address": "repeat"},
+      "clay": {"name": "Terracotta", "tint": [0.62, 0.22, 0.125], "response": {"type": "dielectric", "roughness": 0.82}, "filter": "linear", "address": "repeat"},
+      "coal": {"name": "Near-black Recess", "tint": [0.004, 0.0045, 0.005], "response": {"type": "dielectric", "roughness": 0.98}, "filter": "linear", "address": "repeat"},
+      "cyan0": {"name": "Cyan Emission 0.35", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [0.008, 0.54, 1], "emission_intensity": 0.35},
+      "cyan1": {"name": "Cyan Emission 0.7", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [0.008, 0.54, 1], "emission_intensity": 0.7},
+      "cyan2": {"name": "Cyan Emission 1.4", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [0.008, 0.54, 1], "emission_intensity": 1.4},
+      "cyan3": {"name": "Cyan Emission 2.8", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [0.008, 0.54, 1], "emission_intensity": 2.8},
+      "cyan4": {"name": "Cyan Emission 5.6", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [0.008, 0.54, 1], "emission_intensity": 5.6},
+      "cyan5": {"name": "Cyan Emission 11.2", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [0.008, 0.54, 1], "emission_intensity": 11.2},
+      "rose0": {"name": "Rose Emission 0.35", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [1, 0.012, 0.37], "emission_intensity": 0.35},
+      "rose1": {"name": "Rose Emission 0.7", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [1, 0.012, 0.37], "emission_intensity": 0.7},
+      "rose2": {"name": "Rose Emission 1.4", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [1, 0.012, 0.37], "emission_intensity": 1.4},
+      "rose3": {"name": "Rose Emission 2.8", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [1, 0.012, 0.37], "emission_intensity": 2.8},
+      "rose4": {"name": "Rose Emission 5.6", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [1, 0.012, 0.37], "emission_intensity": 5.6},
+      "rose5": {"name": "Rose Emission 11.2", "tint": [0.015, 0.015, 0.015], "response": {"type": "dielectric", "roughness": 0.78}, "filter": "linear", "address": "repeat", "emission_color": [1, 0.012, 0.37], "emission_intensity": 11.2}
+    }
+  }
+}
