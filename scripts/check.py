@@ -190,6 +190,7 @@ GPU_PROBES = (
     "shader_rejection_preserves_renderable_pipeline",
     "gpu_skinning_probe",
     "particle_billboard_probe",
+    "sprite_sheet_order_probe",
     "sun_shadow_gpu_retirement_lifecycle_probe",
     "sun_shadow_depth_readback_probe",
 )

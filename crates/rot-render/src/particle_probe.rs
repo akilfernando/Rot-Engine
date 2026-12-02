@@ -67,7 +67,7 @@ impl Harness {
         }
     }
 
-    fn draw(
+    pub(super) fn draw(
         &self,
         frame: &SceneDrawFrame,
         textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
@@ -217,7 +217,7 @@ impl Harness {
             .collect()
     }
 
-    fn pixel(&self, image: &[u8], x: f32, y: f32) -> [i32; 3] {
+    pub(super) fn pixel(&self, image: &[u8], x: f32, y: f32) -> [i32; 3] {
         let [width, height] = self.size;
         let x = (width as f32 * 0.5 + height as f32 * x / 3.0) as usize;
         let y = (height as f32 * (0.5 - y / 3.0)) as usize;

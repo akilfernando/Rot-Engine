@@ -925,6 +925,75 @@ pub(in crate::scene_editor) fn sprite_fields(
             component_field::note(ui, label);
         }
     }
+    sprite_sheet_fields(ui, value);
+}
+
+/// Grid sheet, Sorting Order and Animation rows, kept valid as they change.
+fn sprite_sheet_fields(ui: &mut egui::Ui, value: &mut rot_scene::sprite::SpriteRenderer) {
+    use rot_scene::sprite::{SpriteAnimation, SpriteRenderer};
+    let grid = 1..=SpriteRenderer::MAX_CELLS;
+    number(
+        ui,
+        Text::SpriteColumns,
+        &mut value.columns,
+        0.05,
+        grid.clone(),
+    );
+    number(ui, Text::SpriteRows, &mut value.rows, 0.05, grid);
+    let last_cell = value.cells() - 1;
+    value.frame = value.frame.min(last_cell);
+    number(ui, Text::SpriteFrame, &mut value.frame, 0.05, 0..=last_cell);
+    let order = SpriteRenderer::SORTING_ORDER;
+    number(
+        ui,
+        Text::SpriteSortingOrder,
+        &mut value.sorting_order,
+        0.05,
+        order,
+    );
+    let mut animated = value.animation.is_some();
+    if ui
+        .checkbox(&mut animated, Text::SpriteAnimation.plain())
+        .changed()
+    {
+        value.animation = animated.then(SpriteAnimation::default);
+        component_field::note(ui, Text::SpriteAnimation);
+    }
+    let Some(animation) = &mut value.animation else {
+        return;
+    };
+    let fps = SpriteAnimation::FPS;
+    number(ui, Text::SpriteFps, &mut animation.fps, 0.1, fps);
+    // An unset Last Frame plays to the end of the sheet; showing it as that
+    // cell keeps it a plain number, and choosing the end unsets it again.
+    let shown = animation.last.unwrap_or(last_cell).min(last_cell);
+    if animation.last.is_some_and(|last| last > last_cell) {
+        animation.last = Some(shown);
+    }
+    animation.first = animation.first.min(shown);
+    number(
+        ui,
+        Text::SpriteFirstFrame,
+        &mut animation.first,
+        0.05,
+        0..=last_cell,
+    );
+    let mut last = shown;
+    number(ui, Text::SpriteLastFrame, &mut last, 0.05, 0..=last_cell);
+    if last != shown {
+        animation.last = (last != last_cell).then_some(last);
+    }
+    if animation.first > animation.last.unwrap_or(last_cell) {
+        animation.last = Some(animation.first);
+    }
+    for (label, flag) in [
+        (Text::SpriteLoop, &mut animation.looping),
+        (Text::SpritePlayOnStart, &mut animation.play_on_start),
+    ] {
+        if ui.checkbox(flag, label.plain()).changed() {
+            component_field::note(ui, label);
+        }
+    }
 }
 
 fn image_values(ui: &mut egui::Ui, value: &mut UiImage) {
@@ -1001,6 +1070,39 @@ mod tests {
         )));
         frame(Some(egui::Key::Enter));
         assert_eq!(anchors, [[1.0, 0.0]; 2]);
+    }
+
+    #[test]
+    fn sprite_sheet_rows_leave_a_valid_sprite_untouched_and_mend_an_invalid_one() {
+        use rot_scene::sprite::{SpriteAnimation, SpriteRenderer};
+        let ctx = egui::Context::default();
+        let show = |sprite: &mut SpriteRenderer| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                sprite_sheet_fields(ui, sprite)
+            });
+            output.textures_delta.clear();
+        };
+        let authored = SpriteRenderer {
+            columns: 4,
+            rows: 2,
+            frame: 7,
+            animation: Some(SpriteAnimation {
+                first: 2,
+                last: Some(7),
+                ..SpriteAnimation::default()
+            }),
+            ..SpriteRenderer::default()
+        };
+        let mut sprite = authored.clone();
+        show(&mut sprite);
+        assert_eq!(sprite, authored, "showing the rows is not an edit");
+        // Fewer columns leave the frame and the run inside the sheet.
+        sprite.columns = 2;
+        show(&mut sprite);
+        assert_eq!(sprite.frame, 3);
+        let animation = sprite.animation.as_ref().unwrap();
+        assert_eq!((animation.first, animation.last), (2, Some(3)));
+        sprite.validate("s").unwrap();
     }
 
     #[test]

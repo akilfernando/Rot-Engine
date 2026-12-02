@@ -1,0 +1,112 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "sprite-sheet",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, 1.0, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 5.0,
+              "clip": { "near": 0.1, "far": 100.0 }
+            }
+          }
+        ]
+      },
+      {
+        "id": "runner",
+        "name": "Runner",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [-2.0, 1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "runner-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "asset-bb14d9c66e40a88c44561737",
+            "color": [1.0, 1.0, 1.0, 1.0],
+            "size": [2.4, 2.4],
+            "flip_x": false,
+            "flip_y": false,
+            "columns": 4,
+            "rows": 2,
+            "animation": {
+              "fps": 6.0,
+              "first": 0,
+              "looping": true,
+              "play_on_start": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "disc",
+        "name": "Disc",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [2.2, 0.6, 1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "disc-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "asset-b04a251edffac251acdb5308",
+            "color": [1.0, 1.0, 1.0, 1.0],
+            "size": [2.4, 2.4],
+            "flip_x": false,
+            "flip_y": false
+          }
+        ]
+      },
+      {
+        "id": "frame",
+        "name": "Frame",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [1.6, 1.4, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "frame-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "texture": "asset-9de71ac77895d40159ec83b4",
+            "color": [1.0, 1.0, 1.0, 1.0],
+            "size": [2.4, 2.4],
+            "flip_x": false,
+            "flip_y": false,
+            "sorting_order": 1
+          }
+        ]
+      }
+    ],
+    "background": [0.06, 0.08, 0.1],
+    "gameplay_camera": "camera-camera"
+  }
+}

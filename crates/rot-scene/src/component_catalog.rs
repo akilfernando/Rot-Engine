@@ -233,7 +233,12 @@ pub fn catalog() -> Value {
         "color": optional("RGBA", sprite.color, "Multiplies the texture, alpha included. Channels 0..1."),
         "size": optional("number[2]", sprite.size, "Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones."),
         "flip_x": optional("boolean", sprite.flip_x, "Mirror left to right."),
-        "flip_y": optional("boolean", sprite.flip_y, "Mirror top to bottom.")
+        "flip_y": optional("boolean", sprite.flip_y, "Mirror top to bottom."),
+        "columns": optional("integer", sprite.columns, "1..256: the texture is a grid sheet this many cells across"),
+        "rows": optional("integer", sprite.rows, "1..256 cells down the sheet"),
+        "frame": optional("integer", sprite.frame, "The cell shown, below columns*rows, counted left to right then top to bottom from 0"),
+        "sorting_order": optional("integer", sprite.sorting_order, "-32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther"),
+        "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off.")
     });
     catalog["particle_system"] = json!({
         "duration": optional("number", particle.duration, "0.001..1000000 seconds"),
@@ -340,6 +345,11 @@ mod tests {
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             Component::SpriteRenderer(crate::sprite::SpriteRenderer {
                 texture: Some("image".into()),
+                columns: 4,
+                rows: 2,
+                frame: 3,
+                sorting_order: -1,
+                animation: Some(Default::default()),
                 ..Default::default()
             }),
             Component::UiButton(Default::default()),
