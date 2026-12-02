@@ -6782,6 +6782,28 @@ mod tests {
         };
         let (from, to) = (egui::pos2(300.0, 300.0), egui::pos2(360.0, 330.0));
 
+        // From a free view, a mouse drag alone can pass close to a world
+        // axis. A subsequent drag must keep the chosen projection even there.
+        for (which, modifiers) in [
+            (egui::PointerButton::Secondary, egui::Modifiers::NONE),
+            (egui::PointerButton::Primary, egui::Modifiers::ALT),
+        ] {
+            navigation.camera = Some(Camera::default().state());
+            navigation.toggle_projection = true;
+            frame(&mut navigation, modifiers, vec![]);
+            let start = navigation.camera.unwrap();
+            assert!(start.orthographic);
+            let near_axis = from + egui::vec2(start.yaw / 0.008, -start.pitch / 0.008).round();
+            drag(&mut navigation, which, modifiers, from, near_axis);
+            let aligned = navigation.camera.unwrap();
+            assert!(Camera::from_state(aligned).direction().z > 0.999);
+            drag(&mut navigation, which, modifiers, from, to);
+            let after = navigation.camera.unwrap();
+            assert!(after.orthographic, "ordinary orbit crossed an axis");
+            assert_ne!(after.yaw, aligned.yaw);
+        }
+        navigation.camera = Some(front);
+
         // Right-drag looks around: the eye stays put and the view turns.
         frame(&mut navigation, egui::Modifiers::NONE, vec![]);
         drag(
