@@ -197,6 +197,7 @@ impl ObjectSession {
                     | Component::AudioListener
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
+                    | Component::ReflectionProbe(_)
                     | Component::Water(_) => continue,
                 };
                 return Err(format!(
@@ -517,7 +518,8 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::AudioListener
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
-                | Component::Water(_)
+                | Component::ReflectionProbe(_)
+                    | Component::Water(_)
                 | Component::CharacterController { .. } => {}
             }
             true

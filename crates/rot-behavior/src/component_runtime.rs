@@ -1672,6 +1672,7 @@ impl Engine {
                     | Component::AudioListener
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
+                    | Component::ReflectionProbe(_)
                     | Component::Water(_) => {}
                 }
                 *existing = updated.clone();

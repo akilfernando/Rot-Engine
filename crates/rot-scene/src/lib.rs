@@ -108,8 +108,10 @@ pub use collider::{
     DEFAULT_COLLIDER_FRICTION,
 };
 pub use lighting::*;
+mod reflection_probe;
 pub use lighting_authoring::LightingEdit;
 pub use primitives::{builtin_cube, builtin_mesh};
+pub use reflection_probe::{ReflectionProbe, ResolvedReflectionProbe};
 pub use surface::{
     AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
     FogMode, MaterialResponse, PostProcess, Sky, SkyImage, SsaoSettings, Tonemapper,
@@ -590,6 +592,9 @@ pub struct Scene {
     /// HDR panorama that replaces the sky colors, carried like `sky`.
     #[serde(skip)]
     pub sky_image: Option<SkyImage>,
+    /// Authored component probes projected for the editor and code-first rendering.
+    #[serde(skip)]
+    pub reflection_probes: Vec<ResolvedReflectionProbe>,
     /// Scene-wide atmospheric distance and height fog carried by a runtime projection.
     #[serde(skip)]
     pub fog: Option<Fog>,
@@ -618,6 +623,7 @@ impl Scene {
             background: None,
             sky: None,
             sky_image: None,
+            reflection_probes: Vec::new(),
             fog: None,
             post_process: None,
             screen_color: None,
@@ -645,6 +651,7 @@ impl Scene {
             background: None,
             sky: None,
             sky_image: None,
+            reflection_probes: Vec::new(),
             fog: None,
             post_process: None,
             screen_color: None,
@@ -1573,6 +1580,7 @@ impl From<LegacyDocument> for Document {
                 background: None,
                 sky: None,
                 sky_image: None,
+                reflection_probes: Vec::new(),
                 fog: None,
                 post_process: None,
                 screen_color: None,
@@ -1671,6 +1679,7 @@ impl From<V2Document> for Document {
                 background: None,
                 sky: None,
                 sky_image: None,
+                reflection_probes: Vec::new(),
                 fog: None,
                 post_process: None,
                 screen_color: None,

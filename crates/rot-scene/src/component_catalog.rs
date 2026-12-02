@@ -33,6 +33,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_text",
     "ui_toggle",
     "water",
+    "reflection_probe",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
@@ -124,6 +125,13 @@ pub fn catalog() -> Value {
         "ai_controller": {
             "entry": optional("ID", "idle", "ID of the initial state."),
             "states": optional("array", crate::ai_controller::AiController::default().states, "1..256 states {id,name,action,transitions}. Actions {type:wait} or {type:move_to,tag}. Up to 1024 ordered transitions {target,condition}. Conditions {type:arrived}, {type:unreachable}, {type:after,seconds}, {type:target_within,tag,distance} or {type:target_outside,tag,distance}. Time and distance must be finite and nonnegative. Requires a Nav Agent on the same object.")
+        },
+        "reflection_probe": {
+            "panorama": optional("texture asset ID", serde_json::Value::Null, "Imported HDR panorama, or null for a new empty probe. Bake from Scene captures the room into an HDR asset."),
+            "radius": optional("number", 5.0, "Positive world-space influence radius."),
+            "blend_distance": optional("number", 1.0, "Distance to fade inside the outer radius, from zero to radius."),
+            "yaw_degrees": optional("number", 0.0, "Panorama rotation around world Y in degrees, 0..360."),
+            "intensity": optional("number", 1.0, "Nonnegative linear specular multiplier.")
         },
         "nav_agent": {
             "speed": optional("number", 3.5, "Units per second along the path. 0..1000."),
@@ -395,6 +403,7 @@ mod tests {
             Component::Foliage(_) => "foliage",
             Component::SpriteRenderer(_) => "sprite_renderer",
             Component::Water(_) => "water",
+            Component::ReflectionProbe(_) => "reflection_probe",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
@@ -478,6 +487,7 @@ mod tests {
                 animation: Some(Default::default()),
                 ..Default::default()
             }),
+            Component::ReflectionProbe(crate::ReflectionProbe::default()),
             Component::Water(crate::water::Water {
                 size: [8.0, 30.0],
                 color: [0.1, 0.4, 0.5],

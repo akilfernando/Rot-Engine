@@ -456,6 +456,9 @@ impl DrawDependencies {
             .flat_map(|scene| scene.objects.iter())
             .flat_map(|object| &object.components)
             .filter_map(|component| match &component.kind {
+                Component::ReflectionProbe(probe) => {
+                    probe.panorama.as_ref().map(|id| (id, "Reflection Probe"))
+                }
                 Component::UiImage(image) => image.texture.as_ref().map(|id| (id, "UI")),
                 Component::ParticleSystem(system) => {
                     system.texture.as_ref().map(|id| (id, "Particle System"))
@@ -1670,6 +1673,37 @@ mod tests {
             error
                 .contains("Sprite Renderer texture hero-image requires the Base Color import role"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn component_build_keeps_disabled_and_prefab_only_probe_maps() {
+        use rot_scene::component_scene::RuntimePrefab;
+
+        let scene_with_probe = |id: &str| {
+            let document = serde_json::json!({
+                "format":"rot-scene", "format_version":rot_scene::component_scene::FORMAT_VERSION,
+                "scene":{"id":id,"objects":[{
+                    "id":"room","name":"Room","enabled":true,"parent":null,
+                    "transform":{"translation":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},
+                    "components":[{"id":"local","enabled":false,"type":"reflection_probe","panorama":id}]
+                }]}
+            });
+            ComponentScene::read_json(document.to_string().as_bytes()).unwrap()
+        };
+        let mut scene = scene_with_probe("kiln");
+        scene.runtime_prefabs.insert(
+            "cabin".into(),
+            RuntimePrefab::new("cabin", scene_with_probe("attic")).unwrap(),
+        );
+        let dependencies = DrawDependencies::from_components(&scene).unwrap();
+        assert_eq!(
+            dependencies.texture_roles,
+            [
+                ("attic".into(), TextureRole::BaseColor),
+                ("kiln".into(), TextureRole::BaseColor),
+            ]
+            .into()
         );
     }
 

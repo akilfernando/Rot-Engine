@@ -668,6 +668,7 @@ impl ComponentScene {
                     | Component::NetSync(_)
                     | Component::Water(_)
                     | Component::UiImage(_) => {}
+                    Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
                         &component.id,
                         &crate::timeline::SceneLookup {
@@ -2192,6 +2193,7 @@ pub enum Component {
     ParticleSystem(crate::particles::ParticleSystem),
     SpriteRenderer(crate::sprite::SpriteRenderer),
     Water(crate::water::Water),
+    ReflectionProbe(crate::ReflectionProbe),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),
