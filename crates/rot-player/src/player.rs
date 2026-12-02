@@ -1737,6 +1737,88 @@ mod tests {
     }
 
     #[test]
+    fn toggle_sample_mutes_and_restores_sound() {
+        use rot_scene::game_ui::UiInput;
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-toggle");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene =
+            ComponentScene::read_json(fs::File::open(example.join("options.scene.json")).unwrap())
+                .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Options".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        // The two toggles, the status line and the Master volume now.
+        let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let ui = game.draw_frame().ui().unwrap();
+            let on = |owner: &str| {
+                let (entry, _) = ui.toggle(owner).unwrap();
+                ui.toggle_on(entry).unwrap()
+            };
+            let status = ui
+                .overrides
+                .get("status-text")
+                .and_then(|entry| entry.text.as_deref())
+                .unwrap_or("Sound is on")
+                .to_owned();
+            let master = game.audio_mixer().settings.buses[0].volume;
+            (on("sound"), on("subtitles"), status, master)
+        };
+        assert_eq!(shown(&runtime), (true, false, "Sound is on".into(), 1.0));
+        let send = |runtime: &mut rot_app::Runtime<PlayerApp>, owner: &str, value: f32| {
+            runtime
+                .app_mut()
+                .dispatch_game_ui(
+                    UiInput::ValueChanged(owner.into(), value),
+                    Default::default(),
+                )
+                .unwrap();
+        };
+        send(&mut runtime, "sound", 0.0);
+        assert_eq!(shown(&runtime), (false, false, "Sound is off".into(), 0.0));
+        // The other toggle has no script: it flips and nothing else changes.
+        send(&mut runtime, "subtitles", 1.0);
+        assert_eq!(shown(&runtime), (false, true, "Sound is off".into(), 0.0));
+        send(&mut runtime, "sound", 1.0);
+        assert_eq!(shown(&runtime), (true, true, "Sound is on".into(), 1.0));
+    }
+
+    #[test]
     fn scroll_sample_lists_twelve_saves_in_a_box_that_shows_five() {
         use std::{fs, path::Path};
         let example =
