@@ -38,7 +38,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
 - 2D next (after P5B-65): an edit-mode animation preview, named clips, native size, nearest filtering, sorting layers, 2D physics, tilemaps.
-- Localization next (after P5B-64): an editor table and Project Settings page, a default-language setting, a Game view preview language, MCP edits, plurals, non-Latin fonts.
+- Localization next (after P5B-64; a relaunched built player restoring the language was not run): an editor table and Project Settings page, a default-language setting, a Game view preview language, MCP edits, plurals, non-Latin fonts.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
@@ -130,14 +130,13 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-62](briefs/P5B-62.md) | Visual Script editor: events and actions as lists | in progress — Opus helper, 2026-12-02 |
-| [P5B-64](briefs/P5B-64.md) | Localization: a string table file loads without Lua | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-65](briefs/P5B-65.md) | 2D: sprite sheets, frame animation and sorting order | in progress — Opus helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Terrain sculpting: 57.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Localization strings.csv: 64. Terrain sculpting: 57.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
