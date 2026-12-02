@@ -516,7 +516,7 @@ impl ComponentWorkspace {
         let (mut request, over_bar) =
             self.terrain_tool
                 .bar(ui, viewport, busy, problem.as_deref(), &layers);
-        let (cursor, escape, shift, pressed, held, alt, focused, now) = ui.input(|input| {
+        let (cursor, escape, shift, pressed, held, alt, unfocused, now) = ui.input(|input| {
             (
                 input.pointer.hover_pos(),
                 input.key_pressed(egui::Key::Escape),
@@ -524,7 +524,12 @@ impl ComponentWorkspace {
                 input.pointer.primary_pressed(),
                 input.pointer.primary_down(),
                 input.modifiers.alt,
-                input.focused,
+                // The window losing focus, not a window that never had it:
+                // a hidden test window has no focus but still gets events.
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::WindowFocused(false))),
                 input.time,
             )
         });
@@ -534,7 +539,7 @@ impl ComponentWorkspace {
                 request = Some(Request::Exit);
             }
         }
-        if !focused {
+        if unfocused {
             self.cancel_terrain_stroke();
         }
         let projector = Projector::new(viewport);

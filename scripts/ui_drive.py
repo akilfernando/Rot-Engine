@@ -24,6 +24,9 @@ Steps (run in order):
     labels:NAME        save NAME-labels.json (every visible label, role and bounds)
     tabwalk:40         press Tab N times and save the focus order to tabwalk.json
     resize:1600x1000   resize the test window
+    down:X,Y           move the pointer to X,Y (points) and press the primary button
+    move:X,Y           move the pointer to X,Y, holding any pressed button
+    up:X,Y             move the pointer to X,Y and release the primary button
 
 Output goes to --out (default target/ui/<timestamp>). View the PNGs before
 calling a UI change done. Only standard-library Python is needed.
@@ -354,6 +357,16 @@ class Editor:
             self.events([{"Key": dict(key=key, physical_key=None, pressed=pressed, repeat=False, modifiers=mods)}])
         self.actions.append(f"key:{combo}")
 
+    def pointer(self, kind, value):
+        x, y = (float(part) for part in value.split(","))
+        pos = {"x": x, "y": y}
+        events = [{"PointerMoved": pos}]
+        if kind != "move":
+            events.append({"PointerButton": {
+                "pos": pos, "button": "Primary", "pressed": kind == "down", "modifiers": MODS}})
+        self.events(events)
+        self.actions.append(f"{kind}:{value}")
+
     def text(self, value):
         self.events([{"Text": value}])
         self.actions.append(f"text:{value}")
@@ -398,6 +411,8 @@ class Editor:
             self.key(value)
         elif kind == "text":
             self.text(value)
+        elif kind in ("down", "move", "up"):
+            self.pointer(kind, value)
         elif kind == "waitfor":
             self.wait_for(value)
         elif kind == "wait":
