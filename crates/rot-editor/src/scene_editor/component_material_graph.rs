@@ -133,6 +133,13 @@ impl Draft {
                     egui::TextEdit::singleline(&mut self.search)
                         .hint_text(Text::MaterialGraphSearch.plain()),
                 );
+                search.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::TextInput,
+                        search.enabled(),
+                        Text::MaterialGraphSearch.plain(),
+                    )
+                });
                 if trigger.clicked() {
                     search.request_focus();
                 }
