@@ -426,14 +426,9 @@ impl DrawDependencies {
                     .objects
                     .iter()
                     .flat_map(|object| &object.components)
-                    .filter_map(move |component| match &component.kind {
-                        Component::MeshRenderer {
-                            geometry,
-                            material,
-                            lod_levels,
-                            ..
-                        } => Some((scene, geometry, material, lod_levels)),
-                        _ => None,
+                    .filter_map(move |component| {
+                        let (geometry, material, lod_levels) = component.kind.render_geometry()?;
+                        Some((scene, geometry, material, lod_levels))
                     })
             })
         };

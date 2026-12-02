@@ -2,6 +2,7 @@
 //! column and one column per language. The file is untrusted input, so every
 //! size is bounded and no byte sequence panics.
 use crate::game_ui::{MAX_UI_KEY_BYTES, MAX_UI_TEXT_BYTES};
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// The file name at the project root and at the build root.
@@ -19,7 +20,81 @@ pub struct StringTable {
     pub rows: BTreeMap<String, Vec<String>>,
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StringTableEdit {
+    AddLanguage {
+        language: String,
+    },
+    AddKey {
+        key: String,
+    },
+    SetTranslation {
+        key: String,
+        language: String,
+        text: String,
+    },
+    ClearTranslation {
+        key: String,
+        language: String,
+    },
+}
+
+impl StringTableEdit {
+    pub fn apply(self, table: &mut StringTable) -> Result<bool, String> {
+        match self {
+            Self::AddLanguage { language } => {
+                let language = language.trim();
+                if language.contains('\0') {
+                    return Err("A language name cannot contain a NUL byte.".into());
+                }
+                table.push_language(language.to_owned())?;
+                for cells in table.rows.values_mut() {
+                    cells.push(String::new());
+                }
+                Ok(true)
+            }
+            Self::AddKey { key } => {
+                if table.languages.is_empty() {
+                    return Err("Add a language before adding a key.".into());
+                }
+                if key.contains('\0') || key.trim().is_empty() {
+                    return Err("A key cannot be blank or contain a NUL byte.".into());
+                }
+                table.insert_row(key, vec![String::new(); table.languages.len()])?;
+                Ok(true)
+            }
+            Self::SetTranslation {
+                key,
+                language,
+                text,
+            } => table.set_translation(&key, &language, text),
+            Self::ClearTranslation { key, language } => {
+                table.set_translation(&key, &language, String::new())
+            }
+        }
+    }
+}
+
 impl StringTable {
+    fn set_translation(&mut self, key: &str, language: &str, text: String) -> Result<bool, String> {
+        let column = self
+            .languages
+            .iter()
+            .position(|name| name == language)
+            .ok_or_else(|| format!("Language {language:?} does not exist."))?;
+        let cell = &mut self
+            .rows
+            .get_mut(key)
+            .ok_or_else(|| format!("Key {key:?} does not exist."))?[column];
+        validate_cell(key, &text)?;
+        if *cell == text {
+            return Ok(false);
+        }
+        *cell = text;
+        Ok(true)
+    }
+
     /// The non-empty strings of one language column.
     pub fn strings_for(&self, column: usize) -> BTreeMap<String, String> {
         self.rows
@@ -82,25 +157,26 @@ impl StringTable {
                 "{STRINGS_FILE} line {line}: add a column for at least one language"
             ));
         }
-        if cells.len() - 1 > MAX_LANGUAGES {
+        for name in cells.into_iter().skip(1) {
+            self.push_language(name.trim().to_owned())
+                .map_err(|error| at_line(line, error))?;
+        }
+        Ok(())
+    }
+
+    fn push_language(&mut self, name: String) -> Result<(), String> {
+        if name.is_empty() || name.len() > MAX_LANGUAGE_BYTES {
             return Err(format!(
-                "{STRINGS_FILE} line {line}: at most {MAX_LANGUAGES} languages"
+                "a language name must be 1 to {MAX_LANGUAGE_BYTES} bytes"
             ));
         }
-        for name in cells.into_iter().skip(1) {
-            let name = name.trim().to_owned();
-            if name.is_empty() || name.len() > MAX_LANGUAGE_BYTES {
-                return Err(format!(
-                    "{STRINGS_FILE} line {line}: a language name must be 1 to {MAX_LANGUAGE_BYTES} bytes"
-                ));
-            }
-            if self.languages.contains(&name) {
-                return Err(format!(
-                    "{STRINGS_FILE} line {line}: language {name:?} appears twice"
-                ));
-            }
-            self.languages.push(name);
+        if self.languages.contains(&name) {
+            return Err(format!("language {name:?} appears twice"));
         }
+        if self.languages.len() >= MAX_LANGUAGES {
+            return Err(format!("at most {MAX_LANGUAGES} languages"));
+        }
+        self.languages.push(name);
         Ok(())
     }
 
@@ -115,34 +191,24 @@ impl StringTable {
         }
         cells.resize(width + 1, String::new());
         let key = cells.remove(0);
-        if key.is_empty() || key.len() > MAX_UI_KEY_BYTES {
-            return Err(format!(
-                "{STRINGS_FILE} line {line}: a key must be 1 to {MAX_UI_KEY_BYTES} bytes"
-            ));
+        for cell in &cells {
+            validate_cell(&key, cell).map_err(|error| at_line(line, error))?;
         }
-        if let Some(cell) = cells
-            .iter()
-            .find(|cell| cell.len() > MAX_UI_TEXT_BYTES || cell.contains('\0'))
-        {
-            let reason = if cell.contains('\0') {
-                "contains a NUL byte"
-            } else {
-                "is longer than a Text allows"
-            };
-            return Err(format!(
-                "{STRINGS_FILE} line {line}: a string for {key:?} {reason}"
-            ));
+        self.insert_row(key, cells)
+            .map_err(|error| at_line(line, error))
+    }
+
+    fn insert_row(&mut self, key: String, cells: Vec<String>) -> Result<(), String> {
+        if key.is_empty() || key.len() > MAX_UI_KEY_BYTES {
+            return Err(format!("a key must be 1 to {MAX_UI_KEY_BYTES} bytes"));
         }
         if self.rows.len() >= MAX_KEYS {
-            return Err(format!(
-                "{STRINGS_FILE} line {line}: at most {MAX_KEYS} keys"
-            ));
+            return Err(format!("at most {MAX_KEYS} keys"));
         }
-        if self.rows.insert(key.clone(), cells).is_some() {
-            return Err(format!(
-                "{STRINGS_FILE} line {line}: key {key:?} appears twice"
-            ));
+        if self.rows.contains_key(&key) {
+            return Err(format!("key {key:?} appears twice"));
         }
+        self.rows.insert(key, cells);
         Ok(())
     }
 
@@ -164,6 +230,21 @@ impl StringTable {
         }
         out
     }
+}
+
+fn at_line(line: usize, reason: String) -> String {
+    format!("{STRINGS_FILE} line {line}: {reason}")
+}
+
+fn validate_cell(key: &str, cell: &str) -> Result<(), String> {
+    let reason = if cell.contains('\0') {
+        "contains a NUL byte"
+    } else if cell.len() > MAX_UI_TEXT_BYTES {
+        "is longer than a Text allows"
+    } else {
+        return Ok(());
+    };
+    Err(format!("a string for {key:?} {reason}"))
 }
 
 fn too_large() -> String {

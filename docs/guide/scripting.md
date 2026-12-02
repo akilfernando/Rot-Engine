@@ -150,15 +150,19 @@ one that is on stays on until another is picked. Start exactly one of
 them with **Is On** ticked. Each Toggle that changes runs its own
 `on_value_changed`.
 
-To ship in several languages, give each Text a **Localization Key**, such
-as `menu.play`. Put the strings in `strings.csv` at the project root: a
-`key` column and one column per language (`key,en,fr`), which a
-spreadsheet exports directly. Play and a built game load it with no
-script and show the first language. Choose another with
-`host.locale.set("fr")`; the game remembers the choice for the next
-launch. Every keyed Text shows that language, in every scene; a Text
-without a string for its key keeps the text you authored, which also
-serves as the editing view. Read a string yourself with
+To ship in several languages, give each Text a **Localization Key** such
+as `menu.play`. Open **Edit → Project Settings → Localization**. Use
+**Add Language** and **Add Key**, then select the key and enter its translations.
+Enter, Tab or clicking away commits an edit. Escape cancels the draft and
+Shift+Enter inserts a line break in a translation. Edits write to
+`strings.csv` at the project root and can be undone with the project's
+shared Undo history. Use **Refresh Table** after editing the CSV elsewhere.
+
+Play and Build use the first language by default. Choose another with
+`host.locale.set("fr")`. The game remembers the choice for the next
+launch. A Text with an empty or missing translation displays its authored
+text, which is also what you see while editing the scene. Use **Clear**
+beside a translation to restore that fallback. Read a string in Lua with
 `host.locale.text("menu.play")`. The
 [Lua API](../LUA-API.md#localization) has the details, and the
 [localization sample](../../examples/content/localization/menu.scene.json)

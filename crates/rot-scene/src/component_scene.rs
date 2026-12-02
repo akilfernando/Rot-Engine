@@ -24,8 +24,8 @@ use crate::{
 mod session;
 pub use session::{
     CommittedAiEdit, ComponentSession, DuplicatedObjects, HistoryAction, HistoryOrigin, ObjectClip,
-    PrefabFileEdit, ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, SavedComponentPin,
-    SavedComponentScene,
+    PrefabFileEdit, ProjectFileEdit, ProjectMaterialEdit, ProjectPlayerEdit, ProjectStringsEdit,
+    SavedComponentPin, SavedComponentScene,
 };
 #[cfg(unix)]
 pub use session::{ComponentSave, PreparedComponentSave};
@@ -615,6 +615,7 @@ impl ComponentScene {
         let mut driven = HashSet::new();
         let mut baked_movements = HashMap::new();
         let mut gameplay_camera_found = self.gameplay_camera.is_none();
+        let mut foliage_count = 0;
         for (owner, object) in self.objects.iter().enumerate() {
             crate::game_ui::validate_ui(&object.components, object.parent.is_none())?;
             crate::navigation::validate_nav_agents(&object.id, &object.components)?;
@@ -623,6 +624,7 @@ impl ComponentScene {
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
             let mut skin_count = 0usize;
+            let mut has_foliage = false;
             for component in &object.components {
                 validate_id(&component.id)?;
                 if !ids.insert(component.id.as_str()) {
@@ -657,6 +659,24 @@ impl ComponentScene {
                         },
                     )?,
 
+                    Component::Foliage(foliage) => {
+                        if has_foliage {
+                            return Err(SceneError::Invalid(format!(
+                                "Object {} can have one Foliage component.",
+                                object.id
+                            )));
+                        }
+                        has_foliage = true;
+                        self.validate_render_resources(
+                            &component.id,
+                            &foliage.geometry,
+                            &foliage.material,
+                        )?;
+                        foliage_count += foliage.placements.len();
+                        if foliage_count > crate::foliage::MAX_PLACEMENTS {
+                            return Err(crate::foliage::limit_error());
+                        }
+                    }
                     Component::MeshRenderer {
                         geometry,
                         tint,
@@ -669,18 +689,8 @@ impl ComponentScene {
                                 component.id
                             )));
                         }
-                        if let Geometry::Imported { asset } = geometry {
-                            validate_id(asset)?;
-                        }
+                        self.validate_render_resources(&component.id, geometry, material)?;
                         MeshLodLevel::validate_levels(lod_levels)?;
-                        if let Some(id) = material {
-                            if !self.materials.contains_key(id) {
-                                return Err(SceneError::Invalid(format!(
-                                    "component {} references missing material {id}",
-                                    component.id
-                                )));
-                            }
-                        }
                     }
                     Component::Script {
                         binding,
@@ -991,6 +1001,23 @@ impl ComponentScene {
             crate::camera_output::ordered_outputs(self, &object_indices)?;
         }
         Ok(hierarchy)
+    }
+
+    fn validate_render_resources(
+        &self,
+        component: &str,
+        geometry: &Geometry,
+        material: &Option<String>,
+    ) -> Result<(), SceneError> {
+        geometry.validate()?;
+        if let Some(id) = material {
+            if !self.materials.contains_key(id) {
+                return Err(SceneError::Invalid(format!(
+                    "component {component} references missing material {id}"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// The look a scene the editor creates starts with: a daylight sky that
@@ -1628,9 +1655,11 @@ impl ComponentScene {
     }
 
     pub fn read_json(reader: impl Read) -> Result<Self, SceneError> {
-        let value = strict_json::parse_deserializer(serde_json::Deserializer::from_reader(
-            std::io::BufReader::new(reader),
-        ))?;
+        let value = strict_json::parse_deserializer_with_array_limit(
+            serde_json::Deserializer::from_reader(std::io::BufReader::new(reader)),
+            "placements",
+            crate::foliage::MAX_PLACEMENTS,
+        )?;
         if value.get("format").and_then(serde_json::Value::as_str) != Some("rot-scene") {
             return Err(SceneError::Invalid("expected a rot-scene document".into()));
         }
@@ -2124,6 +2153,7 @@ pub enum Component {
     NavAgent(crate::navigation::NavAgent),
     NetSync(crate::net_sync::NetSync),
     Timeline(crate::timeline::Timeline),
+    Foliage(crate::foliage::Foliage),
 
     Camera {
         view: CameraView,
@@ -2308,12 +2338,46 @@ impl ScriptMovement {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Geometry {
+    #[default]
     Cube,
-    Primitive { shape: Primitive },
-    Imported { asset: String },
+    Primitive {
+        shape: Primitive,
+    },
+    Imported {
+        asset: String,
+    },
+}
+
+impl Geometry {
+    pub(crate) fn is_cube(&self) -> bool {
+        *self == Self::Cube
+    }
+
+    fn validate(&self) -> Result<(), SceneError> {
+        if let Self::Imported { asset } = self {
+            validate_id(asset)?;
+        }
+        Ok(())
+    }
+}
+
+impl Component {
+    /// Prototype resources used by geometry components, including Mesh Renderer LODs.
+    pub fn render_geometry(&self) -> Option<(&Geometry, &Option<String>, &[MeshLodLevel])> {
+        match self {
+            Self::MeshRenderer {
+                geometry,
+                material,
+                lod_levels,
+                ..
+            } => Some((geometry, material, lod_levels)),
+            Self::Foliage(foliage) => Some((&foliage.geometry, &foliage.material, &[])),
+            _ => None,
+        }
+    }
 }
 
 /// Geometry used once the object occupies less than this fraction of view height.
@@ -2341,9 +2405,7 @@ impl MeshLodLevel {
                     "Mesh LOD screen heights must be strictly descending and within (0, 1]".into(),
                 ));
             }
-            if let Geometry::Imported { asset } = &level.geometry {
-                validate_id(asset)?;
-            }
+            level.geometry.validate()?;
             previous = height;
         }
         Ok(())

@@ -40,6 +40,7 @@ pub(super) enum AddComponent {
     NetSync,
     Timeline,
     MeshRenderer,
+    Foliage,
     Collider,
     RigidBody,
     Joint,
@@ -71,6 +72,7 @@ impl AddComponent {
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
+            Self::Foliage => Text::ComponentFoliage,
             Self::Collider => Text::ComponentCollider,
             Self::RigidBody => Text::ComponentRigidBody,
             Self::Joint => Text::ComponentJoint,
@@ -104,6 +106,7 @@ impl AddComponent {
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
+                Self::Foliage => Component::Foliage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
                     tint: [1.0; 4],
@@ -366,6 +369,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::Script { .. } => Text::ComponentScript,
         Component::MeshRenderer { .. } => Text::ComponentMeshRenderer,
+        Component::Foliage(_) => Text::ComponentFoliage,
         Component::Light {
             kind: LightKind::Point { .. },
             ..
@@ -525,6 +529,7 @@ pub(super) fn components(
         let editable = matches!(
             component.kind,
             Component::MeshRenderer { .. }
+                | Component::Foliage(_)
                 | Component::Collider { .. }
                 | Component::RigidBody { .. }
                 | Component::Joint { .. }
@@ -607,6 +612,23 @@ pub(super) fn components(
             header.set_open(true);
         }
         let (_, title, _) = header.body(|ui| match &mut component.kind {
+            Component::Foliage(foliage) => {
+                mesh_reveal = mesh_fields(
+                    ui,
+                    &mut foliage.geometry,
+                    &mut foliage.material,
+                    meshes,
+                    assets,
+                    asset_browser,
+                    materials,
+                    material_files,
+                    allow_mesh_reveal,
+                )
+                .or(mesh_reveal.take());
+                ui_kit::property_row(ui, Text::FoliagePlacementCount.plain(), |ui| {
+                    ui.label(foliage.placements.len().to_string());
+                });
+            }
             Component::MeshRenderer {
                 geometry,
                 tint,
@@ -3244,6 +3266,7 @@ impl ComponentPicker {
                 .any(|component| matches!(component.kind, Component::CharacterController { .. }));
             for kind in [
                 AddComponent::MeshRenderer,
+                AddComponent::Foliage,
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
                 AddComponent::ParticleSystem,
@@ -3286,6 +3309,14 @@ impl ComponentPicker {
                                 | Component::UiInputField(_)
                         )
                     }))
+                {
+                    continue;
+                }
+                if matches!(kind, AddComponent::Foliage)
+                    && owner
+                        .components
+                        .iter()
+                        .any(|part| matches!(part.kind, Component::Foliage(_)))
                 {
                     continue;
                 }

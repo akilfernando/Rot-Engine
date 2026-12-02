@@ -142,10 +142,9 @@ fn query<const DETAIL: bool, const STRICT: bool>(
     let mut lod = mesh_lod::MeshBoundsCache::new();
     let mut bounds = BTreeMap::new();
     let mut winner = None::<(&str, Hit)>;
-    for (row, (object, matrix)) in draw.objects().enumerate() {
-        if exclude(row) || draw.unpickable.is_some_and(|ids| ids.contains(&object.id)) {
-            continue;
-        }
+    for (row, (object, matrix)) in draw.instanced_objects_where(|row, object| {
+        !exclude(row) && draw.unpickable.is_none_or(|ids| !ids.contains(&object.id))
+    }) {
         let (geometry, _) =
             draw.geometry_at(row, object, matrix, meshes, view_projection, &mut lod);
         let double_sided = object
@@ -165,7 +164,7 @@ fn query<const DETAIL: bool, const STRICT: bool>(
             } else {
                 inverse(matrix.as_dmat4()).and_then(|inverse| {
                     let local = limited.transformed(inverse)?;
-                    if STRICT {
+                    if STRICT || row >= draw.first_foliage() {
                         let mesh_bounds = bounds
                             .entry(std::ptr::from_ref(mesh.as_ref()))
                             .or_insert_with(|| local_bounds(mesh));

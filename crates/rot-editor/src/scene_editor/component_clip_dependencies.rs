@@ -91,12 +91,8 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
-        Component::MeshRenderer {
-            geometry,
-            material,
-            lod_levels,
-            ..
-        } => {
+        Component::MeshRenderer { .. } | Component::Foliage(_) => {
+            let (geometry, material, lod_levels) = component.render_geometry().expect("renderer");
             if let Some(id) = material {
                 return Some(clear(id, Text::ObjectPasteMaterial));
             }

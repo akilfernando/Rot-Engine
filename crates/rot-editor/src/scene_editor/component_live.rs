@@ -234,6 +234,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
         match (&mut auth_comp.kind, &live_comp.kind) {
             (Component::Light { .. }, Component::Light { .. })
             | (Component::MeshRenderer { .. }, Component::MeshRenderer { .. })
+            | (Component::Foliage(_), Component::Foliage(_))
             | (Component::Camera { .. }, Component::Camera { .. })
             | (Component::Collider { .. }, Component::Collider { .. })
             | (Component::RigidBody { .. }, Component::RigidBody { .. })
@@ -401,6 +402,7 @@ pub(super) fn show(
                             component.kind,
                             Component::Light { .. }
                                 | Component::MeshRenderer { .. }
+                                | Component::Foliage(_)
                                 | Component::Camera { .. }
                                 | Component::Collider { .. }
                                 | Component::RigidBody { .. }
@@ -418,6 +420,11 @@ pub(super) fn show(
                             );
                         }
                         match &mut component.kind {
+                            Component::Foliage(foliage) => {
+                                ui_kit::property_row(ui, Text::FoliagePlacementCount.plain(), |ui| {
+                                    ui.label(foliage.placements.len().to_string());
+                                });
+                            }
                             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
                             Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets),
                             Component::AudioSource(source) => component_audio::values(ui, source),

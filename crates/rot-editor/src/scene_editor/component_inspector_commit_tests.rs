@@ -14,7 +14,10 @@ struct Rig {
 
 impl Rig {
     fn new(build: impl FnOnce(&mut ComponentScene)) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::in_dir(tempfile::tempdir().unwrap(), build)
+    }
+
+    fn in_dir(dir: tempfile::TempDir, build: impl FnOnce(&mut ComponentScene)) -> Self {
         let path = dir.path().join("scene.json");
         let mut scene = ComponentScene::from_legacy(
             &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
@@ -116,6 +119,102 @@ impl Rig {
             Err(SceneError::NoUndo)
         ));
     }
+}
+
+#[test]
+fn localization_keyboard_commits_cancel_and_conflict() {
+    use rot_scene::localization::{StringTable, STRINGS_FILE};
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("localization-ui-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let strings = dir.path().join(STRINGS_FILE);
+    let mut rig = Rig::in_dir(dir, |_| {});
+    rig.editor.project_settings = Some(ProjectPage::Localization);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    assert!(!strings.exists());
+
+    let activate = |rig: &mut Rig, label: Text| {
+        let id = component_field::test_field(&rig.ctx, label).unwrap();
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+        rig.frame(vec![]);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+    };
+    let focused = |rig: &Rig, label: Text| {
+        let id = component_field::test_field(&rig.ctx, label).unwrap();
+        rig.ctx.memory(|memory| memory.has_focus(id))
+    };
+    activate(&mut rig, Text::LocalizationAddLanguage);
+    assert!(focused(&rig, Text::LocalizationLanguageName));
+    rig.type_in(Text::LocalizationLanguageName, "French");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(std::fs::read_to_string(&strings).unwrap(), "key,French\n");
+
+    activate(&mut rig, Text::LocalizationAddKey);
+    assert!(focused(&rig, Text::LocalizationKey));
+    rig.type_in(Text::LocalizationKey, "menu.play");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    assert_eq!(
+        std::fs::read_to_string(&strings).unwrap(),
+        "key,French\nmenu.play,\n"
+    );
+
+    let text = || {
+        StringTable::parse_bytes(&std::fs::read(&strings).unwrap())
+            .unwrap()
+            .rows["menu.play"][0]
+            .clone()
+    };
+    rig.type_in(Text::LocalizationTranslation, "Annulé");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.project_settings, Some(ProjectPage::Localization));
+    assert_eq!(text(), "");
+    assert_eq!(rig.editor.session.revision(), 2);
+
+    rig.type_in(Text::LocalizationTranslation, "Jouer, vite");
+    rig.frame(vec![
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        },
+        egui::Event::Text("Encore".into()),
+    ]);
+    assert_eq!(text(), "");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(text(), "Jouer, vite\nEncore");
+
+    rig.type_in(Text::LocalizationTranslation, "Continuer");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    assert_eq!(text(), "Continuer");
+
+    rig.type_in(Text::LocalizationTranslation, "Démarrer");
+    rig.frame(vec![egui::Event::WindowFocused(false)]);
+    assert_eq!(text(), "Démarrer");
+    assert_eq!(rig.editor.session.revision(), 5);
+
+    let external = "key,French\r\nmenu.play,Externe\r\n";
+    std::fs::write(&strings, external).unwrap();
+    rig.frame(vec![]);
+    rig.type_in(Text::LocalizationTranslation, "Perdu");
+    rig.key(egui::Key::Enter);
+    assert_eq!(std::fs::read_to_string(&strings).unwrap(), external);
+    assert_eq!(rig.editor.session.revision(), 5);
+    activate(&mut rig, Text::LocalizationRefresh);
+    rig.type_in(Text::LocalizationTranslation, "Modifié");
+    rig.key(egui::Key::Enter);
+    assert_eq!(text(), "Modifié");
 }
 
 fn numeric(kind: Component, field: Text, value: &str, check: impl FnOnce(&Component) -> bool) {

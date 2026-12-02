@@ -5,6 +5,7 @@ use crate::component_scene::{
     CameraView, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
     TransformCameraPose, TransformLens, TransformProjection,
 };
+use crate::foliage::{FoliageRows, Placements};
 use crate::{
     Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
     SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
@@ -453,6 +454,7 @@ pub struct HierarchyDraw {
     skin_matrices: Arc<Vec<Mat4>>,
     skin_ranges: Arc<Vec<(u32, u32)>>,
     lod_rows: MeshLodRows,
+    foliage_rows: FoliageRows,
 }
 
 /// Immutable LODs aligned with projected renderer rows. No vector is allocated
@@ -507,6 +509,7 @@ impl HierarchyDraw {
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
+            foliage_rows: FoliageRows::default(),
         }
     }
 
@@ -542,6 +545,10 @@ impl HierarchyDraw {
         &self.lod_rows
     }
 
+    pub fn foliage_rows(&self) -> &[Placements] {
+        self.foliage_rows.as_slice()
+    }
+
     /// Construct prepared draw rows, lighting and resolved player view directly for a component frame.
     pub fn from_component_frame(
         matrices: Vec<Mat4>,
@@ -556,6 +563,7 @@ impl HierarchyDraw {
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
+            foliage_rows: FoliageRows::default(),
         }
     }
 
@@ -567,6 +575,7 @@ impl HierarchyDraw {
         lighting: Arc<Lighting>,
         player_view: Option<ResolvedPlayerView>,
         lod_rows: MeshLodRows,
+        foliage_rows: FoliageRows,
     ) -> Self {
         Self {
             matrices: Arc::new(matrices),
@@ -576,6 +585,7 @@ impl HierarchyDraw {
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
             lod_rows,
+            foliage_rows,
         }
     }
 
@@ -671,6 +681,7 @@ pub struct ComponentDrawPlan {
     draw_component_ids: Vec<String>,
     draw_skins: Vec<Option<usize>>,
     lod_rows: MeshLodRows,
+    foliage_rows: FoliageRows,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     cameras: BTreeMap<String, RuntimeCamera>,
@@ -779,6 +790,7 @@ impl ComponentDrawPlan {
         let mut light_budget_exceeded = false;
         let mut authored_lighting = scene.ambient.is_some();
         let mut ordered_sprites = Vec::new();
+        let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
             for component in &object.components {
                 if let Component::Camera { view, output, .. } = &component.kind {
@@ -868,6 +880,11 @@ impl ComponentDrawPlan {
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(object_skin);
                     }
+                    Component::Foliage(foliage) => {
+                        if !foliage.placements.is_empty() {
+                            foliage_groups.push((index, object, &component.id, foliage));
+                        }
+                    }
                     // A sprite is the built-in Plane stood up in XY with its
                     // own unlit, blended material.
                     Component::SpriteRenderer(sprite) => {
@@ -948,6 +965,15 @@ impl ComponentDrawPlan {
                 }
             }
         }
+        let mut foliage_rows = Vec::with_capacity(foliage_groups.len());
+        for (index, object, component_id, foliage) in foliage_groups {
+            base.objects.push(foliage.draw_object(object));
+            draw_owners.push(index);
+            draw_locals.push(None);
+            draw_component_ids.push(component_id.clone());
+            draw_skins.push(None);
+            foliage_rows.push(foliage.placements.clone());
+        }
         if authored_lighting {
             base.lighting = Lighting::Authored {
                 ambient: scene.ambient.clone().unwrap_or_default(),
@@ -1005,6 +1031,7 @@ impl ComponentDrawPlan {
             draw_component_ids,
             draw_skins,
             lod_rows: MeshLodRows::new(lod_rows),
+            foliage_rows: FoliageRows::new(foliage_rows),
             skin_bindings,
             light_owners,
             cameras,
@@ -1196,11 +1223,14 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
-        let (draw_scene, matrices, lod_rows) = if needs_mesh_scene {
+        let (draw_scene, matrices, lod_rows, foliage_rows) = if needs_mesh_scene {
             let mut custom_scene = (*self.base_scene).clone();
             let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
             let mut lod_rows = Vec::new();
+            let mut foliage_rows = Vec::new();
+            let base_foliage = self.foliage_rows.as_slice();
+            let first_foliage = self.draw_owners.len() - base_foliage.len();
             for (slot, (&owner, comp_id)) in self
                 .draw_owners
                 .iter()
@@ -1228,6 +1258,9 @@ impl ComponentDrawPlan {
                 if let Some(levels) = self.lod_rows.row(slot) {
                     MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
                 }
+                if slot >= first_foliage {
+                    foliage_rows.push(base_foliage[slot - first_foliage].clone());
+                }
                 kept_objects.push(obj);
                 matrices.push(component_draw_matrix(
                     self.draw_world(slot, world[owner]),
@@ -1245,7 +1278,12 @@ impl ComponentDrawPlan {
                 }
             }
             custom_scene.objects = kept_objects;
-            (Arc::new(custom_scene), matrices, MeshLodRows::new(lod_rows))
+            (
+                Arc::new(custom_scene),
+                matrices,
+                MeshLodRows::new(lod_rows),
+                FoliageRows::new(foliage_rows),
+            )
         } else {
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
             for (slot, &owner) in self.draw_owners.iter().enumerate() {
@@ -1268,6 +1306,7 @@ impl ComponentDrawPlan {
                 Arc::clone(&self.base_scene),
                 matrices,
                 self.lod_rows.clone(),
+                self.foliage_rows.clone(),
             )
         };
 
@@ -1333,6 +1372,7 @@ impl ComponentDrawPlan {
                     Arc::new(lighting),
                     player_view,
                     lod_rows,
+                    foliage_rows,
                 )),
                 transform_camera,
             )
@@ -1418,6 +1458,7 @@ impl ComponentDrawPlan {
                     Arc::new(lighting),
                     player_view,
                     self.lod_rows.clone(),
+                    self.foliage_rows.clone(),
                 )),
                 transform_camera,
             )

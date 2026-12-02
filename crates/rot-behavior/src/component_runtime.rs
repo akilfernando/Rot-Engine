@@ -38,7 +38,9 @@ use super::net_sync::{NetSyncRuntime, NetSyncTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
-use super::spatial::{world_collider_transform, ComponentColliderSlot};
+use super::spatial::{
+    collider_slot, collider_slots, world_collider_transform, ComponentColliderSlot,
+};
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
 use super::sprite_animation::{self, SpriteRuntime};
 use super::timeline::{TimelineRuntime, TimelineWrites};
@@ -650,36 +652,6 @@ mod component_ui;
 mod component_animation_events;
 use component_lifecycle::run_lifecycle_changes;
 
-fn collider_slot(
-    owner_index: usize,
-    owner_id: &str,
-    component: &rot_scene::component_scene::ComponentInstance,
-) -> Option<ComponentColliderSlot> {
-    let Component::Collider {
-        role,
-        offset,
-        shape,
-        friction,
-        bounciness,
-    } = component.kind
-    else {
-        return None;
-    };
-    component.enabled.then(|| ComponentColliderSlot {
-        owner_index,
-        owner_id: owner_id.to_owned(),
-        component_id: component.id.clone(),
-        friction,
-        bounciness,
-        collider: rot_scene::Collider {
-            enabled: true,
-            role,
-            offset,
-            shape,
-        },
-    })
-}
-
 fn topology_diagnostic(authoring: &Authoring, binding_id: &str, reason: &str) -> Diagnostic {
     let error = diag(DiagnosticCode::InvalidOutput, Phase::Commit, reason);
     if let Some(binding) = authoring.bindings.get(binding_id) {
@@ -904,7 +876,7 @@ fn mark_batch_slots_attempted(
     }
 }
 
-fn validate_component_colliders(
+pub(crate) fn validate_component_colliders(
     scene: &ComponentScene,
     colliders: &[ComponentColliderSlot],
     local: &[Transform],
@@ -1509,6 +1481,7 @@ impl Engine {
                             overrides_changed = true;
                         }
                     }
+                    Component::Foliage(_) => {}
                     Component::MeshRenderer { geometry, .. } => {
                         if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
                             && world.colliders.iter().any(|slot| {
@@ -2715,7 +2688,6 @@ impl Engine {
         let animations = Arc::new(animations);
 
         let mut scripts = Vec::new();
-        let mut colliders = Vec::new();
         let mut has_state_scripts = false;
         for (owner_index, object) in scene.objects.iter().enumerate() {
             let owner_active = hierarchy.effectively_enabled[owner_index];
@@ -2768,13 +2740,11 @@ impl Engine {
                             movement: *movement,
                         });
                     }
-                    _ if owner_active => {
-                        colliders.extend(collider_slot(owner_index, &object.id, component))
-                    }
                     _ => {}
                 }
             }
         }
+        let colliders = collider_slots(scene, &hierarchy.effectively_enabled);
         scripts.sort_by(|left, right| left.component_id.cmp(&right.component_id));
 
         let authoring = prepared.map_or_else(

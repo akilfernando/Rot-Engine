@@ -10,6 +10,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "camera",
     "character_controller",
     "collider",
+    "foliage",
     "joint",
     "light",
     "mesh_renderer",
@@ -163,6 +164,11 @@ pub fn catalog() -> Value {
             "fill": optional("number", 1, "Visible fraction in 0..1"),
             "fill_direction": optional("enum", "right", "left, right, up, down. Direction of growth.")
         },
+        "foliage": {
+            "geometry": optional("object", json!({"type":"cube"}), "Same geometry as Mesh Renderer. An imported mesh must be ready in Assets."),
+            "material": optional("ID or null", Value::Null, "Existing scene material for the prototype."),
+            "placements": optional("array", json!([]), "Local [x,y,z,yaw,scale] tuples, with yaw in radians and positive uniform scale. Up to 200000 placements across a scene. Use scene_components_edit stamp_foliage on an enabled group beneath terrain and scene_components_inspect with placements_offset to page the result. Replacing a Foliage component without this field preserves the placements.")
+        },
         "mesh_renderer": {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
             "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
@@ -302,6 +308,7 @@ mod tests {
     fn instance(kind: Component) -> ComponentInstance {
         let id = match &kind {
             Component::ParticleSystem(_) => "particle_system",
+            Component::Foliage(_) => "foliage",
             Component::SpriteRenderer(_) => "sprite_renderer",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
@@ -337,6 +344,19 @@ mod tests {
 
     #[test]
     fn component_catalog_matches_serialized_fields_and_defaults() {
+        let foliage = Component::Foliage(crate::foliage::Foliage {
+            geometry: Geometry::Imported {
+                asset: "shrub".into(),
+            },
+            material: Some("leaves".into()),
+            placements: crate::foliage::Placements::new(vec![crate::foliage::Placement::new(
+                [1.0, 2.0, 3.0],
+                0.5,
+                0.8,
+            )
+            .unwrap()])
+            .unwrap(),
+        });
         let kinds = [
             Component::AudioListener,
             Component::AudioSource(crate::component_audio::AudioSource {
@@ -352,6 +372,7 @@ mod tests {
                 rolloff: crate::component_audio::Rolloff::Linear,
             }),
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
+            foliage,
             Component::SpriteRenderer(crate::sprite::SpriteRenderer {
                 texture: Some("image".into()),
                 columns: 4,
