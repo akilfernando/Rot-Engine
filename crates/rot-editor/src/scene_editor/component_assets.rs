@@ -231,12 +231,14 @@ pub(in crate::scene_editor) struct Browser {
     pub(super) selected: Option<String>,
     reveal_focus: Option<String>,
     edit_material: Option<String>,
+    /// The asset ID and file of a Visual Script to open in its editor.
+    edit_visual_script: Option<(String, String)>,
     pub(super) issues: BTreeMap<String, ImportIssue>,
     size: f32,
     folder: PathBuf,
     query: String,
     type_filter: Option<Text>,
-    catalog: Option<AssetStateIdentity>,
+    pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
     #[cfg(target_os = "linux")]
     move_folders: Vec<PathBuf>,
@@ -261,6 +263,7 @@ impl Default for Browser {
             selected: None,
             reveal_focus: None,
             edit_material: None,
+            edit_visual_script: None,
             issues: BTreeMap::new(),
             size: 64.0,
             folder: "Assets".into(),
@@ -342,6 +345,10 @@ impl Browser {
 
     pub(super) fn take_edit_material(&mut self) -> Option<String> {
         self.edit_material.take()
+    }
+
+    pub(super) fn take_edit_visual_script(&mut self) -> Option<(String, String)> {
+        self.edit_visual_script.take()
     }
 
     #[cfg(target_os = "linux")]
@@ -1256,6 +1263,9 @@ impl Browser {
                                 let placeable = can_place && row.can_place(meshes);
                                 let editable_material =
                                     row.kind == "Material" && row.status == AssetStatus::Ready;
+                                let visual_script =
+                                    rot_assets::visual_script::is_visual_script(&row.source)
+                                        .then(|| (row.id.clone(), row.source.clone()));
                                 let draggable = placeable || editable_material;
                                 let drag = || {
                                     self.catalog.clone().map(|catalog| AssetDrag {
@@ -1278,9 +1288,17 @@ impl Browser {
                                         place = drag();
                                     } else if editable_material {
                                         self.edit_material = Some(row.id.clone());
+                                    } else if visual_script.is_some() {
+                                        self.edit_visual_script.clone_from(&visual_script);
                                     }
                                 }
                                 response.context_menu(|ui| {
+                                    if visual_script.is_some()
+                                        && ui.button(Text::VisualScriptEdit.plain()).clicked()
+                                    {
+                                        self.edit_visual_script.clone_from(&visual_script);
+                                        ui.close();
+                                    }
                                     if placeable
                                         && ui.button(Text::AssetPlaceInScene.plain()).clicked()
                                     {
@@ -1420,6 +1438,11 @@ impl Browser {
             && ui.button(Text::MaterialEditAsset.plain()).clicked()
         {
             self.edit_material = Some(row.id.clone());
+        }
+        if rot_assets::visual_script::is_visual_script(&row.source)
+            && ui.button(Text::VisualScriptEdit.plain()).clicked()
+        {
+            self.edit_visual_script = Some((row.id.clone(), row.source.clone()));
         }
         if (row.kind == "Mesh" || row.model || row.kind == "Prefab")
             && ui

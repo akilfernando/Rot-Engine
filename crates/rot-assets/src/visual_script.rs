@@ -1,6 +1,11 @@
 //! Visual Script: a `.vscript` JSON file of events and the actions each runs.
 //! It is a Script asset whose text is the Lua that [`compile`] produces, so
 //! Play, Build, hot reload and the Inspector treat it exactly like a `.lua`.
+//!
+//! [`VisualScript::parse`] reads the file into a typed model, checking its
+//! shape from the [`FieldKind`] of each key; [`VisualScript::compile`] checks
+//! names and types and writes the Lua; [`VisualScript::to_json`] writes the
+//! file back. The editor edits the model.
 use crate::{error, AssetError, MAX_LUA_SOURCE_BYTES};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
@@ -33,107 +38,249 @@ pub fn script_text(source: &str, bytes: &[u8]) -> Result<String> {
     }
 }
 
+/// The type of a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariableType {
+    Number,
+    Boolean,
+    Text,
+    Vector,
+    Object,
+    Sound,
+    Prefab,
+}
+
+impl VariableType {
+    pub const ALL: &'static [Self] = &[
+        Self::Number,
+        Self::Boolean,
+        Self::Text,
+        Self::Vector,
+        Self::Object,
+        Self::Sound,
+        Self::Prefab,
+    ];
+
+    /// What a new variable of this type starts as.
+    pub fn default_value(self) -> VariableValue {
+        match self {
+            Self::Number => VariableValue::Number(0.0),
+            Self::Boolean => VariableValue::Bool(false),
+            Self::Text => VariableValue::Text(String::new()),
+            Self::Vector => VariableValue::Vector([0.0; 3]),
+            Self::Object => VariableValue::Object,
+            Self::Sound => VariableValue::Sound,
+            Self::Prefab => VariableValue::Prefab,
+        }
+    }
+
+    /// A value of this type, for a key that takes this variable's value.
+    pub fn default_expr(self) -> Option<Expr> {
+        Some(match self {
+            Self::Number => Expr::Number(0.0),
+            Self::Boolean => Expr::Bool(false),
+            Self::Text => Expr::Text(String::new()),
+            Self::Vector => Expr::vector([0.0; 3]),
+            Self::Object | Self::Sound | Self::Prefab => return None,
+        })
+    }
+}
+
+/// What a key holds. The parser checks a file's shape from it and the editor
+/// draws one control per kind, so a new action needs no editor code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    /// A value of `[x, y, z]` type.
+    Vector,
+    Number,
+    /// A Boolean value.
+    Bool,
+    /// A text value.
+    Text,
+    /// A value of any type.
+    Value,
+    /// `"self"`, `"other"` or the name of an object variable.
+    Target,
+    /// The name of a variable of one of these types.
+    Variable(&'static [VariableType]),
+    /// A fixed name, such as an event name.
+    Name,
+    Condition,
+    Actions,
+}
+
+impl FieldKind {
+    /// What a new required key of this kind starts as.
+    pub fn default_arg(self) -> Arg {
+        match self {
+            Self::Vector => Arg::Value(Expr::vector([0.0; 3])),
+            Self::Number => Arg::Value(Expr::Number(1.0)),
+            Self::Bool => Arg::Value(Expr::Bool(true)),
+            Self::Text | Self::Value => Arg::Value(Expr::Text(String::new())),
+            Self::Target => Arg::Name("self".into()),
+            Self::Variable(_) | Self::Name => Arg::Name(String::new()),
+            Self::Condition => Arg::Condition(Condition::Compare {
+                left: Expr::Number(0.0),
+                op: Op::Eq,
+                right: Expr::Number(0.0),
+            }),
+            Self::Actions => Arg::Actions(Vec::new()),
+        }
+    }
+}
+
 /// One key of an event or action.
+#[derive(Debug, PartialEq)]
 pub struct Field {
     pub key: &'static str,
+    /// The key in words, for the editor.
+    pub label: &'static str,
+    pub kind: FieldKind,
     pub required: bool,
     pub about: &'static str,
 }
 
 /// One event (`on`) or action (`do`). The compiler accepts exactly these keys,
 /// and the reference served to AI apps is generated from the same table.
+#[derive(Debug, PartialEq)]
 pub struct Spec {
     pub name: &'static str,
+    /// The name in words, for the editor.
+    pub title: &'static str,
     pub about: &'static str,
     pub fields: &'static [Field],
     pub example: &'static str,
 }
 
-const fn req(key: &'static str, about: &'static str) -> Field {
+const fn req(
+    key: &'static str,
+    label: &'static str,
+    kind: FieldKind,
+    about: &'static str,
+) -> Field {
     Field {
         key,
+        label,
+        kind,
         required: true,
         about,
     }
 }
-const fn opt(key: &'static str, about: &'static str) -> Field {
+const fn opt(
+    key: &'static str,
+    label: &'static str,
+    kind: FieldKind,
+    about: &'static str,
+) -> Field {
     Field {
         key,
+        label,
+        kind,
         required: false,
         about,
     }
 }
-const ACTIONS_FIELD: Field = req("actions", "List of actions to run in order.");
+const ACTIONS_FIELD: Field = req(
+    "actions",
+    "Actions",
+    FieldKind::Actions,
+    "List of actions to run in order.",
+);
 const TARGET: Field = opt(
     "target",
+    "Target",
+    FieldKind::Target,
     "`\"self\"` (default), `\"other\"` in trigger and collision events, or the name of an object variable.",
+);
+const PER_SECOND: Field = opt(
+    "per_second",
+    "Per Second",
+    FieldKind::Bool,
+    "Multiply by the tick length. Default `true`.",
 );
 
 pub const EVENTS: &[Spec] = &[
     Spec {
         name: "start",
+        title: "Start",
         about: "Once, when Play starts or the object is spawned.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "start", "actions": [{ "do": "log", "message": "Hello" }] }"#,
     },
     Spec {
         name: "update",
+        title: "Update",
         about: "Every simulation tick.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "update", "actions": [{ "do": "rotate", "by": [0, 90, 0] }] }"#,
     },
     Spec {
         name: "enable",
+        title: "Enable",
         about: "When the object becomes active.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "enable", "actions": [{ "do": "log", "message": "On" }] }"#,
     },
     Spec {
         name: "disable",
+        title: "Disable",
         about: "When the object stops being active.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "disable", "actions": [{ "do": "log", "message": "Off" }] }"#,
     },
     Spec {
         name: "trigger_enter",
+        title: "Trigger Enter",
         about: "When another collider enters this sensor. `other` is that object.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "trigger_enter", "actions": [{ "do": "destroy", "target": "other" }] }"#,
     },
     Spec {
         name: "trigger_exit",
+        title: "Trigger Exit",
         about: "When another collider leaves this sensor.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "trigger_exit", "actions": [{ "do": "log", "message": "Left" }] }"#,
     },
     Spec {
         name: "collision_enter",
+        title: "Collision Enter",
         about: "When solid contact with `other` begins.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "collision_enter", "actions": [{ "do": "play_sound", "sound": "hit" }] }"#,
     },
     Spec {
         name: "click",
+        title: "Click",
         about: "When a player activates the Canvas Button this script is on.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "click", "actions": [{ "do": "load_scene", "scene": "Level 1" }] }"#,
     },
     Spec {
         name: "value_changed",
+        title: "Value Changed",
         about: "When a player changes this Canvas Slider or Input Field.",
         fields: &[ACTIONS_FIELD],
         example: r#"{ "on": "value_changed", "actions": [{ "do": "log", "message": "Changed" }] }"#,
     },
     Spec {
         name: "animation_event",
+        title: "Animation Event",
         about: "When Animator or Timeline playback on this object crosses the named event.",
-        fields: &[req("name", "Event marker name."), ACTIONS_FIELD],
+        fields: &[
+            req("name", "Name", FieldKind::Name, "Event marker name."),
+            ACTIONS_FIELD,
+        ],
         example: r#"{ "on": "animation_event", "name": "step", "actions": [{ "do": "play_sound", "sound": "hit" }] }"#,
     },
     Spec {
         name: "event",
+        title: "Event",
         about: "When any script emits the named event (`emit`, or `host.emit` in Lua).",
-        fields: &[req("name", "Event name."), ACTIONS_FIELD],
+        fields: &[
+            req("name", "Name", FieldKind::Name, "Event name."),
+            ACTIONS_FIELD,
+        ],
         example: r#"{ "on": "event", "name": "open", "actions": [{ "do": "set_enabled", "value": false }] }"#,
     },
 ];
@@ -141,113 +288,176 @@ pub const EVENTS: &[Spec] = &[
 pub const ACTIONS: &[Spec] = &[
     Spec {
         name: "move",
+        title: "Move",
         about: "Adds a vector to the target's position, relative to its parent.",
         fields: &[
-            req("by", "Vector in units."),
-            opt("per_second", "Multiply by the tick length. Default `true`."),
+            req("by", "By", FieldKind::Vector, "Vector in units."),
+            PER_SECOND,
             TARGET,
         ],
         example: r#"{ "do": "move", "by": [0, 0, 2], "per_second": true, "target": "self" }"#,
     },
     Spec {
         name: "rotate",
+        title: "Rotate",
         about: "Adds degrees to the target's X, Y and Z rotation.",
         fields: &[
-            req("by", "Vector in degrees."),
-            opt("per_second", "Multiply by the tick length. Default `true`."),
+            req("by", "By", FieldKind::Vector, "Vector in degrees."),
+            PER_SECOND,
             TARGET,
         ],
         example: r#"{ "do": "rotate", "by": [0, 90, 0], "per_second": true, "target": "self" }"#,
     },
     Spec {
         name: "set_position",
+        title: "Set Position",
         about: "Sets the target's position, relative to its parent.",
-        fields: &[req("value", "Vector."), TARGET],
+        fields: &[req("value", "Value", FieldKind::Vector, "Vector."), TARGET],
         example: r#"{ "do": "set_position", "value": [0, 1, 0], "target": "self" }"#,
     },
     Spec {
         name: "set_scale",
+        title: "Set Scale",
         about: "Sets the target's scale.",
-        fields: &[req("value", "Vector."), TARGET],
+        fields: &[req("value", "Value", FieldKind::Vector, "Vector."), TARGET],
         example: r#"{ "do": "set_scale", "value": [2, 2, 2], "target": "self" }"#,
     },
     Spec {
         name: "set_enabled",
+        title: "Set Enabled",
         about: "Turns the target object on or off.",
-        fields: &[req("value", "Boolean."), TARGET],
+        fields: &[req("value", "Value", FieldKind::Bool, "Boolean."), TARGET],
         example: r#"{ "do": "set_enabled", "value": false, "target": "door" }"#,
     },
     Spec {
         name: "destroy",
+        title: "Destroy",
         about: "Removes the target and its children for this Play session.",
         fields: &[TARGET],
         example: r#"{ "do": "destroy", "target": "other" }"#,
     },
     Spec {
         name: "spawn",
+        title: "Spawn",
         about: "Creates an instance of a prefab variable.",
         fields: &[
-            req("prefab", "Name of a prefab variable."),
-            opt("position", "Vector. Default: the target's world position."),
+            req(
+                "prefab",
+                "Prefab",
+                FieldKind::Variable(&[VariableType::Prefab]),
+                "Name of a prefab variable.",
+            ),
+            opt(
+                "position",
+                "Position",
+                FieldKind::Vector,
+                "Vector. Default: the target's world position.",
+            ),
             TARGET,
         ],
         example: r#"{ "do": "spawn", "prefab": "coin", "position": [0, 1, 0], "target": "self" }"#,
     },
     Spec {
         name: "play_sound",
+        title: "Play Sound",
         about: "Plays the sound assigned to a sound variable.",
-        fields: &[req("sound", "Name of a sound variable.")],
+        fields: &[req(
+            "sound",
+            "Sound",
+            FieldKind::Variable(&[VariableType::Sound]),
+            "Name of a sound variable.",
+        )],
         example: r#"{ "do": "play_sound", "sound": "hit" }"#,
     },
     Spec {
         name: "load_scene",
+        title: "Load Scene",
         about: "Loads a scene from Scenes in Build after this tick.",
-        fields: &[req("scene", "Scene name or file.")],
+        fields: &[req(
+            "scene",
+            "Scene",
+            FieldKind::Text,
+            "Scene name or file.",
+        )],
         example: r#"{ "do": "load_scene", "scene": "Level 1" }"#,
     },
     Spec {
         name: "log",
+        title: "Log",
         about: "Writes a line to the Console.",
-        fields: &[req("message", "Any value.")],
+        fields: &[req("message", "Message", FieldKind::Value, "Any value.")],
         example: r#"{ "do": "log", "message": { "var": "count" } }"#,
     },
     Spec {
         name: "wait",
+        title: "Wait",
         about: "Pauses this event's remaining actions. Other events keep running.",
-        fields: &[req("seconds", "Number of scaled seconds.")],
+        fields: &[req(
+            "seconds",
+            "Seconds",
+            FieldKind::Number,
+            "Number of scaled seconds.",
+        )],
         example: r#"{ "do": "wait", "seconds": 2 }"#,
     },
     Spec {
         name: "set",
+        title: "Set Variable",
         about: "Sets a variable for this object.",
         fields: &[
-            req("var", "Variable name."),
-            req("value", "Value of the variable's type."),
+            req(
+                "var",
+                "Variable",
+                FieldKind::Variable(VariableType::ALL),
+                "Variable name.",
+            ),
+            req(
+                "value",
+                "Value",
+                FieldKind::Value,
+                "Value of the variable's type.",
+            ),
         ],
         example: r#"{ "do": "set", "var": "count", "value": 0 }"#,
     },
     Spec {
         name: "add",
+        title: "Add to Variable",
         about: "Adds to a number or vector variable for this object.",
         fields: &[
-            req("var", "Variable name."),
-            req("value", "Number or vector."),
+            req(
+                "var",
+                "Variable",
+                FieldKind::Variable(&[VariableType::Number, VariableType::Vector]),
+                "Variable name.",
+            ),
+            req("value", "Value", FieldKind::Value, "Number or vector."),
         ],
         example: r#"{ "do": "add", "var": "count", "value": 1 }"#,
     },
     Spec {
         name: "emit",
+        title: "Emit Event",
         about: "Sends a named event to every script listening for it.",
-        fields: &[req("event", "Event name."), opt("payload", "Any value.")],
+        fields: &[
+            req("event", "Event", FieldKind::Name, "Event name."),
+            opt("payload", "Payload", FieldKind::Value, "Any value."),
+        ],
         example: r#"{ "do": "emit", "event": "open", "payload": 1 }"#,
     },
     Spec {
         name: "if",
+        title: "If",
         about: "Runs `then` when the condition holds, otherwise `else`.",
         fields: &[
-            req("condition", "A condition."),
-            req("then", "Actions."),
-            opt("else", "Actions."),
+            req(
+                "condition",
+                "Condition",
+                FieldKind::Condition,
+                "A condition.",
+            ),
+            req("then", "Then", FieldKind::Actions, "Actions."),
+            opt("else", "Else", FieldKind::Actions, "Actions."),
         ],
         example: r#"{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }"#,
     },
@@ -313,6 +523,685 @@ pub fn reference_markdown() -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// The typed model
+// ---------------------------------------------------------------------------
+
+/// A whole `.vscript` file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VisualScript {
+    pub variables: Vec<Variable>,
+    /// Nodes whose spec is in [`EVENTS`].
+    pub events: Vec<Node>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variable {
+    pub name: String,
+    pub value: VariableValue,
+}
+
+/// A variable's type and default.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VariableValue {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+    Vector([f64; 3]),
+    Object,
+    Sound,
+    Prefab,
+}
+
+impl VariableValue {
+    pub fn ty(&self) -> VariableType {
+        match self {
+            Self::Number(_) => VariableType::Number,
+            Self::Bool(_) => VariableType::Boolean,
+            Self::Text(_) => VariableType::Text,
+            Self::Vector(_) => VariableType::Vector,
+            Self::Object => VariableType::Object,
+            Self::Sound => VariableType::Sound,
+            Self::Prefab => VariableType::Prefab,
+        }
+    }
+}
+
+/// An event or an action: its spec and one optional argument per field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    pub spec: &'static Spec,
+    /// One entry per `spec.fields`; `None` when the key is absent.
+    pub args: Vec<Option<Arg>>,
+}
+
+/// The value of one key.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arg {
+    /// Vector, Number, Bool, Text and Value keys.
+    Value(Expr),
+    /// Target, Variable and Name keys.
+    Name(String),
+    Condition(Condition),
+    Actions(Vec<Node>),
+}
+
+/// A value: a literal, a variable or something read from the game.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Expr {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+    Vector(Box<[Expr; 3]>),
+    Var(String),
+    Get(Get),
+}
+
+impl Expr {
+    pub fn vector(values: [f64; 3]) -> Self {
+        Self::Vector(Box::new(values.map(Expr::Number)))
+    }
+}
+
+/// A value read from the game: `{ "get": ... }`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Get {
+    /// The tick length, `dt`.
+    TickLength,
+    Time,
+    /// An Input action's axis.
+    Axis(String),
+    /// Whether an Input action's button is held.
+    Button(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Condition {
+    Compare {
+        left: Expr,
+        op: Op,
+        right: Expr,
+    },
+    /// A Boolean value.
+    Value(Expr),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl Op {
+    pub const ALL: [Self; 6] = [Self::Eq, Self::Ne, Self::Lt, Self::Le, Self::Gt, Self::Ge];
+
+    /// The operator as written in the file.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+        }
+    }
+
+    fn lua(self) -> &'static str {
+        match self {
+            Self::Ne => "~=",
+            op => op.symbol(),
+        }
+    }
+}
+
+pub fn event_spec(name: &str) -> Option<&'static Spec> {
+    EVENTS.iter().find(|spec| spec.name == name)
+}
+
+pub fn action_spec(name: &str) -> Option<&'static Spec> {
+    ACTIONS.iter().find(|spec| spec.name == name)
+}
+
+impl Node {
+    /// A new event or action with every required key at its default.
+    pub fn new(spec: &'static Spec) -> Self {
+        Self {
+            spec,
+            args: spec
+                .fields
+                .iter()
+                .map(|field| field.required.then(|| field.kind.default_arg()))
+                .collect(),
+        }
+    }
+
+    pub fn arg(&self, key: &str) -> Option<&Arg> {
+        let index = self.spec.fields.iter().position(|field| field.key == key)?;
+        self.args.get(index)?.as_ref()
+    }
+
+    fn name(&self, key: &str) -> Option<&str> {
+        match self.arg(key) {
+            Some(Arg::Name(name)) => Some(name),
+            _ => None,
+        }
+    }
+
+    fn actions(&self, key: &str) -> Option<&[Node]> {
+        match self.arg(key) {
+            Some(Arg::Actions(actions)) => Some(actions),
+            _ => None,
+        }
+    }
+
+    /// The node's required keys, all present with the right kind of value.
+    fn check(&self, path: &str, head: &str) -> Result<()> {
+        for (field, arg) in self.spec.fields.iter().zip(&self.args) {
+            let fits = match (field.kind, arg) {
+                (_, None) if field.required => {
+                    return Err(at(
+                        path,
+                        format!("{head} {:?} needs \"{}\"", self.spec.name, field.key),
+                    ))
+                }
+                (_, None) => true,
+                (
+                    FieldKind::Vector
+                    | FieldKind::Number
+                    | FieldKind::Bool
+                    | FieldKind::Text
+                    | FieldKind::Value,
+                    Some(Arg::Value(_)),
+                )
+                | (
+                    FieldKind::Target | FieldKind::Variable(_) | FieldKind::Name,
+                    Some(Arg::Name(_)),
+                )
+                | (FieldKind::Condition, Some(Arg::Condition(_)))
+                | (FieldKind::Actions, Some(Arg::Actions(_))) => true,
+                _ => false,
+            };
+            if !fits {
+                return Err(at(
+                    &format!("{path}.{}", field.key),
+                    "has the wrong kind of value",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Parsing: the file's shape, checked from the field kinds
+// ---------------------------------------------------------------------------
+
+impl VisualScript {
+    /// Read a `.vscript` file. This checks its shape; [`Self::compile`]
+    /// checks names and types.
+    pub fn parse(json: &str) -> Result<Self> {
+        let root: Value = serde_json::from_str(json)
+            .map_err(|failure| error(format!("not valid JSON: {failure}")))?;
+        let root = object("file", &root)?;
+        known_keys("file", root, &["variables", "events"])?;
+        let mut script = Self::default();
+        if let Some(variables) = root.get("variables") {
+            for (index, variable) in array("variables", variables)?.iter().enumerate() {
+                script
+                    .variables
+                    .push(parse_variable(&format!("variables[{index}]"), variable)?);
+            }
+        }
+        let events = root
+            .get("events")
+            .ok_or_else(|| at("file", "needs an \"events\" list"))?;
+        for (index, event) in array("events", events)?.iter().enumerate() {
+            script
+                .events
+                .push(parse_node(&format!("events[{index}]"), event, "on", 0)?);
+        }
+        Ok(script)
+    }
+}
+
+fn parse_variable(path: &str, value: &Value) -> Result<Variable> {
+    let map = object(path, value)?;
+    known_keys(path, map, &["name", "value", "type"])?;
+    let name = map
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            at(
+                &format!("{path}.name"),
+                "expected a variable name in quotes",
+            )
+        })?
+        .to_owned();
+    let value = match (map.get("value"), map.get("type")) {
+        (Some(value), None) => {
+            let path = format!("{path}.value");
+            match value {
+                Value::Number(number) => VariableValue::Number(
+                    number
+                        .as_f64()
+                        .ok_or_else(|| at(&path, "number out of range"))?,
+                ),
+                Value::Bool(flag) => VariableValue::Bool(*flag),
+                Value::String(text) => VariableValue::Text(text.clone()),
+                Value::Array(items) if items.len() == 3 && items.iter().all(Value::is_number) => {
+                    VariableValue::Vector(
+                        [0, 1, 2].map(|index| items[index].as_f64().unwrap_or(0.0)),
+                    )
+                }
+                _ => {
+                    return Err(at(
+                        &path,
+                        "a default is a number, Boolean, text or three numbers",
+                    ))
+                }
+            }
+        }
+        (None, Some(kind)) => match kind.as_str() {
+            Some("object") => VariableValue::Object,
+            Some("sound") => VariableValue::Sound,
+            Some("prefab") => VariableValue::Prefab,
+            _ => {
+                return Err(at(
+                    &format!("{path}.type"),
+                    "expected \"object\", \"sound\" or \"prefab\"",
+                ))
+            }
+        },
+        _ => return Err(at(path, "needs either \"value\" or \"type\"")),
+    };
+    Ok(Variable { name, value })
+}
+
+/// An event (`head` is `on`) or an action (`do`) at this action depth.
+fn parse_node(path: &str, value: &Value, head: &str, depth: usize) -> Result<Node> {
+    if depth > MAX_DEPTH {
+        return Err(at(path, "nested too deeply"));
+    }
+    let map = object(path, value)?;
+    let (specs, what) = if head == "on" {
+        (EVENTS, "event")
+    } else {
+        (ACTIONS, "action")
+    };
+    let name = map.get(head).and_then(Value::as_str).ok_or_else(|| {
+        at(
+            &format!("{path}.{head}"),
+            format!("expected an {what} name in quotes"),
+        )
+    })?;
+    let spec = specs.iter().find(|spec| spec.name == name).ok_or_else(|| {
+        at(
+            &format!("{path}.{head}"),
+            format!(
+                "unknown {what} {name:?}; expected one of {}",
+                specs
+                    .iter()
+                    .map(|spec| spec.name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )
+    })?;
+    let mut allowed = vec![head];
+    allowed.extend(spec.fields.iter().map(|field| field.key));
+    known_keys(path, map, &allowed)?;
+    for field in spec.fields.iter().filter(|field| field.required) {
+        if !map.contains_key(field.key) {
+            return Err(at(
+                path,
+                format!("{head} {:?} needs \"{}\"", spec.name, field.key),
+            ));
+        }
+    }
+    // An event's actions are at depth 0, an action's at one deeper.
+    let inner = if head == "on" { 0 } else { depth + 1 };
+    let mut args = Vec::with_capacity(spec.fields.len());
+    for field in spec.fields {
+        let path = format!("{path}.{}", field.key);
+        args.push(
+            map.get(field.key)
+                .map(|value| parse_arg(&path, value, field.kind, depth, inner))
+                .transpose()?,
+        );
+    }
+    Ok(Node { spec, args })
+}
+
+fn parse_arg(
+    path: &str,
+    value: &Value,
+    kind: FieldKind,
+    depth: usize,
+    inner: usize,
+) -> Result<Arg> {
+    Ok(match kind {
+        FieldKind::Vector
+        | FieldKind::Number
+        | FieldKind::Bool
+        | FieldKind::Text
+        | FieldKind::Value => Arg::Value(parse_expr(path, value, depth)?),
+        FieldKind::Target | FieldKind::Variable(_) => Arg::Name(
+            value
+                .as_str()
+                .ok_or_else(|| at(path, "expected a variable name in quotes"))?
+                .to_owned(),
+        ),
+        FieldKind::Name => Arg::Name(
+            value
+                .as_str()
+                .ok_or_else(|| at(path, "expected a name in quotes"))?
+                .to_owned(),
+        ),
+        FieldKind::Condition => Arg::Condition(parse_condition(path, value)?),
+        FieldKind::Actions => Arg::Actions(
+            array(path, value)?
+                .iter()
+                .enumerate()
+                .map(|(index, action)| parse_node(&format!("{path}[{index}]"), action, "do", inner))
+                .collect::<Result<_>>()?,
+        ),
+    })
+}
+
+fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
+    if depth > MAX_DEPTH {
+        return Err(at(path, "nested too deeply"));
+    }
+    Ok(match value {
+        Value::Number(number) => Expr::Number(
+            number
+                .as_f64()
+                .ok_or_else(|| at(path, "number out of range"))?,
+        ),
+        Value::Bool(flag) => Expr::Bool(*flag),
+        Value::String(text) => Expr::Text(text.clone()),
+        Value::Array(items) => {
+            if items.len() != 3 {
+                return Err(at(path, "a vector is [x, y, z]"));
+            }
+            let item =
+                |index: usize| parse_expr(&format!("{path}[{index}]"), &items[index], depth + 1);
+            Expr::Vector(Box::new([item(0)?, item(1)?, item(2)?]))
+        }
+        Value::Object(map) if map.contains_key("var") => {
+            known_keys(path, map, &["var"])?;
+            Expr::Var(
+                map["var"]
+                    .as_str()
+                    .ok_or_else(|| {
+                        at(&format!("{path}.var"), "expected a variable name in quotes")
+                    })?
+                    .to_owned(),
+            )
+        }
+        Value::Object(map) if map.contains_key("get") => {
+            known_keys(path, map, &["get", "name"])?;
+            let name = || {
+                map.get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| at(&format!("{path}.name"), "expected a name in quotes"))
+            };
+            Expr::Get(match map["get"].as_str().unwrap_or_default() {
+                get @ ("dt" | "time") => {
+                    known_keys(path, map, &["get"])?;
+                    if get == "dt" {
+                        Get::TickLength
+                    } else {
+                        Get::Time
+                    }
+                }
+                "axis" => Get::Axis(name()?),
+                "button" => Get::Button(name()?),
+                _ => {
+                    return Err(at(
+                        &format!("{path}.get"),
+                        "expected \"dt\", \"time\", \"axis\" or \"button\"",
+                    ))
+                }
+            })
+        }
+        Value::Object(_) => return Err(at(path, "a value object needs \"var\" or \"get\"")),
+        Value::Null => return Err(at(path, "null is not a value")),
+    })
+}
+
+fn parse_condition(path: &str, value: &Value) -> Result<Condition> {
+    let Some(map) = value.as_object().filter(|map| map.contains_key("op")) else {
+        return Ok(Condition::Value(parse_expr(path, value, 0)?));
+    };
+    known_keys(path, map, &["left", "op", "right"])?;
+    let side = |key: &str| {
+        map.get(key)
+            .ok_or_else(|| at(path, format!("needs \"{key}\"")))
+            .and_then(|value| parse_expr(&format!("{path}.{key}"), value, 0))
+    };
+    let left = side("left")?;
+    let right = side("right")?;
+    let op = map["op"]
+        .as_str()
+        .and_then(|symbol| Op::ALL.into_iter().find(|op| op.symbol() == symbol))
+        .ok_or_else(|| at(&format!("{path}.op"), "expected ==, !=, <, <=, > or >="))?;
+    Ok(Condition::Compare { left, op, right })
+}
+
+// ---------------------------------------------------------------------------
+// Writing the file back
+// ---------------------------------------------------------------------------
+
+impl VisualScript {
+    /// The file text: keys in table order, two-space indent, one variable
+    /// and one action per line, ending with a newline.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("{\n");
+        if !self.variables.is_empty() {
+            out.push_str("  \"variables\": [\n");
+            for (index, variable) in self.variables.iter().enumerate() {
+                let _ = write!(out, "    {{ \"name\": {}, ", json_string(&variable.name));
+                match &variable.value {
+                    VariableValue::Number(number) => {
+                        let _ = write!(out, "\"value\": {}", json_number(*number));
+                    }
+                    VariableValue::Bool(flag) => {
+                        let _ = write!(out, "\"value\": {flag}");
+                    }
+                    VariableValue::Text(text) => {
+                        let _ = write!(out, "\"value\": {}", json_string(text));
+                    }
+                    VariableValue::Vector(values) => {
+                        let _ = write!(
+                            out,
+                            "\"value\": [{}, {}, {}]",
+                            json_number(values[0]),
+                            json_number(values[1]),
+                            json_number(values[2])
+                        );
+                    }
+                    VariableValue::Object => out.push_str("\"type\": \"object\""),
+                    VariableValue::Sound => out.push_str("\"type\": \"sound\""),
+                    VariableValue::Prefab => out.push_str("\"type\": \"prefab\""),
+                }
+                out.push_str(" }");
+                out.push_str(if index + 1 < self.variables.len() {
+                    ",\n"
+                } else {
+                    "\n"
+                });
+            }
+            out.push_str("  ],\n");
+        }
+        out.push_str("  \"events\": ");
+        write_nodes(&mut out, &self.events, 1, "on");
+        out.push_str("\n}\n");
+        out
+    }
+}
+
+fn json_string(text: &str) -> String {
+    serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
+}
+
+fn json_number(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        serde_json::Number::from_f64(value).map_or_else(|| "0".into(), |number| number.to_string())
+    }
+}
+
+fn write_nodes(out: &mut String, nodes: &[Node], level: usize, head: &str) {
+    if nodes.is_empty() {
+        out.push_str("[]");
+        return;
+    }
+    out.push_str("[\n");
+    for (index, node) in nodes.iter().enumerate() {
+        out.push_str(&"  ".repeat(level + 1));
+        write_node(out, node, level + 1, head);
+        out.push_str(if index + 1 < nodes.len() { ",\n" } else { "\n" });
+    }
+    out.push_str(&"  ".repeat(level));
+    out.push(']');
+}
+
+/// A node without action lists on one line; one with them over several.
+fn write_node(out: &mut String, node: &Node, level: usize, head: &str) {
+    let multiline = node
+        .args
+        .iter()
+        .any(|arg| matches!(arg, Some(Arg::Actions(_))));
+    let (open, gap, close) = if multiline {
+        (
+            "{\n".to_owned() + &"  ".repeat(level + 1),
+            ",\n".to_owned() + &"  ".repeat(level + 1),
+            "\n".to_owned() + &"  ".repeat(level) + "}",
+        )
+    } else {
+        ("{ ".to_owned(), ", ".to_owned(), " }".to_owned())
+    };
+    let _ = write!(out, "{open}\"{head}\": {}", json_string(node.spec.name));
+    for (field, arg) in node.spec.fields.iter().zip(&node.args) {
+        let Some(arg) = arg else { continue };
+        let _ = write!(out, "{gap}\"{}\": ", field.key);
+        match arg {
+            Arg::Value(expr) => write_expr(out, expr),
+            Arg::Name(name) => out.push_str(&json_string(name)),
+            Arg::Condition(Condition::Value(expr)) => write_expr(out, expr),
+            Arg::Condition(Condition::Compare { left, op, right }) => {
+                out.push_str("{ \"left\": ");
+                write_expr(out, left);
+                let _ = write!(out, ", \"op\": \"{}\", \"right\": ", op.symbol());
+                write_expr(out, right);
+                out.push_str(" }");
+            }
+            Arg::Actions(actions) => write_nodes(out, actions, level + 1, "do"),
+        }
+    }
+    out.push_str(&close);
+}
+
+fn write_expr(out: &mut String, expr: &Expr) {
+    match expr {
+        Expr::Number(number) => out.push_str(&json_number(*number)),
+        Expr::Bool(flag) => {
+            let _ = write!(out, "{flag}");
+        }
+        Expr::Text(text) => out.push_str(&json_string(text)),
+        Expr::Vector(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                write_expr(out, item);
+            }
+            out.push(']');
+        }
+        Expr::Var(name) => {
+            let _ = write!(out, "{{ \"var\": {} }}", json_string(name));
+        }
+        Expr::Get(get) => match get {
+            Get::TickLength => out.push_str("{ \"get\": \"dt\" }"),
+            Get::Time => out.push_str("{ \"get\": \"time\" }"),
+            Get::Axis(name) => {
+                let _ = write!(
+                    out,
+                    "{{ \"get\": \"axis\", \"name\": {} }}",
+                    json_string(name)
+                );
+            }
+            Get::Button(name) => {
+                let _ = write!(
+                    out,
+                    "{{ \"get\": \"button\", \"name\": {} }}",
+                    json_string(name)
+                );
+            }
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Project files
+// ---------------------------------------------------------------------------
+
+fn project_path(
+    project_root: &std::path::Path,
+    source: &str,
+) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    if !source.starts_with("Assets/")
+        || !is_visual_script(source)
+        || source.split('/').any(|part| part.starts_with('.'))
+    {
+        return Err(error("Choose a .vscript file in Assets."));
+    }
+    let root = std::fs::canonicalize(project_root)?;
+    let path = crate::confined_path(&root, source, false)?;
+    Ok((root, path))
+}
+
+/// Read a project's `.vscript` file as text.
+pub fn read_project_visual_script(project_root: &std::path::Path, source: &str) -> Result<String> {
+    let (_, path) = project_path(project_root, source)?;
+    String::from_utf8(crate::read_bounded(&path, MAX_LUA_SOURCE_BYTES)?)
+        .map_err(|_| error("Visual Script source must be UTF-8"))
+}
+
+/// Replace a project's `.vscript` file in one step with text that compiles.
+pub fn write_project_visual_script(
+    project_root: &std::path::Path,
+    source: &str,
+    text: &str,
+) -> Result<()> {
+    if text.len() > MAX_LUA_SOURCE_BYTES {
+        return Err(error(format!(
+            "the file is over {MAX_LUA_SOURCE_BYTES} bytes"
+        )));
+    }
+    compile(text)?;
+    let (root, path) = project_path(project_root, source)?;
+    let _lock = crate::lock(&root)?;
+    crate::atomic_write(
+        path.parent().expect("inside Assets"),
+        &path,
+        text.as_bytes(),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Compiling to Lua: names and types
+// ---------------------------------------------------------------------------
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ty {
     Number,
@@ -377,10 +1266,8 @@ fn known_keys(path: &str, map: &Map<String, Value>, allowed: &[&str]) -> Result<
     Ok(())
 }
 
-fn name<'a>(path: &str, value: Option<&'a Value>) -> Result<&'a str> {
-    let text = value
-        .and_then(Value::as_str)
-        .ok_or_else(|| at(path, "expected a name in quotes"))?;
+fn name<'a>(path: &str, text: Option<&'a str>) -> Result<&'a str> {
+    let text = text.ok_or_else(|| at(path, "expected a name in quotes"))?;
     if text.is_empty() || text.len() > MAX_NAME_BYTES {
         return Err(at(path, format!("names are 1 to {MAX_NAME_BYTES} bytes")));
     }
@@ -417,10 +1304,7 @@ const KEYWORDS: &[&str] = &[
     "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 ];
 
-fn variable_name(path: &str, value: Option<&Value>) -> Result<String> {
-    let text = value
-        .and_then(Value::as_str)
-        .ok_or_else(|| at(path, "expected a variable name in quotes"))?;
+fn variable_name(path: &str, text: &str) -> Result<String> {
     let mut bytes = text.bytes();
     let valid = bytes
         .next()
@@ -440,40 +1324,26 @@ fn variable_name(path: &str, value: Option<&Value>) -> Result<String> {
 /// Compile a Visual Script to Lua. Pure and deterministic: the same input
 /// always produces the same bytes.
 pub fn compile(json: &str) -> Result<String> {
-    let root: Value = serde_json::from_str(json)
-        .map_err(|failure| error(format!("not valid JSON: {failure}")))?;
-    let root = object("file", &root)?;
-    known_keys("file", root, &["variables", "events"])?;
-    let mut compiler = Compiler { vars: Vec::new() };
-    let mut properties = String::new();
-    let mut state = String::new();
-    if let Some(variables) = root.get("variables") {
-        for (index, variable) in array("variables", variables)?.iter().enumerate() {
+    VisualScript::parse(json)?.compile()
+}
+
+impl VisualScript {
+    /// The Lua for this script, or the first name or type mistake with the
+    /// path to it.
+    pub fn compile(&self) -> Result<String> {
+        let mut compiler = Compiler { vars: Vec::new() };
+        let mut properties = String::new();
+        let mut state = String::new();
+        for (index, variable) in self.variables.iter().enumerate() {
             let path = format!("variables[{index}]");
-            let map = object(&path, variable)?;
-            known_keys(&path, map, &["name", "value", "type"])?;
-            let name = variable_name(&format!("{path}.name"), map.get("name"))?;
+            let name = variable_name(&format!("{path}.name"), &variable.name)?;
             if compiler.vars.iter().any(|(known, _)| *known == name) {
                 return Err(at(
                     &format!("{path}.name"),
                     format!("{name:?} is declared twice"),
                 ));
             }
-            let (default, ty) = match (map.get("value"), map.get("type")) {
-                (Some(value), None) => compiler.default(&format!("{path}.value"), value)?,
-                (None, Some(kind)) => match kind.as_str() {
-                    Some("object") => ("\"object\"".into(), Ty::Object),
-                    Some("sound") => ("\"sound\"".into(), Ty::Sound),
-                    Some("prefab") => ("\"prefab\"".into(), Ty::Prefab),
-                    _ => {
-                        return Err(at(
-                            &format!("{path}.type"),
-                            "expected \"object\", \"sound\" or \"prefab\"",
-                        ))
-                    }
-                },
-                _ => return Err(at(&path, "needs either \"value\" or \"type\"")),
-            };
+            let (default, ty) = default(&format!("{path}.value"), &variable.value)?;
             let _ = writeln!(properties, "        {name} = {default},");
             let copy = if ty == Ty::Vector {
                 format!("{{ properties.{name}[1], properties.{name}[2], properties.{name}[3] }}")
@@ -483,180 +1353,207 @@ pub fn compile(json: &str) -> Result<String> {
             let _ = writeln!(state, "        vars.{name} = {copy}");
             compiler.vars.push((name, ty));
         }
-    }
-    let events = root
-        .get("events")
-        .ok_or_else(|| at("file", "needs an \"events\" list"))?;
-    // One Lua callback per event kind, in a fixed order.
-    const CALLBACKS: &[(&str, &str, &str)] = &[
-        ("start", "on_start", "transform, properties, host"),
-        ("enable", "on_enable", "transform, properties, host"),
-        ("disable", "on_disable", "transform, properties, host"),
-        ("update", "on_update", "transform, properties, dt, host"),
-        (
-            "trigger_enter",
-            "on_trigger_enter",
-            "transform, properties, other, host",
-        ),
-        (
-            "trigger_exit",
-            "on_trigger_exit",
-            "transform, properties, other, host",
-        ),
-        (
-            "collision_enter",
-            "on_collision_enter",
-            "transform, properties, other, host, contact",
-        ),
-        ("click", "on_click", "transform, properties, host"),
-        (
-            "value_changed",
-            "on_value_changed",
-            "transform, properties, host",
-        ),
-        (
-            "animation_event",
-            "on_animation_event",
-            "transform, properties, event_name, host",
-        ),
-    ];
-    let mut bodies: Vec<String> = vec![String::new(); CALLBACKS.len()];
-    let events = array("events", events)?;
-    // Listeners register first in on_start, so a start action can emit to them.
-    let mut listeners = String::new();
-    for (index, event) in events.iter().enumerate() {
-        let path = format!("events[{index}]");
-        let map = object(&path, event)?;
-        let on = map
-            .get("on")
-            .and_then(Value::as_str)
-            .ok_or_else(|| at(&format!("{path}.on"), "expected an event name in quotes"))?;
-        let spec = EVENTS.iter().find(|spec| spec.name == on).ok_or_else(|| {
-            at(
-                &format!("{path}.on"),
-                format!(
-                    "unknown event {on:?}; expected one of {}",
-                    EVENTS
-                        .iter()
-                        .map(|spec| spec.name)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            )
-        })?;
-        compiler.check_fields(&path, map, "on", spec)?;
-        let actions = array(&format!("{path}.actions"), &map["actions"])?;
-        let waits = compiler.waits(actions);
-        let mut body = String::new();
-        let _ = writeln!(body, "        -- {path}: on {on}");
-        let (target, indent, scope) = match on {
-            "event" => {
-                let event = name(&format!("{path}.name"), map.get("name"))?;
-                let _ = writeln!(
-                    body,
-                    "        host.on({}, function(payload, host)",
-                    lua_string(event)
-                );
-                (
-                    &mut listeners,
-                    3,
-                    Scope {
-                        other: false,
-                        indent: 3,
-                    },
-                )
+        // One Lua callback per event kind, in a fixed order.
+        const CALLBACKS: &[(&str, &str, &str)] = &[
+            ("start", "on_start", "transform, properties, host"),
+            ("enable", "on_enable", "transform, properties, host"),
+            ("disable", "on_disable", "transform, properties, host"),
+            ("update", "on_update", "transform, properties, dt, host"),
+            (
+                "trigger_enter",
+                "on_trigger_enter",
+                "transform, properties, other, host",
+            ),
+            (
+                "trigger_exit",
+                "on_trigger_exit",
+                "transform, properties, other, host",
+            ),
+            (
+                "collision_enter",
+                "on_collision_enter",
+                "transform, properties, other, host, contact",
+            ),
+            ("click", "on_click", "transform, properties, host"),
+            (
+                "value_changed",
+                "on_value_changed",
+                "transform, properties, host",
+            ),
+            (
+                "animation_event",
+                "on_animation_event",
+                "transform, properties, event_name, host",
+            ),
+        ];
+        let mut bodies: Vec<String> = vec![String::new(); CALLBACKS.len()];
+        // Listeners register first in on_start, so a start action can emit to them.
+        let mut listeners = String::new();
+        for (index, event) in self.events.iter().enumerate() {
+            let path = format!("events[{index}]");
+            let on = event.spec.name;
+            if event_spec(on) != Some(event.spec) {
+                return Err(at(&format!("{path}.on"), format!("unknown event {on:?}")));
             }
-            _ => {
-                let slot = CALLBACKS
-                    .iter()
-                    .position(|(event, _, _)| *event == on)
-                    .expect("every event but `event` has a callback");
-                let other = matches!(on, "trigger_enter" | "trigger_exit" | "collision_enter");
-                if on == "animation_event" {
-                    let marker = name(&format!("{path}.name"), map.get("name"))?;
-                    let _ = writeln!(body, "        if event_name == {} then", lua_string(marker));
-                    (&mut bodies[slot], 3, Scope { other, indent: 3 })
-                } else {
-                    (&mut bodies[slot], 2, Scope { other, indent: 2 })
+            event.check(&path, "on")?;
+            let actions = event.actions("actions").unwrap_or_default();
+            let waits = waits(actions);
+            let mut body = String::new();
+            let _ = writeln!(body, "        -- {path}: on {on}");
+            let (target, indent, scope) = match on {
+                "event" => {
+                    let event = name(&format!("{path}.name"), event.name("name"))?;
+                    let _ = writeln!(
+                        body,
+                        "        host.on({}, function(payload, host)",
+                        lua_string(event)
+                    );
+                    (
+                        &mut listeners,
+                        3,
+                        Scope {
+                            other: false,
+                            indent: 3,
+                        },
+                    )
                 }
+                _ => {
+                    let slot = CALLBACKS
+                        .iter()
+                        .position(|(event, _, _)| *event == on)
+                        .expect("every event but `event` has a callback");
+                    let other = matches!(on, "trigger_enter" | "trigger_exit" | "collision_enter");
+                    if on == "animation_event" {
+                        let marker = name(&format!("{path}.name"), event.name("name"))?;
+                        let _ =
+                            writeln!(body, "        if event_name == {} then", lua_string(marker));
+                        (&mut bodies[slot], 3, Scope { other, indent: 3 })
+                    } else {
+                        (&mut bodies[slot], 2, Scope { other, indent: 2 })
+                    }
+                }
+            };
+            let mut scope = scope;
+            if waits {
+                let _ = writeln!(body, "{}host.start_coroutine(function()", pad(indent));
+                scope.indent = indent + 1;
             }
-        };
-        let mut scope = scope;
-        if waits {
-            let _ = writeln!(body, "{}host.start_coroutine(function()", pad(indent));
-            scope.indent = indent + 1;
+            for (number, action) in actions.iter().enumerate() {
+                let action_path = format!("{path}.actions[{number}]");
+                let _ = writeln!(body, "{}-- {action_path}", pad(scope.indent));
+                compiler.action(&mut body, &action_path, action, scope, 0)?;
+            }
+            if waits {
+                let _ = writeln!(body, "{}end)", pad(indent));
+            }
+            if indent == 3 {
+                let _ = writeln!(body, "        end{}", if on == "event" { ")" } else { "" });
+            }
+            target.push_str(&body);
         }
-        for (number, action) in actions.iter().enumerate() {
-            let action_path = format!("{path}.actions[{number}]");
-            let _ = writeln!(body, "{}-- {action_path}", pad(scope.indent));
-            compiler.action(&mut body, &action_path, action, scope, 0)?;
+        let mut out = String::from(HEADER);
+        out.push_str(
+            "local vars\n\
+             local function wrap(angle)\n    return (angle + 3.141592653589793) % 6.283185307179586 - 3.141592653589793\n\
+             end\n\
+             -- Poses staged this tick, so several moves of one object add up.\n\
+             local staged = {}\n\
+             local function pose(object, host)\n    local entry = staged[object.id]\n    \
+             if entry and entry.frame == host.frame() then\n        return entry.pose\n    end\n    \
+             return object.transform\nend\n\
+             local function place(object, host, pose)\n    object:set_transform(pose)\n    \
+             staged[object.id] = { frame = host.frame(), pose = pose }\nend\n\
+             local function number_text(n)\n    if n % 1 == 0 and n > -1e15 and n < 1e15 then\n        \
+             return string.format(\"%d\", n)\n    end\n    return tostring(n)\nend\n\
+             local function text(value)\n    if type(value) == \"number\" then\n        return number_text(value)\n    end\n    \
+             if type(value) == \"table\" and value[3] ~= nil then\n        \
+             return number_text(value[1]) .. \", \" .. number_text(value[2]) .. \", \" .. number_text(value[3])\n    end\n    \
+             return tostring(value)\nend\n\
+             local function state(properties)\n    if vars == nil then\n        vars = {}\n",
+        );
+        out.push_str(&state);
+        out.push_str("    end\n    return vars\nend\n\nreturn {\n    properties = {\n");
+        out.push_str(&properties);
+        out.push_str("    },\n");
+        let start = CALLBACKS
+            .iter()
+            .position(|(event, _, _)| *event == "start")
+            .expect("start callback");
+        if !listeners.is_empty() || bodies.iter().all(String::is_empty) {
+            bodies[start] = listeners + &bodies[start];
         }
-        if waits {
-            let _ = writeln!(body, "{}end)", pad(indent));
+        for ((_, callback, parameters), body) in CALLBACKS.iter().zip(&bodies) {
+            if body.is_empty() && !(*callback == "on_start" && bodies.iter().all(String::is_empty))
+            {
+                continue;
+            }
+            let _ = writeln!(out, "    {callback} = function({parameters})");
+            out.push_str("        local v = state(properties)\n");
+            out.push_str(body);
+            out.push_str("    end,\n");
         }
-        if indent == 3 {
-            let _ = writeln!(body, "        end{}", if on == "event" { ")" } else { "" });
+        out.push_str("}\n");
+        if out.len() > MAX_LUA_SOURCE_BYTES {
+            return Err(error(format!(
+                "the generated Lua is over {MAX_LUA_SOURCE_BYTES} bytes (MAX_LUA_SOURCE_BYTES)"
+            )));
         }
-        target.push_str(&body);
+        Ok(out)
     }
-    let mut out = String::from(HEADER);
-    out.push_str(
-        "local vars\n\
-         local function wrap(angle)\n    return (angle + 3.141592653589793) % 6.283185307179586 - 3.141592653589793\n\
-         end\n\
-         -- Poses staged this tick, so several moves of one object add up.\n\
-         local staged = {}\n\
-         local function pose(object, host)\n    local entry = staged[object.id]\n    \
-         if entry and entry.frame == host.frame() then\n        return entry.pose\n    end\n    \
-         return object.transform\nend\n\
-         local function place(object, host, pose)\n    object:set_transform(pose)\n    \
-         staged[object.id] = { frame = host.frame(), pose = pose }\nend\n\
-         local function number_text(n)\n    if n % 1 == 0 and n > -1e15 and n < 1e15 then\n        \
-         return string.format(\"%d\", n)\n    end\n    return tostring(n)\nend\n\
-         local function text(value)\n    if type(value) == \"number\" then\n        return number_text(value)\n    end\n    \
-         if type(value) == \"table\" and value[3] ~= nil then\n        \
-         return number_text(value[1]) .. \", \" .. number_text(value[2]) .. \", \" .. number_text(value[3])\n    end\n    \
-         return tostring(value)\nend\n\
-         local function state(properties)\n    if vars == nil then\n        vars = {}\n",
-    );
-    out.push_str(&state);
-    out.push_str("    end\n    return vars\nend\n\nreturn {\n    properties = {\n");
-    out.push_str(&properties);
-    out.push_str("    },\n");
-    let start = CALLBACKS
-        .iter()
-        .position(|(event, _, _)| *event == "start")
-        .expect("start callback");
-    if !listeners.is_empty() || bodies.iter().all(String::is_empty) {
-        bodies[start] = listeners + &bodies[start];
-    }
-    for ((_, callback, parameters), body) in CALLBACKS.iter().zip(&bodies) {
-        if body.is_empty() && !(*callback == "on_start" && bodies.iter().all(String::is_empty)) {
-            continue;
-        }
-        let _ = writeln!(out, "    {callback} = function({parameters})");
-        out.push_str("        local v = state(properties)\n");
-        out.push_str(body);
-        out.push_str("    end,\n");
-    }
-    out.push_str("}\n");
-    if out.len() > MAX_LUA_SOURCE_BYTES {
-        return Err(error(format!(
-            "the generated Lua is over {MAX_LUA_SOURCE_BYTES} bytes (MAX_LUA_SOURCE_BYTES)"
-        )));
-    }
-    Ok(out)
 }
 
 fn pad(indent: usize) -> String {
     "    ".repeat(indent)
 }
 
+fn default(path: &str, value: &VariableValue) -> Result<(String, Ty)> {
+    Ok(match value {
+        VariableValue::Number(value) => (number(*value), Ty::Number),
+        VariableValue::Bool(flag) => (flag.to_string(), Ty::Bool),
+        VariableValue::Text(text)
+            if matches!(text.as_str(), "object" | "asset" | "prefab" | "sound") =>
+        {
+            return Err(at(
+                path,
+                format!("the text {text:?} is reserved; declare a reference with \"type\""),
+            ))
+        }
+        VariableValue::Text(text) => (lua_string(text), Ty::Text),
+        VariableValue::Vector(values) => (
+            format!(
+                "{{ {}, {}, {} }}",
+                number(values[0]),
+                number(values[1]),
+                number(values[2])
+            ),
+            Ty::Vector,
+        ),
+        VariableValue::Object => ("\"object\"".into(), Ty::Object),
+        VariableValue::Sound => ("\"sound\"".into(), Ty::Sound),
+        VariableValue::Prefab => ("\"prefab\"".into(), Ty::Prefab),
+    })
+}
+
+fn waits(actions: &[Node]) -> bool {
+    actions.iter().any(|action| match action.spec.name {
+        "wait" => true,
+        "if" => ["then", "else"]
+            .iter()
+            .any(|branch| action.actions(branch).is_some_and(waits)),
+        _ => false,
+    })
+}
+
+fn expr<'a>(path: &str, arg: Option<&'a Arg>) -> Result<&'a Expr> {
+    match arg {
+        Some(Arg::Value(expr)) => Ok(expr),
+        _ => Err(at(path, "expected a value")),
+    }
+}
+
 impl Compiler {
-    fn var(&self, path: &str, value: Option<&Value>) -> Result<(String, Ty)> {
-        let name = value
-            .and_then(Value::as_str)
-            .ok_or_else(|| at(path, "expected a variable name in quotes"))?;
+    fn var(&self, path: &str, name: Option<&str>) -> Result<(String, Ty)> {
+        let name = name.ok_or_else(|| at(path, "expected a variable name in quotes"))?;
         self.vars
             .iter()
             .find(|(known, _)| known == name)
@@ -669,46 +1566,15 @@ impl Compiler {
             })
     }
 
-    fn default(&self, path: &str, value: &Value) -> Result<(String, Ty)> {
-        match value {
-            Value::String(text)
-                if matches!(text.as_str(), "object" | "asset" | "prefab" | "sound") =>
-            {
-                Err(at(
-                    path,
-                    format!("the text {text:?} is reserved; declare a reference with \"type\""),
-                ))
-            }
-            Value::Number(_) | Value::Bool(_) | Value::String(_) => self.value(path, value, 0),
-            Value::Array(items) if items.len() == 3 && items.iter().all(Value::is_number) => {
-                self.value(path, value, 0)
-            }
-            _ => Err(at(
-                path,
-                "a default is a number, Boolean, text or three numbers",
-            )),
-        }
-    }
-
-    fn value(&self, path: &str, value: &Value, depth: usize) -> Result<(String, Ty)> {
+    fn value(&self, path: &str, value: &Expr, depth: usize) -> Result<(String, Ty)> {
         if depth > MAX_DEPTH {
             return Err(at(path, "nested too deeply"));
         }
         Ok(match value {
-            Value::Number(number_value) => (
-                number(
-                    number_value
-                        .as_f64()
-                        .ok_or_else(|| at(path, "number out of range"))?,
-                ),
-                Ty::Number,
-            ),
-            Value::Bool(flag) => (flag.to_string(), Ty::Bool),
-            Value::String(text) => (lua_string(text), Ty::Text),
-            Value::Array(items) => {
-                if items.len() != 3 {
-                    return Err(at(path, "a vector is [x, y, z]"));
-                }
+            Expr::Number(value) => (number(*value), Ty::Number),
+            Expr::Bool(flag) => (flag.to_string(), Ty::Bool),
+            Expr::Text(text) => (lua_string(text), Ty::Text),
+            Expr::Vector(items) => {
                 let mut parts = Vec::with_capacity(3);
                 for (index, item) in items.iter().enumerate() {
                     parts.push(self.expect(
@@ -720,44 +1586,27 @@ impl Compiler {
                 }
                 (format!("{{ {} }}", parts.join(", ")), Ty::Vector)
             }
-            Value::Object(map) if map.contains_key("var") => {
-                known_keys(path, map, &["var"])?;
-                let (name, ty) = self.var(&format!("{path}.var"), map.get("var"))?;
+            Expr::Var(var) => {
+                let (name, ty) = self.var(&format!("{path}.var"), Some(var))?;
                 (format!("v.{name}"), ty)
             }
-            Value::Object(map) if map.contains_key("get") => {
-                known_keys(path, map, &["get", "name"])?;
-                let get = map["get"].as_str().unwrap_or_default();
-                match get {
-                    "dt" | "time" => {
-                        known_keys(path, map, &["get"])?;
-                        (format!("host.{get}()"), Ty::Number)
-                    }
-                    "axis" => {
-                        let action = name(&format!("{path}.name"), map.get("name"))?;
-                        (format!("host.axis({})", lua_string(action)), Ty::Number)
-                    }
-                    "button" => {
-                        let action = name(&format!("{path}.name"), map.get("name"))?;
-                        (
-                            format!("host.button({}).held", lua_string(action)),
-                            Ty::Bool,
-                        )
-                    }
-                    _ => {
-                        return Err(at(
-                            &format!("{path}.get"),
-                            "expected \"dt\", \"time\", \"axis\" or \"button\"",
-                        ))
-                    }
-                }
+            Expr::Get(Get::TickLength) => ("host.dt()".into(), Ty::Number),
+            Expr::Get(Get::Time) => ("host.time()".into(), Ty::Number),
+            Expr::Get(Get::Axis(action)) => {
+                let action = name(&format!("{path}.name"), Some(action))?;
+                (format!("host.axis({})", lua_string(action)), Ty::Number)
             }
-            Value::Object(_) => return Err(at(path, "a value object needs \"var\" or \"get\"")),
-            Value::Null => return Err(at(path, "null is not a value")),
+            Expr::Get(Get::Button(action)) => {
+                let action = name(&format!("{path}.name"), Some(action))?;
+                (
+                    format!("host.button({}).held", lua_string(action)),
+                    Ty::Bool,
+                )
+            }
         })
     }
 
-    fn expect(&self, path: &str, value: &Value, ty: Ty, depth: usize) -> Result<String> {
+    fn expect(&self, path: &str, value: &Expr, ty: Ty, depth: usize) -> Result<String> {
         let (code, found) = self.value(path, value, depth)?;
         if found != ty {
             return Err(at(
@@ -768,23 +1617,13 @@ impl Compiler {
         Ok(code)
     }
 
-    fn condition(&self, path: &str, value: &Value) -> Result<String> {
-        let Some(map) = value.as_object().filter(|map| map.contains_key("op")) else {
-            return self.expect(path, value, Ty::Bool, 0);
+    fn condition(&self, path: &str, condition: &Condition) -> Result<String> {
+        let (left, op, right) = match condition {
+            Condition::Value(value) => return self.expect(path, value, Ty::Bool, 0),
+            Condition::Compare { left, op, right } => (left, op.lua(), right),
         };
-        known_keys(path, map, &["left", "op", "right"])?;
-        let side = |key: &str| {
-            map.get(key)
-                .ok_or_else(|| at(path, format!("needs \"{key}\"")))
-                .and_then(|value| self.value(&format!("{path}.{key}"), value, 0))
-        };
-        let (left, left_ty) = side("left")?;
-        let (right, right_ty) = side("right")?;
-        let op = match map["op"].as_str() {
-            Some(op @ ("==" | "<" | "<=" | ">" | ">=")) => op,
-            Some("!=") => "~=",
-            _ => return Err(at(&format!("{path}.op"), "expected ==, !=, <, <=, > or >=")),
-        };
+        let (left, left_ty) = self.value(&format!("{path}.left"), left, 0)?;
+        let (right, right_ty) = self.value(&format!("{path}.right"), right, 0)?;
         if left_ty != right_ty {
             return Err(at(
                 path,
@@ -800,47 +1639,10 @@ impl Compiler {
         Ok(format!("({left} {op} {right})"))
     }
 
-    fn check_fields(
-        &self,
-        path: &str,
-        map: &Map<String, Value>,
-        head: &str,
-        spec: &Spec,
-    ) -> Result<()> {
-        let mut allowed = vec![head];
-        allowed.extend(spec.fields.iter().map(|field| field.key));
-        known_keys(path, map, &allowed)?;
-        for field in spec.fields.iter().filter(|field| field.required) {
-            if !map.contains_key(field.key) {
-                return Err(at(
-                    path,
-                    format!("{head} {:?} needs \"{}\"", spec.name, field.key),
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn waits(&self, actions: &[Value]) -> bool {
-        actions
-            .iter()
-            .any(|action| match action.get("do").and_then(Value::as_str) {
-                Some("wait") => true,
-                Some("if") => ["then", "else"].iter().any(|branch| {
-                    action
-                        .get(*branch)
-                        .and_then(Value::as_array)
-                        .is_some_and(|actions| self.waits(actions))
-                }),
-                _ => false,
-            })
-    }
-
-    fn target(&self, path: &str, map: &Map<String, Value>, scope: Scope) -> Result<Option<String>> {
-        Ok(match map.get("target") {
-            None => None,
-            Some(Value::String(text)) if text == "self" => None,
-            Some(Value::String(text)) if text == "other" => {
+    fn target(&self, path: &str, node: &Node, scope: Scope) -> Result<Option<String>> {
+        Ok(match node.name("target") {
+            None | Some("self") => None,
+            Some("other") => {
                 if !scope.other {
                     return Err(at(
                         &format!("{path}.target"),
@@ -866,38 +1668,25 @@ impl Compiler {
         &self,
         out: &mut String,
         path: &str,
-        action: &Value,
+        node: &Node,
         scope: Scope,
         depth: usize,
     ) -> Result<()> {
         if depth > MAX_DEPTH {
             return Err(at(path, "nested too deeply"));
         }
-        let map = object(path, action)?;
-        let what = map
-            .get("do")
-            .and_then(Value::as_str)
-            .ok_or_else(|| at(&format!("{path}.do"), "expected an action name in quotes"))?;
-        let spec = ACTIONS
-            .iter()
-            .find(|spec| spec.name == what)
-            .ok_or_else(|| {
-                at(
-                    &format!("{path}.do"),
-                    format!(
-                        "unknown action {what:?}; expected one of {}",
-                        ACTIONS
-                            .iter()
-                            .map(|spec| spec.name)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                )
-            })?;
-        self.check_fields(path, map, "do", spec)?;
+        let what = node.spec.name;
+        if action_spec(what) != Some(node.spec) {
+            return Err(at(
+                &format!("{path}.do"),
+                format!("unknown action {what:?}"),
+            ));
+        }
+        node.check(path, "do")?;
         let i = pad(scope.indent);
         let field = |key: &str| format!("{path}.{key}");
-        let target = self.target(path, map, scope)?;
+        let value = |key: &str| expr(&field(key), node.arg(key));
+        let target = self.target(path, node, scope)?;
         let handle = target.clone().unwrap_or_else(|| "host.self".into());
         match what {
             "move" | "rotate" | "set_position" | "set_scale" => {
@@ -906,11 +1695,16 @@ impl Compiler {
                 } else {
                     "value"
                 };
-                let vector = self.expect(&field(key), &map[key], Ty::Vector, depth)?;
-                let per_second = match map.get("per_second") {
-                    None => true,
-                    Some(Value::Bool(flag)) => *flag,
-                    Some(_) => return Err(at(&field("per_second"), "expected true or false")),
+                let vector = self.expect(&field(key), value(key)?, Ty::Vector, depth)?;
+                let step = match node.arg("per_second") {
+                    None | Some(Arg::Value(Expr::Bool(true))) => " * host.dt()".to_owned(),
+                    Some(Arg::Value(Expr::Bool(false))) => String::new(),
+                    Some(per_second) => {
+                        let path = field("per_second");
+                        let flag =
+                            self.expect(&path, expr(&path, Some(per_second))?, Ty::Bool, depth)?;
+                        format!(" * ({flag} and host.dt() or 1)")
+                    }
                 };
                 let _ = writeln!(out, "{i}do");
                 let _ = writeln!(out, "{i}    local d = {vector}");
@@ -924,7 +1718,6 @@ impl Compiler {
                     "rotate" => "rotation",
                     _ => "scale",
                 };
-                let step = if per_second { " * host.dt()" } else { "" };
                 for axis in 1..=3 {
                     let _ = match what {
                         "move" => writeln!(out, "{j}{pose}.{part}[{axis}] = {pose}.{part}[{axis}] + d[{axis}]{step}"),
@@ -940,7 +1733,7 @@ impl Compiler {
                 let _ = writeln!(out, "{i}end");
             }
             "set_enabled" => {
-                let value = self.expect(&field("value"), &map["value"], Ty::Bool, depth)?;
+                let value = self.expect(&field("value"), value("value")?, Ty::Bool, depth)?;
                 let _ = writeln!(out, "{i}do");
                 let _ = writeln!(out, "{i}    local o = {handle}");
                 let _ = writeln!(out, "{i}    if o then o:set_enabled({value}) end");
@@ -953,7 +1746,7 @@ impl Compiler {
                 let _ = writeln!(out, "{i}end");
             }
             "spawn" => {
-                let (prefab, ty) = self.var(&field("prefab"), map.get("prefab"))?;
+                let (prefab, ty) = self.var(&field("prefab"), node.name("prefab"))?;
                 if ty != Ty::Prefab {
                     return Err(at(
                         &field("prefab"),
@@ -964,8 +1757,9 @@ impl Compiler {
                 let _ = writeln!(out, "{i}    local o = {handle}");
                 let _ = writeln!(out, "{i}    if v.{prefab} and o then");
                 let _ = writeln!(out, "{i}        local pose = o.world_transform");
-                if let Some(position) = map.get("position") {
-                    let position = self.expect(&field("position"), position, Ty::Vector, depth)?;
+                if node.arg("position").is_some() {
+                    let position =
+                        self.expect(&field("position"), value("position")?, Ty::Vector, depth)?;
                     let _ = writeln!(out, "{i}        local p = {position}");
                     let _ = writeln!(out, "{i}        pose.translation = {{ p[1], p[2], p[3] }}");
                 }
@@ -974,7 +1768,7 @@ impl Compiler {
                 let _ = writeln!(out, "{i}end");
             }
             "play_sound" => {
-                let (sound, ty) = self.var(&field("sound"), map.get("sound"))?;
+                let (sound, ty) = self.var(&field("sound"), node.name("sound"))?;
                 if ty != Ty::Sound {
                     return Err(at(
                         &field("sound"),
@@ -988,26 +1782,27 @@ impl Compiler {
                 );
             }
             "load_scene" => {
-                let scene = self.expect(&field("scene"), &map["scene"], Ty::Text, depth)?;
+                let scene = self.expect(&field("scene"), value("scene")?, Ty::Text, depth)?;
                 let _ = writeln!(out, "{i}host.load_scene({scene})");
             }
             "log" => {
-                let (message, _) = self.value(&field("message"), &map["message"], depth)?;
+                let (message, _) = self.value(&field("message"), value("message")?, depth)?;
                 let _ = writeln!(out, "{i}host.log(text({message}))");
             }
             "wait" => {
-                let seconds = self.expect(&field("seconds"), &map["seconds"], Ty::Number, depth)?;
+                let seconds =
+                    self.expect(&field("seconds"), value("seconds")?, Ty::Number, depth)?;
                 let _ = writeln!(out, "{i}host.wait({seconds})");
             }
             "set" | "add" => {
-                let (name, ty) = self.var(&field("var"), map.get("var"))?;
+                let (name, ty) = self.var(&field("var"), node.name("var"))?;
                 if what == "add" && !matches!(ty, Ty::Number | Ty::Vector) {
                     return Err(at(
                         &field("var"),
                         format!("{name:?} is {}; add needs a number or vector", ty.name()),
                     ));
                 }
-                let value = self.expect(&field("value"), &map["value"], ty, depth)?;
+                let value = self.expect(&field("value"), value("value")?, ty, depth)?;
                 match (what, ty) {
                     ("set", Ty::Vector) => {
                         let _ = writeln!(out, "{i}do");
@@ -1033,10 +1828,11 @@ impl Compiler {
                 }
             }
             "emit" => {
-                let event = name(&field("event"), map.get("event"))?;
-                match map.get("payload") {
-                    Some(payload) => {
-                        let (payload, _) = self.value(&field("payload"), payload, depth)?;
+                let event = name(&field("event"), node.name("event"))?;
+                match node.arg("payload") {
+                    Some(_) => {
+                        let (payload, _) =
+                            self.value(&field("payload"), value("payload")?, depth)?;
                         let _ = writeln!(out, "{i}host.emit({}, {payload})", lua_string(event));
                     }
                     None => {
@@ -1045,13 +1841,18 @@ impl Compiler {
                 }
             }
             "if" => {
-                let condition = self.condition(&field("condition"), &map["condition"])?;
+                let condition = match node.arg("condition") {
+                    Some(Arg::Condition(condition)) => {
+                        self.condition(&field("condition"), condition)?
+                    }
+                    _ => return Err(at(&field("condition"), "expected a condition")),
+                };
                 let _ = writeln!(out, "{i}if {condition} then");
                 let inner = Scope {
                     indent: scope.indent + 1,
                     ..scope
                 };
-                for (index, action) in array(&field("then"), &map["then"])?.iter().enumerate() {
+                for (index, action) in node.actions("then").unwrap_or_default().iter().enumerate() {
                     self.action(
                         out,
                         &format!("{path}.then[{index}]"),
@@ -1060,19 +1861,17 @@ impl Compiler {
                         depth + 1,
                     )?;
                 }
-                if let Some(otherwise) = map.get("else") {
-                    let otherwise = array(&field("else"), otherwise)?;
-                    if !otherwise.is_empty() {
-                        let _ = writeln!(out, "{i}else");
-                        for (index, action) in otherwise.iter().enumerate() {
-                            self.action(
-                                out,
-                                &format!("{path}.else[{index}]"),
-                                action,
-                                inner,
-                                depth + 1,
-                            )?;
-                        }
+                let otherwise = node.actions("else").unwrap_or_default();
+                if !otherwise.is_empty() {
+                    let _ = writeln!(out, "{i}else");
+                    for (index, action) in otherwise.iter().enumerate() {
+                        self.action(
+                            out,
+                            &format!("{path}.else[{index}]"),
+                            action,
+                            inner,
+                            depth + 1,
+                        )?;
                     }
                 }
                 let _ = writeln!(out, "{i}end");

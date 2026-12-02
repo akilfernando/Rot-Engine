@@ -191,6 +191,185 @@ fn every_table_entry_compiles_and_is_documented_with_all_its_keys() {
     }
 }
 
+/// `to_json(parse(x))` compiles to the same Lua as `x`, parses to the same
+/// model, and writing it again gives the same text.
+fn assert_round_trip(json: &str) {
+    let script = VisualScript::parse(json).unwrap_or_else(|failure| panic!("{json}\n{failure}"));
+    let written = script.to_json();
+    assert_eq!(
+        compile(&written).unwrap(),
+        compile(json).unwrap(),
+        "{json}\n{written}"
+    );
+    let again = VisualScript::parse(&written).unwrap();
+    assert_eq!(again, script, "{written}");
+    assert_eq!(again.to_json(), written);
+    assert_eq!(script.compile().unwrap(), compile(json).unwrap());
+}
+
+#[test]
+fn every_table_example_and_sample_round_trips_through_the_model() {
+    for spec in EVENTS {
+        assert_round_trip(&with_example_variables(spec.example));
+    }
+    for spec in ACTIONS {
+        let event = if spec.example.contains("\"other\"") {
+            "trigger_enter"
+        } else {
+            "start"
+        };
+        assert_round_trip(&with_example_variables(&format!(
+            r#"{{ "on": "{event}", "actions": [{}] }}"#,
+            spec.example
+        )));
+    }
+    let samples = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/content/visual-script/Assets"
+    );
+    for name in ["Gate.vscript", "Spinner.vscript"] {
+        let json = std::fs::read_to_string(format!("{samples}/{name}")).unwrap();
+        assert_round_trip(&json);
+    }
+    // Values of every shape, nesting, and numbers that are not whole.
+    assert_round_trip(
+        r#"{ "variables": [{ "name": "on", "value": true }, { "name": "label", "value": "a \"b\"\n" },
+              { "name": "lift", "value": [0, -2.5, 1e-3] }],
+             "events": [{ "on": "update", "actions": [
+               { "do": "if", "condition": { "get": "button", "name": "Jump" },
+                 "then": [{ "do": "if", "condition": { "left": { "get": "axis", "name": "Move" }, "op": "!=", "right": 0.25 },
+                            "then": [{ "do": "move", "by": [{ "get": "dt" }, { "get": "time" }, 0], "per_second": { "var": "on" } }] }],
+                 "else": [{ "do": "log", "message": { "var": "label" } }] }
+             ] }] }"#,
+    );
+}
+
+#[test]
+fn to_json_is_stable_readable_text() {
+    let json = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/content/visual-script/Assets/Gate.vscript"
+    ))
+    .unwrap();
+    let written = VisualScript::parse(&json).unwrap().to_json();
+    assert_eq!(
+        written,
+        r#"{
+  "variables": [
+    { "name": "delay", "value": 1 },
+    { "name": "lift", "value": [0, 2.5, 0] },
+    { "name": "lamp", "type": "object" }
+  ],
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "log", "message": "The gate opens soon" },
+        { "do": "wait", "seconds": { "var": "delay" } },
+        { "do": "move", "by": { "var": "lift" }, "per_second": false },
+        { "do": "set_enabled", "value": false, "target": "lamp" },
+        { "do": "emit", "event": "gate_open" }
+      ]
+    },
+    {
+      "on": "event",
+      "name": "gate_open",
+      "actions": [
+        { "do": "log", "message": "Gate open" }
+      ]
+    }
+  ]
+}
+"#
+    );
+    // A nested list opens over several lines; an empty one stays `[]`.
+    let mut script = VisualScript::default();
+    let mut start = Node::new(event_spec("start").unwrap());
+    let branch = Node::new(action_spec("if").unwrap());
+    start.args[0] = Some(Arg::Actions(vec![branch]));
+    script.events.push(start);
+    assert_eq!(
+        script.to_json(),
+        r#"{
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        {
+          "do": "if",
+          "condition": { "left": 0, "op": "==", "right": 0 },
+          "then": []
+        }
+      ]
+    }
+  ]
+}
+"#
+    );
+    assert!(script.compile().is_ok());
+}
+
+#[test]
+fn new_nodes_fill_required_keys_and_name_what_is_missing() {
+    for spec in EVENTS.iter().chain(ACTIONS) {
+        let node = Node::new(spec);
+        for (field, arg) in spec.fields.iter().zip(&node.args) {
+            assert_eq!(arg.is_some(), field.required, "{} {}", spec.name, field.key);
+        }
+    }
+    // A new Set Variable names no variable yet; the compiler says so.
+    let mut script = VisualScript::default();
+    let mut start = Node::new(event_spec("start").unwrap());
+    start.args[0] = Some(Arg::Actions(vec![Node::new(action_spec("set").unwrap())]));
+    script.events.push(start);
+    let message = script.compile().unwrap_err().to_string();
+    assert!(
+        message.starts_with("events[0].actions[0].var: no variable named \"\""),
+        "{message}"
+    );
+    // A Boolean variable may decide whether a move is per second.
+    let lua = compile(
+        r#"{ "variables": [{ "name": "smooth", "value": true }],
+             "events": [{ "on": "update", "actions": [{ "do": "move", "by": [1, 0, 0], "per_second": { "var": "smooth" } }] }] }"#,
+    )
+    .unwrap();
+    assert!(
+        lua.contains("t.translation[1] = t.translation[1] + d[1] * (v.smooth and host.dt() or 1)")
+    );
+    assert!(failure(
+        r#"{ "events": [{ "on": "update", "actions": [{ "do": "move", "by": [1, 0, 0], "per_second": 1 }] }] }"#
+    )
+    .starts_with("events[0].actions[0].per_second: expected a Boolean, found a number"));
+}
+
+#[test]
+fn project_visual_script_writes_only_text_that_compiles() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir(root.join("Assets")).unwrap();
+    let source = "Assets/Door.vscript";
+    std::fs::write(root.join(source), r#"{ "events": [] }"#).unwrap();
+    assert_eq!(
+        read_project_visual_script(root, source).unwrap(),
+        r#"{ "events": [] }"#
+    );
+    let text = r#"{ "events": [{ "on": "start", "actions": [] }] }"#;
+    write_project_visual_script(root, source, text).unwrap();
+    assert_eq!(std::fs::read_to_string(root.join(source)).unwrap(), text);
+    assert!(write_project_visual_script(root, source, r#"{ "events": 1 }"#).is_err());
+    assert_eq!(std::fs::read_to_string(root.join(source)).unwrap(), text);
+    for outside in [
+        "Door.vscript",
+        "Assets/Door.lua",
+        "Assets/.hidden/Door.vscript",
+    ] {
+        assert!(
+            write_project_visual_script(root, outside, text).is_err(),
+            "{outside}"
+        );
+    }
+}
+
 #[test]
 fn reference_document_matches_the_table() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/VISUAL-SCRIPT.md");
