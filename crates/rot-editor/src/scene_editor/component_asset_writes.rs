@@ -678,6 +678,10 @@ impl ComponentWorkspace {
                 .ai_asset_write
                 .as_ref()
                 .is_some_and(|pending| matches!(pending.phase, Phase::Publishing(_)))
+            || self
+                .ai_music
+                .as_ref()
+                .is_some_and(super::music_mcp::Pending::publishing)
     }
 }
 

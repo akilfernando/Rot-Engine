@@ -20,7 +20,7 @@ Anyone may add a line. The user or planner orders them.
 - Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
 
 - Motion Lab source packaging still needs readable redistribution texts for gilrs-core 0.6.8, profiling-procmacros 1.0.18 and rapier3d-f64 0.36.1.
-- Future feature requested by the user: a built-in MIDI song composer inspired by Bosca Ceoil, with editable note patterns, song arrangement, instrument selection and playback, MIDI import and export, and full MCP operation. Let creators hum or play a melody into a microphone, review and correct the detected pitches and rhythms, then use the result as a MIDI track for the instrument they choose.
+- Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
@@ -104,11 +104,13 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
-| [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | in progress — Codex, 2026-12-02 |
+| [P5B-MATERIAL-GRAPH](briefs/P5B-MATERIAL-GRAPH.md) | Wire a moving surface material without writing WGSL | open — Codex Shaders |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **P5B-MUSIC-COMPOSER.** Edit patterns and arrange a game cue in the editor or through MCP. [Harbor Bell](../examples/content/harbor-bell/README.md) ships an editable score and its rendered Sound.
 
 - SDR study. Gallery and Night Market measured on the RTX 4060 Laptop GPU, including [blind creator feedback](DISPLAY-TRANSFORMS.md#matched-game-frames-on-the-rtx-4060-laptop-gpu).
 
