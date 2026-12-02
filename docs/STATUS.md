@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-03. Plan reviewed against code on 2026-11-27.
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -32,7 +32,7 @@ Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt t
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands. `host.net` hosts, joins and sends messages between games. Project Settings and MCP edit translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Preview and script particles.
-Author and ship WGSL screen color via Scene Display or MCP. Performance AA keeps the authored grade and effects.
+Wire animated surface colors in Material Graph or write WGSL. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.
 Mesh Renderers have LODs and occlusion by opaque cube walls.

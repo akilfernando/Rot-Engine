@@ -73,6 +73,7 @@ mod lighting;
 mod lighting_authoring;
 pub mod localization;
 mod material_asset;
+mod material_graph;
 pub mod navigation;
 pub mod net_sync;
 pub mod particles;
@@ -90,6 +91,11 @@ pub use animation::{
 };
 pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
+};
+pub use material_graph::{
+    MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
+    MaterialValueType, PublishedMaterialGraph, MAX_MATERIAL_GRAPH_NODES,
+    MAX_MATERIAL_GRAPH_PARAMETERS,
 };
 mod player_view;
 pub use player_view::{PlayerAnchor, PlayerView, ResolvedPlayerView};
@@ -185,68 +191,69 @@ impl AlphaMode {
 
 /// Reusable scene-owned opaque material. Tint is linear RGB; external texture
 /// availability is diagnosed by asset-aware callers, not silently repaired here.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(remote = "OpaqueMaterial")]
 pub struct OpaqueMaterial {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub tint: [f32; 3],
-    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    #[serde(skip_serializing_if = "is_one")]
     pub opacity: f32,
-    #[serde(default, skip_serializing_if = "AlphaMode::is_opaque")]
+    #[serde(skip_serializing_if = "AlphaMode::is_opaque")]
     pub alpha_mode: AlphaMode,
-    #[serde(default = "default_half", skip_serializing_if = "is_half")]
+    #[serde(skip_serializing_if = "is_half")]
     pub alpha_cutoff: f32,
-    #[serde(default, skip_serializing_if = "black_emission")]
+    #[serde(skip_serializing_if = "black_emission")]
     pub emission_color: [f32; 3],
     /// Multiplies emission. Above 1 the surface exceeds white in HDR.
-    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    #[serde(skip_serializing_if = "is_one")]
     pub emission_intensity: f32,
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(skip_serializing_if = "is_zero")]
     pub metallic: f32,
-    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    #[serde(skip_serializing_if = "is_one")]
     pub normal_scale: f32,
-    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    #[serde(skip_serializing_if = "is_one")]
     pub occlusion_strength: f32,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub double_sided: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub base_color_texture: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub base_color_render_texture: Option<camera_output::RenderTextureName>,
     /// Linear roughness-data asset; retained when its surface response is inactive.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub roughness_texture: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metallic_texture: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub normal_texture: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub emissive_texture: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub occlusion_texture: Option<String>,
     /// Up to three ground textures a terrain paints over its Base Color
     /// map, which is layer 0. They share the material's tiling.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub terrain_layers: Vec<String>,
-    #[serde(
-        default = "identity_uv_tiling",
-        skip_serializing_if = "is_identity_uv_tiling"
-    )]
+    #[serde(skip_serializing_if = "is_identity_uv_tiling")]
     pub uv_tiling: [f32; 2],
-    #[serde(default, skip_serializing_if = "is_zero_uv_offset")]
+    #[serde(skip_serializing_if = "is_zero_uv_offset")]
     pub uv_offset: [f32; 2],
     pub filter: TextureFilter,
     pub address: TextureAddress,
-    #[serde(default, skip_serializing_if = "MaterialResponse::is_legacy")]
+    #[serde(skip_serializing_if = "MaterialResponse::is_legacy")]
     pub response: MaterialResponse,
     /// A WGSL `surface` function that computes the base colour. The
     /// renderer checks and compiles it; storage checks only its size.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_shader: Option<std::sync::Arc<str>>,
+    /// Authored graph and its immutable source cache. In graph mode the
+    /// effective surface shader is regenerated from this graph on load.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material_graph: Option<std::sync::Arc<PublishedMaterialGraph>>,
     /// Values for the surface shader's named parameters, four numbers each.
     /// A value the shader does not declare is kept and ignored.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shader_parameters: BTreeMap<String, [f32; 4]>,
 }
 /// Safety limit, far above what a display or Bloom can use.
@@ -282,6 +289,7 @@ impl Default for OpaqueMaterial {
             address: TextureAddress::Repeat,
             response: MaterialResponse::LegacyDiffuse,
             surface_shader: None,
+            material_graph: None,
             shader_parameters: BTreeMap::new(),
         }
     }
@@ -289,14 +297,8 @@ impl Default for OpaqueMaterial {
 fn is_zero(value: &f32) -> bool {
     *value == 0.0
 }
-fn default_one() -> f32 {
-    1.0
-}
 fn is_one(value: &f32) -> bool {
     *value == 1.0
-}
-fn default_half() -> f32 {
-    0.5
 }
 fn is_half(value: &f32) -> bool {
     *value == 0.5
@@ -342,6 +344,7 @@ impl OpaqueMaterial {
             validate_surface_shader_size(source)?;
         }
         material_asset::validate_shader_parameters(&self.shader_parameters)?;
+        self.validate_graph_cache()?;
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(
                 "material emission intensity must be finite in 0..=1000".into(),

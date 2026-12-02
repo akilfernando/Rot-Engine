@@ -1,0 +1,767 @@
+//! A material form owns one canvas draft. Only its explicit Apply can publish.
+use super::{combo_focus::ComboFocus, component_field};
+use crate::{editor_theme, strings::Text, ui_kit, ui_kit::tokens::*};
+use eframe::egui::{self, Pos2, Rect, Vec2};
+use rot_scene::{
+    MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
+    MaterialValueType, MAX_MATERIAL_GRAPH_NODES,
+};
+use std::collections::HashMap;
+
+const CARD_WIDTH: f32 = 168.0;
+const CARD_TITLE: f32 = CONTROL_HEIGHT;
+const PORT_ROW: f32 = CONTROL_HEIGHT;
+const MIN_ZOOM: f32 = 0.25;
+const MAX_ZOOM: f32 = 1.8;
+
+pub(super) enum Action {
+    Apply,
+    Cancel,
+}
+
+enum Gesture {
+    Move(usize),
+    Wire(usize),
+    Pan,
+}
+
+pub(super) struct Draft {
+    pub(super) graph: MaterialGraph,
+    pub(super) error: Option<String>,
+    selected: Option<usize>,
+    pan: Vec2,
+    zoom: f32,
+    fit: bool,
+    search: String,
+    gesture: Option<Gesture>,
+}
+
+impl Draft {
+    pub(super) fn new(graph: MaterialGraph) -> Self {
+        let selected = graph
+            .nodes
+            .iter()
+            .position(|node| matches!(node.kind, MaterialNodeKind::Output { .. }))
+            .or_else(|| (!graph.nodes.is_empty()).then_some(0));
+        Self {
+            graph,
+            error: None,
+            selected,
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            fit: true,
+            search: String::new(),
+            gesture: None,
+        }
+    }
+
+    pub(super) fn report(&mut self, error: MaterialGraphError) {
+        if let Some(index) = error
+            .node
+            .as_ref()
+            .and_then(|id| self.graph.nodes.iter().position(|node| node.id == *id))
+        {
+            self.selected = Some(index);
+        }
+        self.error = Some(error.to_string());
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        ui.set_width((ui.ctx().content_rect().width() - 6.0 * SPACE_L).clamp(360.0, 1160.0));
+        ui.heading(Text::MaterialGraphTitle.plain());
+        ui.horizontal(|ui| {
+            if let Some(kind) = self.add_menu(ui) {
+                self.add_node(kind);
+            }
+            if ui_kit::button(ui, Text::MaterialGraphFit.plain())
+                .on_hover_text(Text::MaterialGraphFitTip.plain())
+                .clicked()
+            {
+                self.fit = true;
+            }
+        });
+        let height = (ui.ctx().content_rect().height() - 7.0 * CONTROL_HEIGHT).max(260.0);
+        let width = ui.available_width();
+        if width >= 660.0 {
+            ui.horizontal_top(|ui| {
+                self.canvas(ui, egui::vec2(width - 255.0, height));
+                ui.allocate_ui_with_layout(
+                    egui::vec2(240.0, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(240.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(height)
+                            .show(ui, |ui| self.inspector(ui));
+                    },
+                );
+            });
+        } else {
+            self.canvas(ui, egui::vec2(width, height * 0.56));
+            egui::ScrollArea::vertical()
+                .max_height(height * 0.44)
+                .show(ui, |ui| self.inspector(ui));
+        }
+        if let Some(error) = &self.error {
+            ui_kit::status_warning(ui, error).on_hover_text(error);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if editor_theme::primary_button(ui, Text::MaterialGraphApply.plain()).clicked() {
+                Some(Action::Apply)
+            } else if ui_kit::button(ui, Text::ComponentCancel.plain()).clicked() {
+                Some(Action::Cancel)
+            } else {
+                None
+            }
+        })
+        .inner
+    }
+
+    fn add_menu(&mut self, ui: &mut egui::Ui) -> Option<MaterialNodeKind> {
+        let trigger = ui.add_enabled(
+            self.graph.nodes.len() < MAX_MATERIAL_GRAPH_NODES,
+            egui::Button::new(Text::MaterialGraphAddNode.plain())
+                .min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)),
+        );
+        if trigger.clicked() {
+            self.search.clear();
+        }
+        let selected = egui::Popup::menu(&trigger)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(Text::MaterialGraphSearch.plain()),
+                );
+                search.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::TextInput,
+                        search.enabled(),
+                        Text::MaterialGraphSearch.plain(),
+                    )
+                });
+                if trigger.clicked() {
+                    search.request_focus();
+                }
+                component_field::remember_input(&search);
+                let accept = (search.has_focus() || search.lost_focus())
+                    && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                let query = self.search.trim().to_lowercase();
+                let mut first = None;
+                for kind in all_kinds() {
+                    let title = kind_name(&kind);
+                    if !title.to_lowercase().contains(&query) {
+                        continue;
+                    }
+                    if matches!(kind, MaterialNodeKind::Output { .. })
+                        && self
+                            .graph
+                            .nodes
+                            .iter()
+                            .any(|node| matches!(node.kind, MaterialNodeKind::Output { .. }))
+                    {
+                        continue;
+                    }
+                    if ui_kit::button(ui, title).clicked() {
+                        ui.close();
+                        return Some(kind);
+                    }
+                    first.get_or_insert(kind);
+                }
+                if accept && first.is_some() {
+                    ui.close();
+                    first
+                } else {
+                    None
+                }
+            })
+            .and_then(|popup| popup.inner);
+        if selected.is_some() {
+            trigger.request_focus();
+        }
+        selected
+    }
+
+    fn add_node(&mut self, kind: MaterialNodeKind) {
+        let id = (1..)
+            .map(|index| format!("node-{index}"))
+            .find(|id| self.graph.nodes.iter().all(|node| node.id != *id))
+            .expect("the material graph has a bounded node count");
+        let position = (-self.pan / self.zoom + egui::vec2(SPACE_L, SPACE_L)).to_pos2();
+        let mut position = [position.x, position.y];
+        while self
+            .graph
+            .nodes
+            .iter()
+            .any(|node| node.position == position)
+        {
+            position[0] += SPACE_L;
+            position[1] += SPACE_L;
+        }
+        self.graph.nodes.push(MaterialNode { id, position, kind });
+        self.selected = Some(self.graph.nodes.len() - 1);
+        self.error = None;
+    }
+
+    fn inspector(&mut self, ui: &mut egui::Ui) {
+        let filter = self
+            .selected
+            .filter(|&index| index < self.graph.nodes.len());
+        let current = filter.map(|index| node_name(&self.graph.nodes[index]));
+        picker(
+            ui,
+            "graph_selected_node",
+            Text::MaterialGraphNode.plain(),
+            current.as_deref().unwrap_or("—"),
+            |ui| {
+                for (index, node) in self.graph.nodes.iter().enumerate() {
+                    if option(ui, self.selected == Some(index), node_name(node)) {
+                        self.selected = Some(index);
+                        return true;
+                    }
+                }
+                false
+            },
+        );
+        let Some(index) = self.selected else {
+            return;
+        };
+        let mut changed = false;
+        ui.push_id(index, |ui| {
+            for &(port, ty) in self.graph.nodes[index].kind.ports() {
+                changed |= self.input_picker(ui, index, port, ty);
+            }
+            let node = &mut self.graph.nodes[index];
+            changed |= match &mut node.kind {
+                MaterialNodeKind::Float { value, parameter } => float_fields(ui, value, parameter),
+                MaterialNodeKind::Color { value } => ui_kit::property_row_with_label(
+                    ui,
+                    Text::MaterialGraphColor.plain(),
+                    |ui, label| ui.color_edit_button_rgb(value).labelled_by(label).changed(),
+                ),
+                _ => false,
+            };
+            for (coordinate, label) in node
+                .position
+                .iter_mut()
+                .zip([Text::MaterialGraphPositionX, Text::MaterialGraphPositionY])
+            {
+                ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
+                    changed |=
+                        component_field::number(ui, coordinate, label, 1.0, -f32::MAX..=f32::MAX)
+                            .labelled_by(label_id)
+                            .changed();
+                });
+            }
+        });
+        if ui_kit::button(ui, Text::MaterialGraphDelete.plain()).clicked() {
+            let id = self.graph.nodes.remove(index).id;
+            self.selected = (index < self.graph.nodes.len())
+                .then_some(index)
+                .or_else(|| self.graph.nodes.len().checked_sub(1));
+            for node in &mut self.graph.nodes {
+                for &(port, _) in node.kind.ports() {
+                    if node.kind.input(port) == Some(id.as_str()) {
+                        node.kind.set_input(port, None);
+                    }
+                }
+            }
+            self.gesture = None;
+            changed = true;
+        }
+        if changed {
+            self.error = None;
+        }
+    }
+
+    fn input_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        target: usize,
+        port: MaterialPort,
+        ty: MaterialValueType,
+    ) -> bool {
+        let current = self.graph.nodes[target].kind.input(port);
+        let disconnected = Text::MaterialGraphNoSource.plain();
+        let current_name = current
+            .and_then(|id| self.graph.nodes.iter().find(|node| node.id == id))
+            .map(node_name);
+        let mut selection = current;
+        let label = format!("{} · {}", port_name(port), type_name(ty));
+        picker(
+            ui,
+            port_name(port),
+            &label,
+            current_name.as_deref().or(current).unwrap_or(disconnected),
+            |ui| {
+                if option(ui, current.is_none(), Text::MaterialGraphDisconnect.plain()) {
+                    selection = None;
+                    return true;
+                }
+                for (index, node) in self.graph.nodes.iter().enumerate() {
+                    if index != target
+                        && node.kind.output_type() == Some(ty)
+                        && option(ui, current == Some(node.id.as_str()), node_name(node))
+                    {
+                        selection = Some(&node.id);
+                        return true;
+                    }
+                }
+                false
+            },
+        );
+        if selection != current {
+            let source = selection.map(str::to_owned);
+            self.graph.nodes[target].kind.set_input(port, source);
+            return true;
+        }
+        false
+    }
+
+    fn canvas(&mut self, ui: &mut egui::Ui, size: Vec2) {
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+        if self.fit {
+            self.fit_to(rect);
+        }
+        self.canvas_input(ui, rect, response.contains_pointer());
+        let painter = ui.painter_at(rect);
+        let colors = editor_theme::colors(ui);
+        painter.rect_filled(rect, RADIUS_CONTROL, colors.field);
+        let spacing = SPACE_XL * self.zoom;
+        let offset = self.pan;
+        let first_x = offset.x.rem_euclid(spacing);
+        let first_y = offset.y.rem_euclid(spacing);
+        for x in (0..)
+            .map(|i| first_x + i as f32 * spacing)
+            .take_while(|x| *x < rect.width())
+        {
+            painter.vline(rect.left() + x, rect.y_range(), (1.0, colors.divider));
+        }
+        for y in (0..)
+            .map(|i| first_y + i as f32 * spacing)
+            .take_while(|y| *y < rect.height())
+        {
+            painter.hline(rect.x_range(), rect.top() + y, (1.0, colors.divider));
+        }
+        let view = self.view(rect);
+        let indexes: HashMap<_, _> = self
+            .graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (node.id.as_str(), i))
+            .collect();
+        let port_color = |ty| match ty {
+            MaterialValueType::Float => colors.axis[2],
+            MaterialValueType::Color => colors.success,
+        };
+        for node in &self.graph.nodes {
+            for (row, &(port, ty)) in node.kind.ports().iter().enumerate() {
+                if let Some(&source) = node.kind.input(port).and_then(|id| indexes.get(id)) {
+                    wire(
+                        &painter,
+                        view.output(&self.graph.nodes[source]),
+                        view.input(node, row),
+                        port_color(ty),
+                    );
+                }
+            }
+        }
+        let font = |size: f32| egui::FontId::proportional((size * self.zoom).max(6.0));
+        for (index, node) in self.graph.nodes.iter().enumerate() {
+            let bounds = view.bounds(node);
+            if !bounds.intersects(rect) {
+                continue;
+            }
+            painter.rect(
+                bounds,
+                RADIUS_CONTROL,
+                colors.raised,
+                egui::Stroke::new(
+                    1.0,
+                    if self.selected == Some(index) {
+                        colors.accent
+                    } else {
+                        colors.control_border
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                bounds.min + view.scaled(SPACE_S, SPACE_XS),
+                egui::Align2::LEFT_TOP,
+                kind_name(&node.kind),
+                font(13.0),
+                colors.text,
+            );
+            for (row, &(port, ty)) in node.kind.ports().iter().enumerate() {
+                let pos = view.input(node, row);
+                painter.circle_filled(pos, (SPACE_XS * self.zoom).max(2.0), port_color(ty));
+                painter.text(
+                    pos + view.scaled(SPACE_S, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    format!("{} · {}", port_name(port), type_name(ty)),
+                    font(12.0),
+                    colors.secondary,
+                );
+            }
+            if let Some(ty) = node.kind.output_type() {
+                let pos = view.output(node);
+                painter.circle_filled(pos, (SPACE_XS * self.zoom).max(2.0), port_color(ty));
+                painter.text(
+                    pos - view.scaled(SPACE_S, 0.0),
+                    egui::Align2::RIGHT_CENTER,
+                    type_name(ty),
+                    font(12.0),
+                    colors.secondary,
+                );
+            }
+        }
+        if let (Some(Gesture::Wire(source)), Some(pointer)) = (
+            &self.gesture,
+            ui.input(|input| input.pointer.interact_pos()),
+        ) {
+            let node = &self.graph.nodes[*source];
+            if let Some(ty) = node.kind.output_type() {
+                wire(&painter, view.output(node), pointer, port_color(ty));
+            }
+        }
+    }
+
+    fn canvas_input(&mut self, ui: &egui::Ui, rect: Rect, hovered: bool) {
+        let (pointer, delta, pressed, released, primary_down, middle, middle_down, wheel) = ui
+            .input(|input| {
+                let pointer = &input.pointer;
+                (
+                    pointer.interact_pos(),
+                    pointer.delta(),
+                    pointer.primary_pressed(),
+                    pointer.primary_released(),
+                    pointer.primary_down(),
+                    pointer.button_pressed(egui::PointerButton::Middle),
+                    pointer.button_down(egui::PointerButton::Middle),
+                    input.smooth_scroll_delta.y,
+                )
+            });
+        if self.gesture.is_none() && hovered {
+            if middle {
+                self.gesture = Some(Gesture::Pan);
+            } else if let Some(pointer) = pointer {
+                if pressed {
+                    let view = self.view(rect);
+                    self.gesture =
+                        self.graph
+                            .nodes
+                            .iter()
+                            .enumerate()
+                            .rev()
+                            .find_map(|(index, node)| {
+                                if node.kind.output_type().is_some()
+                                    && view.near(pointer, view.output(node))
+                                {
+                                    Some(Gesture::Wire(index))
+                                } else if view.bounds(node).contains(pointer) {
+                                    self.selected = Some(index);
+                                    Some(Gesture::Move(index))
+                                } else {
+                                    None
+                                }
+                            });
+                } else if wheel != 0.0 {
+                    let old = self.zoom;
+                    self.zoom = (self.zoom * (wheel * 0.003).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
+                    let cursor = pointer - rect.min;
+                    self.pan = cursor - (cursor - self.pan) * (self.zoom / old);
+                }
+            }
+        }
+        match self.gesture {
+            Some(Gesture::Pan) => {
+                if middle_down {
+                    self.pan += delta;
+                } else {
+                    self.gesture = None;
+                }
+            }
+            Some(Gesture::Move(index)) => {
+                if !pressed {
+                    let movement = delta / self.zoom;
+                    let pos = &mut self.graph.nodes[index].position;
+                    let next = [pos[0] + movement.x, pos[1] + movement.y];
+                    if next.into_iter().all(f32::is_finite) {
+                        *pos = next;
+                    }
+                }
+                if !primary_down {
+                    self.gesture = None;
+                }
+            }
+            Some(Gesture::Wire(source)) if !primary_down => {
+                self.gesture = None;
+                if let Some(pointer) = pointer.filter(|pointer| released && rect.contains(*pointer))
+                {
+                    self.drop_wire(rect, pointer, source);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn drop_wire(&mut self, rect: Rect, pointer: Pos2, source: usize) {
+        let view = self.view(rect);
+        let nodes = &self.graph.nodes;
+        let ty = nodes[source].kind.output_type();
+        let destination = nodes.iter().enumerate().rev().find_map(|(index, node)| {
+            node.kind
+                .ports()
+                .iter()
+                .enumerate()
+                .find(|(row, (_, input))| {
+                    index != source
+                        && Some(*input) == ty
+                        && view.near(pointer, view.input(node, *row))
+                })
+                .map(|(_, (port, _))| (index, *port))
+        });
+        if let Some((index, port)) = destination {
+            let id = nodes[source].id.clone();
+            self.graph.nodes[index].kind.set_input(port, Some(id));
+            self.selected = Some(index);
+            self.error = None;
+        }
+    }
+
+    fn fit_to(&mut self, rect: Rect) {
+        let view = View {
+            origin: Pos2::ZERO,
+            zoom: 1.0,
+        };
+        let bounds = self.graph.nodes.iter().fold(Rect::NOTHING, |bounds, node| {
+            bounds.union(view.bounds(node))
+        });
+        let available = rect.size() - Vec2::splat(2.0 * SPACE_XL);
+        if self.graph.nodes.is_empty() || !bounds.size().is_finite() {
+            self.pan = Vec2::splat(SPACE_XL);
+            self.zoom = 1.0;
+        } else {
+            self.zoom = (available.x / bounds.width())
+                .min(available.y / bounds.height())
+                .clamp(MIN_ZOOM, 1.0);
+            self.pan = rect.size() * 0.5 - bounds.center().to_vec2() * self.zoom;
+        }
+        self.fit = false;
+    }
+
+    fn view(&self, rect: Rect) -> View {
+        View {
+            origin: rect.min + self.pan,
+            zoom: self.zoom,
+        }
+    }
+}
+
+struct View {
+    origin: Pos2,
+    zoom: f32,
+}
+
+impl View {
+    fn scaled(&self, x: f32, y: f32) -> Vec2 {
+        egui::vec2(x, y) * self.zoom
+    }
+
+    fn bounds(&self, node: &MaterialNode) -> Rect {
+        Rect::from_min_size(
+            self.origin + self.scaled(node.position[0], node.position[1]),
+            self.scaled(
+                CARD_WIDTH,
+                CARD_TITLE + PORT_ROW * (node.kind.ports().len() + 1) as f32,
+            ),
+        )
+    }
+
+    fn input(&self, node: &MaterialNode, row: usize) -> Pos2 {
+        self.bounds(node).left_top() + self.scaled(0.0, CARD_TITLE + PORT_ROW * (row as f32 + 0.5))
+    }
+
+    fn output(&self, node: &MaterialNode) -> Pos2 {
+        self.bounds(node).right_bottom() - self.scaled(0.0, PORT_ROW * 0.5)
+    }
+
+    fn near(&self, a: Pos2, b: Pos2) -> bool {
+        a.distance(b) <= (SPACE_L * self.zoom).clamp(SPACE_XS, SPACE_M)
+    }
+}
+
+fn wire(painter: &egui::Painter, start: Pos2, end: Pos2, color: egui::Color32) {
+    let reach = (end.x - start.x).abs() * 0.4;
+    if !start.is_finite() || !end.is_finite() || !reach.is_finite() {
+        return;
+    }
+    let curve = egui::vec2(reach.max(SPACE_L), 0.0);
+    painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+        [start, start + curve, end - curve, end],
+        false,
+        egui::Color32::TRANSPARENT,
+        egui::Stroke::new(2.0, color),
+    ));
+}
+
+fn picker(
+    ui: &mut egui::Ui,
+    salt: &str,
+    label: &str,
+    current: &str,
+    draw: impl FnOnce(&mut egui::Ui) -> bool,
+) {
+    ui_kit::property_row_with_label(ui, label, |ui, label_id| {
+        let focus = ComboFocus::capture(ui, salt);
+        let result = egui::ComboBox::from_id_salt(salt)
+            .selected_text(current)
+            .truncate()
+            .width(ui.available_width().max(MIN_HIT))
+            .show_ui(ui, draw);
+        focus.restore(ui, &result.response, result.inner.unwrap_or(false));
+        result.response.labelled_by(label_id).on_hover_text(current);
+    });
+}
+
+fn option(ui: &mut egui::Ui, selected: bool, text: impl Into<egui::WidgetText>) -> bool {
+    if ui
+        .add(egui::Button::selectable(selected, text).truncate())
+        .clicked()
+    {
+        ui.close();
+        true
+    } else {
+        false
+    }
+}
+
+fn float_fields(ui: &mut egui::Ui, value: &mut f32, parameter: &mut Option<String>) -> bool {
+    let text = Text::MaterialGraphFloatValue;
+    let value_changed = ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        component_field::number(ui, value, text, 0.05, -f32::MAX..=f32::MAX)
+            .labelled_by(label)
+            .changed()
+    });
+    let mut name = parameter.clone().unwrap_or_default();
+    ui_kit::property_row_with_label(ui, Text::MaterialGraphParameter.plain(), |ui, label| {
+        let width = ui.available_width();
+        component_field::text(ui, &mut name, |edit| {
+            edit.desired_width(width).clip_text(true).char_limit(64)
+        })
+        .labelled_by(label)
+        .on_hover_text(Text::MaterialGraphParameterTip.plain());
+    });
+    let name = name.trim();
+    let next = (!name.is_empty()).then_some(name);
+    if next != parameter.as_deref() {
+        *parameter = next.map(str::to_owned);
+        true
+    } else {
+        value_changed
+    }
+}
+
+fn all_kinds() -> [MaterialNodeKind; 11] {
+    use MaterialNodeKind::*;
+    [
+        UvU,
+        Time,
+        Float {
+            value: 0.5,
+            parameter: None,
+        },
+        Color { value: [1.0; 3] },
+        BaseColor,
+        Add { a: None, b: None },
+        Multiply { a: None, b: None },
+        Fract { value: None },
+        Step {
+            edge: None,
+            value: None,
+        },
+        Mix {
+            a: None,
+            b: None,
+            weight: None,
+        },
+        Output { color: None },
+    ]
+}
+
+fn node_name(node: &MaterialNode) -> String {
+    format!("{} · {}", kind_name(&node.kind), node.id)
+}
+
+fn kind_name(kind: &MaterialNodeKind) -> &'static str {
+    use MaterialNodeKind::*;
+    match kind {
+        UvU => Text::MaterialGraphUvU,
+        Time => Text::MaterialGraphTime,
+        Float { .. } => Text::MaterialGraphFloat,
+        Color { .. } => Text::MaterialGraphColor,
+        BaseColor => Text::MaterialGraphBaseColor,
+        Add { .. } => Text::MaterialGraphAdd,
+        Multiply { .. } => Text::MaterialGraphMultiply,
+        Fract { .. } => Text::MaterialGraphFract,
+        Step { .. } => Text::MaterialGraphStep,
+        Mix { .. } => Text::MaterialGraphMix,
+        Output { .. } => Text::MaterialGraphOutput,
+    }
+    .plain()
+}
+
+fn type_name(ty: MaterialValueType) -> &'static str {
+    match ty {
+        MaterialValueType::Float => Text::MaterialGraphFloat,
+        MaterialValueType::Color => Text::MaterialGraphColor,
+    }
+    .plain()
+}
+
+fn port_name(port: MaterialPort) -> &'static str {
+    match port {
+        MaterialPort::A => Text::MaterialGraphPortA,
+        MaterialPort::B => Text::MaterialGraphPortB,
+        MaterialPort::Edge => Text::MaterialGraphPortEdge,
+        MaterialPort::Value => Text::MaterialGraphFloatValue,
+        MaterialPort::Weight => Text::MaterialGraphPortWeight,
+        MaterialPort::Color => Text::MaterialGraphColor,
+    }
+    .plain()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn material_graph_wire_drop_matches_typed_port_after_pan_and_zoom() {
+        let mut draft = Draft::new(MaterialGraph::default());
+        draft.add_node(MaterialNodeKind::Float {
+            value: 0.5,
+            parameter: None,
+        });
+        draft.add_node(MaterialNodeKind::Color {
+            value: [1.0, 0.3, 0.0],
+        });
+        draft.pan = egui::vec2(72.0, 50.0);
+        draft.zoom = 0.8;
+        let rect = Rect::from_min_size(egui::pos2(30.0, 25.0), egui::vec2(700.0, 400.0));
+        let output = draft.view(rect).input(&draft.graph.nodes[1], 0);
+        draft.drop_wire(rect, output, 2);
+        assert_eq!(
+            draft.graph.nodes[1].kind.input(MaterialPort::Color),
+            Some("base")
+        );
+        draft.drop_wire(rect, output, 3);
+        assert_eq!(
+            draft.graph.nodes[1].kind.input(MaterialPort::Color),
+            Some("node-2")
+        );
+        assert_eq!(draft.selected, Some(1));
+        assert!(draft.graph.emit_wgsl().is_ok());
+    }
+}

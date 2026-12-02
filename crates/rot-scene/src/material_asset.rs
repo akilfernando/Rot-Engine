@@ -1,9 +1,9 @@
 //! Versioned JSON authoring format for project-local `.material.json` assets.
 use crate::{
-    identity_uv_tiling, strict_json, AlphaMode, MaterialResponse, OpaqueMaterial, SceneError,
-    TextureAddress, TextureFilter,
+    identity_uv_tiling, strict_json, AlphaMode, MaterialGraph, MaterialResponse, OpaqueMaterial,
+    SceneError, TextureAddress, TextureFilter,
 };
-use serde::{Deserialize, Serialize};
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 pub const MATERIAL_FORMAT: &str = "rot-material";
 pub const MATERIAL_FORMAT_VERSION: u32 = 1;
@@ -21,8 +21,8 @@ struct MaterialEnvelope {
 struct MaterialFields {
     #[serde(default)]
     name: Option<String>,
-    #[serde(default = "default_tint")]
-    tint: [f32; 3],
+    #[serde(default, deserialize_with = "present")]
+    tint: Option<[f32; 3]>,
     #[serde(default = "default_one")]
     opacity: f32,
     #[serde(default)]
@@ -61,20 +61,28 @@ struct MaterialFields {
     uv_tiling: [f32; 2],
     #[serde(default)]
     uv_offset: [f32; 2],
-    #[serde(default)]
-    filter: TextureFilter,
-    #[serde(default)]
-    address: TextureAddress,
+    #[serde(default, deserialize_with = "present")]
+    filter: Option<TextureFilter>,
+    #[serde(default, deserialize_with = "present")]
+    address: Option<TextureAddress>,
     #[serde(default)]
     response: MaterialResponse,
     #[serde(default)]
     surface_shader: Option<std::sync::Arc<str>>,
     #[serde(default)]
+    material_graph: Option<MaterialGraph>,
+    #[serde(default)]
     shader_parameters: std::collections::BTreeMap<String, [f32; 4]>,
 }
 
-fn default_tint() -> [f32; 3] {
-    [1.0; 3]
+// The scene format requires these fields. A project asset may omit
+// them to take the material defaults; explicit null is invalid in both.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 fn default_one() -> f32 {
@@ -85,11 +93,12 @@ fn default_half() -> f32 {
     0.5
 }
 
-impl From<MaterialFields> for OpaqueMaterial {
-    fn from(fields: MaterialFields) -> Self {
-        Self {
+impl MaterialFields {
+    fn into_material(self) -> Result<OpaqueMaterial, SceneError> {
+        let fields = self;
+        let mut material = OpaqueMaterial {
             name: fields.name,
-            tint: fields.tint,
+            tint: fields.tint.unwrap_or([1.0; 3]),
             opacity: fields.opacity,
             alpha_mode: fields.alpha_mode,
             alpha_cutoff: fields.alpha_cutoff,
@@ -109,12 +118,45 @@ impl From<MaterialFields> for OpaqueMaterial {
             terrain_layers: fields.terrain_layers,
             uv_tiling: fields.uv_tiling,
             uv_offset: fields.uv_offset,
-            filter: fields.filter,
-            address: fields.address,
+            filter: fields.filter.unwrap_or_default(),
+            address: fields.address.unwrap_or_default(),
             response: fields.response,
             surface_shader: fields.surface_shader,
+            material_graph: None,
             shader_parameters: fields.shader_parameters,
+        };
+        if let Some(graph) = fields.material_graph {
+            material.set_material_graph(graph)?;
         }
+        Ok(material)
+    }
+}
+
+impl Serialize for OpaqueMaterial {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.material_graph.is_some() {
+            let mut authored = self.clone();
+            authored.surface_shader = None;
+            OpaqueMaterial::serialize(&authored, serializer)
+        } else {
+            OpaqueMaterial::serialize(self, serializer)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for OpaqueMaterial {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = MaterialFields::deserialize(deserializer)?;
+        if fields.tint.is_none() {
+            return Err(de::Error::missing_field("tint"));
+        }
+        if fields.filter.is_none() {
+            return Err(de::Error::missing_field("filter"));
+        }
+        if fields.address.is_none() {
+            return Err(de::Error::missing_field("address"));
+        }
+        fields.into_material().map_err(de::Error::custom)
     }
 }
 
@@ -182,7 +224,7 @@ impl MaterialSource {
                 envelope.format_version,
             )));
         }
-        Self::new(envelope.material.into())
+        Self::new(envelope.material.into_material()?)
     }
 
     pub fn write_json(&self) -> Result<Vec<u8>, SceneError> {
@@ -240,6 +282,7 @@ mod tests {
                 "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }"
                     .into(),
             ),
+            material_graph: None,
             shader_parameters: std::collections::BTreeMap::from([
                 ("stripe".into(), [1.0, 0.5, 0.0, 0.0]),
                 ("speed".into(), [2.5, 0.0, 0.0, 0.0]),

@@ -2,6 +2,7 @@
 
 use super::{project_directory, ComponentWorkspace};
 use crate::scene_editor::component_field;
+use crate::scene_editor::component_material_graph as graph_editor;
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, MaterialFile, ProjectFileIssue, TextureRole};
@@ -99,6 +100,8 @@ pub(super) struct Draft {
     occlusion_maps: BTreeMap<String, String>,
     opened_frame: Option<u64>,
     error: Option<String>,
+    graph: Option<graph_editor::Draft>,
+    replace_graph_with_wgsl: bool,
 }
 
 fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); 9] {
@@ -560,6 +563,8 @@ impl ComponentWorkspace {
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
             opened_frame: None,
             error: None,
+            graph: None,
+            replace_graph_with_wgsl: false,
         });
     }
 
@@ -804,6 +809,8 @@ impl ComponentWorkspace {
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
             opened_frame: None,
             error: None,
+            graph: None,
+            replace_graph_with_wgsl: false,
         });
     }
 
@@ -850,6 +857,9 @@ impl ComponentWorkspace {
         };
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         draft.error = Some(Text::ComponentMaterialClosePending.plain().into());
+        if let Some(graph) = &mut draft.graph {
+            graph.error.clone_from(&draft.error);
+        }
         true
     }
 
@@ -857,6 +867,10 @@ impl ComponentWorkspace {
         let Some(mut draft) = self.material_draft.take() else {
             return;
         };
+        if let Some(graph) = draft.graph.take() {
+            self.show_material_graph(ctx, draft, graph);
+            return;
+        }
         let popup_open = egui::Popup::is_any_open(ctx);
         let frame = ctx.cumulative_frame_nr();
         let enter = draft.opened_frame.is_some_and(|opened| opened != frame)
@@ -1104,7 +1118,7 @@ impl ComponentWorkspace {
                                 },
                             );
                         }
-                        if surface_shader_editor(ui, &mut draft.value.surface_shader, &mut draft.value.shader_parameters) {
+                        if surface_shader_editor(ui, &mut draft) {
                             component_field::note(ui, Text::MaterialSurfaceShader);
                         }
                         if let Some(error) = &draft.error {
@@ -1192,6 +1206,66 @@ impl ComponentWorkspace {
             self.material_draft = Some(draft);
         }
     }
+
+    fn show_material_graph(
+        &mut self,
+        ctx: &egui::Context,
+        mut draft: Draft,
+        mut graph: graph_editor::Draft,
+    ) {
+        let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
+            .frame(editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| graph.show(ui));
+        let escape = modal.is_top_modal
+            && !modal.any_popup_open
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let action = if escape {
+            Some(graph_editor::Action::Cancel)
+        } else {
+            modal.inner
+        };
+        match action {
+            Some(graph_editor::Action::Cancel) => {
+                draft.error = None;
+                ctx.request_repaint();
+            }
+            Some(graph_editor::Action::Apply) => {
+                let mut candidate = draft.value.clone();
+                match candidate.set_material_graph(graph.graph.clone()) {
+                    Ok(()) => {
+                        let prior = std::mem::replace(&mut draft.value, candidate);
+                        let creating =
+                            matches!(draft.intent, Intent::Create | Intent::MakeUnique(_));
+                        if !creating && draft.value != prior {
+                            if let Err(error) = self.apply_material(&draft) {
+                                draft.value = prior;
+                                graph.error = Some(error.to_string());
+                                draft.graph = Some(graph);
+                                self.material_draft = Some(draft);
+                                return;
+                            }
+                            self.session
+                                .label_edit(draft.revision, Text::MaterialGraphTitle.plain());
+                            draft.revision = self.session.revision();
+                            draft.asset_revision = self.material_asset_revision();
+                        }
+                        draft.error = None;
+                        draft.replace_graph_with_wgsl = false;
+                        self.error = None;
+                        ctx.request_repaint();
+                    }
+                    Err(error) => {
+                        graph.report(error);
+                        draft.graph = Some(graph);
+                        ctx.request_repaint();
+                    }
+                }
+            }
+            None => draft.graph = Some(graph),
+        }
+        self.material_draft = Some(draft);
+    }
 }
 
 /// What a new surface function starts as: the contract, changing nothing.
@@ -1212,33 +1286,95 @@ struct SurfaceDraft {
     declared: Vec<rot_render::ShaderParameter>,
 }
 
-/// A WGSL source box with Compile and Apply and Clear. The material changes
-/// only when a function passes the contract. Returns whether it changed.
-fn surface_shader_editor(
+fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+    ui.collapsing(Text::MaterialSurfaceShader.plain(), |ui| {
+        let effective = &mut draft.value;
+        let graph = effective.material_graph.as_deref();
+        let edit_graph = ui_kit::button(ui, Text::MaterialEditGraph.plain());
+        if graph.is_none() && effective.surface_shader.is_some() {
+            edit_graph
+                .clone()
+                .on_hover_text(Text::MaterialGraphReplaceHint.plain());
+        }
+        if edit_graph.clicked() {
+            draft.graph = Some(graph_editor::Draft::new(
+                graph
+                    .map(|graph| graph.authored().clone())
+                    .unwrap_or_default(),
+            ));
+            ui.ctx().request_repaint();
+        }
+        if graph.is_some() {
+            let clear = ui
+                .horizontal_wrapped(|ui| {
+                    ui.toggle_value(
+                        &mut draft.replace_graph_with_wgsl,
+                        Text::MaterialGraphReplaceWgsl.plain(),
+                    );
+                    ui_kit::button(ui, Text::MaterialGraphClear.plain()).clicked()
+                })
+                .inner;
+            if clear {
+                effective
+                    .set_surface_shader(None)
+                    .expect("clearing a shader is always valid");
+                draft.replace_graph_with_wgsl = false;
+                return true;
+            }
+            if !draft.replace_graph_with_wgsl {
+                let (id, state) = surface_draft(ui, &effective.surface_shader);
+                material_parameters::rows(ui, &state.declared, &mut effective.shader_parameters);
+                ui.data_mut(|data| data.insert_temp(id.with("draft"), state));
+                ui.weak(Text::MaterialSurfaceHdrOnly.plain());
+                return false;
+            }
+        }
+
+        let mut raw_source = effective.surface_shader.clone().filter(|_| graph.is_none());
+        let changed = surface_wgsl_fields(ui, &mut raw_source, &mut effective.shader_parameters);
+        if changed && (graph.is_none() || raw_source.is_some()) {
+            if let Err(error) = effective.set_surface_shader(raw_source) {
+                draft.error = Some(error.to_string());
+                return false;
+            }
+            draft.replace_graph_with_wgsl = false;
+        }
+        changed
+    })
+    .body_returned
+    .unwrap_or(false)
+}
+
+fn surface_draft(ui: &egui::Ui, source: &Option<std::sync::Arc<str>>) -> (egui::Id, SurfaceDraft) {
+    let id = ui.make_persistent_id("material_surface_shader_source");
+    let mut state = ui
+        .data(|data| data.get_temp::<SurfaceDraft>(id.with("draft")))
+        .unwrap_or_default();
+    if !state.loaded || state.origin != *source {
+        state = SurfaceDraft {
+            origin: source.clone(),
+            text: source.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
+            error: None,
+            loaded: true,
+            declared: source
+                .as_deref()
+                .and_then(|source| rot_render::surface_shader_parameters(source).ok())
+                .unwrap_or_default(),
+        };
+    }
+    (id, state)
+}
+
+/// The WGSL box only changes the draft after the surface contract accepts a function.
+fn surface_wgsl_fields(
     ui: &mut egui::Ui,
     value: &mut Option<std::sync::Arc<str>>,
     parameters: &mut BTreeMap<String, [f32; 4]>,
 ) -> bool {
     let mut changed = false;
-    ui.collapsing(Text::MaterialSurfaceShader.plain(), |ui| {
-        let id = ui.make_persistent_id("material_surface_shader_source");
+    {
+        let (id, mut state) = surface_draft(ui, value);
         let state_id = id.with("draft");
-        let mut state = ui
-            .data(|data| data.get_temp::<SurfaceDraft>(state_id))
-            .unwrap_or_default();
-        // Another material, an Undo or an AI edit replaced the stored function.
-        if !state.loaded || state.origin != *value {
-            state = SurfaceDraft {
-                origin: value.clone(),
-                text: value.as_deref().unwrap_or(SURFACE_IDENTITY).to_owned(),
-                error: None,
-                loaded: true,
-                declared: value
-                    .as_deref()
-                    .and_then(|source| rot_render::surface_shader_parameters(source).ok())
-                    .unwrap_or_default(),
-            };
-        }
         ui.label(Text::MaterialSurfaceHelp.plain());
         ui.label(Text::MaterialSurfaceTextureHelp.plain())
             .on_hover_text(Text::MaterialSurfaceParameterHelp.plain());
@@ -1299,7 +1435,7 @@ fn surface_shader_editor(
         }
         ui.weak(Text::MaterialSurfaceHdrOnly.plain());
         ui.data_mut(|data| data.insert_temp(state_id, state));
-    });
+    }
     changed
 }
 
@@ -1582,12 +1718,36 @@ impl ComponentWorkspace {
         let invalid = || fail("invalid_arguments", "Check the material fields.");
         let map = args.as_object().ok_or_else(invalid)?;
         if op == "material_inspect" {
-            if !exact_keys(map, &[], &["offset", "limit"]) {
+            if !exact_keys(map, &[], &["offset", "limit", "graph_material_id"]) {
                 return Err(invalid());
             }
             let offset = args.get("offset").map(number).transpose()?.unwrap_or(0);
             let limit = args.get("limit").map(number).transpose()?.unwrap_or(16);
-            if offset > self.session.scene().materials.len() as u64 || !(1..=16).contains(&limit) {
+            if !(1..=16).contains(&limit) {
+                return Err(invalid());
+            }
+            if let Some(id_wire) = args.get("graph_material_id") {
+                let id = id(id_wire)?;
+                let material = self
+                    .resolve_material(id)
+                    .map_err(|_| fail("material_unavailable", "Choose an existing material."));
+                let graph = material?
+                    .material_graph
+                    .ok_or_else(|| fail("graph_unavailable", "Choose a graph-backed material."))?;
+                let count = graph.nodes.len() as u64;
+                if offset > count {
+                    return Err(invalid());
+                }
+                let end = (offset + limit).min(count);
+                return Ok(json!({
+                    "material_id":id,
+                    "asset_revision":self.material_asset_revision().to_string(),
+                    "nodes":&graph.nodes[offset as usize..end as usize],
+                    "node_count":count,
+                    "next_offset":(end < count).then(||end.to_string()),
+                }));
+            }
+            if offset > self.session.scene().materials.len() as u64 {
                 return Err(invalid());
             }
             self.ensure_material_usage();
@@ -1707,10 +1867,11 @@ impl ComponentWorkspace {
             .transpose()?;
         let next = if op == "scene_material_set" {
             let id = material_id.ok_or_else(invalid)?;
+            let prior = self.resolve_material(id).ok();
             self.commit_material(
                 revision,
                 id,
-                material(&args["material"], scene.materials.get(id))?,
+                material(&args["material"], prior.as_ref())?,
                 assignment.zip(exact.as_deref()),
                 None,
             )
@@ -1828,7 +1989,7 @@ impl ComponentWorkspace {
                     "base_color_render_texture":value.base_color_render_texture, "roughness_texture":value.roughness_texture,"metallic_texture":value.metallic_texture,"normal_texture":value.normal_texture,
                     "emissive_texture":value.emissive_texture,"occlusion_texture":value.occlusion_texture,"filter":value.filter,"address":value.address,
                     "response":value.response,
-                    "surface_shader":value.surface_shader,
+                    "surface_shader":value.surface_shader.as_ref().filter(|_| value.material_graph.is_none()),
                 },
                 "texture":value.base_color_texture.as_deref().map(|id|inspect_texture(id, TextureRole::BaseColor)),
                 "roughness_texture":value.roughness_texture.as_deref().map(|id|inspect_texture(id, TextureRole::Roughness)),
@@ -1844,14 +2005,28 @@ impl ComponentWorkspace {
             if !value.terrain_layers.is_empty() {
                 row["material"]["terrain_layers"] = json!(value.terrain_layers);
             }
+            if let Some(graph) = &value.material_graph {
+                let authored = json!(graph.authored());
+                row["graph_node_count"] = json!(graph.nodes.len());
+                if authored.to_string().len() <= 12 * 1024 {
+                    row["material"]["material_graph"] = authored;
+                } else {
+                    row["graph_paged"] = json!(true);
+                }
+            }
             material_parameters::inspect(value, &mut row);
             row
+        }).scan(0, |bytes, row| {
+            // Keep the complete response within one native transport frame.
+            *bytes += row.to_string().len() + 1;
+            (*bytes <= 44 * 1024).then_some(row)
         }).collect();
         let count = scene.materials.len();
+        let next = offset + materials.len();
         let mut result = json!({
             "scene_id":scene.id, "display":scene.display, "background":scene.background, "sky":scene.sky, "sky_image":scene.sky_image, "fog":scene.fog, "post_process":scene.post_process, "catalog_available":self.assets.is_some(),
             "asset_revision":(!self.assets_loading()).then(||self.material_asset_revision().to_string()),
-            "materials":materials, "material_count":count, "next_offset":(offset+limit<count).then(||(offset+limit).to_string()),
+            "materials":materials, "material_count":count, "next_offset":(next<count).then(||next.to_string()),
             "dirty":self.session.is_dirty(), "drafts_pending":self.authored_edit_pending(),
         });
         if self.display_draft.is_some() {
@@ -1884,6 +2059,7 @@ impl ComponentWorkspace {
 #[cfg(all(unix, test))]
 mod tests {
     use super::*;
+    use crate::workspace::Action;
     use rot_scene::component_scene::{ComponentInstance, ComponentSession};
     use serde_json::json;
 
@@ -1981,6 +2157,163 @@ mod tests {
         editor.session.undo(1).unwrap();
         assert_eq!(editor.session.scene(), &scene);
         assert!(matches!(editor.session.undo(2), Err(SceneError::NoUndo)));
+    }
+
+    #[test]
+    fn material_graph_mcp_guards_draft_history_and_explicit_modes() {
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let directory = tempfile::Builder::new()
+            .prefix("material-graph-mcp-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        let path = directory.path().join("graph.scene.json");
+        let initial = ComponentScene::read_json(
+            &include_bytes!("../../../../examples/content/unlit-materials/compare.scene.json")[..],
+        )
+        .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::new(initial).unwrap());
+        editor.assets = Some(AssetStore::open(directory.path()).unwrap());
+        let base =
+            json!({"tint":[1,1,1],"base_color_texture":null,"filter":"linear","address":"repeat"});
+        let request = |editor: &ComponentWorkspace, material: serde_json::Value| {
+            json!({
+                "material_id":"lit","material":material,"expected_session_token":"scene",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":editor.material_asset_revision().to_string()
+            })
+        };
+        let set = |editor: &mut ComponentWorkspace, value: serde_json::Value| {
+            let args = request(editor, value);
+            editor.ai_command("scene", "scene_material_set", &args)
+        };
+        let inspect = |editor: &mut ComponentWorkspace| {
+            let reply = editor.ai_command("scene", "material_inspect", &json!({}));
+            reply["result"]["materials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["material_id"] == "lit")
+                .unwrap()
+                .clone()
+        };
+        let graph = json!({"nodes":[
+            {"id":"base","position":[20.0,10.0],"kind":{"type":"base_color"}},
+            {"id":"t","position":[0.0,100.0],"kind":{"type":"float","value":0.5,"parameter":"speed"}},
+            {"id":"mix","position":[180.0,10.0],"kind":{"type":"mix","a":"base","b":"base","weight":"t"}},
+            {"id":"output","position":[440.0,0.0],"kind":{"type":"output","color":"mix"}}
+        ]});
+        let mut edited = base.clone();
+        edited["material_graph"] = graph.clone();
+        let stale = request(&editor, edited.clone());
+        let reply = set(&mut editor, edited.clone());
+        assert_eq!(reply["ok"], true, "{reply}");
+        let applied = editor.session.scene().materials["lit"].clone();
+        assert_eq!(applied.shader_parameters["speed"], [0.5, 0.0, 0.0, 0.0]);
+        let shown = inspect(&mut editor);
+        assert_eq!(shown["material"]["material_graph"], graph);
+        assert!(shown["material"]["surface_shader"].is_null());
+        let page = editor.ai_command(
+            "scene",
+            "material_inspect",
+            &json!({
+                "graph_material_id":"lit","offset":"1","limit":"2"
+            }),
+        );
+        assert_eq!(
+            page["result"]["nodes"],
+            json!([graph["nodes"][1], graph["nodes"][2]])
+        );
+        assert_eq!(page["result"]["next_offset"], "3");
+        assert_eq!(
+            editor.ai_command("scene", "scene_material_set", &stale)["error"]["code"],
+            "stale_revision"
+        );
+        let (owner, mesh) = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find_map(|object| {
+                object
+                    .components
+                    .iter()
+                    .find(|component| {
+                        matches!(&component.kind,
+                Component::MeshRenderer { material: Some(id), .. } if id == "lit")
+                    })
+                    .map(|component| (object.id.clone(), component.id.clone()))
+            })
+            .unwrap();
+        editor.select(Some(owner));
+        editor.begin_material(Request {
+            component: mesh,
+            intent: Intent::Edit("lit".into()),
+        });
+        editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(
+            applied
+                .material_graph
+                .as_deref()
+                .unwrap()
+                .authored()
+                .clone(),
+        ));
+        assert_eq!(
+            set(&mut editor, edited.clone())["error"]["code"],
+            "drafts_pending"
+        );
+        assert!(editor.material_draft.take().is_some());
+        edited["material_graph"]["nodes"][2]["kind"]["a"] = json!("mix");
+        let invalid = set(&mut editor, edited);
+        assert_eq!(invalid["error"]["code"], "invalid_graph", "{invalid}");
+        assert_eq!(&editor.session.scene().materials["lit"], &applied);
+
+        let mut uniform = base.clone();
+        uniform["shader_parameters"] = json!({"speed":-1.0});
+        let reply = set(&mut editor, uniform);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let changed = &editor.session.scene().materials["lit"];
+        assert!(std::sync::Arc::ptr_eq(
+            changed.material_graph.as_ref().unwrap(),
+            applied.material_graph.as_ref().unwrap()
+        ));
+        assert!(std::sync::Arc::ptr_eq(
+            changed.surface_shader.as_ref().unwrap(),
+            applied.surface_shader.as_ref().unwrap()
+        ));
+        assert_eq!(changed.shader_parameters["speed"], [-1.0, 0.0, 0.0, 0.0]);
+
+        let mut wgsl = base.clone();
+        wgsl["surface_shader"] = json!(SURFACE_IDENTITY);
+        let refused = set(&mut editor, wgsl.clone());
+        assert_eq!(
+            refused["error"]["code"], "shader_mode_conflict",
+            "{refused}"
+        );
+        wgsl["material_graph"] = serde_json::Value::Null;
+        let reply = set(&mut editor, wgsl);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let raw = &editor.session.scene().materials["lit"];
+        assert!(raw.material_graph.is_none());
+        assert_eq!(raw.surface_shader.as_deref(), Some(SURFACE_IDENTITY));
+        editor.command(Action::Undo);
+        assert_eq!(inspect(&mut editor)["material"]["material_graph"], graph);
+
+        let mut clear = base;
+        clear["material_graph"] = serde_json::Value::Null;
+        let reply = set(&mut editor, clear);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(editor.session.scene().materials["lit"]
+            .surface_shader
+            .is_none());
+        editor.command(Action::Undo);
+        assert!(editor.save());
+        let reopened = ComponentSession::open(&path).unwrap();
+        assert_eq!(
+            reopened.scene().materials["lit"],
+            editor.session.scene().materials["lit"]
+        );
     }
 
     #[test]
