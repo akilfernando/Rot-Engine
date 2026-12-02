@@ -97,9 +97,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn refresh_localization_settings(&mut self) {
-        if self.localization_settings.is_some() {
-            let file = self.read_localization();
-            self.localization_settings.as_mut().unwrap().set_file(file);
+        if let Some(mut settings) = self.localization_settings.take() {
+            settings.set_file(self.read_localization());
+            self.localization_settings = Some(settings);
         }
     }
 
