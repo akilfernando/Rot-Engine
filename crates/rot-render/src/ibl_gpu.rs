@@ -853,7 +853,7 @@ impl IblGpu {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&panorama_sampler),
+                            resource: wgpu::BindingResource::Sampler(panorama_sampler),
                         },
                     ],
                 });
@@ -895,11 +895,12 @@ impl IblGpu {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
+        frame: u64,
         images: &[std::sync::Arc<rot_assets::Texture>],
     ) -> Vec<Option<u32>> {
         shared
             .local
-            .admit(device, images, |source, first, atlas, slot| {
+            .admit(device, frame, images, |source, first, atlas, slot| {
                 // Upload the bounded source mip and its smaller levels, retaining HDR.
                 let Some(panorama) = IblGpuShared::upload_panorama(device, queue, source, first)
                 else {
@@ -908,6 +909,9 @@ impl IblGpu {
                 let pipelines = shared.bake.get_or_init(|| Self::bake_pipelines(device));
                 let mut params = BakeUniform::zeroed();
                 params.zenith[3] = 1.0;
+                // Bake past each face edge to retain bilinear filtering across
+                // the array layers, including at the coarsest 4×4 level.
+                params.sun_dir[3] = 1.0 / 3.0;
                 params.params[2] = 1.0;
                 Self::prefilter(
                     device,

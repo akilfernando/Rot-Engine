@@ -300,8 +300,7 @@ fn center(cell: usize) -> f32 {
 pub(super) fn prepare(
     r: &SharedResources,
     groups: &[DrawGroup],
-    camera: [f32; 16],
-    size: [u32; 2],
+    (camera, size): ([f32; 16], [u32; 2]),
     base: usize,
     visible_count: usize,
     limits: &wgpu::Limits,

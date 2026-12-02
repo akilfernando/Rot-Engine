@@ -5372,8 +5372,7 @@ impl SceneCallback {
             occlusion::prepare(
                 r,
                 &self.groups,
-                self.camera,
-                size,
+                (self.camera, size),
                 instance_count,
                 visible_count,
                 &device.limits(),
@@ -5415,6 +5414,7 @@ impl SceneCallback {
                 device,
                 queue,
                 encoder,
+                self.context.cumulative_frame_nr(),
                 self.reflection_probes.images(),
             );
             view.ibl.local.prepare(

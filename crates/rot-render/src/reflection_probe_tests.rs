@@ -11,23 +11,39 @@ const COOL: [f32; 3] = [0.05, 0.28, 0.72];
 const WARM: [f32; 3] = [0.83, 0.19, 0.06];
 
 pub(super) fn panorama(rgb: [f32; 3]) -> Arc<rot_assets::Texture> {
-    let texel = [rgb[0], rgb[1], rgb[2], 1.0]
-        .into_iter()
-        .flat_map(|channel| f16::from_f32(channel).to_le_bytes())
-        .collect::<Vec<_>>();
+    panorama_with(4, 2, |_| rgb)
+}
+
+fn panorama_with(
+    width: u32,
+    height: u32,
+    sample: impl Fn(f32) -> [f32; 3],
+) -> Arc<rot_assets::Texture> {
+    let mips = (0..=width.ilog2())
+        .map(|level| {
+            let width = (width >> level).max(1);
+            let height = (height >> level).max(1);
+            let row = (0..width)
+                .flat_map(|x| {
+                    let [r, g, b] = sample((x as f32 + 0.5) / width as f32);
+                    [r, g, b, 1.0]
+                        .into_iter()
+                        .flat_map(|channel| f16::from_f32(channel).to_le_bytes())
+                })
+                .collect::<Vec<_>>();
+            rot_assets::TextureMip {
+                width,
+                height,
+                bytes: row.repeat(height as usize),
+            }
+        })
+        .collect();
     Arc::new(rot_assets::Texture {
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::Rgba16Float,
-        width: 4,
-        height: 2,
-        mips: [(4, 2), (2, 1), (1, 1)]
-            .into_iter()
-            .map(|(width, height)| rot_assets::TextureMip {
-                width,
-                height,
-                bytes: texel.repeat((width * height) as usize),
-            })
-            .collect(),
+        width,
+        height,
+        mips,
     })
 }
 
@@ -274,4 +290,65 @@ fn local_reflection_gpu_probe() {
     assert_eq!(stats.reflection_bakes, 3);
     assert_eq!(stats.reflection_unavailable, 0);
     eprintln!("local reflection GPU: global={global}, warm={warm}, midpoint={midpoint}, cool={cool}, overlap={overlap}, reimported={changed}; {} cube bytes", stats.reflection_cube_bytes);
+
+    // Tilt the mirror so its normal is (0.5, sqrt(0.5), 0.5).
+    // From above, the reflected direction is at +45° across a cube seam.
+    drop(stats);
+    let mut seam = fixture();
+    seam.sky = None;
+    seam.objects[0].transform.rotation = [
+        std::f32::consts::FRAC_PI_6,
+        0.0,
+        -(1.0 / 3.0_f32.sqrt()).asin(),
+    ];
+    seam.reflection_probes = vec![probe("seam", "gradient", [0.0; 3])];
+    let gradient = BTreeMap::from([("gradient".into(), panorama_with(32, 16, |u| [u, 0.0, 0.0]))]);
+    for (yaw, longitude) in [(0.0, 0.625), (90.0, 0.875)] {
+        seam.reflection_probes[0].probe.yaw_degrees = yaw;
+        harness.draw_from(
+            &SceneDrawFrame::new(seam.clone(), None),
+            &gradient,
+            false,
+            ShadingMode::Lit,
+            camera,
+        );
+        let red = center(&harness, ViewKey::Scene).x;
+        assert!(
+            (red - longitude).abs() <= 0.012,
+            "reflected longitude {red} vs {longitude}, yaw {yaw}"
+        );
+    }
+    assert_eq!(metrics.lock().unwrap().reflection_bakes, 4);
+}
+
+#[test]
+#[ignore = "offscreen Vulkan local atlas capacity across views and successive frames"]
+fn local_reflection_capacity_gpu_probe() {
+    let harness = Harness::new([64, 64], 1);
+    let device = &harness.render.device;
+    let capacity = (device.limits().max_texture_array_layers / 6).min(32);
+    let view_a: Vec<_> = (0..capacity)
+        .map(|index| panorama([index as f32 / 64.0, 0.0, 0.0]))
+        .collect();
+    let view_b = [panorama([1.0, 0.0, 0.0])];
+    let mut cache = local_reflections::Cache::default();
+    // No pixels are sampled here. Record only which maps ask to prefilter.
+    let admit = |cache: &mut local_reflections::Cache, frame, images: &[_]| {
+        cache.admit(device, frame, images, |_, _, _, _| true)
+    };
+    for frame in 1..=2 {
+        assert!(admit(&mut cache, frame, &view_a)
+            .iter()
+            .all(Option::is_some));
+        assert_eq!(admit(&mut cache, frame, &view_b), [None]);
+        assert_eq!(
+            cache.bakes,
+            u64::from(capacity),
+            "view B must not evict view A"
+        );
+    }
+    // Only view B is visible this frame.
+    assert!(admit(&mut cache, 3, &view_b)[0].is_some());
+    assert!(admit(&mut cache, 4, &view_b)[0].is_some());
+    assert_eq!(cache.bakes, u64::from(capacity) + 1);
 }

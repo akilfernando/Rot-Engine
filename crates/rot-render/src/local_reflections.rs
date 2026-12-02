@@ -231,6 +231,7 @@ impl Cache {
     pub(super) fn admit(
         &mut self,
         device: &wgpu::Device,
+        frame: u64,
         images: &[Arc<Texture>],
         mut bake: impl FnMut(&Texture, usize, &wgpu::Texture, u32) -> bool,
     ) -> Vec<Option<u32>> {
@@ -242,11 +243,11 @@ impl Cache {
         let atlas = self
             .atlas
             .get_or_insert_with(|| Atlas::new(device, capacity));
-        atlas.frame += 1;
+        atlas.frame = frame;
 
         // Protect every already-resident image used by this view before
-        // uploading any new image. Face passes and subsequent views are ordered
-        // in the encoder, so an earlier view has sampled before a slot changes.
+        // uploading any new image. Later views share this frame's protection
+        // and fall back when their combined requests exceed device capacity.
         for (image, slot) in images.iter().zip(&mut slots) {
             *slot = atlas.find_identity(image);
         }
