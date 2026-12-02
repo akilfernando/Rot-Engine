@@ -12,7 +12,7 @@ use crate::{
 };
 pub(crate) use camera::orbit_pose;
 use camera::ActiveSelection;
-pub use camera::{ActiveCamera, CameraBlend};
+pub use camera::{raise_camera_priorities, ActiveCamera, CameraBlend};
 use glam::{DMat4, DQuat, EulerRot, Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
