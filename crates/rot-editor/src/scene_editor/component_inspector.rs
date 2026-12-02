@@ -1000,13 +1000,15 @@ pub(super) fn components(
                         ui.label(Text::ComponentScriptUnavailable.plain());
                     }
                     ui.separator();
+                    // One id per Script card: an object can have several.
+                    let movement_id = format!("movement-{index}");
                     ui_kit::property_row_with_label(
                         ui,
                         Text::ScriptMovement.plain(),
                         |ui, label| {
-                            let focus = super::combo_focus::ComboFocus::capture(ui, "movement");
+                            let focus = super::combo_focus::ComboFocus::capture(ui, &movement_id);
                             let mut selected = false;
-                            let response = egui::ComboBox::from_id_salt("movement")
+                            let response = egui::ComboBox::from_id_salt(&movement_id)
                                 .selected_text(match movement {
                                     ScriptMovement::Ordinary => Text::ScriptOrdinary.plain(),
                                     ScriptMovement::KinematicSphere => {

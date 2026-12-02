@@ -93,6 +93,8 @@ impl ComponentWorkspace {
                             reveal: None,
                             sound: None,
                         };
+                        // Room for the whole number while it is being typed.
+                        ui.spacing_mut().interact_size.x = 64.0;
                         for (name, value) in &mut draft.values {
                             ui.push_id(("argument", name.as_str()), |ui| {
                                 component_declared_properties::field(
