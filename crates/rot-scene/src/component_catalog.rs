@@ -19,6 +19,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "nav_link",
     "net_sync",
     "particle_system",
+    "reflection_probe",
     "rigid_body",
     "script",
     "skin",
@@ -35,7 +36,6 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_text",
     "ui_toggle",
     "water",
-    "reflection_probe",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
