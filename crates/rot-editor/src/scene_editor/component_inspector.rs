@@ -27,6 +27,7 @@ pub(super) enum AddComponent {
     AudioListener,
     ParticleSystem,
     SpriteRenderer,
+    Tilemap,
     UiCanvas,
     UiRect,
     UiText,
@@ -59,6 +60,7 @@ impl AddComponent {
             Self::AudioListener => Text::AudioListener,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
+            Self::Tilemap => Text::Tilemap,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -94,6 +96,7 @@ impl AddComponent {
                 Self::AudioListener => Component::AudioListener,
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
+                Self::Tilemap => Component::Tilemap(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -353,6 +356,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioListener => Text::AudioListener,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
+        Component::Tilemap(_) => Text::Tilemap,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -542,6 +546,7 @@ pub(super) fn components(
                 | Component::AudioListener
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
+                | Component::Tilemap(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1216,6 +1221,9 @@ pub(super) fn components(
             }
             Component::AudioListener => {}
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
+            Component::Tilemap(value) => {
+                super::component_workspace::component_tilemap::fields(ui, value, assets)
+            }
             Component::SpriteRenderer(sprite) => {
                 component_game_ui::sprite_fields(ui, sprite, assets)
             }
@@ -3277,6 +3285,7 @@ impl ComponentPicker {
                 AddComponent::AudioListener,
                 AddComponent::ParticleSystem,
                 AddComponent::SpriteRenderer,
+                AddComponent::Tilemap,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
                 AddComponent::UiToggle,

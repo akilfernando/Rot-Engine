@@ -1,0 +1,649 @@
+//! The tile brush, the Tile Palette and the shared editor/MCP paint edit.
+//!
+//! A stroke collects cells while the primary button is held and commits once
+//! on release as one Undo entry. Escape cancels the stroke, or the tool when
+//! no stroke is in progress.
+
+use super::{ComponentWorkspace, Projector};
+use crate::{strings::Text, ui_kit, workspace::Action};
+use eframe::egui;
+use glam::{DMat4, DVec3};
+use rot_assets::TextureFormat;
+use rot_render::ViewportInteraction;
+use rot_scene::{
+    component_scene::{Component, ComponentInstance, ObjectNode},
+    tilemap::Tilemap,
+};
+use std::collections::BTreeSet;
+
+/// The most cells one MCP edit may name.
+pub(in crate::scene_editor::component_workspace) const MAX_PAINT_CELLS: usize = 4096;
+/// Rows an inspect page returns stay under this many cells.
+const INSPECT_PAGE_CELLS: u32 = 4096;
+const PALETTE_TILE: f32 = 32.0;
+
+pub(in crate::scene_editor::component_workspace) struct Tool {
+    owner: Option<String>,
+    erase: bool,
+    tile: u16,
+    stroke: Option<Stroke>,
+    palette: Option<(String, usize, egui::TextureHandle)>,
+}
+
+impl Default for Tool {
+    fn default() -> Self {
+        Self {
+            owner: None,
+            erase: false,
+            tile: 1,
+            stroke: None,
+            palette: None,
+        }
+    }
+}
+
+struct Stroke {
+    revision: u64,
+    component: String,
+    cells: BTreeSet<(u32, u32)>,
+    last: (u32, u32),
+}
+
+impl Tool {
+    pub(in crate::scene_editor::component_workspace) fn exit(&mut self) {
+        self.owner = None;
+        self.stroke = None;
+    }
+
+    /// A stroke is held: the brush owns the pointer until release.
+    pub(in crate::scene_editor::component_workspace) fn stroking(&self) -> bool {
+        self.stroke.is_some()
+    }
+
+    fn mode(&self, owner: &str) -> Option<Action> {
+        (self.owner.as_deref() == Some(owner)).then_some(if self.erase {
+            Action::EraseTiles
+        } else {
+            Action::PaintTiles
+        })
+    }
+}
+
+/// The cell under a screen point, from the ray meeting the map's plane.
+fn cell_at(
+    projector: Projector,
+    cursor: egui::Pos2,
+    world: DMat4,
+    tilemap: &Tilemap,
+) -> Option<(u32, u32)> {
+    let rect = projector.rect;
+    let x = 2.0 * f64::from((cursor.x - rect.left()) / rect.width()) - 1.0;
+    let y = 1.0 - 2.0 * f64::from((cursor.y - rect.top()) / rect.height());
+    let local = world.inverse();
+    let near = local.transform_point3(projector.inverse.project_point3(DVec3::new(x, y, 0.0)));
+    let far = local.transform_point3(projector.inverse.project_point3(DVec3::new(x, y, 0.99)));
+    let depth = far.z - near.z;
+    if !near.is_finite() || !far.is_finite() || depth.abs() < 1e-12 {
+        return None;
+    }
+    let hit = near + (far - near) * (-near.z / depth);
+    let size = f64::from(tilemap.cell_size);
+    let (column, row) = ((hit.x / size).floor(), (hit.y / size).floor());
+    ((0.0..f64::from(tilemap.width)).contains(&column)
+        && (0.0..f64::from(tilemap.height)).contains(&row))
+    .then_some((column as u32, row as u32))
+}
+
+/// Cells on the line between two cells, so a quick drag leaves no gaps.
+fn line(from: (u32, u32), to: (u32, u32)) -> impl Iterator<Item = (u32, u32)> {
+    let (dx, dy) = (
+        i64::from(to.0) - i64::from(from.0),
+        i64::from(to.1) - i64::from(from.1),
+    );
+    let steps = dx.abs().max(dy.abs()).max(1);
+    (0..=steps).map(move |step| {
+        let along = |start: u32, delta: i64| {
+            (i64::from(start) + (delta * step + delta.signum() * steps / 2) / steps) as u32
+        };
+        (along(from.0, dx), along(from.1, dy))
+    })
+}
+
+fn outline(
+    painter: &egui::Painter,
+    projector: Projector,
+    world: DMat4,
+    size: f64,
+    (x, y): (u32, u32),
+    stroke: egui::Stroke,
+    fill: Option<egui::Color32>,
+) {
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(u, v)| {
+        let local = DVec3::new((f64::from(x) + u) * size, (f64::from(y) + v) * size, 0.0);
+        projector
+            .screen(world.transform_point3(local))
+            .map(|(point, _)| point)
+    });
+    let [Some(a), Some(b), Some(c), Some(d)] = corners else {
+        return;
+    };
+    match fill {
+        Some(fill) => {
+            painter.add(egui::Shape::convex_polygon(vec![a, b, c, d], fill, stroke));
+        }
+        None => {
+            painter.add(egui::Shape::closed_line(vec![a, b, c, d], stroke));
+        }
+    }
+}
+
+impl ComponentWorkspace {
+    /// The selected object's enabled Tilemap, when the brush may paint it.
+    fn tile_target(&self, row: usize) -> Option<&ComponentInstance> {
+        if !self.foliage_object_available(row) {
+            return None;
+        }
+        self.session.scene().objects[row]
+            .components
+            .iter()
+            .find(|part| part.enabled && matches!(part.kind, Component::Tilemap(_)))
+    }
+
+    pub(in crate::scene_editor::component_workspace) fn can_paint_tiles(&self) -> bool {
+        !self.runtime.in_play_mode()
+            && self.scene_view_active()
+            && self.selection.len() == 1
+            && self.current_animation_preview().is_none()
+            && self
+                .selected_index
+                .is_some_and(|row| self.tile_target(row).is_some())
+    }
+
+    /// Paint Tiles and Erase Tiles: choose that brush, or put it away when it
+    /// is already the active one.
+    pub(in crate::scene_editor::component_workspace) fn toggle_tile_tool(&mut self, erase: bool) {
+        let selected = self
+            .selected_index
+            .map(|row| &self.session.scene().objects[row].id);
+        if selected == self.tile_tool.owner.as_ref() && self.tile_tool.erase == erase {
+            self.tile_tool.exit();
+        } else if self.can_paint_tiles() {
+            self.tile_tool.owner = selected.cloned();
+            self.tile_tool.erase = erase;
+            self.tile_tool.stroke = None;
+            self.transform_tool.cancel_surface();
+            self.transform_tool.enabled = false;
+            self.collider_tool.exit();
+            self.foliage_tool.exit();
+            #[cfg(target_os = "linux")]
+            self.terrain_tool.exit();
+        }
+    }
+
+    /// The Tile Palette under the selected Tilemap's fields: the two brushes
+    /// and one button per sheet tile.
+    pub(in crate::scene_editor::component_workspace) fn draw_tilemap_inspector(
+        &mut self,
+        ui: &mut egui::Ui,
+        blocked: bool,
+    ) {
+        let Some(row) = self.selected_index.filter(|_| self.selection.len() == 1) else {
+            return;
+        };
+        let object = &self.session.scene().objects[row];
+        let Some(tilemap) = object.components.iter().find_map(|part| match &part.kind {
+            Component::Tilemap(tilemap) => Some(tilemap),
+            _ => None,
+        }) else {
+            return;
+        };
+        let active = self.tile_tool.mode(&object.id);
+        let tiles = tilemap.tiles();
+        let (columns, rows) = (tilemap.columns.max(1), tilemap.rows.max(1));
+        let texture = tilemap.texture.clone();
+        let available = !blocked && self.can_paint_tiles();
+        self.tile_tool.tile = self.tile_tool.tile.clamp(1, tiles.min(65535) as u16);
+        let image = texture.and_then(|id| self.palette_image(ui.ctx(), &id));
+        let mut command = None;
+        ui.push_id("tile_palette", |ui| {
+            ui_kit::section_title(ui, Text::TilemapPalette.plain());
+            ui.add_enabled_ui(available, |ui| {
+                ui.horizontal(|ui| {
+                    for (action, hint) in [
+                        (Action::PaintTiles, Text::TilemapPaintHint),
+                        (Action::EraseTiles, Text::TilemapEraseHint),
+                    ] {
+                        let shortcut = self.workspace.shortcut_hint(action);
+                        if ui
+                            .add(
+                                egui::Button::selectable(active == Some(action), action.label())
+                                    .min_size(egui::vec2(0.0, 24.0)),
+                            )
+                            .on_hover_text(format!("{}\n{shortcut}", hint.plain()))
+                            .clicked()
+                        {
+                            command = Some(action);
+                        }
+                    }
+                });
+                let per_row = ((ui.available_width() / (PALETTE_TILE + 4.0)).floor() as u32).max(1);
+                let lines = tiles.div_ceil(per_row) as usize;
+                egui::ScrollArea::vertical()
+                    .max_height(6.0 * (PALETTE_TILE + 6.0))
+                    .auto_shrink([false, true])
+                    .show_rows(ui, PALETTE_TILE + 6.0, lines, |ui, range| {
+                        for line in range {
+                            ui.horizontal(|ui| {
+                                let first = line as u32 * per_row;
+                                for tile in first + 1..=(first + per_row).min(tiles) {
+                                    let name =
+                                        Text::TilemapTile.plain().replace("{n}", &tile.to_string());
+                                    let selected = self.tile_tool.tile == tile as u16
+                                        && active == Some(Action::PaintTiles);
+                                    let size = egui::Vec2::splat(PALETTE_TILE);
+                                    let button = match image {
+                                        Some(texture) => {
+                                            let cell = tile - 1;
+                                            let (u, v) = (
+                                                (cell % columns) as f32 / columns as f32,
+                                                (cell / columns) as f32 / rows as f32,
+                                            );
+                                            let uv = egui::Rect::from_min_size(
+                                                egui::pos2(u, v),
+                                                egui::vec2(1.0 / columns as f32, 1.0 / rows as f32),
+                                            );
+                                            egui::Button::image(
+                                                egui::Image::new((texture, size)).uv(uv),
+                                            )
+                                        }
+                                        None => egui::Button::new(tile.to_string()).min_size(size),
+                                    };
+                                    let response = ui.add(button.selected(selected));
+                                    response.widget_info(|| {
+                                        egui::WidgetInfo::selected(
+                                            egui::Role::Button,
+                                            true,
+                                            selected,
+                                            &name,
+                                        )
+                                    });
+                                    if response.on_hover_text(&name).clicked() {
+                                        self.tile_tool.tile = tile as u16;
+                                        if active != Some(Action::PaintTiles) {
+                                            command = Some(Action::PaintTiles);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    });
+            });
+        });
+        if let Some(action) = command {
+            self.command(action);
+        }
+    }
+
+    /// The sheet as an egui texture for the palette, from its first mip no
+    /// wider than 1024 pixels. Compressed sheets show numbered tiles.
+    fn palette_image(&mut self, ctx: &egui::Context, id: &str) -> Option<egui::TextureId> {
+        let texture = self.textures.get(id)?;
+        let key = std::sync::Arc::as_ptr(texture) as usize;
+        if let Some((cached, pointer, handle)) = &self.tile_tool.palette {
+            if cached == id && *pointer == key {
+                return Some(handle.id());
+            }
+        }
+        if !matches!(
+            texture.format,
+            TextureFormat::Rgba8Srgb | TextureFormat::Rgba8Unorm
+        ) {
+            return None;
+        }
+        let mip = texture
+            .mips
+            .iter()
+            .find(|mip| mip.width <= 1024)
+            .or(texture.mips.last())?;
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [mip.width as usize, mip.height as usize],
+            &mip.bytes,
+        );
+        let handle = ctx.load_texture(
+            format!("tile-palette-{id}"),
+            image,
+            egui::TextureOptions::NEAREST,
+        );
+        let texture_id = handle.id();
+        self.tile_tool.palette = Some((id.to_owned(), key, handle));
+        Some(texture_id)
+    }
+
+    /// Hover outline, stroke preview, and the stroke itself. Returns true
+    /// while the brush owns clicks and drags in the view.
+    pub(in crate::scene_editor::component_workspace) fn draw_tile_tool(
+        &mut self,
+        ui: &egui::Ui,
+        viewport: &ViewportInteraction,
+        blocked: bool,
+    ) -> bool {
+        let Some(owner) = self.tile_tool.owner.clone() else {
+            return false;
+        };
+        let Some(row) = self
+            .selected_index
+            .filter(|&row| self.can_paint_tiles() && self.session.scene().objects[row].id == owner)
+        else {
+            self.tile_tool.exit();
+            return false;
+        };
+        if ui.input(|input| input.key_pressed(egui::Key::Escape))
+            && !ui.ctx().egui_wants_keyboard_input()
+        {
+            self.escape_tile_tool();
+            return true;
+        }
+        let Some(component) = self.tile_target(row) else {
+            return true;
+        };
+        let Component::Tilemap(tilemap) = &component.kind else {
+            unreachable!()
+        };
+        let (tilemap, component) = (tilemap.clone(), component.id.clone());
+        let tilemap = &tilemap;
+        let Some(&world) = self.preview_world.get(row) else {
+            return true;
+        };
+        let projector = Projector::new(viewport);
+        let (cursor, pressed, held, alt) = ui.input(|input| {
+            (
+                input.pointer.hover_pos(),
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.modifiers.alt,
+            )
+        });
+        let hovering = cursor.filter(|cursor| {
+            viewport.rect.contains(*cursor) && viewport.response.contains_pointer()
+        });
+        let cell = hovering.and_then(|cursor| cell_at(projector, cursor, world, tilemap));
+        let painter = ui.painter().with_clip_rect(viewport.rect);
+        let accent = ui.visuals().selection.bg_fill;
+        let size = f64::from(tilemap.cell_size);
+        if let Some(cell) = cell.filter(|_| held && self.tile_tool.stroke.is_some()) {
+            self.stroke_tile(&component, cell);
+        }
+        if let Some(stroke) = &self.tile_tool.stroke {
+            let fill = if self.tile_tool.erase {
+                egui::Color32::from_rgba_unmultiplied(220, 60, 60, 60)
+            } else {
+                accent.gamma_multiply(0.35)
+            };
+            for &cell in &stroke.cells {
+                outline(
+                    &painter,
+                    projector,
+                    world,
+                    size,
+                    cell,
+                    egui::Stroke::NONE,
+                    Some(fill),
+                );
+            }
+        }
+        if let Some(cell) = cell {
+            outline(
+                &painter,
+                projector,
+                world,
+                size,
+                cell,
+                egui::Stroke::new(2.0, accent),
+                None,
+            );
+        }
+        if pressed && !alt && !blocked && self.tile_tool.stroke.is_none() {
+            if let Some(cell) = cell {
+                self.stroke_tile(&component, cell);
+            }
+        } else if !held {
+            self.finish_tile_stroke();
+        }
+        true
+    }
+
+    /// Add a cell to the stroke, starting one if none is held. Cells between
+    /// this and the last one join it, so a quick drag leaves no gaps.
+    fn stroke_tile(&mut self, component: &str, cell: (u32, u32)) {
+        match &mut self.tile_tool.stroke {
+            Some(stroke) => {
+                stroke.cells.extend(line(stroke.last, cell));
+                stroke.last = cell;
+            }
+            None => {
+                self.tile_tool.stroke = Some(Stroke {
+                    revision: self.session.revision(),
+                    component: component.to_owned(),
+                    cells: BTreeSet::from([cell]),
+                    last: cell,
+                });
+            }
+        }
+    }
+
+    /// Escape drops the stroke without an edit, or puts the brush away.
+    fn escape_tile_tool(&mut self) {
+        if self.tile_tool.stroke.take().is_none() {
+            self.tile_tool.exit();
+        }
+    }
+
+    /// The button is up: write the stroke as one edit.
+    fn finish_tile_stroke(&mut self) {
+        let (Some(stroke), Some(owner)) =
+            (self.tile_tool.stroke.take(), self.tile_tool.owner.clone())
+        else {
+            return;
+        };
+        let tile = if self.tile_tool.erase {
+            0
+        } else {
+            self.tile_tool.tile
+        };
+        let edits = stroke
+            .cells
+            .into_iter()
+            .map(|(x, y)| (x, y, tile))
+            .collect();
+        self.error = self
+            .paint_tiles(&owner, &stroke.component, edits, stroke.revision)
+            .err()
+            .map(|(_, message)| message);
+    }
+
+    /// Set cells on one Tilemap as one Undo entry. Returns whether anything
+    /// changed and how many cells are painted after.
+    pub(in crate::scene_editor::component_workspace) fn paint_tiles(
+        &mut self,
+        owner: &str,
+        component: &str,
+        edits: Vec<(u32, u32, u16)>,
+        revision: u64,
+    ) -> Result<(bool, usize), (&'static str, String)> {
+        if self.session.revision() != revision {
+            return Err(("stale_revision", Text::TilemapSceneChanged.plain().into()));
+        }
+        if self.runtime.in_play_mode() {
+            return Err(("play_active", Text::TilemapStopPlay.plain().into()));
+        }
+        if self.authored_edit_pending() || self.ai_transition_pending() {
+            return Err(("drafts_pending", Text::TilemapWait.plain().into()));
+        }
+        let scene = self.session.scene();
+        let missing = || ("object_not_found", Text::TilemapMissing.plain().to_owned());
+        let row = scene
+            .objects
+            .iter()
+            .position(|object| object.id == owner)
+            .ok_or_else(missing)?;
+        let mut object = scene.objects[row].clone();
+        let Some(Component::Tilemap(tilemap)) = object
+            .components
+            .iter_mut()
+            .find(|part| part.id == component)
+            .map(|part| &mut part.kind)
+        else {
+            return Err(("component_not_found", Text::TilemapMissing.plain().into()));
+        };
+        let erase = edits.iter().all(|&(_, _, tile)| tile == 0);
+        let cells = tilemap
+            .painted(edits)
+            .map_err(|message| ("invalid_arguments", message))?;
+        if cells.as_slice() == tilemap.cells.as_slice()
+            || cells.as_slice().iter().all(|&cell| cell == 0) && tilemap.cells.is_empty()
+        {
+            let count = cells.as_slice().iter().filter(|&&cell| cell != 0).count();
+            return Ok((false, count));
+        }
+        let count = cells.as_slice().iter().filter(|&&cell| cell != 0).count();
+        tilemap.cells = if count == 0 {
+            Default::default()
+        } else {
+            cells
+        };
+        let label = if erase {
+            Text::TilemapErase
+        } else {
+            Text::TilemapPaint
+        };
+        self.session
+            .put_object(revision, object)
+            .map_err(|error| ("invalid_arguments", error.to_string()))?;
+        self.session.label_edit(revision, label.plain());
+        self.refresh();
+        Ok((true, count))
+    }
+
+    /// The `paint_tiles` edit: `cells` as `[x, y, tile]` triples (at most
+    /// 4096) and/or `fill` as `[x0, y0, x1, y1, tile]`.
+    pub(in crate::scene_editor::component_workspace) fn paint_tiles_from_mcp(
+        &mut self,
+        edit: &serde_json::Value,
+        revision: u64,
+    ) -> Result<serde_json::Value, (&'static str, String)> {
+        let invalid = |field: &str| {
+            (
+                "invalid_arguments",
+                format!("{} ({field})", Text::TilemapInvalidPaint.plain()),
+            )
+        };
+        let fields = edit.as_object().ok_or_else(|| invalid("edit"))?;
+        if fields.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "operation" | "object_id" | "component_id" | "cells" | "fill"
+            )
+        }) || !fields.contains_key("cells") && !fields.contains_key("fill")
+        {
+            return Err(invalid("edit"));
+        }
+        let id = |key: &'static str| {
+            edit[key]
+                .as_str()
+                .filter(|id| rot_scene::validate_id(id).is_ok())
+                .ok_or_else(|| invalid(key))
+        };
+        let (owner, component) = (id("object_id")?, id("component_id")?);
+        let number = |value: &serde_json::Value, field| {
+            value
+                .as_u64()
+                .and_then(|value| u32::try_from(value).ok())
+                .ok_or_else(|| invalid(field))
+        };
+        let tile = |value: &serde_json::Value, field| {
+            number(value, field).and_then(|tile| u16::try_from(tile).map_err(|_| invalid(field)))
+        };
+        let mut edits = Vec::new();
+        if let Some(cells) = fields.get("cells") {
+            let cells = cells
+                .as_array()
+                .filter(|cells| cells.len() <= MAX_PAINT_CELLS)
+                .ok_or_else(|| invalid("cells"))?;
+            for cell in cells {
+                let [x, y, value] = cell
+                    .as_array()
+                    .and_then(|cell| <&[_; 3]>::try_from(cell.as_slice()).ok())
+                    .ok_or_else(|| invalid("cells"))?;
+                edits.push((
+                    number(x, "cells")?,
+                    number(y, "cells")?,
+                    tile(value, "cells")?,
+                ));
+            }
+        }
+        if let Some(fill) = fields.get("fill") {
+            let [x0, y0, x1, y1, value] = fill
+                .as_array()
+                .and_then(|fill| <&[_; 5]>::try_from(fill.as_slice()).ok())
+                .ok_or_else(|| invalid("fill"))?;
+            let (x0, y0, x1, y1) = (
+                number(x0, "fill")?,
+                number(y0, "fill")?,
+                number(x1, "fill")?,
+                number(y1, "fill")?,
+            );
+            let value = tile(value, "fill")?;
+            if x0 > x1 || y0 > y1 || x1 >= Tilemap::MAX_SIDE || y1 >= Tilemap::MAX_SIDE {
+                return Err(invalid("fill"));
+            }
+            edits.extend((y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y, value))));
+        }
+        let (changed, count) = self.paint_tiles(owner, component, edits, revision)?;
+        Ok(serde_json::json!({
+            "object_id":owner, "component_id":component, "changed":changed,
+            "painted_count":count, "dirty":self.session.is_dirty(),
+        }))
+    }
+}
+
+/// The grid size and rows as number arrays, bottom row first, paged so one
+/// reply stays under 4096 cells.
+pub(in crate::scene_editor::component_workspace) fn inspect(
+    object: &ObjectNode,
+    component: &ComponentInstance,
+    tilemap: &Tilemap,
+    offset: usize,
+) -> Option<serde_json::Value> {
+    let height = tilemap.height as usize;
+    if offset > height {
+        return None;
+    }
+    let per_page = (INSPECT_PAGE_CELLS / tilemap.width.max(1)).max(1) as usize;
+    let end = (offset + per_page).min(height);
+    let rows: Vec<Vec<u16>> = (offset..end)
+        .map(|y| {
+            (0..tilemap.width)
+                .map(|x| tilemap.cell(x, y as u32))
+                .collect()
+        })
+        .collect();
+    let mut detail = serde_json::to_value(component).ok()?;
+    if let Some(fields) = detail.as_object_mut() {
+        fields.remove("cells");
+    }
+    detail["rows"] = serde_json::json!(rows);
+    Some(serde_json::json!({
+        "object_id":object.id,
+        "parent_id":object.parent,
+        "component":detail,
+        "width":tilemap.width,
+        "height":tilemap.height,
+        "tiles":tilemap.tiles(),
+        "first_row":offset,
+        "next_placements_offset":(end < height).then(|| end.to_string()),
+    }))
+}
+
+#[cfg(test)]
+#[path = "tilemap_paint_tests.rs"]
+mod tests;

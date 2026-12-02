@@ -143,6 +143,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "SpriteRenderer",
     )?;
+    check_userdata(
+        lua.create_userdata(super::tilemap::TilemapHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "Tilemap",
+    )?;
     for kind in [
         "UiText",
         "UiImage",

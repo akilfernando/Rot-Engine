@@ -30,6 +30,8 @@ pub mod profiler;
 mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
+#[cfg(test)]
+mod tilemap_probe;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
@@ -1178,12 +1180,19 @@ impl Camera {
         meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
         aspect: f32,
     ) -> Option<Self> {
-        Self::fit_objects_with_points(objects, std::iter::empty(), meshes, aspect)
+        Self::fit_objects_with_points(
+            objects,
+            std::iter::empty(),
+            meshes,
+            &rot_scene::tilemap::GeneratedMeshes::NONE,
+            aspect,
+        )
     }
     fn fit_objects_with_points<'a>(
         objects: impl Iterator<Item = (&'a Object, Mat4)>,
         points: impl Iterator<Item = DVec3>,
         meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        generated: &rot_scene::tilemap::GeneratedMeshes,
         aspect: f32,
     ) -> Option<Self> {
         if !aspect.is_finite() || aspect <= 0.0 {
@@ -1195,7 +1204,8 @@ impl Camera {
         for (object, matrix) in objects {
             count += 1;
             let matrix = matrix.as_dmat4();
-            if let Some(mesh) = object_mesh(object, meshes) {
+            let mesh = object.mesh.as_deref().and_then(|id| generated.get(id));
+            if let Some(mesh) = mesh.or_else(|| object_mesh(object, meshes)) {
                 for vertex in &mesh.vertices {
                     let p = matrix.transform_point3(Vec3::from(vertex.position).as_dvec3());
                     if !p.is_finite() {
@@ -1407,6 +1417,8 @@ struct DrawScene<'a> {
     skin_ranges: &'a [(u32, u32)],
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     foliage: &'a [rot_scene::foliage::Placements],
+    /// Meshes built from components, read before `meshes` by mesh ID.
+    generated: &'a rot_scene::tilemap::GeneratedMeshes,
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
     /// Sprite cells and Sorting Orders that differ from their materials.
     sprites: Option<&'a rot_scene::sprite::SpriteFrame>,
@@ -1428,6 +1440,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_ranges: &[],
             lod_rows: None,
             foliage: &[],
+            generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             particles: None,
             sprites: None,
             unpickable: None,
@@ -1451,6 +1464,7 @@ impl<'a> DrawScene<'a> {
                 .map(rot_scene::HierarchyDraw::lod_rows)
                 .filter(|rows| !rows.is_empty()),
             foliage: prepared.map_or(&[], rot_scene::HierarchyDraw::foliage_rows),
+            generated: frame.generated_meshes(),
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
@@ -1476,6 +1490,20 @@ impl<'a> DrawScene<'a> {
                     .map_or_else(|| model(object), |matrices| matrices[index]);
                 (object, matrix)
             })
+    }
+
+    /// The object's mesh: a generated one by its ID, else the asset's.
+    fn mesh(
+        self,
+        object: &Object,
+        meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
+    ) -> Option<&'a Arc<rot_assets::Mesh>> {
+        let generated = self.generated;
+        object
+            .mesh
+            .as_deref()
+            .and_then(|id| generated.get(id))
+            .or_else(|| object_mesh(object, meshes))
     }
 
     fn first_foliage(self) -> usize {
@@ -1557,7 +1585,11 @@ impl<'a> DrawScene<'a> {
         {
             mesh_lod::select(object, levels, meshes, view_projection * matrix, cache)
         } else {
-            (mesh_lod::EffectiveGeometry::base(object, meshes), None)
+            let mut base = mesh_lod::EffectiveGeometry::base(object, meshes);
+            if base.mesh.is_none() {
+                base.mesh = self.mesh(object, meshes);
+            }
+            (base, None)
         }
     }
 
@@ -2736,6 +2768,7 @@ fn render_draw_scene(
             draw.lod_fit_points(meshes, include)
                 .chain(draw.foliage_fit_points(meshes, include)),
             meshes,
+            draw.generated,
             rect.aspect_ratio(),
         );
         let candidate = fit
@@ -3471,7 +3504,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 bounds,
             )
         } else {
-            let mesh = object_mesh(object, meshes);
+            let mesh = draw.mesh(object, meshes);
             let key = mesh.and(object.mesh.as_deref());
             let primitive = object.mesh.is_none().then_some(object.primitive).flatten();
             (mesh, key, primitive, object.mesh.is_some(), None)
@@ -7674,6 +7707,7 @@ mod tests {
                 std::iter::empty(),
                 std::iter::once(point),
                 &meshes,
+                &rot_scene::tilemap::GeneratedMeshes::NONE,
                 1.0
             )
             .is_none());

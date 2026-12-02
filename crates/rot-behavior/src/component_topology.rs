@@ -195,7 +195,8 @@ impl ObjectSession {
                     | Component::AudioSource(_)
                     | Component::AudioListener
                     | Component::ParticleSystem(_)
-                    | Component::SpriteRenderer(_) => continue,
+                    | Component::SpriteRenderer(_)
+                    | Component::Tilemap(_) => continue,
                 };
                 return Err(format!(
                     "cannot spawn template containing {kind} {} on {}",
@@ -460,7 +461,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
         object.components.retain_mut(|component| {
             match &mut component.kind {
                 Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
-                    | Component::UiImage(_) => {}
+                    | Component::UiImage(_) | Component::Tilemap(_) => {}
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {
                         return false;

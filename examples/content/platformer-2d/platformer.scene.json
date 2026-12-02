@@ -144,14 +144,13 @@
         ]
       },
       {
-        "id": "ground",
-        "name": "Ground",
+        "id": "level",
+        "name": "Level",
         "enabled": true,
-        "parent": null,
         "transform": {
           "translation": [
-            0.0,
-            -3.0,
+            -9.0,
+            -3.5,
             0.0
           ],
           "rotation": [
@@ -160,232 +159,27 @@
             0.0
           ],
           "scale": [
-            18.0,
-            1.0,
-            1.0
+            1,
+            1,
+            1
           ]
         },
         "components": [
           {
-            "id": "ground-sprite",
+            "id": "level-tiles",
+            "type": "tilemap",
             "enabled": true,
-            "type": "sprite_renderer",
-            "color": [
-              0.36,
-              0.42,
-              0.34,
-              1.0
-            ],
-            "size": [
-              1.0,
-              1.0
-            ],
-            "flip_x": false,
-            "flip_y": false
-          },
-          {
-            "id": "ground-collider",
-            "enabled": true,
-            "type": "collider",
-            "role": "blocker",
-            "offset": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "shape": {
-              "type": "box",
-              "half_extents": [
-                0.5,
-                0.5,
-                0.5
-              ]
-            }
+            "texture": "asset-7f3a2c19d84e6b05a1c97e42",
+            "columns": 4,
+            "rows": 2,
+            "cell_size": 0.5,
+            "width": 36,
+            "height": 9,
+            "cells": "AgACAAIAAgACAAcAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgAHAAIAAgACAAIAAgACAAIABwACAAIAAgACAAIAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMAAwADAAMAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMAAwADAAMAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAwADAAMAAwADAAAAAAAAAAAA",
+            "collision": true
           }
-        ]
-      },
-      {
-        "id": "platform-1",
-        "name": "Platform 1",
-        "enabled": true,
-        "parent": null,
-        "transform": {
-          "translation": [
-            2.0,
-            -1.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "platform-1-sprite",
-            "enabled": true,
-            "type": "sprite_renderer",
-            "color": [
-              0.55,
-              0.45,
-              0.32,
-              1.0
-            ],
-            "size": [
-              1.0,
-              1.0
-            ],
-            "flip_x": false,
-            "flip_y": false
-          },
-          {
-            "id": "platform-1-collider",
-            "enabled": true,
-            "type": "collider",
-            "role": "blocker",
-            "offset": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "shape": {
-              "type": "box",
-              "half_extents": [
-                0.5,
-                0.5,
-                0.5
-              ]
-            }
-          }
-        ]
-      },
-      {
-        "id": "platform-2",
-        "name": "Platform 2",
-        "enabled": true,
-        "parent": null,
-        "transform": {
-          "translation": [
-            5.5,
-            0.4,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "platform-2-sprite",
-            "enabled": true,
-            "type": "sprite_renderer",
-            "color": [
-              0.55,
-              0.45,
-              0.32,
-              1.0
-            ],
-            "size": [
-              1.0,
-              1.0
-            ],
-            "flip_x": false,
-            "flip_y": false
-          },
-          {
-            "id": "platform-2-collider",
-            "enabled": true,
-            "type": "collider",
-            "role": "blocker",
-            "offset": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "shape": {
-              "type": "box",
-              "half_extents": [
-                0.5,
-                0.5,
-                0.5
-              ]
-            }
-          }
-        ]
-      },
-      {
-        "id": "platform-3",
-        "name": "Platform 3",
-        "enabled": true,
-        "parent": null,
-        "transform": {
-          "translation": [
-            -4.0,
-            0.2,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            1.0,
-            1.0
-          ]
-        },
-        "components": [
-          {
-            "id": "platform-3-sprite",
-            "enabled": true,
-            "type": "sprite_renderer",
-            "color": [
-              0.55,
-              0.45,
-              0.32,
-              1.0
-            ],
-            "size": [
-              1.0,
-              1.0
-            ],
-            "flip_x": false,
-            "flip_y": false
-          },
-          {
-            "id": "platform-3-collider",
-            "enabled": true,
-            "type": "collider",
-            "role": "blocker",
-            "offset": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "shape": {
-              "type": "box",
-              "half_extents": [
-                0.5,
-                0.5,
-                0.5
-              ]
-            }
-          }
-        ]
+        ],
+        "parent": null
       },
       {
         "id": "coin-1",

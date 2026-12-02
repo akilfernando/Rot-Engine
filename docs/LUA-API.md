@@ -363,7 +363,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -528,6 +528,16 @@ read the state at callback start.
 | `SpriteRenderer:play()` | Play the Animation. It resumes inside First Frame to Last Frame, or starts over from First Frame, including after a one-shot finished. Without an Animation it does nothing. |
 | `SpriteRenderer:stop()` | Stop on the current cell. |
 | `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. |
+
+### Tilemap
+
+Use `host.self:component("Tilemap")`, or pass its component ID as the second
+argument. Cells count from 0 at the map's bottom-left corner. Scripts read
+cells; they paint in the editor or through MCP.
+
+| Signature | Behavior |
+| --- | --- |
+| `Tilemap:get_cell(x, y)` | The tile in a cell: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
 
 ### UI Text and Image
 
