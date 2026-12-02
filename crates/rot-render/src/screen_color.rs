@@ -276,11 +276,48 @@ pub(super) fn validated_set(
     label: &str,
     contracts: &[Contract],
 ) -> Result<(String, Vec<Option<usize>>), String> {
+    validated_set_with(source, label, contracts, None)
+}
+
+/// A function the engine supplies that authored functions may call. Its
+/// stub stands in while the source is checked; the emitted text calls
+/// `emitted`, which the engine module defines.
+pub(super) struct Builtin {
+    pub(super) name: &'static str,
+    pub(super) emitted: &'static str,
+    /// A whole WGSL function named `name` with the real signature.
+    pub(super) stub: &'static str,
+}
+
+/// [`validated_set`], with one engine function the source may call.
+pub(super) fn validated_set_with(
+    source: &str,
+    label: &str,
+    contracts: &[Contract],
+    builtin: Option<&Builtin>,
+) -> Result<(String, Vec<Option<usize>>), String> {
     let diagnostic = |source: &str, span: Span, error: &str| located(label, source, span, error);
+    // The stub follows the authored text, so authored positions are unchanged.
+    let with_stub;
+    let source = match builtin {
+        Some(builtin) => {
+            with_stub = format!("{source}\n{}", builtin.stub);
+            with_stub.as_str()
+        }
+        None => source,
+    };
     let mut module =
         naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
-    if module.functions.is_empty()
-        || module.functions.len() > contracts.len()
+    let builtin_handle = builtin.and_then(|builtin| {
+        module
+            .functions
+            .iter()
+            .find(|(_, function)| function.name.as_deref() == Some(builtin.name))
+            .map(|(handle, _)| handle)
+    });
+    let supplied = usize::from(builtin_handle.is_some());
+    if module.functions.len() <= supplied
+        || module.functions.len() > contracts.len() + supplied
         || !module.entry_points.is_empty()
         || !module.constants.is_empty()
         || !module.overrides.is_empty()
@@ -337,6 +374,9 @@ pub(super) fn validated_set(
     let mut forms = vec![None; contracts.len()];
     let mut matched = Vec::new();
     for (handle, function) in module.functions.iter() {
+        if Some(handle) == builtin_handle {
+            continue;
+        }
         let span = module.functions.get_span(handle);
         let Some(index) = contracts
             .iter()
@@ -392,6 +432,12 @@ pub(super) fn validated_set(
         for (statement, span) in function.body.span_iter() {
             match statement {
                 Statement::Emit(_) if !has_return => {}
+                // The engine's own function, and only that, may be called.
+                Statement::Call {
+                    function,
+                    result: Some(_),
+                    ..
+                } if !has_return && Some(*function) == builtin_handle => {}
                 Statement::Return { value: Some(_) } if !has_return => has_return = true,
                 _ => {
                     return Err(diagnostic(
@@ -441,7 +487,11 @@ pub(super) fn validated_set(
         let function = &module.functions[handle];
         let function_info = &info[handle];
         for (expression_handle, expression) in function.expressions.iter() {
-            if !allowed_expression(expression)
+            let supplied_call = matches!(
+                expression,
+                Expression::CallResult(function) if Some(*function) == builtin_handle
+            );
+            if !(supplied_call || allowed_expression(expression))
                 || !allowed_type(
                     function_info[expression_handle]
                         .ty
@@ -464,9 +514,30 @@ pub(super) fn validated_set(
             module.functions[handle].name = Some(contract.emitted.into());
         }
     }
+    if let (Some(handle), Some(builtin)) = (builtin_handle, builtin) {
+        module.functions[handle].name = Some(builtin.emitted.into());
+    }
     naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map(|functions| (functions, forms))
+        .map(|functions| {
+            let functions = match builtin {
+                Some(builtin) => without_definition(functions, builtin.emitted),
+                None => functions,
+            };
+            (functions, forms)
+        })
         .map_err(|error| format!("could not emit {label}: {error}"))
+}
+
+/// Emitted WGSL without the function `name`: the engine module defines it.
+fn without_definition(mut text: String, name: &str) -> String {
+    let start = text
+        .find(&format!("fn {name}("))
+        .expect("the supplied function is emitted");
+    let body = text[start..]
+        .find("\n}")
+        .expect("an emitted function ends on its own line");
+    text.replace_range(start..start + body + 2, "");
+    text
 }
 
 fn allowed_type(ty: &TypeInner) -> bool {
@@ -752,6 +823,11 @@ mod tests {
             (
                 format!("@group(0) @binding(0) var image: texture_2d<f32>;\n{SAMPLE}"),
                 "only",
+            ),
+            (
+                // Only a material's functions are given a texture to read.
+                format!("{SIGNATURE} {{ return base_texture(rgb.xy).rgb; }}"),
+                "base_texture",
             ),
             (
                 format!("{SIGNATURE} {{ loop {{ break; }} return rgb; }}"),
