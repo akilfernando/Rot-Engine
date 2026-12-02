@@ -580,6 +580,22 @@ pub(super) fn sheet(
     (edit, rect)
 }
 
+fn sheet_id(component_id: &str, docked: bool) -> egui::Id {
+    let scope = if docked {
+        "docked-timeline-sheet"
+    } else {
+        "timeline-sheet"
+    };
+    egui::Id::unique((scope, component_id))
+}
+
+pub(in crate::scene_editor) fn docked_timeline_has_focus(
+    ctx: &egui::Context,
+    component_id: &str,
+) -> bool {
+    ctx.memory(|memory| memory.has_focus(sheet_id(component_id, true)))
+}
+
 pub(in crate::scene_editor) struct TimelineSheetAccess {
     pub seek: bool,
     pub edit: bool,
@@ -619,14 +635,7 @@ fn sheet_with_view(
         seek: enabled,
         edit: edit_marks,
     } = access;
-    let id = egui::Id::unique((
-        if docked {
-            "docked-timeline-sheet"
-        } else {
-            "timeline-sheet"
-        },
-        component_id,
-    ));
+    let id = sheet_id(component_id, docked);
     let rows = row_count(timeline);
     let width = ui.available_width().max(0.0);
     let available_height = ui.available_height().max(0.0);

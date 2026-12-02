@@ -4405,6 +4405,15 @@ impl ComponentWorkspace {
         self.show_workspace_with_ai(ui, draw_viewport, None)
     }
 
+    fn focused_panel_history(&self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
+        if !blocked && (self.game_view.canvas_has_focus(ctx) || self.sequencer.sheet_has_focus(ctx))
+        {
+            self.workspace.history_shortcut(ctx)
+        } else {
+            None
+        }
+    }
+
     fn show_workspace_with_ai(
         &mut self,
         ui: &mut egui::Ui,
@@ -4563,12 +4572,8 @@ impl ComponentWorkspace {
             || self.runtime.input_owned()
             || self.palette.is_some();
         let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
-        let canvas_history = if !shortcuts_blocked && self.game_view.canvas_has_focus(&ctx) {
-            self.workspace.history_shortcut(&ctx)
-        } else {
-            None
-        };
-        if let Some(action) = canvas_history.or_else(|| {
+        let panel_history = self.focused_panel_history(&ctx, shortcuts_blocked);
+        if let Some(action) = panel_history.or_else(|| {
             self.workspace
                 .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
         }) {

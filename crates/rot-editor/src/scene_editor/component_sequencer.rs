@@ -3,7 +3,8 @@ use super::{
     component_animation_preview::{PreviewEdit, PreviewKey},
     component_dock::Pane,
     component_timeline::{
-        adjacent_timeline_time, docked_timeline_sheet, TimelineSheetAccess, TimelineSheetViewport,
+        adjacent_timeline_time, docked_timeline_has_focus, docked_timeline_sheet,
+        TimelineSheetAccess, TimelineSheetViewport,
     },
     ComponentWorkspace,
 };
@@ -46,6 +47,12 @@ struct Prepared {
 impl Sequencer {
     pub(super) fn frame(&self) -> Option<&SceneDrawFrame> {
         Some(&self.prepared.as_ref()?.sample.frame)
+    }
+
+    pub(super) fn sheet_has_focus(&self, ctx: &egui::Context) -> bool {
+        self.target
+            .as_ref()
+            .is_some_and(|target| docked_timeline_has_focus(ctx, &target.component))
     }
 
     pub(super) fn close(&mut self) {
@@ -473,6 +480,9 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
+                    if let Some(action) = editor.focused_panel_history(ui.ctx(), false) {
+                        editor.command_from_ui(ui.ctx(), action);
+                    }
                     ui.columns(2, |columns| {
                         let escape_pressed =
                             columns[0].input(|input| input.key_pressed(egui::Key::Escape));
@@ -518,7 +528,10 @@ mod tests {
         // The Inspector paints first. Escape still belongs to the Timeline
         // while it holds a mark, and releasing the pointer must not commit.
         let (_, lanes, span) = geometry();
-        let key = egui::pos2(span.min, lanes.top() + ui_kit::tokens::ROW_HEIGHT * 0.5);
+        let key = egui::pos2(
+            span.min,
+            lanes.top() + crate::ui_kit::tokens::ROW_HEIGHT * 0.5,
+        );
         let moved = key + egui::vec2(70.0, 0.0);
         frame(
             &mut editor,
@@ -543,6 +556,42 @@ mod tests {
             "Escape discards the drag"
         );
 
+        // A completed drag still focuses the sheet. Its shared Undo and
+        // Redo chords must work without giving focus to another panel.
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(key), button(key, true)],
+        );
+        frame(&mut editor, vec![egui::Event::PointerMoved(moved)]);
+        frame(&mut editor, vec![button(moved, false)]);
+        assert!(editor.session.is_dirty());
+        assert!(editor.sequencer.sheet_has_focus(&ctx));
+        let history_key = |redo| {
+            let modifiers = egui::Modifiers::CTRL
+                | egui::Modifiers::COMMAND
+                | if redo {
+                    egui::Modifiers::SHIFT
+                } else {
+                    egui::Modifiers::NONE
+                };
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: egui::Key::Z,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+                .to_vec()
+        };
+        frame(&mut editor, history_key(false));
+        assert!(!editor.session.is_dirty());
+        frame(&mut editor, history_key(true));
+        assert!(editor.session.is_dirty());
+        frame(&mut editor, history_key(false));
+        assert!(!editor.session.is_dirty());
+
+        let revision = editor.session.revision();
         editor.scene_view.locked.insert("director".into());
         editor.refresh_view();
         frame(&mut editor, vec![]);
@@ -555,7 +604,10 @@ mod tests {
         frame(&mut editor, vec![button(at, false)]);
         assert!((editor.sequencer.seconds - 4.5).abs() < 0.001);
 
-        let key = egui::pos2(span.min, lanes.top() + ui_kit::tokens::ROW_HEIGHT * 0.5);
+        let key = egui::pos2(
+            span.min,
+            lanes.top() + crate::ui_kit::tokens::ROW_HEIGHT * 0.5,
+        );
         let moved = key + egui::vec2(70.0, 0.0);
         frame(
             &mut editor,
