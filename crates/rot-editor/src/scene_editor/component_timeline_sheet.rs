@@ -37,15 +37,17 @@ enum List {
     Activations,
     Audio,
     CameraCuts,
+    Animations,
 }
 
 impl List {
     /// The lists in sheet order, below the tracks.
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Events,
         Self::Activations,
         Self::Audio,
         Self::CameraCuts,
+        Self::Animations,
     ];
 
     fn label(self) -> Text {
@@ -54,6 +56,7 @@ impl List {
             Self::Activations => Text::TimelineActivations,
             Self::Audio => Text::TimelineAudio,
             Self::CameraCuts => Text::TimelineCameraCuts,
+            Self::Animations => Text::TimelineAnimations,
         }
     }
 
@@ -68,6 +71,7 @@ impl List {
             Self::Activations => timeline.activations.len(),
             Self::Audio => timeline.audio.len(),
             Self::CameraCuts => timeline.camera_cuts.len(),
+            Self::Animations => timeline.animations.len(),
         }
     }
 
@@ -82,6 +86,7 @@ impl List {
             }
             Self::Audio => moment(timeline.audio[index].time),
             Self::CameraCuts => moment(timeline.camera_cuts[index].time),
+            Self::Animations => moment(timeline.animations[index].time),
         }
     }
 
@@ -94,6 +99,7 @@ impl List {
             }
             Self::Audio => timeline.audio[index].time = start,
             Self::CameraCuts => timeline.camera_cuts[index].time = start,
+            Self::Animations => timeline.animations[index].time = start,
         }
     }
 
@@ -103,6 +109,7 @@ impl List {
             Self::Activations => drop(timeline.activations.remove(index)),
             Self::Audio => drop(timeline.audio.remove(index)),
             Self::CameraCuts => drop(timeline.camera_cuts.remove(index)),
+            Self::Animations => drop(timeline.animations.remove(index)),
         }
     }
 
@@ -113,6 +120,7 @@ impl List {
             Self::Activations => name_of(objects, &timeline.activations[index].target),
             Self::Audio => holder(objects, &timeline.audio[index].source),
             Self::CameraCuts => holder(objects, &timeline.camera_cuts[index].camera),
+            Self::Animations => &timeline.animations[index].state,
         }
     }
 }

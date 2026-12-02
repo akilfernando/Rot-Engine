@@ -1254,6 +1254,7 @@ mod tests {
             timeline.activations.clear();
             timeline.audio.clear();
             timeline.camera_cuts.clear();
+            timeline.animations.clear();
         });
         editor.keep_timeline_preview_across(|editor| assert!(editor.apply()));
         assert_eq!(
