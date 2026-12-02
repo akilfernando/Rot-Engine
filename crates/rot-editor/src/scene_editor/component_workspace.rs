@@ -584,6 +584,12 @@ impl ComponentWorkspace {
     pub(super) fn new(path: PathBuf, session: ComponentSession) -> Self {
         Self::open_in_project(path, session, None)
     }
+    #[cfg(test)]
+    pub(super) fn test_parts(
+        &mut self,
+    ) -> (&mut ComponentSession, &mut Option<rot_assets::AssetStore>) {
+        (&mut self.session, &mut self.assets)
+    }
 
     pub(super) fn open_in_project(
         path: PathBuf,

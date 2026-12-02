@@ -2288,6 +2288,8 @@ mod state_tests;
 mod tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod visual_script_tests;
 
 #[cfg(test)]
 mod input_tests {

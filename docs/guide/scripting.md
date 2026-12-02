@@ -1,6 +1,7 @@
 # Write a script
 
-Start with **Cube** in a **Basic 3D** project.
+Start with **Cube** in a **Basic 3D** project. To add behavior without
+writing code, use a [Visual Script](visual-scripts.md) instead.
 
 ## Make a Lua file and attach it
 

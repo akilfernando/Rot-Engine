@@ -1,0 +1,62 @@
+# Visual Script format
+
+A `.vscript` file under Assets is a Script: attach it with a Script component (`source_kind: "asset"`) like a `.lua` file. It is JSON:
+
+```json
+{
+  "variables": [{ "name": "speed", "value": 90 }, { "name": "door", "type": "object" }],
+  "events": [{ "on": "update", "actions": [{ "do": "rotate", "by": [0, { "var": "speed" }, 0] }] }]
+}
+```
+
+Unknown keys are refused with the path to the key, and the asset is Invalid until fixed.
+
+## Variables
+
+`{ "name", "value" }` declares a number, Boolean, text or `[x, y, z]` variable with a default. `{ "name", "type" }` with `object`, `sound` or `prefab` declares an empty reference. Names are letters, digits and `_`. Variables appear in the Script Inspector, where each object can override them. `set` and `add` change this object's copy during Play.
+
+## Values and conditions
+
+A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held). A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
+
+## Events
+
+Each event is `{ "on", "actions": [...] }`. An event with a `wait` runs its actions as a coroutine.
+
+| Name | Runs / does | Keys | Example |
+| --- | --- | --- | --- |
+| `on: start` | Once, when Play starts or the object is spawned. | `actions`: List of actions to run in order. | `{ "on": "start", "actions": [{ "do": "log", "message": "Hello" }] }` |
+| `on: update` | Every simulation tick. | `actions`: List of actions to run in order. | `{ "on": "update", "actions": [{ "do": "rotate", "by": [0, 90, 0] }] }` |
+| `on: enable` | When the object becomes active. | `actions`: List of actions to run in order. | `{ "on": "enable", "actions": [{ "do": "log", "message": "On" }] }` |
+| `on: disable` | When the object stops being active. | `actions`: List of actions to run in order. | `{ "on": "disable", "actions": [{ "do": "log", "message": "Off" }] }` |
+| `on: trigger_enter` | When another collider enters this sensor. `other` is that object. | `actions`: List of actions to run in order. | `{ "on": "trigger_enter", "actions": [{ "do": "destroy", "target": "other" }] }` |
+| `on: trigger_exit` | When another collider leaves this sensor. | `actions`: List of actions to run in order. | `{ "on": "trigger_exit", "actions": [{ "do": "log", "message": "Left" }] }` |
+| `on: collision_enter` | When solid contact with `other` begins. | `actions`: List of actions to run in order. | `{ "on": "collision_enter", "actions": [{ "do": "play_sound", "sound": "hit" }] }` |
+| `on: click` | When a player activates the Canvas Button this script is on. | `actions`: List of actions to run in order. | `{ "on": "click", "actions": [{ "do": "load_scene", "scene": "Level 1" }] }` |
+| `on: value_changed` | When a player changes this Canvas Slider or Input Field. | `actions`: List of actions to run in order. | `{ "on": "value_changed", "actions": [{ "do": "log", "message": "Changed" }] }` |
+| `on: animation_event` | When Animator or Timeline playback on this object crosses the named event. | `name`: Event marker name.<br>`actions`: List of actions to run in order. | `{ "on": "animation_event", "name": "step", "actions": [{ "do": "play_sound", "sound": "hit" }] }` |
+| `on: event` | When any script emits the named event (`emit`, or `host.emit` in Lua). | `name`: Event name.<br>`actions`: List of actions to run in order. | `{ "on": "event", "name": "open", "actions": [{ "do": "set_enabled", "value": false }] }` |
+
+## Actions
+
+Each action is `{ "do", ... }`.
+
+| Name | Runs / does | Keys | Example |
+| --- | --- | --- | --- |
+| `do: move` | Adds a vector to the target's position, relative to its parent. | `by`: Vector in units.<br>`per_second` (optional): Multiply by the tick length. Default `true`.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "move", "by": [0, 0, 2], "per_second": true, "target": "self" }` |
+| `do: rotate` | Adds degrees to the target's X, Y and Z rotation. | `by`: Vector in degrees.<br>`per_second` (optional): Multiply by the tick length. Default `true`.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "rotate", "by": [0, 90, 0], "per_second": true, "target": "self" }` |
+| `do: set_position` | Sets the target's position, relative to its parent. | `value`: Vector.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "set_position", "value": [0, 1, 0], "target": "self" }` |
+| `do: set_scale` | Sets the target's scale. | `value`: Vector.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "set_scale", "value": [2, 2, 2], "target": "self" }` |
+| `do: set_enabled` | Turns the target object on or off. | `value`: Boolean.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "set_enabled", "value": false, "target": "door" }` |
+| `do: destroy` | Removes the target and its children for this Play session. | `target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "destroy", "target": "other" }` |
+| `do: spawn` | Creates an instance of a prefab variable. | `prefab`: Name of a prefab variable.<br>`position` (optional): Vector. Default: the target's world position.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, or the name of an object variable. | `{ "do": "spawn", "prefab": "coin", "position": [0, 1, 0], "target": "self" }` |
+| `do: play_sound` | Plays the sound assigned to a sound variable. | `sound`: Name of a sound variable. | `{ "do": "play_sound", "sound": "hit" }` |
+| `do: load_scene` | Loads a scene from Scenes in Build after this tick. | `scene`: Scene name or file. | `{ "do": "load_scene", "scene": "Level 1" }` |
+| `do: log` | Writes a line to the Console. | `message`: Any value. | `{ "do": "log", "message": { "var": "count" } }` |
+| `do: wait` | Pauses this event's remaining actions. Other events keep running. | `seconds`: Number of scaled seconds. | `{ "do": "wait", "seconds": 2 }` |
+| `do: set` | Sets a variable for this object. | `var`: Variable name.<br>`value`: Value of the variable's type. | `{ "do": "set", "var": "count", "value": 0 }` |
+| `do: add` | Adds to a number or vector variable for this object. | `var`: Variable name.<br>`value`: Number or vector. | `{ "do": "add", "var": "count", "value": 1 }` |
+| `do: emit` | Sends a named event to every script listening for it. | `event`: Event name.<br>`payload` (optional): Any value. | `{ "do": "emit", "event": "open", "payload": 1 }` |
+| `do: if` | Runs `then` when the condition holds, otherwise `else`. | `condition`: A condition.<br>`then`: Actions.<br>`else` (optional): Actions. | `{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }` |
+
+The generated Lua starts with a `-- Generated from` comment and marks each action with `-- events[E].actions[N]`, so a Console error line can be traced back to the file.

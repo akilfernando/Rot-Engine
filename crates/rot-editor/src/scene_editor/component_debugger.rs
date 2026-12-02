@@ -235,12 +235,10 @@ impl ComponentWorkspace {
                 let hash = self
                     .assets
                     .as_ref()
-                    .and_then(|assets| assets.asset_info(&point.source))
-                    .filter(|info| {
-                        info.kind == rot_assets::AssetKind::Script
-                            && info.status == rot_assets::AssetStatus::Ready
-                    })
-                    .and_then(|info| info.hash.clone())
+                    // The runtime hashes script text; a Visual Script's text is
+                    // its compiled Lua, not the file bytes.
+                    .and_then(|assets| assets.ready_script(&point.source))
+                    .map(|(_, text)| rot_behavior::source_hash(text))
                     .or_else(|| {
                         scene
                             .script_files

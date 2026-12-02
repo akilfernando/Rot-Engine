@@ -1,0 +1,24 @@
+{
+  "variables": [
+    { "name": "delay", "value": 1 },
+    { "name": "lift", "value": [0, 2.5, 0] },
+    { "name": "lamp", "type": "object" }
+  ],
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "log", "message": "The gate opens soon" },
+        { "do": "wait", "seconds": { "var": "delay" } },
+        { "do": "move", "by": { "var": "lift" }, "per_second": false },
+        { "do": "set_enabled", "target": "lamp", "value": false },
+        { "do": "emit", "event": "gate_open" }
+      ]
+    },
+    {
+      "on": "event",
+      "name": "gate_open",
+      "actions": [{ "do": "log", "message": "Gate open" }]
+    }
+  ]
+}

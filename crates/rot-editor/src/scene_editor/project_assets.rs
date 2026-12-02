@@ -130,6 +130,7 @@ pub(super) enum FileAction {
     CreateScript {
         parent: PathBuf,
         name: String,
+        visual: bool,
     },
     CreateMaterial {
         parent: PathBuf,
@@ -601,7 +602,7 @@ fn run(
                     info.kind == AssetKind::Script
                         && Path::new(&info.source) == path
                         && info.status == AssetStatus::Ready
-                        && store.script(&info.id) == Some(OBJECT_LUA_TEMPLATE)
+                        && store.script(&info.id) == Some(created_script_text(&path).as_str())
                 });
                 if let Some(info) = ready {
                     Some((info.id.clone(), path))
@@ -944,9 +945,11 @@ fn file_action(
                 .map_err(|error| error.to_string())?;
             Ok(source)
         }
-        FileAction::CreateScript { parent, name } => {
-            create_script(store, held_root, &parent, &name, active)
-        }
+        FileAction::CreateScript {
+            parent,
+            name,
+            visual,
+        } => create_script(store, held_root, &parent, &name, visual, active),
         FileAction::CreateMaterial { parent, name } => {
             create_material(store, held_root, &parent, &name, active)
         }
@@ -1022,6 +1025,18 @@ return {
     on_update = function(transform, properties, dt, host)
         -- Edit transform.translation, transform.rotation or transform.scale here.
     end,
+}
+"#;
+
+#[cfg(target_os = "linux")]
+const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
+  "variables": [
+    { "name": "speed", "value": 45 }
+  ],
+  "events": [
+    { "on": "start", "actions": [{ "do": "log", "message": "Started" }] },
+    { "on": "update", "actions": [{ "do": "rotate", "by": [0, { "var": "speed" }, 0] }] }
+  ]
 }
 "#;
 
@@ -1217,14 +1232,28 @@ fn create_project_text_asset(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn script_filename(input: &str) -> Result<String, String> {
+pub(super) fn script_filename(input: &str, visual: bool) -> Result<String, String> {
     let input = input.trim();
-    let stem = input.strip_suffix(".lua").unwrap_or(input);
+    let extension = if visual { ".vscript" } else { ".lua" };
+    let stem = input.strip_suffix(extension).unwrap_or(input);
     validate_leaf(stem)?;
     if stem.chars().any(char::is_control) || stem.len() > 120 {
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
     }
-    Ok(format!("{stem}.lua"))
+    Ok(format!("{stem}{extension}"))
+}
+
+/// The catalog text a newly created script must have once Assets accepts it.
+#[cfg(target_os = "linux")]
+fn created_script_text(path: &Path) -> String {
+    if path
+        .extension()
+        .is_some_and(|extension| extension == "vscript")
+    {
+        rot_assets::visual_script::compile(VISUAL_SCRIPT_TEMPLATE).expect("valid template")
+    } else {
+        OBJECT_LUA_TEMPLATE.to_owned()
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1233,17 +1262,16 @@ fn create_script(
     root: &fs::File,
     folder: &Path,
     name: &str,
+    visual: bool,
     active: impl Fn() -> bool,
 ) -> Result<PathBuf, String> {
-    let name = script_filename(name)?;
-    create_project_text_asset(
-        store,
-        root,
-        folder,
-        &name,
-        OBJECT_LUA_TEMPLATE.as_bytes(),
-        active,
-    )
+    let name = script_filename(name, visual)?;
+    let template = if visual {
+        VISUAL_SCRIPT_TEMPLATE
+    } else {
+        OBJECT_LUA_TEMPLATE
+    };
+    create_project_text_asset(store, root, folder, &name, template.as_bytes(), active)
 }
 
 // Read one bounded file under an already verified directory, retaining the
@@ -1798,6 +1826,7 @@ mod tests {
                     FileAction::CreateScript {
                         parent: folder.clone(),
                         name: name.to_owned(),
+                        visual: name.ends_with(".vscript"),
                     },
                     snapshot.store.state_identity(),
                 )
@@ -1831,6 +1860,20 @@ mod tests {
             OBJECT_LUA_TEMPLATE
         );
         assert!(directory.join("Track & Ráil.lua.rotmeta").is_file());
+        let visual = create("Door.vscript", &snapshot);
+        assert!(visual.errors.is_empty(), "{visual:?}");
+        let (id, relative) = visual.created_script.unwrap();
+        assert_eq!(relative, folder.join("Door.vscript"));
+        let snapshot = next();
+        assert_eq!(
+            snapshot.store.asset_info(&id).unwrap().status,
+            AssetStatus::Ready
+        );
+        assert_eq!(
+            snapshot.store.script(&id).unwrap(),
+            created_script_text(&relative)
+        );
+        assert!(snapshot.store.script(&id).unwrap().contains("on_update"));
 
         let held = fs::File::open(root).unwrap();
         let launch = LaunchSpec {

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
+const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 
 pub(super) fn advertised(name: &str) -> bool {
     matches!(
@@ -86,19 +87,24 @@ pub(super) fn handle(
             .collect();
         return json!({"ok":true,"result":{"tools":entries,"topics":[
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
-            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."}
+            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
+            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."}
         ]}});
     }
     let Some(name) = args["name"].as_str() else {
         return invalid();
     };
-    if matches!(name, LUA_TOPIC | COMPONENT_TOPIC) {
+    if matches!(name, LUA_TOPIC | COMPONENT_TOPIC | VISUAL_SCRIPT_TOPIC) {
         if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
             return invalid();
         }
         let result = if name == LUA_TOPIC {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/LUA-API.md")})
+        } else if name == VISUAL_SCRIPT_TOPIC {
+            // Generated from the compiler's table; a rot-assets test keeps it current.
+            json!({"name":name,"format":"markdown",
+                "content":include_str!("../../../docs/VISUAL-SCRIPT.md")})
         } else {
             json!({"name":name,"components":rot_scene::component_catalog::catalog(),
             "object_fields":{
@@ -256,7 +262,7 @@ mod tests {
         };
         let listing = catalog(json!({"action":"list"}));
         let topics = listing["result"]["topics"].as_array().unwrap();
-        for name in [LUA_TOPIC, COMPONENT_TOPIC] {
+        for name in [LUA_TOPIC, COMPONENT_TOPIC, VISUAL_SCRIPT_TOPIC] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
             assert_eq!(refused["error"]["code"], "invalid_arguments");
@@ -265,6 +271,10 @@ mod tests {
         let layer = &components["result"]["object_fields"]["layer"];
         assert_eq!(layer["default"], "Default");
         assert_eq!(layer["edit"], "scene_components_edit set_layer");
+        let visual = catalog(json!({"action":"describe","name":VISUAL_SCRIPT_TOPIC}));
+        assert_eq!(visual["result"]["format"], "markdown");
+        let visual = visual["result"]["content"].as_str().unwrap();
+        assert!(visual.contains("`do: rotate`") && visual.contains("`on: trigger_enter`"));
         let lua = catalog(json!({"action":"describe","name":LUA_TOPIC}));
         assert_eq!(lua["result"]["format"], "markdown");
         let reference = lua["result"]["content"].as_str().unwrap();

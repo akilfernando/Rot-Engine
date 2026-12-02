@@ -44,6 +44,7 @@ pub use glb::{
 pub mod fixtures;
 mod terrain;
 mod texture;
+pub mod visual_script;
 pub use mutations::{
     AssetAdoption, AssetCompletion, AssetMutation, AssetOutcome, AssetRequest, AssetStateIdentity,
     PreparedAsset,
@@ -285,11 +286,11 @@ impl AssetKind {
             Ok(Self::Texture)
         } else if sound_extension(source).is_some() {
             Ok(Self::Sound)
-        } else if source.ends_with(".lua") {
+        } else if source.ends_with(".lua") || visual_script::is_visual_script(source) {
             Ok(Self::Script)
         } else {
             Err(error(
-                "source must use a supported .obj, .terrain, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac or .lua extension",
+                "source must use a supported .obj, .terrain, .png, .jpg, .jpeg, .tga, .hdr, .wav, .ogg, .mp3, .flac, .lua or .vscript extension",
             ))
         }
     }
@@ -886,9 +887,8 @@ impl ExportSnapshot {
                     source_sha256: Sha256::digest(&bytes).into(),
                     interpretation: 7,
                 };
-                let source =
-                    String::from_utf8(bytes).map_err(|_| error("verified Lua must be UTF-8"))?;
-                script(id, source);
+                let path = self.script_path(id).expect("verified script path");
+                script(id, visual_script::script_text(path, &bytes)?);
                 pin
             } else {
                 return Err(error(format!(
@@ -1212,7 +1212,7 @@ impl AssetStore {
                         .map(|texture| (Payload::Texture(texture), true)),
                     AssetKind::Sound => unreachable!("sound restored separately"),
                     AssetKind::Script => store
-                        .read_script_cache(hash)
+                        .read_script_cache(hash, &record.source)
                         .map(|text| (Payload::Script(text), true)),
                 };
                 if let Ok((payload, current)) = cached {
@@ -1638,7 +1638,7 @@ impl AssetStore {
             }
         }
     }
-    fn read_script_cache(&self, hash: &str) -> Result<String, AssetError> {
+    fn read_script_cache(&self, hash: &str, source: &str) -> Result<String, AssetError> {
         let directory = self.kind_cache_directory("scripts", false)?;
         let cached = read_bounded(
             &directory.join(format!("v1-{hash}.bin")),
@@ -1647,7 +1647,7 @@ impl AssetStore {
         if digest(&cached) != hash {
             return Err(error("Lua cache source SHA-256 mismatch"));
         }
-        String::from_utf8(cached).map_err(|_| error("Lua source must be UTF-8"))
+        visual_script::script_text(source, &cached)
     }
 
     pub fn script(&self, id: &str) -> Option<&str> {
@@ -1672,7 +1672,11 @@ impl AssetStore {
         })?;
         let bytes = read_source_bytes(&self.root, &info.source, AssetKind::Script)
             .map_err(|failure| error(format!("Lua source {}: {failure}", info.source)))?;
-        if bytes.as_slice() != text.as_bytes() {
+        if visual_script::script_text(&info.source, &bytes)
+            .ok()
+            .as_deref()
+            != Some(text.as_ref())
+        {
             return Err(error(format!(
                 "Lua source {} changed; wait for Assets to refresh.",
                 info.source
@@ -2240,9 +2244,7 @@ fn parse_source(
                 .map(Payload::Texture)
         }
         AssetKind::Sound => unreachable!("sound resolved from a seekable source"),
-        AssetKind::Script => std::str::from_utf8(bytes)
-            .map(|text| Payload::Script(text.into()))
-            .map_err(|_| error("Lua source must be UTF-8")),
+        AssetKind::Script => visual_script::script_text(source, bytes).map(Payload::Script),
     }
     .map_err(|e| error(format!("source {source:?}: {e}")))
 }

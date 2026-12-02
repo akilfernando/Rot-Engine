@@ -5,7 +5,8 @@
 3. [Work with assets](assets.md) — bring in models and textures and make materials.
 4. [Set the look](look.md) — light the scene and adjust its atmosphere and display.
 5. [Write a script](scripting.md) — attach Lua and try it in Play mode.
-6. [Add physics](physics.md) — set up collisions, moving bodies and controllers.
-7. [Animate a model](animation.md) — preview clips and set up transitions.
-8. [Play and build](play-and-build.md) — test the scene and package a Linux game.
-9. [Work with an AI app](ai.md) — connect an app and review its changes.
+6. [Script without code](visual-scripts.md) — events and actions in a Visual Script.
+7. [Add physics](physics.md) — set up collisions, moving bodies and controllers.
+8. [Animate a model](animation.md) — preview clips and set up transitions.
+9. [Play and build](play-and-build.md) — test the scene and package a Linux game.
+10. [Work with an AI app](ai.md) — connect an app and review its changes.

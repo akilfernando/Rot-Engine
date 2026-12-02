@@ -125,10 +125,15 @@ impl ComponentWorkspace {
                                     self.asset_browser.open_new_folder();
                                     ui.close();
                                 }
-                                if ui.button(Text::AssetNewLuaScript.plain()).clicked() {
-                                    self.asset_browser
-                                        .open_new_script(self.asset_browser.import_folder());
-                                    ui.close();
+                                for (label, visual) in [
+                                    (Text::AssetNewLuaScript, false),
+                                    (Text::AssetNewVisualScript, true),
+                                ] {
+                                    if ui.button(label.plain()).clicked() {
+                                        let folder = self.asset_browser.import_folder();
+                                        self.asset_browser.open_new_script(folder, visual);
+                                        ui.close();
+                                    }
                                 }
                                 if ui.button(Text::AssetNewMaterial.plain()).clicked() {
                                     self.asset_browser
