@@ -253,6 +253,108 @@
             "source_kind": "asset"
           }
         ]
+      },
+      {
+        "id": "pond",
+        "name": "Pond",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -20.0,
+            0.35,
+            20.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "pond-water",
+            "enabled": true,
+            "type": "water",
+            "size": [
+              14.0,
+              14.0
+            ],
+            "color": [
+              0.06,
+              0.3,
+              0.36
+            ],
+            "deep_color": [
+              0.01,
+              0.06,
+              0.12
+            ],
+            "opacity": 0.8,
+            "smoothness": 0.9,
+            "wave_height": 0.12,
+            "wave_length": 2.5,
+            "wave_speed": 1.0,
+            "direction": 30.0
+          }
+        ]
+      },
+      {
+        "id": "buoy",
+        "name": "Buoy",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -18.5,
+            0.35,
+            21.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            0.7,
+            0.7
+          ]
+        },
+        "components": [
+          {
+            "id": "buoy-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.95,
+              0.35,
+              0.08,
+              1.0
+            ]
+          },
+          {
+            "id": "buoy-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "buoy",
+              "source_id": "asset-5a1e8b0e7d2c4f6a9b3c1d70",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
       }
     ],
     "background": [
@@ -272,6 +374,24 @@
     "display": {
       "type": "surface_hdr",
       "exposure_stops": 0.0
+    },
+    "sky": {
+      "zenith": [
+        0.1,
+        0.28,
+        0.72
+      ],
+      "horizon": [
+        0.58,
+        0.74,
+        0.9
+      ],
+      "ground": [
+        0.14,
+        0.12,
+        0.1
+      ],
+      "intensity": 1.0
     },
     "materials": {
       "ground": {

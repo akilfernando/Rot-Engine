@@ -374,11 +374,16 @@ impl ViewResources {
                 })
                 .create_view(&Default::default())
         };
-        let color = texture(
-            format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            1,
-        );
+        let color_usage =
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        // Offscreen display studies sample and read back the same resolved HDR image.
+        #[cfg(test)]
+        let color_usage = color_usage
+            | match format {
+                HDR_COLOR => wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+                _ => wgpu::TextureUsages::empty(),
+            };
+        let color = texture(format, color_usage, 1);
         let multisample =
             (samples > 1).then(|| texture(format, wgpu::TextureUsages::RENDER_ATTACHMENT, samples));
         let selection_mask = texture(

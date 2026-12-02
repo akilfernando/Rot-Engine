@@ -2325,6 +2325,8 @@ mod tests;
 mod timeline_tests;
 #[cfg(test)]
 mod visual_script_tests;
+#[cfg(test)]
+mod water_tests;
 
 #[cfg(test)]
 mod input_tests {
