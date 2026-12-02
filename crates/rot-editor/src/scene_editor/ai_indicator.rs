@@ -229,6 +229,7 @@ pub(super) fn read_only(op: &str) -> bool {
                 | "viewport_capture_start"
                 | "viewport_capture_pick"
                 | "workspace_descriptor"
+                | "project_music_list"
         )
 }
 

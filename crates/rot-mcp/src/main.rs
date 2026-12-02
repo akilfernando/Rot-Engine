@@ -11,6 +11,7 @@ mod hud_tools;
 mod lighting_tools;
 mod localization_tools;
 mod material_tools;
+mod music_tools;
 mod persistence_tools;
 mod play_check_tools;
 mod player_view_tools;
@@ -405,6 +406,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if localization_tools::supported(name) {
         return localization_tools::valid(name, arguments);
+    }
+    if music_tools::supported(name) {
+        return music_tools::valid(name, arguments);
     }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
@@ -1188,6 +1192,7 @@ fn tools() -> Value {
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
     tools.extend(animation_tools::list());
+    tools.extend(music_tools::list());
     tools.extend(visual_script_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
@@ -2823,6 +2828,12 @@ mod tests {
                 "project_localization_inspect",
                 "project_localization_edit",
                 "scene_animation_set",
+                "project_music_list",
+                "project_music_inspect",
+                "project_music_create",
+                "project_music_edit",
+                "project_music_render_sound",
+                "project_music_export_midi",
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
                 "viewport_screenshot",
