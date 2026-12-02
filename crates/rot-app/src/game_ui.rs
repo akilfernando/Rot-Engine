@@ -739,6 +739,21 @@ mod tests {
     }
 
     #[test]
+    fn a_check_mark_stays_inside_its_box_and_scales_with_it() {
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(28.0, 28.0));
+        let [start, corner, end] = check_mark(rect);
+        for point in [start, corner, end] {
+            assert!(rect.shrink(2.0).contains(point), "{point:?}");
+        }
+        // Down to the corner, then up and to the right past where it began.
+        assert!(corner.y > start.y && corner.x > start.x);
+        assert!(end.y < start.y && end.x > corner.x);
+        assert_eq!(check_width(rect), 4.0);
+        let tiny = Rect::from_min_size(Pos2::ZERO, egui::vec2(3.0, 30.0));
+        assert_eq!(check_width(tiny), 1.0, "never thinner than a pixel");
+    }
+
+    #[test]
     fn the_scroll_bar_sits_in_the_padding_when_there_is_room() {
         use rot_scene::game_ui::UiScroll;
         let group = Rect::from_min_size(pos2(100.0, 50.0), vec2(200.0, 120.0));

@@ -3410,6 +3410,113 @@ mod tests {
     }
 
     #[test]
+    fn a_toggle_replaces_a_button_and_is_edited_through_mcp_with_undo() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("menu")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        // A Canvas with a Button under it; the Button becomes a Toggle.
+        editor.command(Action::CreateUiButton);
+        let before = editor.session.scene().clone();
+        let object = before
+            .objects
+            .iter()
+            .find(|object| object.parent.is_some())
+            .unwrap();
+        let object_id = object.id.clone();
+        let button_id = object
+            .components
+            .iter()
+            .find(|component| matches!(component.kind, Component::UiButton(_)))
+            .unwrap()
+            .id
+            .clone();
+        let edit = |editor: &mut ComponentWorkspace, edits: serde_json::Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":edits,
+                }),
+            )
+        };
+        let toggle = |value: serde_json::Value| {
+            let mut component = json!({"id":"mute", "enabled":true, "type":"ui_toggle"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            component
+        };
+        // A Toggle cannot join the Button; it can take its place in one step.
+        let both = edit(
+            &mut editor,
+            json!([{"operation":"add", "object_id":object_id, "component":toggle(json!({}))}]),
+        );
+        assert_eq!(both["ok"], false, "{both}");
+        let swapped = edit(
+            &mut editor,
+            json!([
+                {"operation":"remove", "object_id":object_id, "component_id":button_id},
+                {"operation":"add", "object_id":object_id, "component":toggle(json!({}))}
+            ]),
+        );
+        assert_eq!(swapped["ok"], true, "{swapped}");
+        let stored = |editor: &mut ComponentWorkspace| {
+            editor
+                .inspect_components(&json!({"object_id":object_id, "component_id":"mute"}))
+                .unwrap()["component"]
+                .clone()
+        };
+        let component = stored(&mut editor);
+        assert_eq!(
+            (
+                &component["type"],
+                &component["is_on"],
+                &component["interactable"]
+            ),
+            (&json!("ui_toggle"), &json!(false), &json!(true)),
+            "{component}"
+        );
+        let on = edit(
+            &mut editor,
+            json!([{"operation":"replace", "object_id":object_id,
+                "component":toggle(json!({"is_on":true, "check_color":[0.1, 0.8, 0.2, 1.0]}))}]),
+        );
+        assert_eq!(on["ok"], true, "{on}");
+        assert_eq!(stored(&mut editor)["is_on"], true);
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"check_color":[2, 0, 0, 1]}),
+            json!({"is_on":"yes"}),
+            json!({"value":1}),
+        ] {
+            let refused = edit(
+                &mut editor,
+                json!([{"operation":"replace", "object_id":object_id, "component":toggle(invalid)}]),
+            );
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        editor.command(Action::Undo);
+        assert_eq!(stored(&mut editor)["is_on"], false, "one Undo per edit");
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "the swap was one step");
+        let catalog = rot_scene::component_catalog::catalog();
+        assert!(catalog["ui_toggle"]["is_on"].is_object());
+    }
+
+    #[test]
     fn layout_group_is_added_and_edited_through_mcp_with_undo() {
         use rot_scene::game_ui::{UiChildAlign, UiLayout, UiLayoutDirection};
         let project = tempfile::tempdir().unwrap();
