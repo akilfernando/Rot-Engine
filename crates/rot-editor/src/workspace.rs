@@ -77,6 +77,7 @@ pub(super) enum Action {
     CreateTriangularPrism,
     CreateCylinder,
     CreatePlane,
+    CreateSprite,
     CreateLight,
     Play,
     Pause,
@@ -157,7 +158,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 105] = [
+    pub const ALL: [Self; 106] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -198,6 +199,7 @@ impl Action {
         Self::CreateTriangularPrism,
         Self::CreateCylinder,
         Self::CreatePlane,
+        Self::CreateSprite,
         Self::CreateLight,
         Self::Play,
         Self::Pause,
@@ -307,6 +309,7 @@ impl Action {
             Self::CreateTriangularPrism => Text::LabelCreateTriangularPrism.plain(),
             Self::CreateCylinder => Text::LabelCreateCylinder.plain(),
             Self::CreatePlane => Text::LabelCreatePlane.plain(),
+            Self::CreateSprite => Text::Sprite.plain(),
             Self::CreateLight => Text::LabelCreateLight.plain(),
             Self::Play => Text::LabelPlay.plain(),
             Self::Pause => Text::LabelPause.plain(),
@@ -416,6 +419,7 @@ impl Action {
             Self::CreateTriangularPrism => "Create triangular prism",
             Self::CreateCylinder => "Create cylinder",
             Self::CreatePlane => "Create plane",
+            Self::CreateSprite => "Create sprite",
             Self::CreateLight => "Create light",
             Self::Play => "Play",
             Self::Pause => "Pause",
@@ -713,6 +717,7 @@ impl Default for Preferences {
                         Action::CreateTriangularPrism,
                         Action::CreateCylinder,
                         Action::CreatePlane,
+                        Action::CreateSprite,
                         Action::CreateLight,
                         Action::NewProject,
                         Action::OpenProject,
