@@ -27,10 +27,10 @@ const COLORS: &[[f64; 3]] = &[
     [8.0, 2.0, 0.5],
     [0.0, 0.5, 1.0],
 ];
-const BYTE_TOLERANCE: u8 = 1;
+pub(super) const BYTE_TOLERANCE: u8 = 1;
 const FLOAT_TOLERANCE: f64 = 0.00002;
 
-fn swatches() -> impl Iterator<Item = [f64; 3]> {
+pub(super) fn swatches() -> impl Iterator<Item = [f64; 3]> {
     GRAYS
         .iter()
         .map(|&gray| [gray; 3])
@@ -40,7 +40,7 @@ fn swatches() -> impl Iterator<Item = [f64; 3]> {
 // Independent f64 evaluation of the pin's published equations (CC-BY-4.0).
 // Khronos Group, Inc. (2024), PBR Neutral Specification:
 // https://github.com/KhronosGroup/ToneMapping/blob/180b1a7bddec33f73fe41712a2963cc3ad8e5547/PBR_Neutral/README.md#pbr-neutral-specification
-fn sdr_reference(scene: [f64; 3], stops: f32) -> [f64; 3] {
+pub(super) fn sdr_reference(scene: [f64; 3], stops: f32) -> [f64; 3] {
     const FRESNEL: f64 = 0.04;
     const KNEE: f64 = 0.8 - FRESNEL;
     let exposed = scene.map(|channel| channel * 2.0_f64.powf(f64::from(stops)));
@@ -200,7 +200,7 @@ fn expected_samples() -> impl Iterator<Item = (f32, [f64; 3])> {
         .flat_map(|ev| swatches().map(move |swatch| (ev, swatch)))
 }
 
-fn code_error(pixel: &[u8; 4], reference: [f64; 3]) -> u8 {
+pub(super) fn code_error(pixel: &[u8; 4], reference: [f64; 3]) -> u8 {
     pixel[..3]
         .iter()
         .zip(reference)

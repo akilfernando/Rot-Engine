@@ -232,6 +232,7 @@ impl ComponentWorkspace {
                     ui.separator();
                     #[cfg(any(unix, windows))]
                     self.menu_action(ui, Action::AiConnection);
+                    self.menu_action(ui, Action::MusicComposer);
                     self.menu_action(ui, Action::PlayChecks);
                     self.menu_action(ui, Action::RecoveryCheckpoints);
                     self.runtime.play_options_menu(
@@ -404,6 +405,7 @@ impl ComponentWorkspace {
                         Some(&self.workspace),
                         |operation, entering_play| {
                             self.sound_audition.stop();
+                            self.music_composer.stop();
                             if operation == Operation::Play && entering_play {
                                 self.console.begin_play();
                             }

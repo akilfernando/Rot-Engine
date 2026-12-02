@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use rot_scene::{
-    apply_blended_motion_poses, AnimatorCondition, AnimatorEvent, AnimatorParam,
+    apply_layered_motion_poses, AnimatorCondition, AnimatorEvent, AnimatorParam,
     AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, PoseSample, SceneError,
     Transform, MAX_TRANSITION_DURATION_SECS,
 };
@@ -249,6 +249,35 @@ pub(super) struct ResolvedTransition {
 }
 
 #[derive(Clone, Debug)]
+struct ResolvedLayer {
+    clip: Arc<Clip>,
+    mask_root: usize,
+    tracks: Vec<(usize, usize)>,
+    weight: f64,
+    weight_parameter: Option<usize>,
+}
+
+impl ResolvedLayer {
+    fn sample(&self, state: &RuntimeAnimatorState) -> Option<(PoseSample<'_>, f64)> {
+        let weight = self.weight_parameter.map_or(self.weight, |parameter| {
+            let RuntimeParamValue::Float(multiplier) = state.params[parameter] else {
+                unreachable!("validated Float layer parameter");
+            };
+            (self.weight * f64::from(multiplier)).clamp(0.0, 1.0)
+        });
+        (state.started && weight > 0.0).then_some((
+            PoseSample {
+                clip: &self.clip,
+                tracks: &self.tracks,
+                seconds: state.layer_time,
+                looping: true,
+            },
+            weight,
+        ))
+    }
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct ResolvedStateMachine {
     pub(super) entry_state: usize,
     pub(super) states: Vec<ResolvedAnimatorState>,
@@ -257,6 +286,7 @@ pub(super) struct ResolvedStateMachine {
     pub(super) param_indices: HashMap<String, usize>,
     pub(super) param_defaults: Vec<RuntimeParamValue>,
     pub(super) transitions: Vec<ResolvedTransition>,
+    layers: Vec<ResolvedLayer>,
     pub(super) touched_objects: Vec<usize>,
     pub(super) object_to_local: HashMap<usize, usize>,
 }
@@ -322,6 +352,14 @@ impl ResolvedComponentAnimation {
                         }
                     }
                 }
+                machine.layers.retain_mut(|layer| {
+                    let Some(next) = remap[layer.mask_root] else {
+                        return false;
+                    };
+                    layer.mask_root = next;
+                    remap_tracks(&mut layer.tracks);
+                    true
+                });
                 machine.touched_objects = machine
                     .touched_objects
                     .iter()
@@ -363,6 +401,8 @@ pub(super) struct RuntimeAnimatorState {
     pub(super) current_state: usize,
     /// Elapsed seconds for a plain clip, or unwrapped normalized phase for a state machine.
     pub(super) state_time: f64,
+    /// Elapsed seconds shared by the instance's independently looping layers.
+    pub(super) layer_time: f64,
     pub(super) blend: Option<ActiveBlend>,
     pub(super) params: Vec<RuntimeParamValue>,
 }
@@ -378,6 +418,7 @@ impl RuntimeAnimatorState {
                 playback_speed: authored_speed,
                 current_state: 0,
                 state_time: 0.0,
+                layer_time: 0.0,
                 blend: None,
                 params: Vec::new(),
             },
@@ -386,6 +427,7 @@ impl RuntimeAnimatorState {
                 playback_speed: authored_speed,
                 current_state: sm.entry_state,
                 state_time: 0.0,
+                layer_time: 0.0,
                 blend: None,
                 params: sm.param_defaults.clone(),
             },
@@ -460,6 +502,7 @@ pub(super) fn resolve_state_machine(
     binding: &rot_scene::AnimationBinding,
     clips: &BTreeMap<String, Arc<Clip>>,
     object_indices: &HashMap<String, usize>,
+    parents: &[Option<usize>],
 ) -> Result<ResolvedStateMachine, String> {
     sm.validate(owner_id).map_err(|error| error.to_string())?;
     let mut param_names = Vec::with_capacity(sm.parameters.len());
@@ -520,6 +563,44 @@ pub(super) fn resolve_state_machine(
             speed: f64::from(state.speed),
         });
     }
+    let mut layers = Vec::with_capacity(sm.layers.len());
+    for layer in &sm.layers {
+        let mask_root = binding
+            .targets
+            .get(&layer.mask_root)
+            .and_then(|id| object_indices.get(id))
+            .copied()
+            .ok_or_else(|| {
+                format!(
+                    "animation layer {:?} on {owner_id} uses unmapped node {:?}",
+                    layer.name, layer.mask_root
+                )
+            })?;
+        let clip = clips.get(&layer.clip).ok_or_else(|| {
+            format!(
+                "animation layer {:?} on {owner_id} uses clip {}, which has no accepted content; Refresh its model or choose an existing clip",
+                layer.name, layer.clip
+            )
+        })?;
+        let mut tracks = clip
+            .resolve_indexed_tracks(binding, object_indices)
+            .map_err(|error| error.to_string())?;
+        tracks.retain(|&(_, target)| {
+            std::iter::successors(Some(target), |&node| parents[node]).any(|node| node == mask_root)
+        });
+        tracks.shrink_to_fit();
+        touched_set.extend(tracks.iter().map(|&(_, target)| target));
+        layers.push(ResolvedLayer {
+            clip: Arc::clone(clip),
+            mask_root,
+            tracks,
+            weight: f64::from(layer.weight),
+            weight_parameter: layer
+                .weight_parameter
+                .as_ref()
+                .map(|name| param_indices[name]),
+        });
+    }
     let mut touched_objects: Vec<usize> = touched_set.into_iter().collect();
     touched_objects.sort_unstable();
     let object_to_local: HashMap<usize, usize> = touched_objects
@@ -578,6 +659,7 @@ pub(super) fn resolve_state_machine(
         param_indices,
         param_defaults,
         transitions,
+        layers,
         touched_objects,
         object_to_local,
     })
@@ -760,6 +842,9 @@ pub(super) fn step_state_machine<'a>(
         )?;
     }
     state.state_time = next_phase;
+    if !sm.layers.is_empty() {
+        state.layer_time += delta;
+    }
     if let Some(blend) = &mut state.blend {
         let source = &sm.states[blend.from_state];
         blend.from_phase += delta * source.speed / source.motion.weights(&state.params).duration();
@@ -791,13 +876,14 @@ pub(super) fn sample_state_machine(
         .blend
         .map(|blend| sample(blend.from_state, blend.from_phase));
     let alpha = state.blend.map_or(1.0, |blend| blend.alpha());
-    apply_blended_motion_poses(
+    apply_layered_motion_poses(
         authored,
         &sm.touched_objects,
         &sm.object_to_local,
         from,
         sample(state.current_state, state.state_time),
         alpha,
+        sm.layers.iter().filter_map(|layer| layer.sample(state)),
         scratch,
         out,
     )

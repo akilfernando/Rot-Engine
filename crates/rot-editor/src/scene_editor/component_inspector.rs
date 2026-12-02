@@ -896,45 +896,7 @@ pub(super) fn components(
                 if reveal.is_some() {
                     script_reveal = reveal;
                 }
-                if matches!(view, CameraView::Transform(_)) {
-                    submit |= transform_camera_fields(ui, view);
-                    return;
-                }
-                let CameraView::Orbit(view) = view else {
-                    unreachable!()
-                };
-                let mode = if view.followed_target().is_some() {
-                    Text::CameraFollow.plain()
-                } else {
-                    Text::CameraFixed.plain()
-                };
-                ui_kit::property_row(ui, Text::ComponentCamera.plain(), |ui| {
-                    ui.label(mode);
-                });
-                if let rot_scene::PlayerAnchor::Fixed {
-                    position: [x, y, z],
-                } = view.anchor
-                {
-                    ui_kit::property_row(ui, Text::CameraWorldTarget.plain(), |ui| {
-                        ui.label(format!("{x:.3}, {y:.3}, {z:.3}"));
-                    });
-                }
-                for (label, value) in [
-                    (Text::CameraYaw, format!("{:.2}°", view.yaw.to_degrees())),
-                    (
-                        Text::CameraPitch,
-                        format!("{:.2}°", view.pitch.to_degrees()),
-                    ),
-                    (Text::CameraDistance, format!("{:.3}", view.distance)),
-                    (
-                        Text::CameraVerticalFov,
-                        format!("{:.2}°", view.vertical_fov_degrees),
-                    ),
-                ] {
-                    ui_kit::property_row(ui, label.plain(), |ui| {
-                        ui.label(value);
-                    });
-                }
+                submit |= super::component_chase_camera::view_fields(ui, view, references);
             }
             Component::Animator {
                 binding,
@@ -1664,6 +1626,7 @@ fn animator_state_machine_fields(
                 parameters: BTreeMap::new(),
                 states,
                 transitions: Vec::new(),
+                layers: Vec::new(),
             });
             draft_revision = assets.map(rot_assets::AssetStore::revision);
         }
@@ -1714,6 +1677,11 @@ fn animator_state_machine_fields(
                     .iter()
                     .filter_map(|state| state.blend.as_ref().map(|blend| blend.parameter.as_str()))
                     .collect();
+                let layer_parameters: BTreeSet<_> = sm
+                    .layers
+                    .iter()
+                    .filter_map(|layer| layer.weight_parameter.as_deref())
+                    .collect();
                 for name in &param_names {
                     let Some(param) = sm.parameters.get_mut(name) else {
                         continue;
@@ -1749,14 +1717,17 @@ fn animator_state_machine_fields(
                                 ui.weak("Trigger");
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                !blend_parameters.contains(name.as_str()),
-                                egui::Button::new("×"),
-                            )
-                            .on_disabled_hover_text(Text::AnimatorBlendParameterInUse.plain())
-                            .clicked()
-                        {
+                        let in_use = if blend_parameters.contains(name.as_str()) {
+                            Some(Text::AnimatorBlendParameterInUse)
+                        } else if layer_parameters.contains(name.as_str()) {
+                            Some(Text::AnimatorLayerParameterInUse)
+                        } else {
+                            None
+                        };
+                        let remove = ui.add_enabled(in_use.is_none(), egui::Button::new("×"));
+                        if let Some(reason) = in_use {
+                            remove.on_disabled_hover_text(reason.plain());
+                        } else if remove.clicked() {
                             remove_param = Some(name.clone());
                         }
                     });
@@ -1829,6 +1800,17 @@ fn animator_state_machine_fields(
                     ui.data_mut(|d| d.insert_temp(draft_id, (new_name, kind_idx)));
                 }
             });
+
+            if super::component_animator_layers::fields(
+                ui,
+                component_id,
+                sm,
+                binding,
+                source.map(|(model, _)| model),
+                &compatible_clips,
+            ) {
+                draft_revision = assets.map(rot_assets::AssetStore::revision);
+            }
 
             // States
             egui::CollapsingHeader::new(format!(

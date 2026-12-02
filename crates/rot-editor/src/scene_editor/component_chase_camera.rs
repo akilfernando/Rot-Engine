@@ -1,0 +1,358 @@
+//! Author the viewpoint of a Camera without changing its priority or output.
+use super::component_workspace::component_declared_properties::{ReferenceKind, References};
+use super::{combo_focus::ComboFocus, component_field, component_inspector};
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_scene::component_scene::{CameraView, ThirdPersonFollowView};
+
+const MODE: &str = "camera-mode";
+const TARGET: &str = "chase-camera-target";
+
+pub(super) fn view_fields(
+    ui: &mut egui::Ui,
+    view: &mut CameraView,
+    references: &References<'_>,
+) -> bool {
+    // Until a valid target is picked, leave the committed Camera View intact.
+    let id = ui.scope_id().with("chase-camera-setup");
+    let frame = ui.ctx().cumulative_frame_nr();
+    let stamp = (references.revision, frame);
+    let mut choosing = ui.is_enabled()
+        && ui
+            .data_mut(|data| data.remove_temp::<(u64, u64)>(id))
+            .is_some_and(|(revision, last)| revision == stamp.0 && frame <= last.saturating_add(1));
+    let old_mode = mode(view);
+    let (choice, mode_button) = mode_field(ui, old_mode, choosing);
+    let mut changed = false;
+    let begin =
+        choice == Some(Text::CameraThirdPersonFollow) && old_mode != Text::CameraThirdPersonFollow;
+    match choice {
+        Some(Text::CameraThirdPersonFollow) => choosing = begin,
+        Some(Text::CameraTransform) if old_mode != Text::CameraTransform => {
+            let fov = match view {
+                CameraView::Orbit(view) => view.vertical_fov_degrees,
+                CameraView::ThirdPersonFollow(view) => view.vertical_fov_degrees,
+                CameraView::Transform(_) => unreachable!(),
+            };
+            *view = CameraView::transform_perspective(fov);
+            component_field::note(ui, Text::CameraMode);
+            choosing = false;
+            changed = true;
+        }
+        Some(_) => choosing = false,
+        None => {}
+    }
+    let current = match view {
+        CameraView::ThirdPersonFollow(view) => Some(view.target.as_str()),
+        _ => None,
+    };
+    if choosing || current.is_some() {
+        let escape = choosing
+            && !ui.ctx().text_edit_focused()
+            && ui.input(|input| input.key_pressed(egui::Key::Escape));
+        let picked = target_field(ui, current, references, begin);
+        if let Some(target) = picked.chosen {
+            if current != Some(target.as_str()) {
+                if let CameraView::ThirdPersonFollow(view) = view {
+                    view.target = target;
+                    component_field::note(ui, Text::CameraTarget);
+                } else {
+                    *view = CameraView::ThirdPersonFollow(ThirdPersonFollowView::new(target));
+                    component_field::note(ui, Text::CameraMode);
+                }
+                changed = true;
+            }
+            choosing = false;
+        } else if choosing
+            && (escape
+                || picked.escaped
+                || ui_kit::button(ui, Text::ComponentCancel.plain()).clicked())
+        {
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            choosing = false;
+            mode_button.request_focus();
+        }
+    }
+    if choosing {
+        ui.data_mut(|data| data.insert_temp(id, stamp));
+        return changed;
+    }
+
+    let fields_changed = match view {
+        CameraView::Transform(_) => component_inspector::transform_camera_fields(ui, view),
+        CameraView::ThirdPersonFollow(view) => follow_fields(ui, view),
+        CameraView::Orbit(view) => {
+            if let rot_scene::PlayerAnchor::Fixed {
+                position: [x, y, z],
+            } = view.anchor
+            {
+                ui_kit::property_row(ui, Text::CameraWorldTarget.plain(), |ui| {
+                    ui.label(format!("{x:.3}, {y:.3}, {z:.3}"));
+                });
+            }
+            for (label, value) in [
+                (Text::CameraYaw, format!("{:.2}°", view.yaw.to_degrees())),
+                (
+                    Text::CameraPitch,
+                    format!("{:.2}°", view.pitch.to_degrees()),
+                ),
+                (Text::CameraDistance, format!("{:.3}", view.distance)),
+                (
+                    Text::CameraVerticalFov,
+                    format!("{:.2}°", view.vertical_fov_degrees),
+                ),
+            ] {
+                ui_kit::property_row(ui, label.plain(), |ui| {
+                    ui.label(value);
+                });
+            }
+            false
+        }
+    };
+    changed || fields_changed
+}
+
+fn mode(view: &CameraView) -> Text {
+    match view {
+        CameraView::Transform(_) => Text::CameraTransform,
+        CameraView::ThirdPersonFollow(_) => Text::CameraThirdPersonFollow,
+        CameraView::Orbit(view) if view.followed_target().is_some() => Text::CameraFollow,
+        CameraView::Orbit(_) => Text::CameraFixed,
+    }
+}
+
+fn mode_field(ui: &mut egui::Ui, current: Text, choosing: bool) -> (Option<Text>, egui::Response) {
+    let mut result = None;
+    let response = ui_kit::property_row_with_label(ui, Text::CameraMode.plain(), |ui, label| {
+        let shown = if choosing {
+            Text::CameraThirdPersonFollow
+        } else {
+            current
+        };
+        let focus = ComboFocus::capture(ui, MODE);
+        let response = egui::ComboBox::from_id_salt(MODE)
+            .width(ui.available_width())
+            .wrap_mode(egui::TextWrapMode::Truncate)
+            .selected_text(shown.plain())
+            .show_ui(ui, |ui| {
+                let existing_orbit =
+                    matches!(current, Text::CameraFixed | Text::CameraFollow).then_some(current);
+                for mode in existing_orbit
+                    .into_iter()
+                    .chain([Text::CameraTransform, Text::CameraThirdPersonFollow])
+                {
+                    let item = ui.selectable_label(shown == mode, mode.plain());
+                    #[cfg(test)]
+                    component_field::remember_test_field(ui, mode, item.id);
+                    if item.clicked() {
+                        result = Some(mode);
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label);
+        focus.restore(ui, &response, result.is_some());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::CameraMode, response.id);
+        response
+    });
+    (result, response)
+}
+
+#[derive(Clone, Default)]
+struct TargetSearch {
+    query: String,
+    revision: Option<u64>,
+    rows: Vec<usize>,
+}
+
+struct TargetPick {
+    chosen: Option<String>,
+    escaped: bool,
+}
+
+fn target_field(
+    ui: &mut egui::Ui,
+    current: Option<&str>,
+    references: &References<'_>,
+    begin: bool,
+) -> TargetPick {
+    let mut picked = TargetPick {
+        chosen: None,
+        escaped: false,
+    };
+    ui_kit::property_row_with_label(ui, Text::CameraTarget.plain(), |ui, label| {
+        let title = current
+            .map(|id| references.label(ReferenceKind::Object, id).unwrap_or(id))
+            .unwrap_or_else(|| Text::CameraChooseTarget.plain());
+        let trigger = ui.make_persistent_id(egui::IdSalt::new(TARGET));
+        let open = egui::ComboBox::is_open(ui.ctx(), trigger);
+        picked.escaped = open && ui.input(|input| input.key_pressed(egui::Key::Escape));
+        let focus = ComboFocus::capture(ui, TARGET);
+        let response = egui::ComboBox::from_id_salt(TARGET)
+            .width(ui.available_width())
+            .wrap_mode(egui::TextWrapMode::Truncate)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .selected_text(title)
+            .show_ui(ui, |ui| {
+                let state = trigger.with("search-state");
+                let mut search = ui
+                    .data_mut(|data| data.remove_temp::<TargetSearch>(state))
+                    .filter(|_| open)
+                    .unwrap_or_default();
+                let field = trigger.with("search");
+                // Confirm the first match while the search box has focus. Tab
+                // reaches individual results when the query has multiple matches.
+                let confirmed = ui.memory(|memory| memory.has_focus(field))
+                    && ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut search.query)
+                        .id(field)
+                        .hint_text(Text::ScriptSearchReferences.plain())
+                        .desired_width(ui.available_width()),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::TextInput,
+                        response.enabled(),
+                        Text::ScriptSearchReferences.plain(),
+                    )
+                });
+                if !open {
+                    response.request_focus();
+                }
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::ScriptSearchReferences, response.id);
+
+                if search.revision != Some(references.revision) || response.changed() {
+                    let filter = search.query.to_lowercase();
+                    search.rows = references
+                        .objects
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, object)| {
+                            filter.is_empty()
+                                || object.name.to_lowercase().contains(&filter)
+                                || object.id.to_ascii_lowercase().contains(&filter)
+                        })
+                        .map(|(index, _)| index)
+                        .collect();
+                    search.rows.sort_unstable_by(|&a, &b| {
+                        let a = &references.objects[a];
+                        let b = &references.objects[b];
+                        a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id))
+                    });
+                    search.revision = Some(references.revision);
+                }
+                if confirmed {
+                    if let Some(&row) = search.rows.first() {
+                        picked.chosen = Some(references.objects[row].id.clone());
+                        ui.close();
+                    }
+                }
+
+                egui::ScrollArea::vertical()
+                    .max_height(10. * ui.spacing().interact_size.y)
+                    .show_rows(
+                        ui,
+                        ui.spacing().interact_size.y,
+                        search.rows.len(),
+                        |ui, visible| {
+                            for &row in &search.rows[visible] {
+                                let object = &references.objects[row];
+                                if ui
+                                    .add(
+                                        egui::Button::selectable(
+                                            current == Some(&object.id),
+                                            &object.name,
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(&object.id)
+                                    .clicked()
+                                {
+                                    picked.chosen = Some(object.id.clone());
+                                    ui.close();
+                                }
+                            }
+                        },
+                    );
+                ui.data_mut(|data| data.insert_temp(state, search));
+            })
+            .response
+            .labelled_by(label);
+        focus.restore(ui, &response, picked.chosen.is_some());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::CameraTarget, response.id);
+        if begin {
+            response.request_focus();
+        }
+    });
+    picked
+}
+
+fn follow_fields(ui: &mut egui::Ui, view: &mut ThirdPersonFollowView) -> bool {
+    let mut changed = false;
+    for (label, value, speed, range, suffix, hint) in [
+        (
+            Text::CameraPivotHeight,
+            &mut view.pivot_height,
+            0.01,
+            ThirdPersonFollowView::PIVOT_HEIGHT,
+            " u",
+            Text::CameraPivotHeightHint,
+        ),
+        (
+            Text::CameraArmDistance,
+            &mut view.arm_distance,
+            0.05,
+            ThirdPersonFollowView::ARM_DISTANCE,
+            " u",
+            Text::CameraArmDistanceHint,
+        ),
+        (
+            Text::CameraElevation,
+            &mut view.elevation_degrees,
+            0.25,
+            ThirdPersonFollowView::ELEVATION_DEGREES,
+            "°",
+            Text::CameraElevationHint,
+        ),
+        (
+            Text::CameraVerticalFov,
+            &mut view.vertical_fov_degrees,
+            0.25,
+            ThirdPersonFollowView::VERTICAL_FOV_DEGREES,
+            "°",
+            Text::CameraTransformFovHint,
+        ),
+        (
+            Text::CameraProbeRadius,
+            &mut view.probe_radius,
+            0.01,
+            ThirdPersonFollowView::PROBE_RADIUS,
+            " u",
+            Text::CameraProbeRadiusHint,
+        ),
+        (
+            Text::CameraRecoverySpeed,
+            &mut view.recovery_speed,
+            0.05,
+            ThirdPersonFollowView::RECOVERY_SPEED,
+            " u/s",
+            Text::CameraRecoverySpeedHint,
+        ),
+    ] {
+        let before = *value;
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, field_label| {
+            component_field::number_with_suffix(ui, value, label, speed, range, suffix)
+                .labelled_by(field_label)
+                .on_hover_text(hint.plain());
+        });
+        changed |= *value != before;
+    }
+    changed
+}

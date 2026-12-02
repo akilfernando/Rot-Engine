@@ -165,7 +165,10 @@ fn serve(
             connection::send(stream, &denied("unauthorized"))?;
             continue;
         }
-        let deadline = framing.deadline();
+        let extension =
+            connection::operation_timeout(request["operation"].as_str().unwrap_or_default())
+                .saturating_sub(connection::DEADLINE);
+        let deadline = framing.deadline() + extension;
         let value = json!({"operation":request["operation"],"arguments":request["arguments"]});
         let (pending, state, result) =
             new_pending_authorized(value, deadline, Some(authority.clone()));

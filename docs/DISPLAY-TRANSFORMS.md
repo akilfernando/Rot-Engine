@@ -40,3 +40,20 @@ A CPU experiment sampled Tony's reference DDS at its documented texel centres us
 The two transforms place 18% grey and the bright neutral at different output levels. For the red stimulus (4, 0.1, 0.1), Khronos keeps green and blue equal while Tony returns unequal values. An artist choosing between these results should see the entire lit scene at the authored exposure. A second comparison may match middle grey to isolate differences in the highlights; record the exposure adjustment separately.
 
 Run `python3 scripts/compare_sdr_references.py --fetch` once, then `python3 scripts/compare_sdr_references.py` offline. The script verifies SHA-256 for the LUT and both upstream shaders. It decodes the 48³ shared-exponent DDS directly. The numerical comparison covers eight stimuli; it supplies neither GPU performance nor HDR-display or artist-preference evidence. [Reproduction script](../scripts/compare_sdr_references.py)
+
+## Matched game frames on the RTX 4060 Laptop GPU
+
+The 2026-12-02 SDR study compared the Gallery gameplay camera and a Night Market with emissive signs. Each operator sampled the same frozen 1920×1080 scene-linear Rec.709 attachment at −2, 0 and +2 EV. Across both views, the ramps and five camera positions, the GPU differed from each operator’s independent CPU reference by at most one 8-bit code. Returning the camera to its starting position reproduced the static image byte for byte. [Reproduction commands and inputs](../crates/rot-render/README.md#matched-sdr-game-views)
+
+| Composite GPU time | Gallery median / p95 | Night Market median / p95 |
+| --- | --- | --- |
+| Khronos PBR Neutral | 58.37 / 59.39 µs | 58.37 / 59.39 µs |
+| Tony McMapface | 67.58 / 68.48 µs | 64.51 / 65.54 µs |
+
+These are warmed Vulkan pass timestamps on NVIDIA 620.73.04, five batches of 120 samples for each cell. The Tony LUT occupies 432 KiB. Full-frame latency and other GPUs need separate measurements.
+
+At +2 EV, Tony produced 58 distinct neutral highlight codes against PBR Neutral’s 6. Both neutral ramps remained monotonic across all exposures. On the cyan and rose highlight ramps, median hue deviations were 10.79° and 10.24° with Tony and 0.41° and 0.45° with PBR Neutral. These angles measure an opponent projection of linear RGB. They do not quantify perceived colour difference. At +2 EV in Gallery, Tony produced fewer pixels with a saturated channel (36 versus 363) and more fully white pixels (12 versus 2). At 0 EV in Night Market, PBR Neutral mapped 20,039 pixels to black and Tony mapped none.
+
+In a blind comparison of the two 0 EV pairs, the creator chose Gallery A (PBR Neutral). For Night Market, they wanted a result between A (Tony) and B (PBR Neutral), leaning toward Tony. This is one person's assessment of two frames. The comparison did not isolate which image characteristics drove either choice.
+
+Retain PBR Neutral as the shipping SDR default. Its coloured highlights held their authored hue more closely on these ramps, and the pass cost less on this GPU. Tony's separation of bright neutral values and dark detail makes it a useful baseline for a targeted highlight or shadow adaptation. In a follow-up, test an intermediate Night Market treatment at fixed exposure against both baselines and repeat the Gallery pair to check for a regression. A midpoint preference on one image does not specify an interpolation rule. The blinded pairs are available from the reproduction command. HDR display performance is open.

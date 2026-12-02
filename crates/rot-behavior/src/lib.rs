@@ -57,6 +57,7 @@ mod component_runtime;
 mod scene_flow;
 pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
+mod runtime_chase_camera;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
 mod editor_script;
@@ -556,17 +557,19 @@ impl Runtime {
                                 }
                             }
                         }
-                        rot_scene::component_scene::Component::Camera {
-                            view:
-                                rot_scene::component_scene::CameraView::Transform(
-                                    rot_scene::component_scene::TransformLens::Perspective(
-                                        perspective,
-                                    ),
-                                ),
-                            ..
-                        } => {
+                        rot_scene::component_scene::Component::Camera { view, .. } => {
+                            use rot_scene::component_scene::{CameraView, TransformLens};
                             if let Some(&fov) = overrides.camera_fovs.get(&component.id) {
-                                perspective.vertical_fov_degrees = fov;
+                                match view {
+                                    CameraView::Transform(TransformLens::Perspective(lens)) => {
+                                        lens.vertical_fov_degrees = fov;
+                                    }
+                                    CameraView::ThirdPersonFollow(view) => {
+                                        view.vertical_fov_degrees = fov;
+                                    }
+                                    CameraView::Transform(TransformLens::Orthographic(_))
+                                    | CameraView::Orbit(_) => {}
+                                }
                             }
                         }
                         _ => {}
