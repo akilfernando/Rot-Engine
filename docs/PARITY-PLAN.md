@@ -108,7 +108,7 @@ Refinements of usable areas wait in the Inbox for a later pass.
 
 1. Localization: string tables, a language setting, localized Canvas text. Done to the first step in `P5B-52`; table files wait for a later pass.
 2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, sorting layers and 2D physics wait for a later pass.
-3. Timeline: activation, audio and camera tracks.
+3. Timeline: activation, audio and camera tracks. Deferred on 2026-12-02: switching objects on and off at runtime goes through script writes and `rebuild_population` requires Lua modules, so a scriptless activation track needs a runtime change first. A script on a timeline event can do each of these today.
 4. Navigation: an edit-time bake with an overlay, ground under roofs.
 5. Terrain: sculpting and texture layers in the editor.
 6. Extensibility: packages of assets and scripts shared between projects.
