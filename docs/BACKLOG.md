@@ -37,7 +37,6 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, reading textures other than Base Color, Legacy SDR, a graph. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
-- Terrain next: drag painting, per-layer tiling and normal maps, layers on Legacy SDR, a built game of the sample (not checked in P5B-66).
 - Editor scripts next: custom inspectors, script arguments, shortcuts, a file watcher, clearer `editor.call` error messages.
 - 2D next: an edit-mode animation preview, named clips, native size, nearest filtering (sheets look soft), sorting layers, 2D physics, tilemaps. Play Values shows the authored Frame, not the playing one.
 - Localization next (after P5B-64; a relaunched built player restoring the language was not run): an editor table and Project Settings page, a default-language setting, a Game view preview language, MCP edits, plurals, non-Latin fonts.
@@ -50,7 +49,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
 - Timeline next: editing keys while previewing, playing the preview in real time, a dope sheet, event parameters and marks on the preview slider, showing activation and cuts while scrubbing, animation clip tracks, quaternion rotation, timeline assets. P5B-67's sound was asserted, not heard; its sample was not run in editor Play.
-- Terrain next: drag painting, stamps on Edit → Undo, texture layers, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window.
+- Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
 - Navigation next: ground under roofs and bridges, moving obstacles, repathing round a standing crowd, velocity-based avoidance, an edit-time bake, MCP path queries. The agent has no Height because one layer cannot use it.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
   Stock Canopy and a custom button scene presented zero buffers over 30 s idle on private KWin.
@@ -134,6 +133,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | [P5B-69](briefs/P5B-69.md) | Navigation: show walkable ground while editing | in progress — Opus helper, 2026-12-02 |
 | [P5B-70](briefs/P5B-70.md) | Material shaders: read every map and take named parameters | in progress — Opus helper, 2026-12-02 |
 | [P5B-71](briefs/P5B-71.md) | 2D: a physics workflow and a platformer sample | in progress — Sonnet helper, 2026-12-02 |
+| [P5B-72](briefs/P5B-72.md) | Networking: Net Sync replicates an object's transform | in progress — Opus helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
