@@ -12,6 +12,7 @@ mod capture_commands;
 #[cfg(test)]
 mod capture_timing;
 mod combo_focus;
+mod component_ai_controller;
 mod component_animation;
 mod component_animator_motion;
 #[cfg(any(target_os = "linux", windows))]
