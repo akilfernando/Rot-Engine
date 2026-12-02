@@ -33,10 +33,10 @@ The Visual Script editor gives behaviour without Lua. Sprites animate from sheet
 and order. Lua can load scenes, set time scale and carry session globals.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP. Performance AA keeps the authored grade and effects.
-Preview models and materials. Profile frames and Lua.
+Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.
 Mesh Renderers have LODs and occlusion by opaque cube walls.
-Dock Scene, Game and Camera Preview. Split Game or show camera feeds on materials.
+Dock Scene, Game and Camera Preview. Split Game, show camera feeds on materials or follow a target around walls.
 Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
 [Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
 
