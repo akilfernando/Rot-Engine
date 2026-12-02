@@ -76,8 +76,8 @@ pub use script_properties::inspect_script_properties;
 pub mod nav_preview;
 mod navigation;
 mod physics;
-mod physics_lock;
 pub mod physics_debug;
+mod physics_lock;
 mod physics_mesh;
 mod timeline;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
@@ -2295,8 +2295,6 @@ mod group_rotation_tests;
 #[cfg(test)]
 mod joint_motor_tests;
 #[cfg(test)]
-mod physics_lock_tests;
-#[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]
 mod lua_component_tests;
@@ -2304,6 +2302,8 @@ mod lua_component_tests;
 mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
+#[cfg(test)]
+mod physics_lock_tests;
 #[cfg(test)]
 mod spatial_tests;
 #[cfg(test)]

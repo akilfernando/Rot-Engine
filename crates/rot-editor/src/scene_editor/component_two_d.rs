@@ -159,8 +159,8 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use crate::workspace::Workspace;
-    use rot_scene::RigidBodyType;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use rot_scene::RigidBodyType;
     use rot_scene::{Scene, Session};
 
     fn editor(folder: &tempfile::TempDir) -> ComponentWorkspace {

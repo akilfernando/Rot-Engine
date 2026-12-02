@@ -83,7 +83,10 @@ fn set_velocity_leaves_frozen_axes_exactly_as_authored() {
     let turn = runtime.component_transforms().unwrap()[0].rotation;
     assert_eq!(turn[0], 0.0, "frozen rotation X must stay");
     assert_eq!(turn[1], 0.0, "frozen rotation Y must stay");
-    assert!(turn[2].abs() > 0.1, "free rotation Z must turn, got {turn:?}");
+    assert!(
+        turn[2].abs() > 0.1,
+        "free rotation Z must turn, got {turn:?}"
+    );
 }
 
 #[test]
