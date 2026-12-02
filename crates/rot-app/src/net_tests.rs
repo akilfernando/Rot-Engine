@@ -226,7 +226,7 @@ fn a_host_that_breaks_the_protocol_ends_the_session() {
     let port = listener.local_addr().unwrap().port();
     let mut a = join(port);
     let (mut raw, _) = listener.accept().unwrap();
-    let mut bytes = frame(&Wire::Welcome { v: 1, id: 2 }).unwrap();
+    let mut bytes = frame(&Wire::Welcome { v: PROTOCOL, id: 2 }).unwrap();
     // A message claiming to come from this game itself.
     bytes.extend(
         frame(&Wire::Msg {
@@ -316,4 +316,203 @@ fn a_flood_arrives_a_tick_at_a_time() {
         })
         .collect();
     assert_eq!(order, (0..300).collect::<Vec<_>>());
+}
+
+fn pose(object: &str, x: f32) -> SyncPose {
+    SyncPose {
+        object: object.into(),
+        translation: [x, 0.0, 0.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+    }
+}
+
+fn synced(from: u32, tick: u64, objects: Vec<SyncPose>) -> NetEvent {
+    NetEvent::Sync {
+        from,
+        tick,
+        objects,
+    }
+}
+
+/// A host with clients 2 and 3, every greeting read.
+fn session() -> (NetDriver, NetDriver, NetDriver, u16) {
+    let (mut h, port) = host();
+    let mut a = join(port);
+    pump([&mut h, &mut a], |[_, a]| has(a, &NetEvent::PeerJoined(1)));
+    let mut b = join(port);
+    pump([&mut h, &mut a, &mut b], |[_, a, b]| {
+        has(a, &NetEvent::PeerJoined(3)) && has(b, &NetEvent::PeerJoined(2))
+    });
+    (h, a, b, port)
+}
+
+#[test]
+fn net_sync_frames_relay_and_only_the_host_hands_out_objects() {
+    let (mut h, mut a, mut b, _) = session();
+    // A client's poses reach the host and are relayed to the others.
+    a.apply(vec![NetCommand::Sync {
+        tick: 7,
+        objects: vec![pose("cube", 1.5)],
+    }]);
+    // A client cannot hand out objects: its Owner never leaves the game.
+    a.apply(vec![NetCommand::Owner {
+        object: "cube".into(),
+        peer: 2,
+    }]);
+    a.apply(vec![send(None, "end", Json::Null)]);
+    let [hs, as_, bs] = pump([&mut h, &mut a, &mut b], |[h, _, b]| {
+        has(h, &message(2, "end", Json::Null)) && has(b, &message(2, "end", Json::Null))
+    });
+    let from_a = synced(2, 7, vec![pose("cube", 1.5)]);
+    assert_eq!(hs, [from_a.clone(), message(2, "end", Json::Null)]);
+    assert_eq!(bs, [from_a, message(2, "end", Json::Null)]);
+    assert!(as_.is_empty(), "{as_:?}");
+
+    h.apply(vec![
+        NetCommand::Owner {
+            object: "cube".into(),
+            peer: 3,
+        },
+        NetCommand::Sync {
+            tick: 9,
+            objects: vec![pose("ball", -2.0)],
+        },
+    ]);
+    let [as_, bs] = pump([&mut a, &mut b], |[a, b]| a.len() == 2 && b.len() == 2);
+    let expected = [
+        NetEvent::Owner {
+            object: "cube".into(),
+            peer: 3,
+        },
+        synced(1, 9, vec![pose("ball", -2.0)]),
+    ];
+    assert_eq!(as_, expected);
+    assert_eq!(bs, expected);
+}
+
+#[test]
+fn net_sync_frames_have_their_own_tick_limit() {
+    let (mut h, mut a, mut b, _) = session();
+    a.apply((0..300).map(|i| send(None, "n", json!(i))).collect());
+    a.apply(
+        (0..300)
+            .map(|i| NetCommand::Sync {
+                tick: i,
+                objects: vec![pose("cube", i as f32)],
+            })
+            .collect(),
+    );
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while seen.len() < 600 {
+        assert!(Instant::now() < deadline, "{}", seen.len());
+        let events = h.poll();
+        let replication = events.iter().filter(|e| e.is_replication()).count();
+        assert!(replication <= MAX_SYNC_EVENTS_PER_TICK);
+        assert!(events.len() - replication <= MAX_EVENTS_PER_TICK);
+        seen.extend(events);
+        let _ = (a.poll(), b.poll());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let messages: Vec<_> = seen.iter().filter(|e| !e.is_replication()).collect();
+    assert_eq!(messages.len(), 300);
+}
+
+#[test]
+fn a_peer_with_bad_net_sync_frames_is_dropped() {
+    let (mut h, port) = host();
+    let raw_sync = |objects: Json| {
+        let body =
+            serde_json::to_vec(&json!({"t": "sync", "tick": 1, "objects": objects})).unwrap();
+        let mut bytes = (body.len() as u32).to_be_bytes().to_vec();
+        bytes.extend(body);
+        bytes
+    };
+    let cases = [
+        // Clients never change ownership.
+        frame(&Wire::Owner {
+            object: "cube".into(),
+            peer: 2,
+        })
+        .unwrap(),
+        raw_sync(json!([])),
+        raw_sync(json!([["bad id", [0, 0, 0], [0, 0, 0, 1]]])),
+        raw_sync(json!([["", [0, 0, 0], [0, 0, 0, 1]]])),
+        raw_sync(json!([["cube", [1e30, 0, 0], [0, 0, 0, 1]]])),
+        raw_sync(json!([["cube", [20000, 0, 0], [0, 0, 0, 1]]])),
+        raw_sync(json!([["cube", [0, 0, 0], [0, 0, 0, 0]]])),
+        raw_sync(json!([["cube", [0, 0, 0], [0, 0, 1]]])),
+        raw_sync(json!([["cube", [0, 0, null], [0, 0, 0, 1]]])),
+        raw_sync(Json::Array(
+            (0..=256)
+                .map(|_| json!(["cube", [0, 0, 0], [0, 0, 0, 1]]))
+                .collect(),
+        )),
+    ];
+    for (id, bytes) in (2..).zip(cases) {
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(id)));
+        raw.write_all(&bytes).unwrap();
+        let [hs] = pump([&mut h], |[h]| !h.is_empty());
+        assert_eq!(hs, [NetEvent::PeerLeft(id)], "peer {id}");
+    }
+}
+
+#[test]
+fn a_host_with_bad_net_sync_frames_or_the_old_protocol_ends_the_session() {
+    let cases: [Vec<Wire>; 4] = [
+        vec![Wire::Welcome { v: 1, id: 2 }],
+        vec![
+            Wire::Welcome { v: PROTOCOL, id: 2 },
+            Wire::Owner {
+                object: "cube".into(),
+                peer: 0,
+            },
+        ],
+        vec![
+            Wire::Welcome { v: PROTOCOL, id: 2 },
+            // Poses claiming to come from this game itself.
+            Wire::Sync {
+                from: Some(2),
+                tick: 1,
+                objects: vec![("cube".into(), [0.0; 3], [0.0, 0.0, 0.0, 1.0])],
+            },
+        ],
+        vec![
+            Wire::Welcome { v: PROTOCOL, id: 2 },
+            Wire::Sync {
+                from: Some(1),
+                tick: 1,
+                objects: vec![("cube".into(), [0.0; 3], [0.0; 4])],
+            },
+        ],
+    ];
+    for wires in cases {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut a = join(port);
+        let (mut raw, _) = listener.accept().unwrap();
+        let bytes: Vec<u8> = wires.iter().flat_map(|w| frame(w).unwrap()).collect();
+        raw.write_all(&bytes).unwrap();
+        let [events] = pump([&mut a], |[a]| {
+            a.iter().any(|e| {
+                matches!(
+                    e,
+                    NetEvent::Status {
+                        status: NetStatus::Offline,
+                        ..
+                    }
+                )
+            })
+        });
+        assert!(
+            matches!(
+                events.last().unwrap(),
+                NetEvent::Status { status: NetStatus::Offline, error: Some(error), .. }
+                    if error.contains("does not understand")
+            ),
+            "{events:?}"
+        );
+        assert!(!events.iter().any(NetEvent::is_replication), "{events:?}");
+    }
 }

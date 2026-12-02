@@ -1,11 +1,13 @@
 //! `host.net`: hosting, joining and messages between running games.
+use std::sync::Arc;
+
 use mlua::{Lua, Table, Value};
 
-use crate::lua_component::{current_callback, emit_event_lua, read_only_table};
+use crate::lua_component::{current_callback, emit_event_lua, live_object_id, read_only_table};
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::net::{
-    check_name, check_payload, NetCommand, NetEvent, MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH,
-    MAX_PAYLOAD_KEYS, MAX_STRING_BYTES,
+    check_name, check_payload, NetCommand, NetEvent, NetStatus, HOST_PEER, MAX_PAYLOAD_BYTES,
+    MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_KEYS, MAX_STRING_BYTES,
 };
 
 const DEFAULT_ADDRESS: &str = "127.0.0.1";
@@ -19,7 +21,7 @@ const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
 };
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 7)?;
+    let table = lua.create_table_with_capacity(0, 10)?;
     table.raw_set(
         "host",
         lua.create_function(|lua, (port, address): (Value, Value)| {
@@ -92,6 +94,51 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             lua.create_sequence_from(peers)
         })?,
     )?;
+    table.raw_set(
+        "set_owner",
+        lua.create_function(|lua, (object, peer): (Value, Value)| {
+            let object = live_object_id(lua, &object, "host.net.set_owner")?;
+            let peer = match peer {
+                Value::Integer(peer) => u32::try_from(peer).ok(),
+                Value::Number(peer) if peer.fract() == 0.0 && peer >= 1.0 => {
+                    u32::try_from(peer as i64).ok()
+                }
+                _ => None,
+            }
+            .ok_or_else(|| mlua::Error::runtime("host.net.set_owner peer must be a peer id"))?;
+            let state = Arc::clone(&current_callback(lua)?.scene.net().state);
+            if state.status != NetStatus::Hosting {
+                return Err(mlua::Error::runtime(
+                    "only the host can call host.net.set_owner",
+                ));
+            }
+            if !state.synced.contains(&object) {
+                return Err(mlua::Error::runtime(
+                    "host.net.set_owner requires a scene object with Net Sync",
+                ));
+            }
+            if peer != HOST_PEER && state.peers.binary_search(&peer).is_err() {
+                return Err(mlua::Error::runtime(format!(
+                    "host.net.set_owner: peer {peer} is not in the session"
+                )));
+            }
+            stage(lua, NetCommand::Owner { object, peer })
+        })?,
+    )?;
+    table.raw_set(
+        "owner",
+        lua.create_function(|lua, object: Value| {
+            let object = live_object_id(lua, &object, "host.net.owner")?;
+            Ok(current_callback(lua)?.scene.net().state.owner(&object))
+        })?,
+    )?;
+    table.raw_set(
+        "is_owner",
+        lua.create_function(|lua, object: Value| {
+            let object = live_object_id(lua, &object, "host.net.is_owner")?;
+            Ok(current_callback(lua)?.scene.net().state.is_owner(&object))
+        })?,
+    )?;
     read_only_table(lua, &table)
 }
 
@@ -162,10 +209,11 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                 table.raw_set("data", to_lua(lua, payload, None)?)?;
                 format!("net:{name}")
             }
+            // Net Sync handles these after scripts; they never reach Lua.
+            NetEvent::Sync { .. } | NetEvent::Owner { .. } => continue,
         };
         attempt(&name);
         emit_event_lua(lua, (lua.create_string(&name)?, Value::Table(table)))?;
     }
-    current_callback(lua)?.scene.deliver_net(view.state);
     Ok(())
 }

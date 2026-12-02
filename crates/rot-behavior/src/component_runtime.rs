@@ -34,6 +34,7 @@ use super::lua_component::{
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
 use super::navigation::{NavRuntime, NavTick};
+use super::net_sync::{NetSyncRuntime, NetSyncTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
@@ -123,6 +124,7 @@ pub(crate) struct ComponentWorld {
     pub(super) sprites: SpriteRuntime,
     pub(crate) nav: NavRuntime,
     pub(crate) timeline: TimelineRuntime,
+    pub(crate) net_sync: NetSyncRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -1649,6 +1651,7 @@ impl Engine {
                         }
                     }
                     Component::NavAgent(_)
+                    | Component::NetSync(_)
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
                     | Component::Skin { .. }
@@ -3341,6 +3344,7 @@ impl Engine {
                     ..NavRuntime::default()
                 },
                 timeline: TimelineRuntime::default(),
+                net_sync: NetSyncRuntime::default(),
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -3354,6 +3358,8 @@ impl Engine {
                 .as_mut()
                 .expect("Reset constructed component world");
             world.timeline = TimelineRuntime::new(&world.scene);
+            world.net_sync = NetSyncRuntime::new(&world.scene);
+            runtime.scene_flow.net.set_synced(world.net_sync.ids());
             if let Some(writes) = reset_writes.as_ref() {
                 world.timeline.pending = writes.timeline_commands.clone();
             }
@@ -3528,7 +3534,10 @@ impl Engine {
             )
         })?;
         let debug_epoch = runtime.physics_debug_epoch;
-        if world.is_static() && advance {
+        // Net Sync costs nothing until a session has peers or events.
+        let net_active = !world.net_sync.is_empty() && !runtime.scene_flow.net.is_idle();
+        if world.is_static() && advance && !net_active {
+            runtime.scene_flow.net.consume_unheard();
             runtime
                 .component_world
                 .as_mut()
@@ -3560,8 +3569,10 @@ impl Engine {
             && world.scripts.is_empty()
             && world.animations.is_empty()
             && world.timeline.is_empty()
+            && !net_active
         {
             self.check_cancelled()?;
+            runtime.scene_flow.net.consume_unheard();
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -4394,9 +4405,33 @@ impl Engine {
                 },
             )
         });
+        // Net Sync poses objects owned elsewhere, over scripts and Nav Agents.
+        let net_view = advance.then(|| runtime.scene_flow.net.view());
+        let staged_net_sync = net_view.as_ref().filter(|_| net_active).and_then(|view| {
+            world.net_sync.step(
+                &NetSyncTick {
+                    view,
+                    now: next,
+                    fixed_dt: unscaled_dt,
+                    scene: &world.scene,
+                    indices: &world.object_indices,
+                    committed: &world.local_transforms,
+                },
+                &mut staged_transforms,
+                |owner| {
+                    world
+                        .visual_overrides
+                        .object_enabled
+                        .get(&owner)
+                        .copied()
+                        .unwrap_or(world.hierarchy.effectively_enabled[owner])
+                },
+            )
+        });
         // Scripts run in a batch keep their own copy of each pose; a pose
         // moved here must be handed back to them.
-        force_resync |= staged_nav.is_some();
+        force_resync |=
+            staged_nav.is_some() || staged_net_sync.as_ref().is_some_and(|writes| writes.moved);
         let staged_globals = match globals
             .as_ref()
             .map(|transaction| transaction.stage())
@@ -4894,7 +4929,27 @@ impl Engine {
             runtime.scene_flow.advance(dt);
             runtime.last_step_commit_revision = Some(commit_revision);
         }
+        if let Some(view) = net_view {
+            runtime.scene_flow.net.consume(view);
+        }
         runtime.scene_flow.commit(scene_writes);
+        if net_active && advance {
+            let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
+            if let Some(writes) = staged_net_sync {
+                world_mut.net_sync.commit(writes);
+            }
+            let sends = world_mut.net_sync.sends(
+                runtime.scene_flow.net.state(),
+                next,
+                joined,
+                unscaled_dt,
+                &world_mut.scene,
+                &world_mut.object_indices,
+                &world_mut.local_transforms,
+                |owner| world_mut.hierarchy.effectively_enabled[owner],
+            );
+            runtime.scene_flow.net.push(sends);
+        }
         // A language set in this pass shows in the frame it produced.
         runtime
             .draw_frame

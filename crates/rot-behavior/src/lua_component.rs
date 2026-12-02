@@ -3313,6 +3313,22 @@ pub(super) fn current_callback(lua: &Lua) -> mlua::Result<mlua::AppDataRef<'_, C
         .ok_or_else(|| mlua::Error::runtime("host access requires an active Script callback"))
 }
 
+/// The ID of a live object handle from this Play session.
+pub(super) fn live_object_id(lua: &Lua, object: &Value, call: &str) -> mlua::Result<String> {
+    let snapshot = current_callback(lua)?;
+    match object {
+        Value::UserData(object) => object
+            .borrow::<ObjectHandle>()
+            .ok()
+            .filter(|handle| handle.index_in(&snapshot).is_some())
+            .map(|handle| handle.id.clone()),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        mlua::Error::runtime(format!("{call} requires an Object from this Play session"))
+    })
+}
+
 struct ObjectHandle {
     session: Weak<ObjectSession>,
     id: String,

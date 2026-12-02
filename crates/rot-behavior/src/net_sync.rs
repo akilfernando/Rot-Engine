@@ -1,0 +1,433 @@
+//! Net Sync: the game that owns an object sends its local position and
+//! rotation; every other game in the session shows it, smoothed.
+//!
+//! Each tick, after scripts and Nav Agents, an object owned elsewhere takes
+//! the pose received two send intervals ago, blended between the poses
+//! either side. Once the tick commits, the owner stages one `Sync` of its
+//! objects whose pose changed, and of every one once a second. Memory is
+//! bounded by the scene's Net Sync objects: eight poses each.
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
+
+use glam::{DQuat, DVec3, EulerRot};
+use rot_scene::component_scene::{Component, ComponentScene};
+use rot_scene::net_sync::NetSync;
+use rot_scene::Transform;
+
+use crate::net::{NetCommand, NetEvent, NetState, NetView, SyncPose, HOST_PEER, MAX_SYNC_OBJECTS};
+
+/// Received poses kept per object.
+const RING: usize = 8;
+/// JSON bytes one pose takes besides its ID, generously.
+const POSE_JSON_BYTES: usize = 128;
+/// JSON bytes of poses in one `Sync`, well inside the 64 KiB frame.
+const SYNC_JSON_BUDGET: usize = 48 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Snapshot {
+    /// This game's tick when the pose arrived.
+    at: u64,
+    /// The sender's tick, to skip stale poses.
+    sent: u64,
+    translation: DVec3,
+    rotation: DQuat,
+}
+
+/// Poses from one peer, oldest first.
+#[derive(Clone, Debug, Default)]
+struct Ring {
+    from: u32,
+    snapshots: VecDeque<Snapshot>,
+}
+
+impl Ring {
+    fn push(&mut self, from: u32, snapshot: Snapshot) {
+        if from != self.from {
+            self.snapshots.clear();
+            self.from = from;
+        }
+        if let Some(last) = self.snapshots.back() {
+            if snapshot.sent <= last.sent {
+                return;
+            }
+            if last.at == snapshot.at {
+                self.snapshots.pop_back();
+            }
+        }
+        self.snapshots.push_back(snapshot);
+        if self.snapshots.len() > RING {
+            self.snapshots.pop_front();
+        }
+    }
+
+    /// The pose to show at `now`: two send intervals in the past, blended
+    /// between the poses either side; the newest when `interpolate` is off
+    /// or only one has arrived; the last one when they run out.
+    fn sample(&self, now: u64, interval: u64, interpolate: bool) -> Option<(DVec3, DQuat)> {
+        let newest = self.snapshots.back()?;
+        let pose = |snapshot: &Snapshot| Some((snapshot.translation, snapshot.rotation));
+        if !interpolate || self.snapshots.len() == 1 {
+            return pose(newest);
+        }
+        let render = now as f64 - 2.0 * interval as f64;
+        if render >= newest.at as f64 {
+            return pose(newest);
+        }
+        let oldest = self.snapshots.front()?;
+        if render <= oldest.at as f64 {
+            return pose(oldest);
+        }
+        let (a, b) = self
+            .snapshots
+            .iter()
+            .zip(self.snapshots.iter().skip(1))
+            .find(|(_, b)| b.at as f64 > render)?;
+        // After a pause the owner sent nothing while it stood still: hold
+        // the earlier pose until one interval before the next.
+        let start = if b.at - a.at > 2 * interval {
+            (b.at - interval) as f64
+        } else {
+            a.at as f64
+        };
+        if render <= start {
+            return pose(a);
+        }
+        let alpha = (render - start) / (b.at as f64 - start);
+        Some((
+            a.translation.lerp(b.translation, alpha),
+            a.rotation.slerp(b.rotation, alpha).normalize(),
+        ))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Sent {
+    tick: u64,
+    translation: [f32; 3],
+    rotation: [f32; 4],
+}
+
+#[derive(Clone, Debug)]
+struct Slot {
+    id: String,
+    ring: Ring,
+    sent: Option<Sent>,
+}
+
+/// The scene's Net Sync objects as authored; objects spawned at runtime are
+/// never added.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NetSyncRuntime {
+    slots: Vec<Slot>,
+    index: Arc<HashMap<String, usize>>,
+}
+
+/// What a tick reads.
+pub(crate) struct NetSyncTick<'a> {
+    pub(crate) view: &'a NetView,
+    /// The tick being computed.
+    pub(crate) now: u64,
+    pub(crate) fixed_dt: f64,
+    pub(crate) scene: &'a ComponentScene,
+    pub(crate) indices: &'a HashMap<String, usize>,
+    pub(crate) committed: &'a [Transform],
+}
+
+/// Received poses and session changes, installed when the tick commits.
+#[derive(Debug, Default)]
+pub(crate) struct NetSyncWrites {
+    rings: Vec<(usize, Ring)>,
+    /// A status event started or ended a session.
+    reset: bool,
+    /// A peer joined: owners send every pose, the host its owner table.
+    pub(crate) joined: bool,
+    /// A received pose was staged.
+    pub(crate) moved: bool,
+}
+
+fn net_sync_of(scene: &ComponentScene, index: usize) -> Option<&NetSync> {
+    scene.objects[index]
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            Component::NetSync(sync) if component.enabled => Some(sync),
+            _ => None,
+        })
+}
+
+/// Ticks between sends at `rate` per second.
+pub(crate) fn interval_ticks(rate: u32, fixed_dt: f64) -> u64 {
+    ((1.0 / (f64::from(rate.max(1)) * fixed_dt)).round() as u64).max(1)
+}
+
+fn rotation_quat(rotation: [f32; 3]) -> DQuat {
+    DQuat::from_euler(
+        EulerRot::ZYX,
+        f64::from(rotation[2]),
+        f64::from(rotation[1]),
+        f64::from(rotation[0]),
+    )
+}
+
+impl NetSyncRuntime {
+    pub(crate) fn new(scene: &ComponentScene) -> Self {
+        let slots: Vec<Slot> = scene
+            .objects
+            .iter()
+            .filter(|object| {
+                object
+                    .components
+                    .iter()
+                    .any(|component| matches!(component.kind, Component::NetSync(_)))
+            })
+            .map(|object| Slot {
+                id: object.id.clone(),
+                ring: Ring::default(),
+                sent: None,
+            })
+            .collect();
+        let index = slots
+            .iter()
+            .enumerate()
+            .map(|(slot, entry)| (entry.id.clone(), slot))
+            .collect();
+        Self {
+            slots,
+            index: Arc::new(index),
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    pub(crate) fn ids(&self) -> BTreeSet<String> {
+        self.slots.iter().map(|slot| slot.id.clone()).collect()
+    }
+
+    /// Reads this tick's poses and writes each object owned elsewhere into
+    /// `staged`. Returns what to install when the tick commits.
+    pub(crate) fn step(
+        &self,
+        tick: &NetSyncTick<'_>,
+        staged: &mut Option<Vec<Transform>>,
+        object_enabled: impl Fn(usize) -> bool,
+    ) -> Option<NetSyncWrites> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        let state = &tick.view.state;
+        let mut writes = NetSyncWrites::default();
+        let mut rings: HashMap<usize, Ring> = HashMap::new();
+        for event in tick.view.events.iter() {
+            match event {
+                NetEvent::Status { .. } => {
+                    writes.reset = true;
+                    rings.clear();
+                }
+                NetEvent::PeerJoined(_) => writes.joined = true,
+                NetEvent::Sync {
+                    from,
+                    tick: sent,
+                    objects,
+                } => {
+                    if Some(*from) == state.id {
+                        continue;
+                    }
+                    for pose in objects {
+                        let Some(&slot) = self.index.get(&pose.object) else {
+                            continue;
+                        };
+                        // Only the owner this game knows moves an object.
+                        if state.owner(&pose.object) != Some(*from) {
+                            continue;
+                        }
+                        let ring = rings.entry(slot).or_insert_with(|| {
+                            if writes.reset {
+                                Ring::default()
+                            } else {
+                                self.slots[slot].ring.clone()
+                            }
+                        });
+                        let [x, y, z, w] = pose.rotation.map(f64::from);
+                        ring.push(
+                            *from,
+                            Snapshot {
+                                at: tick.now,
+                                sent: *sent,
+                                translation: DVec3::from_array(pose.translation.map(f64::from)),
+                                rotation: DQuat::from_xyzw(x, y, z, w).normalize(),
+                            },
+                        );
+                    }
+                }
+                NetEvent::PeerLeft(_) | NetEvent::Message { .. } | NetEvent::Owner { .. } => {}
+            }
+        }
+        if state.live() {
+            for (slot_index, slot) in self.slots.iter().enumerate() {
+                let Some(owner) = state.owner(&slot.id) else {
+                    continue;
+                };
+                if Some(owner) == state.id {
+                    continue;
+                }
+                let ring = match rings.get(&slot_index) {
+                    Some(ring) => ring,
+                    None if writes.reset => continue,
+                    None => &slot.ring,
+                };
+                if ring.from != owner {
+                    continue;
+                }
+                let Some(&index) = tick.indices.get(&slot.id) else {
+                    continue;
+                };
+                let Some(sync) = net_sync_of(tick.scene, index) else {
+                    continue;
+                };
+                if !object_enabled(index) {
+                    continue;
+                }
+                let interval = interval_ticks(sync.send_rate, tick.fixed_dt);
+                let Some((translation, rotation)) =
+                    ring.sample(tick.now, interval, sync.interpolate)
+                else {
+                    continue;
+                };
+                let translation = translation.as_vec3().to_array();
+                let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
+                let rotation = [x as f32, y as f32, z as f32];
+                let current = &staged.as_deref().unwrap_or(tick.committed)[index];
+                if current.translation.map(f32::to_bits) == translation.map(f32::to_bits)
+                    && current.rotation.map(f32::to_bits) == rotation.map(f32::to_bits)
+                {
+                    continue;
+                }
+                let transforms = staged.get_or_insert_with(|| tick.committed.to_vec());
+                transforms[index].translation = translation;
+                transforms[index].rotation = rotation;
+                writes.moved = true;
+            }
+        }
+        writes.rings = rings.into_iter().collect();
+        (writes.reset || writes.joined || writes.moved || !writes.rings.is_empty())
+            .then_some(writes)
+    }
+
+    pub(crate) fn commit(&mut self, writes: NetSyncWrites) {
+        if writes.reset {
+            for slot in &mut self.slots {
+                slot.ring = Ring::default();
+                slot.sent = None;
+            }
+        }
+        for (slot, ring) in writes.rings {
+            self.slots[slot].ring = ring;
+        }
+    }
+
+    /// After a tick commits: the `Sync` of this game's objects that are due,
+    /// and when a peer joined, the host's owner table.
+    pub(crate) fn sends(
+        &mut self,
+        state: &NetState,
+        now: u64,
+        joined: bool,
+        fixed_dt: f64,
+        scene: &ComponentScene,
+        indices: &HashMap<String, usize>,
+        committed: &[Transform],
+        object_enabled: impl Fn(usize) -> bool,
+    ) -> Vec<NetCommand> {
+        if self.slots.is_empty() || !state.live() || state.peers.is_empty() {
+            return Vec::new();
+        }
+        let mut commands = Vec::new();
+        if joined && state.id == Some(HOST_PEER) {
+            commands.extend(state.owners.iter().map(|(object, peer)| NetCommand::Owner {
+                object: object.clone(),
+                peer: *peer,
+            }));
+        }
+        let refresh = ((1.0 / fixed_dt).round() as u64).max(1);
+        let mut poses = Vec::new();
+        for slot in &mut self.slots {
+            if state.owner(&slot.id) != state.id {
+                slot.sent = None;
+                continue;
+            }
+            let Some(&index) = indices.get(&slot.id) else {
+                continue;
+            };
+            let Some(sync) = net_sync_of(scene, index) else {
+                continue;
+            };
+            if !object_enabled(index) {
+                continue;
+            }
+            let transform = &committed[index];
+            let rotation = rotation_quat(transform.rotation)
+                .normalize()
+                .as_quat()
+                .to_array();
+            let include = joined
+                || slot.sent.is_none_or(|sent| {
+                    let age = now.saturating_sub(sent.tick);
+                    let changed = sent.translation.map(f32::to_bits)
+                        != transform.translation.map(f32::to_bits)
+                        || sent.rotation.map(f32::to_bits) != rotation.map(f32::to_bits);
+                    age >= interval_ticks(sync.send_rate, fixed_dt) && (changed || age >= refresh)
+                });
+            if !include {
+                continue;
+            }
+            slot.sent = Some(Sent {
+                tick: now,
+                translation: transform.translation,
+                rotation,
+            });
+            poses.push(SyncPose {
+                object: slot.id.clone(),
+                translation: transform.translation,
+                rotation,
+            });
+        }
+        let mut chunk = Vec::new();
+        let mut bytes = 0;
+        for pose in poses {
+            let size = pose.object.len() + POSE_JSON_BYTES;
+            if chunk.len() == MAX_SYNC_OBJECTS || bytes + size > SYNC_JSON_BUDGET {
+                commands.push(NetCommand::Sync {
+                    tick: now,
+                    objects: std::mem::take(&mut chunk),
+                });
+                bytes = 0;
+            }
+            bytes += size;
+            chunk.push(pose);
+        }
+        if !chunk.is_empty() {
+            commands.push(NetCommand::Sync {
+                tick: now,
+                objects: chunk,
+            });
+        }
+        commands
+    }
+
+    /// Owners of the scene's Net Sync objects while in a session, for the
+    /// editor's Play Values: (peer, whether it is this game).
+    pub(crate) fn owners(
+        &self,
+        state: &NetState,
+    ) -> std::collections::BTreeMap<String, (u32, bool)> {
+        self.slots
+            .iter()
+            .filter_map(|slot| {
+                let owner = state.owner(&slot.id)?;
+                Some((slot.id.clone(), (owner, Some(owner) == state.id)))
+            })
+            .collect()
+    }
+}
