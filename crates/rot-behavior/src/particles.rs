@@ -287,6 +287,14 @@ impl Emitter {
             SimulationSpace::Local | SimulationSpace::World => gravity,
         };
         let velocity_delta = gravity * motion_dt;
+        // With drag a tick is solved exactly, so an effect looks the same at
+        // any tick rate: speed decays towards the fall speed gravity allows,
+        // and the particle covers the ground that decaying speed covers.
+        let drag = self.authored.drag;
+        let dragged = (drag > 0.0).then(|| {
+            let decay = (-drag * motion_dt).exp();
+            (decay, (1.0 - decay) / drag, gravity / drag)
+        });
         let [size_start, size_end] = self.authored.size_over_lifetime;
         self.particles.retain_mut(|particle| {
             particle.age += dt;
@@ -294,9 +302,18 @@ impl Emitter {
             if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
                 return false;
             }
-            particle.velocity += velocity_delta;
             let from = particle.position;
-            particle.position += particle.velocity * motion_dt;
+            match dragged {
+                None => {
+                    particle.velocity += velocity_delta;
+                    particle.position += particle.velocity * motion_dt;
+                }
+                Some((decay, reach, terminal)) => {
+                    let excess = particle.velocity - terminal;
+                    particle.position += excess * reach + terminal * motion_dt;
+                    particle.velocity = excess * decay + terminal;
+                }
+            }
             if let Some((settings, collide)) = collision {
                 let (start, end) = match to_local {
                     Some(_) => (
@@ -1248,6 +1265,94 @@ mod tests {
             assert!((world - local).abs() < 0.02, "tick {tick}: {world} {local}");
         }
         assert!((local[119].unwrap() - 0.2).abs() < 0.01);
+    }
+
+    /// One particle launched along +Z at speed 10: where it is and how fast
+    /// it moved in the last tick, after `seconds` at `rate` ticks a second.
+    fn launched(drag: f32, gravity: f32, rate: f64, seconds: f64) -> (Vec3, Vec3) {
+        let scene = scene(vec![instance(
+            "sparks",
+            ParticleSystem {
+                start_speed: [10.0; 2],
+                start_lifetime: [60.0; 2],
+                gravity_modifier: gravity,
+                simulation_space: SimulationSpace::World,
+                drag,
+                ..burst(1)
+            },
+        )]);
+        let limits = Limits {
+            fixed_dt: 1.0 / rate,
+            ..Limits::default()
+        };
+        let mut engine = Engine::new(limits).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let mut last = Vec3::ZERO;
+        let mut now = Vec3::ZERO;
+        for _ in 0..(seconds * rate).round() as usize {
+            engine.step(&mut runtime).unwrap();
+            last = now;
+            now = Vec3::from_array(frame(&runtime).particles[0].position);
+        }
+        (now, (now - last) * rate as f32)
+    }
+
+    #[test]
+    fn drag_slows_a_particle_the_same_at_any_tick_rate() {
+        // Speed 10 decaying at 2 a second covers 10 / 2 * (1 - e^-4) in 2 s.
+        let expected = 5.0 * (1.0 - (-4.0f32).exp());
+        for rate in [30.0, 60.0, 120.0] {
+            let (position, velocity) = launched(2.0, 0.0, rate, 2.0);
+            assert!(
+                (position.z - expected).abs() < expected * 0.005,
+                "{rate} ticks a second: {} against {expected}",
+                position.z
+            );
+            assert!(position.x.abs() < 1e-4 && position.y.abs() < 1e-4);
+            assert!(
+                velocity.z > 0.0 && velocity.z < 0.3,
+                "nearly stopped: {velocity}"
+            );
+        }
+        // Without drag it keeps its speed: 20 in 2 s.
+        let (free, speed) = launched(0.0, 0.0, 60.0, 2.0);
+        assert!((free.z - 20.0).abs() < 0.01 && (speed.z - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn drag_with_gravity_settles_at_a_fall_speed() {
+        // Scene gravity is 9.81 down: with drag 2 a particle ends up falling
+        // at 9.81 / 2, however it was launched.
+        let (_, velocity) = launched(2.0, 1.0, 60.0, 5.0);
+        assert!(
+            (velocity.y + 4.905).abs() < 4.905 * 0.01,
+            "fall speed {velocity}"
+        );
+        assert!(
+            velocity.z.abs() < 0.01,
+            "the launch speed is spent: {velocity}"
+        );
+        // Without drag it would be falling at 49 by then.
+        let (_, free) = launched(0.0, 1.0, 60.0, 5.0);
+        assert!(free.y < -48.0, "{free}");
+    }
+
+    #[test]
+    fn dragged_particles_still_land_on_a_floor() {
+        let mut scene = drop_scene(
+            collision(0.0, 0.0),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        );
+        let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+            panic!("a Particle System");
+        };
+        system.drag = 3.0;
+        let heights = heights(&scene);
+        assert!(heights.iter().all(|y| y.unwrap() >= 0.0), "{heights:?}");
+        // It falls more slowly than free fall, which lands by tick 40.
+        assert!(heights[45].unwrap() > 0.2, "{:?}", heights[45]);
+        assert!(heights[119].unwrap() < 0.01, "{:?}", heights[119]);
     }
 
     #[test]

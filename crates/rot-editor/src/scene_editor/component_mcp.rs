@@ -4293,6 +4293,61 @@ mod tests {
     }
 
     #[test]
+    fn particle_drag_is_set_through_mcp_with_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let id = scene.objects[0].id.clone();
+        scene.objects[0].components.push(
+            serde_json::from_value(json!({"id":"smoke", "enabled":true, "type":"particle_system"}))
+                .unwrap(),
+        );
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let replace = |editor: &mut ComponentWorkspace, drag: Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"replace", "object_id":id, "component":{
+                        "id":"smoke", "enabled":true, "type":"particle_system", "drag":drag}}]
+                }),
+            )
+        };
+        let stored = |editor: &mut ComponentWorkspace| {
+            editor
+                .inspect_components(&json!({"object_id":id, "component_id":"smoke"}))
+                .unwrap()["component"]
+                .clone()
+        };
+        assert!(
+            stored(&mut editor).get("drag").is_none(),
+            "none in a new system"
+        );
+        let edited = replace(&mut editor, json!(1.5));
+        assert_eq!(edited["ok"], true, "{edited}");
+        assert_eq!(stored(&mut editor)["drag"], 1.5);
+        let revision = editor.session.revision();
+        for invalid in [json!(-1), json!(101), json!("thick")] {
+            let refused = replace(&mut editor, invalid.clone());
+            assert_eq!(refused["ok"], false, "{invalid}: {refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene, "one Undo step");
+        let catalog = rot_scene::component_catalog::catalog();
+        assert!(catalog["particle_system"]["drag"].is_object());
+    }
+
+    #[test]
     fn particle_collision_is_set_through_mcp_with_one_undo() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");

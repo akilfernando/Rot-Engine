@@ -85,6 +85,9 @@ pub struct ParticleSystem {
     pub start_color: [f32; 4],
     #[serde(skip_serializing_if = "is_zero")]
     pub gravity_modifier: f32,
+    /// How fast particles lose speed, per second. 0 keeps it for life.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub drag: f32,
     #[serde(skip_serializing_if = "is_local")]
     pub simulation_space: SimulationSpace,
     #[serde(skip_serializing_if = "is_ten")]
@@ -141,6 +144,7 @@ impl Default for ParticleSystem {
             start_size: [1.0; 2],
             start_color: WHITE,
             gravity_modifier: 0.0,
+            drag: 0.0,
             simulation_space: SimulationSpace::Local,
             emission_rate: 10.0,
             bursts: Vec::new(),
@@ -221,6 +225,9 @@ impl ParticleSystem {
         }
         if !(-100.0..=100.0).contains(&self.gravity_modifier) {
             return Err(invalid("gravity modifier"));
+        }
+        if !(0.0..=100.0).contains(&self.drag) {
+            return Err(invalid("drag"));
         }
         if !scalar.contains(&self.emission_rate) {
             return Err(invalid("emission rate"));
@@ -314,6 +321,7 @@ pub(crate) mod tests {
             start_size: [0.5, 2.0],
             start_color: [0.5, 0.75, 1.0, 0.9],
             gravity_modifier: -1.0,
+            drag: 1.5,
             simulation_space: SimulationSpace::World,
             emission_rate: 20.0,
             bursts: vec![Burst {
@@ -472,6 +480,9 @@ pub(crate) mod tests {
         reject("start size", |s| s.start_size = [f32::NAN, 1.0]);
         reject("start color", |s| s.start_color[1] = -0.1);
         reject("gravity modifier", |s| s.gravity_modifier = f32::INFINITY);
+        reject("drag", |s| s.drag = -0.1);
+        reject("drag", |s| s.drag = 100.5);
+        reject("drag", |s| s.drag = f32::NAN);
         reject("emission rate", |s| s.emission_rate = -1.0);
         fn collision(bounce: f32, lifetime_loss: f32) -> Option<ParticleCollision> {
             Some(ParticleCollision {
