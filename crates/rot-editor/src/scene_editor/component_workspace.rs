@@ -96,7 +96,7 @@ mod component_profiler;
 #[path = "component_undo_history.rs"]
 mod component_undo_history;
 #[path = "editor_scripts.rs"]
-mod editor_scripts;
+pub(super) mod editor_scripts;
 
 #[path = "component_dock.rs"]
 mod component_dock;
@@ -1710,6 +1710,7 @@ impl ComponentWorkspace {
         self.material_draft.is_some()
             || self.game_hud.is_some()
             || self.script_property.is_some()
+            || self.editor_script_dialog_open()
             || self.sound_cue.is_some()
             || self.sensor_binding.is_some()
             || self.display_draft.is_some()
@@ -4410,6 +4411,7 @@ impl ComponentWorkspace {
         }
         self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
+        self.run_queued_editor_script();
         crate::focus::track_focus(&ctx);
         if self
             .project_switch
@@ -4702,7 +4704,7 @@ impl ComponentWorkspace {
             }
             match run {
                 Some(palette::Run::Action(action)) => self.command_from_ui(&ctx, action),
-                Some(palette::Run::Tool(index)) => self.run_editor_script(index),
+                Some(palette::Run::Tool(index)) => self.choose_editor_script(index, &ctx),
                 None => {}
             }
         }
@@ -4752,6 +4754,7 @@ impl ComponentWorkspace {
         self.show_music_composer(&ctx);
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
+        self.show_editor_script_dialog(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.
         if self.manual_property_menu_focus.is_some()
             && self.sound_cue.is_none()

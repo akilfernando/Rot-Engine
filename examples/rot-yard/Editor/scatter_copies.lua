@@ -1,9 +1,9 @@
--- Tools → Scatter Copies: place twenty copies of the selection in a ring
--- around it, turned to face along the ring. One Undo removes them all.
+-- Tools → Scatter Copies…: place copies of the selection in a ring
+-- around it, turned to face along the ring. The dialog asks how many and
+-- how far out. One Undo removes them all.
 
-local COUNT = 20
-local RADIUS = 4
-local MAX_SELECTED = 12 -- 20 copies of 12 objects is 240 moves in one call
+local MAX_SELECTED = 12
+local MAX_COUNT = 50 -- 50 copies of 12 objects is 600 moves in one call
 
 -- The selected object's local transform, found by its id.
 local function transform_of(editor, id)
@@ -27,7 +27,14 @@ end
 
 return {
     name = "Scatter Copies",
-    run = function(editor)
+    -- Fields of the dialog, with their defaults. The values are remembered
+    -- until the editor closes.
+    arguments = { count = 20, radius = 4 },
+    run = function(editor, args)
+        local count = math.floor(args.count)
+        if count < 1 or count > MAX_COUNT then
+            error(("Count must be from 1 to %d."):format(MAX_COUNT))
+        end
         local selected = editor.selection()
         if #selected == 0 then
             error("Select an object to scatter.")
@@ -41,10 +48,10 @@ return {
         end
 
         local copies, moves = {}, {}
-        for n = 1, COUNT do
+        for n = 1, count do
             local copy = editor.call("scene_duplicate", { object_ids = selected })
-            local angle = (n - 1) / COUNT * 2 * math.pi
-            local radius = RADIUS + (n % 2) * 1.5
+            local angle = (n - 1) / count * 2 * math.pi
+            local radius = args.radius + (n % 2) * 1.5
             for _, id in ipairs(selected) do
                 local new_id = copy.object_ids[id]
                 local t = sources[id]
