@@ -133,7 +133,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "ParticleSystem",
     )?;
-    for kind in ["UiText", "UiImage", "UiButton", "UiSlider", "UiInputField"] {
+    for kind in [
+        "UiText",
+        "UiImage",
+        "UiButton",
+        "UiSlider",
+        "UiToggle",
+        "UiInputField",
+    ] {
         check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
     }
     Ok(())

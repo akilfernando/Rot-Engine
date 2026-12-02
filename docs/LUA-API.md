@@ -308,7 +308,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage`, `UiButton`, `UiSlider` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -478,6 +478,23 @@ commit and does not advance the simulation tick.
 | `UiSlider.interactable` | Whether the Slider can be focused or changed. |
 | `UiSlider:set_value(value)` | Stages a finite number, clamped to the range and rounded when Whole Numbers is on. It does not run `on_value_changed`. |
 | `UiSlider:set_interactable(enabled)` | Stages whether the Slider can be focused or changed. Disabling it applies its Disabled Tint. |
+
+### Canvas toggles
+
+Put a Toggle and Rect Transform on an object under a Canvas. Access it
+through `object:component("UiToggle")`. When a player clicks the Toggle, or
+presses Enter, Space or the gamepad's South button while it has focus, it
+turns on or off, the new state is stored, the object's enabled scripts'
+`on_value_changed` callbacks run and `ui_value_changed` is emitted with the
+Toggle's Object. All of it shares one commit and does not advance the
+simulation tick.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiToggle.is_on` | Whether it is on, including a state set earlier in the same callback. |
+| `UiToggle.interactable` | Whether the Toggle can be focused or changed. |
+| `UiToggle:set_on(on)` | Stages the Boolean state. It does not run `on_value_changed`. |
+| `UiToggle:set_interactable(enabled)` | Stages whether the Toggle can be focused or changed. Disabling it applies its Disabled Tint. |
 
 `host.ui.focus(object)` also accepts an Object with a Slider. When Play
 ends, the authored value returns.

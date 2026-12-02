@@ -77,6 +77,7 @@ pub(super) fn component(
                     | (b"UiImage", Component::UiImage(_))
                     | (b"UiButton", Component::UiButton(_))
                     | (b"UiSlider", Component::UiSlider(_))
+                    | (b"UiToggle", Component::UiToggle(_))
                     | (b"UiInputField", Component::UiInputField(_))
             )
     });
@@ -91,6 +92,7 @@ pub(super) fn component(
                 b"UiText" => lua.create_userdata(UiTextHandle(handle)),
                 b"UiImage" => lua.create_userdata(UiImageHandle(handle)),
                 b"UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
+                b"UiToggle" => lua.create_userdata(UiToggleHandle(handle)),
                 b"UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
                 _ => lua.create_userdata(UiButtonHandle(handle)),
             }
@@ -202,6 +204,75 @@ impl UserData for UiSliderHandle {
         methods.add_method("set_interactable", |lua, handle, interactable: bool| {
             let snapshot = current_callback(lua)?;
             handle.slider(&snapshot)?;
+            handle
+                .0
+                .change(&snapshot, |entry| entry.interactable = Some(interactable));
+            Ok(())
+        });
+    }
+}
+
+pub(super) struct UiToggleHandle(UiHandle);
+
+impl UiToggleHandle {
+    fn toggle<'a>(
+        &self,
+        snapshot: &'a CallbackSnapshot,
+    ) -> mlua::Result<&'a rot_scene::game_ui::UiToggle> {
+        match self.0.kind(snapshot) {
+            Some(Component::UiToggle(toggle)) => Ok(toggle),
+            _ => Err(mlua::Error::runtime("Toggle is unavailable")),
+        }
+    }
+
+    /// A value staged in this callback, else the Play value, else the authored one.
+    fn current<T>(
+        &self,
+        snapshot: &CallbackSnapshot,
+        field: impl Fn(&UiOverride) -> Option<T>,
+    ) -> Option<T> {
+        let staged = snapshot.writes.borrow();
+        staged.ui.get(&self.0.id).and_then(&field).or_else(|| {
+            snapshot
+                .visual_overrides
+                .ui
+                .get(&self.0.id)
+                .and_then(&field)
+        })
+    }
+}
+
+impl UserData for UiToggleHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("is_on", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let toggle = handle.toggle(&snapshot)?;
+            Ok(handle
+                .current(&snapshot, |entry| entry.value)
+                .map_or(toggle.is_on, |value| value >= 0.5))
+        });
+        fields.add_field_method_get("interactable", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let toggle = handle.toggle(&snapshot)?;
+            Ok(handle
+                .current(&snapshot, |entry| entry.interactable)
+                .unwrap_or(toggle.interactable))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_on", |lua, handle, on: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.toggle(&snapshot)?;
+            let value = f32::from(u8::from(on));
+            handle
+                .0
+                .change(&snapshot, |entry| entry.value = Some(value));
+            Ok(())
+        });
+        methods.add_method("set_interactable", |lua, handle, interactable: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.toggle(&snapshot)?;
             handle
                 .0
                 .change(&snapshot, |entry| entry.interactable = Some(interactable));
@@ -387,6 +458,7 @@ pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUse
         "UiImage" => lua.create_userdata(UiImageHandle(handle)),
         "UiButton" => lua.create_userdata(UiButtonHandle(handle)),
         "UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
+        "UiToggle" => lua.create_userdata(UiToggleHandle(handle)),
         "UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
         _ => unreachable!("unsupported UI documentation kind"),
     }

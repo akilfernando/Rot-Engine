@@ -1559,6 +1559,7 @@ impl Engine {
                     | Component::UiImage(_)
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
+                    | Component::UiToggle(_)
                     | Component::UiInputField(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);

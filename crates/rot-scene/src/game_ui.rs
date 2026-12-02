@@ -418,6 +418,59 @@ impl UiSlider {
     }
 }
 
+/// A checkbox, like Unity's UI Toggle. The same-object Image is its box;
+/// the toggle paints its own check mark while it is on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiToggle {
+    pub interactable: bool,
+    pub is_on: bool,
+    pub check_color: [f32; 4],
+    pub normal: [f32; 4],
+    pub highlighted: [f32; 4],
+    pub pressed: [f32; 4],
+    pub disabled: [f32; 4],
+}
+
+impl Default for UiToggle {
+    fn default() -> Self {
+        let tints = UiButton::default();
+        Self {
+            interactable: true,
+            is_on: false,
+            check_color: [0.12, 0.12, 0.14, 1.0],
+            normal: tints.normal,
+            highlighted: tints.highlighted,
+            pressed: tints.pressed,
+            disabled: tints.disabled,
+        }
+    }
+}
+
+impl UiToggle {
+    pub fn is_valid(&self) -> bool {
+        [
+            self.check_color,
+            self.normal,
+            self.highlighted,
+            self.pressed,
+            self.disabled,
+        ]
+        .into_iter()
+        .all(valid_color)
+    }
+
+    fn tints(&self) -> UiButton {
+        UiButton {
+            interactable: self.interactable,
+            normal: self.normal,
+            highlighted: self.highlighted,
+            pressed: self.pressed,
+            disabled: self.disabled,
+        }
+    }
+}
+
 /// A box a player types into, like Unity's Input Field. The same-object
 /// Image is its background; the field paints its own text and caret.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -522,7 +575,8 @@ pub struct UiEffect {
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiInput {
     Click(String),
-    /// A slider's owner object and its new value.
+    /// A slider's owner object and its new value, or a toggle's and 1 for
+    /// on, 0 for off.
     ValueChanged(String, f32),
     /// An input field's owner object and its new text.
     TextChanged(String, String),
@@ -545,7 +599,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 8];
+    let mut kinds = [0usize; 9];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -591,6 +645,7 @@ pub(crate) fn validate_ui(
             Component::UiSlider(value) => (5, value.is_valid()),
             Component::UiLayout(value) => (6, value.is_valid()),
             Component::UiInputField(value) => (7, value.is_valid()),
+            Component::UiToggle(value) => (8, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -618,9 +673,15 @@ pub(crate) fn validate_ui(
             "An Input Field requires a Rect Transform on the same object.".into(),
         ));
     }
-    if kinds[4] + kinds[5] + kinds[7] > 1 && kinds[4] <= 1 && kinds[5] <= 1 && kinds[7] <= 1 {
+    if kinds[8] > 0 && kinds[1] == 0 {
         return Err(SceneError::Invalid(
-            "An object accepts one of a Button, a Slider and an Input Field.".into(),
+            "A Toggle requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    let interactive = [kinds[4], kinds[5], kinds[7], kinds[8]];
+    if interactive.iter().sum::<usize>() > 1 && interactive.iter().all(|count| *count <= 1) {
+        return Err(SceneError::Invalid(
+            "An object accepts one of a Button, a Slider, an Input Field and a Toggle.".into(),
         ));
     }
     if kinds.into_iter().any(|count| count > 1) {
@@ -637,7 +698,7 @@ pub struct UiOverride {
     pub color: Option<[f32; 4]>,
     pub fill: Option<f32>,
     pub interactable: Option<bool>,
-    /// A slider's value during Play.
+    /// A slider's value during Play, or a toggle's: 1 for on, 0 for off.
     pub value: Option<f32>,
 }
 
@@ -657,6 +718,8 @@ pub struct ButtonEntry {
     pub slider: Option<UiSlider>,
     /// Present when it is an input field.
     pub input: Option<UiInputField>,
+    /// Present when it is a toggle.
+    pub toggle: Option<UiToggle>,
 }
 
 /// A Layout Group row whose children scroll inside it.
@@ -780,6 +843,7 @@ impl UiDrawPlan {
                                 style: style.clone(),
                                 slider: None,
                                 input: None,
+                                toggle: None,
                             });
                         }
                         Component::UiSlider(slider) => {
@@ -789,6 +853,7 @@ impl UiDrawPlan {
                                 style: slider.tints(),
                                 slider: Some(slider.clone()),
                                 input: None,
+                                toggle: None,
                             });
                         }
                         Component::UiInputField(field) => {
@@ -798,6 +863,17 @@ impl UiDrawPlan {
                                 style: field.tints(),
                                 slider: None,
                                 input: Some(field.clone()),
+                                toggle: None,
+                            });
+                        }
+                        Component::UiToggle(toggle) => {
+                            button = Some(ButtonEntry {
+                                id: component.id.clone(),
+                                owner: object.id.clone(),
+                                style: toggle.tints(),
+                                slider: None,
+                                input: None,
+                                toggle: Some(toggle.clone()),
                             });
                         }
                         _ => {}
@@ -890,10 +966,29 @@ impl UiFrame {
         self.plan.has_buttons
     }
 
-    /// An interactable Button on this object. Sliders and input fields do not click.
+    /// An interactable Button on this object. Sliders, input fields and
+    /// toggles do not click.
     pub fn button(&self, owner: &str) -> Option<&ButtonEntry> {
-        self.interactive(owner)
-            .filter(|entry| entry.slider.is_none() && entry.input.is_none())
+        self.interactive(owner).filter(|entry| {
+            entry.slider.is_none() && entry.input.is_none() && entry.toggle.is_none()
+        })
+    }
+
+    /// An interactable Toggle on this object, with its settings.
+    pub fn toggle(&self, owner: &str) -> Option<(&ButtonEntry, &UiToggle)> {
+        let entry = self.interactive(owner)?;
+        Some((entry, entry.toggle.as_ref()?))
+    }
+
+    /// Whether a toggle is on now: the Play state, else the authored one.
+    pub fn toggle_on(&self, entry: &ButtonEntry) -> Option<bool> {
+        let toggle = entry.toggle.as_ref()?;
+        Some(
+            self.overrides
+                .get(&entry.id)
+                .and_then(|change| change.value)
+                .map_or(toggle.is_on, |value| value >= 0.5),
+        )
     }
 
     /// An interactable Input Field on this object, with its settings.

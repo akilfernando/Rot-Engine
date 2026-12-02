@@ -53,6 +53,7 @@ pub(in crate::lua_component) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                         component.kind,
                         Component::UiButton(_)
                             | Component::UiSlider(_)
+                            | Component::UiToggle(_)
                             | Component::UiInputField(_)
                     )
                 })

@@ -32,6 +32,8 @@ struct Hit {
     slider: Option<(UiSlider, f32, Rect)>,
     /// An input field's settings and the text the runtime shows for it.
     input: Option<(UiInputField, String)>,
+    /// Whether a toggle shows as on.
+    toggle: Option<bool>,
     /// The whole rect, before any clipping: where focus navigation aims.
     full: Rect,
     /// The scrolling group that clips this control, as an index into the views.
@@ -389,6 +391,7 @@ impl GameUiNavigation {
                             let text = frame.input_text(button).unwrap_or(&field.text);
                             (field.clone(), text.to_owned())
                         }),
+                        toggle: frame.toggle_on(button),
                         full,
                         view,
                     });
@@ -527,9 +530,27 @@ impl GameUiNavigation {
                 .iter()
                 .any(|hit| hit.owner == *owner && (hit.slider.is_some() || hit.input.is_some()))
             {
-                input.events.push(UiInput::Click(owner.clone()));
+                let owner = owner.clone();
+                self.activate(owner, input);
             }
         }
+    }
+
+    /// What activating a control reports: a toggle flips, a button clicks.
+    /// The toggle shows its new state until the runtime answers.
+    fn activate(&mut self, owner: String, input: &mut GameUiInput) {
+        let toggle = self
+            .hits
+            .iter_mut()
+            .find(|hit| hit.owner == owner)
+            .and_then(|hit| hit.toggle.as_mut());
+        input.events.push(match toggle {
+            Some(shown) => {
+                *shown = !*shown;
+                UiInput::ValueChanged(owner, f32::from(u8::from(*shown)))
+            }
+            None => UiInput::Click(owner),
+        });
     }
 
     /// Consumed physical events are removed before the native gameplay input
@@ -656,9 +677,7 @@ impl GameUiNavigation {
                                 })
                                 .is_some_and(|hit| pressed.as_deref() == Some(&hit.owner))
                             {
-                                result
-                                    .events
-                                    .push(UiInput::Click(pressed.expect("hit was pressed")));
+                                self.activate(pressed.expect("hit was pressed"), &mut result);
                             }
                             result.pointer = true;
                             return false;
@@ -880,6 +899,7 @@ mod tests {
                 },
                 slider: None,
                 input: None,
+                toggle: None,
             }),
         })
         .collect();
@@ -985,6 +1005,7 @@ mod tests {
                     style: UiButton::default(),
                     slider: None,
                     input: None,
+                    toggle: None,
                 }),
             });
         }
@@ -1136,6 +1157,7 @@ mod tests {
                 style: UiButton::default(),
                 slider,
                 input: None,
+                toggle: None,
             }),
         };
         UiFrame {
@@ -1394,6 +1416,7 @@ mod tests {
                     },
                     slider: None,
                     input,
+                    toggle: None,
                 }),
             };
         UiFrame {
@@ -1656,6 +1679,7 @@ mod tests {
                 style: UiButton::default(),
                 slider: None,
                 input: None,
+                toggle: None,
             })
         };
         let mut rows = vec![UiRow {
