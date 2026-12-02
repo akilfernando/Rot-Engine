@@ -517,9 +517,13 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
                 draft.set_preset(PostProcess::cinematic());
                 component_field::note(ui, Text::ScenePostPreset);
             }
-            if ui.button(Text::ScenePostPerformance.plain()).clicked() {
-                draft.set_preset(PostProcess::performance());
-                component_field::note(ui, Text::ScenePostPreset);
+            if ui
+                .button(Text::ScenePostPerformance.plain())
+                .on_hover_text(Text::ScenePostPerformanceHint.plain())
+                .clicked()
+            {
+                draft.anti_aliasing = AntiAliasing::Fxaa;
+                component_field::note(ui, Text::ScenePostAntiAliasing);
             }
         });
     });
@@ -2080,6 +2084,70 @@ mod tests {
     }
 
     #[test]
+    fn performance_keeps_the_authored_look_and_pending_draft() {
+        let mut custom = PostProcess::cinematic();
+        custom.grading.tonemapper = Tonemapper::Reinhard;
+        custom.grading.saturation = 0.78;
+        custom.grading.tint = -0.24;
+        let mut draft = PostProcessDraft::new(Some(custom));
+        draft.bloom_intensity = "0.6800".into();
+        draft.temperature = "-0.36".into();
+        let expected = PostProcess {
+            anti_aliasing: AntiAliasing::Fxaa,
+            ..draft.value().unwrap().unwrap()
+        };
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let frame = |draft: &mut PostProcessDraft, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960.0, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| edit_post_process(ui, draft),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        frame(&mut draft, Vec::new());
+        let shapes = frame(&mut draft, Vec::new());
+        let pos = shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text == Text::ScenePostPerformance.plain() =>
+                {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .expect("Performance action is on screen");
+        for pressed in [true, false] {
+            frame(
+                &mut draft,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        let actual = draft.value().unwrap().unwrap();
+        assert_eq!(actual.anti_aliasing, AntiAliasing::Fxaa);
+        assert_eq!(actual, expected, "Performance changes only anti-aliasing");
+        assert_eq!(draft.bloom_intensity, "0.6800");
+    }
+
+    #[test]
     fn post_process_edits_preserve_omitted_fields_and_reset_with_shared_undo() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");
@@ -2135,5 +2203,25 @@ mod tests {
             editor.preview.as_ref().unwrap().scene().post_process,
             Some(post)
         );
+
+        // An AI client can inspect the entire value and change only the AA mode.
+        let inspected = editor.ai_command("scene", "material_inspect", &json!({}));
+        let observed = &inspected["result"];
+        let mut replacement = observed["post_process"].clone();
+        assert_eq!(replacement, json!(post));
+        replacement["anti_aliasing"] = json!(AntiAliasing::Fxaa);
+        let request = json!({
+            "expected_session_token": observed["session_token"],
+            "expected_revision": observed["revision"],
+            "post_process": replacement,
+        });
+        let mut expected = editor.session.scene().clone();
+        expected.post_process.as_mut().unwrap().anti_aliasing = AntiAliasing::Fxaa;
+        let changed = editor.ai_command("scene", "scene_display_set", &request);
+        assert_eq!(changed["ok"], true, "{changed}");
+        assert_eq!(editor.session.scene(), &expected);
+        let stale = editor.ai_command("scene", "scene_display_set", &request);
+        assert_eq!(stale["error"]["code"], "stale_revision");
+        assert_eq!(editor.session.scene(), &expected);
     }
 }
