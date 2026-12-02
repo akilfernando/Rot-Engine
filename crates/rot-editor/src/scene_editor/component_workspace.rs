@@ -105,6 +105,8 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_two_d.rs"]
+mod component_two_d;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -2024,22 +2026,7 @@ impl ComponentWorkspace {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
-        if action == Action::CreateSprite {
-            let result = self
-                .fresh_object_ids(None, "sprite")
-                .and_then(|(id, component_id)| {
-                    self.insert_object(ObjectNode {
-                        tags: Vec::new(),
-                        layer: 0,
-                        layer_generation: 0,
-                        id,
-                        name: action.label().into(),
-                        enabled: true,
-                        parent,
-                        transform: Transform::default(),
-                        components: vec![AddComponent::SpriteRenderer.instance(component_id)],
-                    })
-                });
+        if let Some(result) = self.create_two_d(action, parent.clone()) {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
@@ -2630,7 +2617,15 @@ impl ComponentWorkspace {
                 self.menu_action(ui, action);
             }
         });
-        self.menu_action(ui, Action::CreateSprite);
+        ui.menu_button(Text::Component2dObject.plain(), |ui| {
+            for action in [
+                Action::CreateSprite,
+                Action::CreatePhysicsSprite,
+                Action::Create2dCamera,
+            ] {
+                self.menu_action(ui, action);
+            }
+        });
         ui.menu_button(Text::ComponentLight.plain(), |ui| {
             self.menu_action(ui, Action::CreateDirectionalLight);
             self.menu_action(ui, Action::CreateLight);
@@ -3020,6 +3015,8 @@ impl ComponentWorkspace {
             | Action::CreateCylinder
             | Action::CreatePlane
             | Action::CreateSprite
+            | Action::CreatePhysicsSprite
+            | Action::Create2dCamera
             | Action::CreateLight
             | Action::CreateDirectionalLight
             | Action::CreateSpotLight => {
@@ -4396,6 +4393,8 @@ impl ComponentWorkspace {
                             | Action::CreateCylinder
                             | Action::CreatePlane
                             | Action::CreateSprite
+                            | Action::CreatePhysicsSprite
+                            | Action::Create2dCamera
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight

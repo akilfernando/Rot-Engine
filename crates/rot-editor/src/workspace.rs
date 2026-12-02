@@ -78,6 +78,8 @@ pub(super) enum Action {
     CreateCylinder,
     CreatePlane,
     CreateSprite,
+    CreatePhysicsSprite,
+    Create2dCamera,
     CreateLight,
     Play,
     Pause,
@@ -162,7 +164,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 110] = [
+    pub const ALL: [Self; 112] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -204,6 +206,8 @@ impl Action {
         Self::CreateCylinder,
         Self::CreatePlane,
         Self::CreateSprite,
+        Self::CreatePhysicsSprite,
+        Self::Create2dCamera,
         Self::CreateLight,
         Self::Play,
         Self::Pause,
@@ -318,6 +322,8 @@ impl Action {
             Self::CreateCylinder => Text::LabelCreateCylinder.plain(),
             Self::CreatePlane => Text::LabelCreatePlane.plain(),
             Self::CreateSprite => Text::Sprite.plain(),
+            Self::CreatePhysicsSprite => Text::LabelCreatePhysicsSprite.plain(),
+            Self::Create2dCamera => Text::LabelCreate2dCamera.plain(),
             Self::CreateLight => Text::LabelCreateLight.plain(),
             Self::Play => Text::LabelPlay.plain(),
             Self::Pause => Text::LabelPause.plain(),
@@ -432,6 +438,8 @@ impl Action {
             Self::CreateCylinder => "Create cylinder",
             Self::CreatePlane => "Create plane",
             Self::CreateSprite => "Create sprite",
+            Self::CreatePhysicsSprite => "Create physics sprite",
+            Self::Create2dCamera => "Create 2D camera",
             Self::CreateLight => "Create light",
             Self::Play => "Play",
             Self::Pause => "Pause",
@@ -745,6 +753,8 @@ impl Default for Preferences {
                         Action::ExportPackage,
                         Action::ImportPackage,
                         Action::CreateEmpty,
+                        Action::CreatePhysicsSprite,
+                        Action::Create2dCamera,
                         Action::CreateCanvas,
                         Action::CreateUiText,
                         Action::CreateUiImage,
