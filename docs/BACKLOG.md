@@ -24,7 +24,7 @@ Anyone may add a line. The user or planner orders them.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
-- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, a graph. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
+- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, a graph. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Materials draw plain until a worker compiles the shader, including at startup; a new mesh kind compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
 - Editor scripts next: custom inspectors, script arguments, shortcuts, a file watcher, clearer `editor.call` error messages.
@@ -91,8 +91,6 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 ### Phase 5B — Production tools
 
-Physical Windows checks are deferred.
-
 Claude owns Tilemap, editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
@@ -102,6 +100,7 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
 | [P5B-MATERIAL-GRAPH](briefs/P5B-MATERIAL-GRAPH.md) | Wire a moving surface material without writing WGSL | in progress — Codex, 2026-12-03 |
 | [P5B-NAV-LINKS](briefs/P5B-NAV-LINKS.md) | Carry a parcel across a broken bridge | in progress — Codex, 2026-12-03 |
+| [P5B-REFLECTION-PROBES](briefs/P5B-REFLECTION-PROBES.md) | Bake a room’s reflections from Scene | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
