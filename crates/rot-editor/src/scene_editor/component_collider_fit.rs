@@ -260,84 +260,105 @@ impl ComponentWorkspace {
                 ))
             }
         };
-        let mut renderers = owner
-            .components
-            .iter()
-            .filter_map(|component| match &component.kind {
-                Component::MeshRenderer { geometry, .. } => Some((component.id.as_str(), geometry)),
-                _ => None,
-            });
-        let (renderer, geometry) = if let Some(id) = renderer_id {
-            renderers.find(|(renderer, _)| *renderer == id).ok_or((
-                "component_not_found",
-                "Choose a Mesh Renderer on the collider's object.".into(),
-            ))?
+        let sprite_fit = (kind == FitKind::Box && renderer_id.is_none())
+            .then(|| super::component_two_d::sprite_box(owner))
+            .flatten();
+        let (renderer, center, fitted) = if let Some((sprite, half_extents)) = sprite_fit {
+            (
+                sprite,
+                [0.0; 3],
+                FittedShape::Box {
+                    half_extents,
+                    minimum_axes: Vec::new(),
+                },
+            )
         } else {
-            let renderer = renderers.next().ok_or((
-                "mesh_renderer_required",
-                kind.shape_message(
-                    "Add a Mesh Renderer to the Box Collider's object.",
-                    Text::SphereFitNeedsMesh,
-                    Text::CapsuleFitNeedsMesh,
-                ),
-            ))?;
-            if renderers.next().is_some() {
-                return Err((
-                    "ambiguous_mesh_renderer",
-                    "Choose a specific Mesh Renderer.".into(),
-                ));
-            }
-            renderer
+            let mut renderers =
+                owner
+                    .components
+                    .iter()
+                    .filter_map(|component| match &component.kind {
+                        Component::MeshRenderer { geometry, .. } => {
+                            Some((component.id.as_str(), geometry))
+                        }
+                        _ => None,
+                    });
+            let (renderer, geometry) = if let Some(id) = renderer_id {
+                renderers.find(|(renderer, _)| *renderer == id).ok_or((
+                    "component_not_found",
+                    "Choose a Mesh Renderer on the collider's object.".into(),
+                ))?
+            } else {
+                let renderer = renderers.next().ok_or((
+                    "mesh_renderer_required",
+                    kind.shape_message(
+                        "Add a Mesh Renderer to the Box Collider's object.",
+                        Text::SphereFitNeedsMesh,
+                        Text::CapsuleFitNeedsMesh,
+                    ),
+                ))?;
+                if renderers.next().is_some() {
+                    return Err((
+                        "ambiguous_mesh_renderer",
+                        "Choose a specific Mesh Renderer.".into(),
+                    ));
+                }
+                renderer
+            };
+
+            let mesh = match geometry {
+                Geometry::Cube => rot_render::builtin_cube(),
+                Geometry::Primitive { shape } => rot_render::builtin_mesh(*shape).as_ref(),
+                Geometry::Imported { asset } => {
+                    if asset_revision.is_none() {
+                        return Err((
+                            "asset_revision_required",
+                            "Inspect the mesh and pin expected_asset_revision.".into(),
+                        ));
+                    }
+                    if self.assets_loading() {
+                        return Err(("assets_loading", "Wait for project assets to load.".into()));
+                    }
+                    if asset_revision != Some(self.material_asset_revision()) {
+                        return Err((
+                            "stale_asset_revision",
+                            "Inspect the project assets again.".into(),
+                        ));
+                    }
+                    self.assets
+                        .as_ref()
+                        .and_then(|store| store.mesh(asset))
+                        .ok_or((
+                            "mesh_unavailable",
+                            format!(
+                                "Mesh {asset} has no accepted geometry. Restore or reassign it."
+                            ),
+                        ))?
+                }
+            };
+            let (center, fitted) = match kind {
+                FitKind::Box => {
+                    let (center, half_extents, minimum_axes) = indexed_bounds(mesh)?;
+                    (
+                        center,
+                        FittedShape::Box {
+                            half_extents,
+                            minimum_axes,
+                        },
+                    )
+                }
+                FitKind::Sphere => {
+                    let (center, radius, minimum) = indexed_sphere(mesh)?;
+                    (center, FittedShape::Sphere { radius, minimum })
+                }
+                FitKind::Capsule => {
+                    let (center, radius, height) = indexed_capsule(mesh)?;
+                    (center, FittedShape::Capsule { radius, height })
+                }
+            };
+            (renderer.to_owned(), center, fitted)
         };
 
-        let mesh = match geometry {
-            Geometry::Cube => rot_render::builtin_cube(),
-            Geometry::Primitive { shape } => rot_render::builtin_mesh(*shape).as_ref(),
-            Geometry::Imported { asset } => {
-                if asset_revision.is_none() {
-                    return Err((
-                        "asset_revision_required",
-                        "Inspect the mesh and pin expected_asset_revision.".into(),
-                    ));
-                }
-                if self.assets_loading() {
-                    return Err(("assets_loading", "Wait for project assets to load.".into()));
-                }
-                if asset_revision != Some(self.material_asset_revision()) {
-                    return Err((
-                        "stale_asset_revision",
-                        "Inspect the project assets again.".into(),
-                    ));
-                }
-                self.assets
-                    .as_ref()
-                    .and_then(|store| store.mesh(asset))
-                    .ok_or((
-                        "mesh_unavailable",
-                        format!("Mesh {asset} has no accepted geometry. Restore or reassign it."),
-                    ))?
-            }
-        };
-        let (center, fitted) = match kind {
-            FitKind::Box => {
-                let (center, half_extents, minimum_axes) = indexed_bounds(mesh)?;
-                (
-                    center,
-                    FittedShape::Box {
-                        half_extents,
-                        minimum_axes,
-                    },
-                )
-            }
-            FitKind::Sphere => {
-                let (center, radius, minimum) = indexed_sphere(mesh)?;
-                (center, FittedShape::Sphere { radius, minimum })
-            }
-            FitKind::Capsule => {
-                let (center, radius, height) = indexed_capsule(mesh)?;
-                (center, FittedShape::Capsule { radius, height })
-            }
-        };
         let new_collider = Collider {
             enabled: collider.enabled,
             role,
@@ -353,7 +374,6 @@ impl ComponentWorkspace {
         new_collider
             .validate()
             .map_err(|error| ("invalid_fit", error.to_string()))?;
-        let renderer = renderer.to_owned();
         let mut object = owner.clone();
         object.components[collider_index].kind = Component::Collider {
             role,

@@ -2830,6 +2830,12 @@ pub(super) fn rigid_body_fields(
         );
         axis_lock_row(ui, Text::ComponentFreezePosition, lock_translation);
         axis_lock_row(ui, Text::ComponentFreezeRotation, lock_rotation);
+        if ui.button(Text::ComponentConstrainTo2d.plain()).clicked() {
+            lock_translation[2] = true;
+            lock_rotation[0] = true;
+            lock_rotation[1] = true;
+            submit = true;
+        }
     }
     if *body_type != RigidBodyType::Static {
         let label = Text::ComponentContinuousCollision.plain();

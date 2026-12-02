@@ -657,6 +657,8 @@ restores the saved priorities.
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
 
+A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
+
 ### Joint
 
 A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity, up to its Max Force. A joint measures its angle or travel on the object that owns it, for limits and for the motor alike, as in Unity: a positive velocity turns or moves the owning object the positive way about or along the axis. Scene and prefab files saved before this change are converted when opened, but scripts are not: a `set_motor_velocity` call written for the old direction now runs the other way and needs its sign flipped.
