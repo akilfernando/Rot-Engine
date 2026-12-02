@@ -34,6 +34,8 @@ mod sprite_sample_tests;
 mod timeline_sample_tests;
 #[cfg(test)]
 mod visual_script_test;
+#[cfg(test)]
+mod water_sample_tests;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
 use hud_controls::HudControls;

@@ -50,6 +50,8 @@ pub(super) mod component_navigation;
 pub(super) mod component_net_sync;
 #[path = "component_timeline.rs"]
 pub(super) mod component_timeline;
+#[path = "component_water.rs"]
+pub(super) mod component_water;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -2076,6 +2078,10 @@ impl ComponentWorkspace {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
+        if let Some(result) = self.create_water(action, parent.clone()) {
+            self.error = result.err().map(|error| error.to_string());
+            return;
+        }
         if let Some(result) = self.create_two_d(action, parent.clone()) {
             self.error = result.err().map(|error| error.to_string());
             return;
@@ -2666,6 +2672,7 @@ impl ComponentWorkspace {
                 Action::CreateTriangularPrism,
                 Action::CreateCylinder,
                 Action::CreatePlane,
+                Action::CreateWater,
             ] {
                 self.menu_action(ui, action);
             }
@@ -3099,6 +3106,7 @@ impl ComponentWorkspace {
             | Action::CreateCylinder
             | Action::CreatePlane
             | Action::CreateSprite
+            | Action::CreateWater
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateLight
@@ -4515,6 +4523,7 @@ impl ComponentWorkspace {
                             | Action::CreateCylinder
                             | Action::CreatePlane
                             | Action::CreateSprite
+                            | Action::CreateWater
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateLight

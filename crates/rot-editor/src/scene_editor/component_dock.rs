@@ -1939,6 +1939,8 @@ impl ComponentWorkspace {
                                     diagnostic: self.runtime.diagnostic.as_ref(),
                                     collider_edit: &collider_edit,
                                     clipboard: self.workspace.component_clipboard.as_ref(),
+                                    legacy_display: self.session.scene().display
+                                        == rot_scene::DisplayProfile::LegacySdr,
                                     allow_collider_fit: allow_inspector_actions && !blocked,
                                     allow_mesh_reveal: allow_mesh_reveal && !blocked,
                                     collider_fit_feedback: self
