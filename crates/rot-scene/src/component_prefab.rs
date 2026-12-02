@@ -712,6 +712,11 @@ impl PrefabSource {
                             *tint = *previous;
                         }
                     }
+                    Component::Foliage(foliage) => {
+                        if let Some(id) = &mut foliage.material {
+                            *id = instance.materials[id].clone();
+                        }
+                    }
                     Component::Script {
                         binding,
                         source_kind,
@@ -930,7 +935,10 @@ impl PrefabSource {
             match &component.kind {
                 Component::MeshRenderer {
                     material: Some(id), ..
-                } => {
+                }
+                | Component::Foliage(crate::foliage::Foliage {
+                    material: Some(id), ..
+                }) => {
                     let material = scene.materials.get(id).ok_or_else(|| {
                         SceneError::Invalid(format!("Missing prefab material {id}."))
                     })?;

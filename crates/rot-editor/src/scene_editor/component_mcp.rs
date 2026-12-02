@@ -650,6 +650,19 @@ impl ComponentWorkspace {
             if let Some(edits) = args["edits"].as_array() {
                 if edits
                     .iter()
+                    .any(|edit| edit["operation"] == "stamp_foliage")
+                {
+                    let [edit] = edits.as_slice() else {
+                        return Err(invalid());
+                    };
+                    return self.stamp_foliage_from_mcp(
+                        edit,
+                        revision,
+                        decimal(&args["expected_asset_revision"]),
+                    );
+                }
+                if edits
+                    .iter()
                     .any(|edit| edit["operation"] == "create_and_bind_box_sensor")
                 {
                     let [edit] = edits.as_slice() else {
@@ -1291,7 +1304,7 @@ impl ComponentWorkspace {
                     .map(|value| decimal(value).ok_or_else(invalid))
                     .transpose()?;
                 let edits = self.component_edits(&args["edits"], asset_revision)?;
-                self.session.put_objects(revision, edits)
+                self.commit_inspector_objects(edits)
             }
             "scene_undo" | "scene_redo" => match self.history_step(revision, op == "scene_undo") {
                 Ok(next) => Ok(next),
@@ -1519,7 +1532,10 @@ impl ComponentWorkspace {
         }))
     }
 
-    fn require_component_asset_revision(&self, expected: Option<u64>) -> Result<(), CommandError> {
+    pub(super) fn require_component_asset_revision(
+        &self,
+        expected: Option<u64>,
+    ) -> Result<(), CommandError> {
         let expected = expected.ok_or((
             "asset_revision_required",
             "Inspect project assets and pass expected_asset_revision when changing a component asset reference.".into(),
@@ -1789,10 +1805,13 @@ impl ComponentWorkspace {
 
     fn inspect_components(&self, args: &Value) -> Result<Value, CommandError> {
         let map = args.as_object().ok_or_else(invalid_component_arguments)?;
-        if map
-            .keys()
-            .any(|key| !matches!(key.as_str(), "object_id" | "component_id" | "offset"))
-            || map.contains_key("component_id") && map.contains_key("offset")
+        if map.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "object_id" | "component_id" | "offset" | "placements_offset"
+            )
+        }) || map.contains_key("component_id") && map.contains_key("offset")
+            || map.contains_key("placements_offset") && !map.contains_key("component_id")
         {
             return Err(invalid_component_arguments());
         }
@@ -1835,6 +1854,25 @@ impl ComponentWorkspace {
                 .iter()
                 .find(|component| component.id == component_id)
                 .ok_or_else(component_not_found)?;
+            if let Component::Foliage(foliage) = &component.kind {
+                let offset = args
+                    .get("placements_offset")
+                    .map_or(Some(0), decimal)
+                    .and_then(|offset| usize::try_from(offset).ok())
+                    .ok_or_else(invalid_component_arguments)?;
+                let mut response =
+                    super::component_collider::foliage::inspect(object, component, foliage, offset)
+                        .ok_or_else(invalid_component_arguments)?;
+                response["tags"] = json!(object.tags);
+                response["layer"] = json!(layer);
+                if let Some(instance) = instance {
+                    response["prefab_instance"] = instance;
+                }
+                return Ok(response);
+            }
+            if map.contains_key("placements_offset") {
+                return Err(invalid_component_arguments());
+            }
             let detail =
                 serde_json::to_vec(component).map_err(|_| invalid_component_arguments())?;
             if detail.len() > 48 * 1024 {
@@ -2063,6 +2101,9 @@ impl ComponentWorkspace {
                 summary["source_id"] = json!(&binding.source_id);
                 summary["movement"] = json!(movement);
             }
+            if let Component::Foliage(foliage) = &component.kind {
+                summary["placement_count"] = json!(foliage.placements.len());
+            }
             if let Component::Skin { joints, .. } = &component.kind {
                 summary["joints_count"] = json!(joints.len());
             }
@@ -2224,7 +2265,7 @@ impl ComponentWorkspace {
                     &mut changed[index],
                     fields.get("movement").is_some(),
                     fields.get("playback_speed").is_some(),
-                    fields.get("lod_levels").is_some(),
+                    fields.get("lod_levels").is_some() || fields.get("placements").is_some(),
                 )?;
             }
         }
@@ -2248,6 +2289,14 @@ impl ComponentWorkspace {
                 }
             }
             for component in &object.components {
+                if let Component::Foliage(foliage) = &component.kind {
+                    self.validate_foliage_mesh_assignment(
+                        before,
+                        component,
+                        foliage,
+                        asset_revision,
+                    )?;
+                }
                 if let Component::Animator { start_playback, .. } = &component.kind {
                     let unchanged = before.components.iter().any(|prior| {
                         prior.id == component.id && matches!(&prior.kind,
@@ -2465,6 +2514,7 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
 fn component_type(component: &Component) -> &'static str {
     match component {
         Component::MeshRenderer { .. } => "mesh_renderer",
+        Component::Foliage(_) => "foliage",
         Component::Collider { .. } => "collider",
         Component::RigidBody { .. } => "rigid_body",
         Component::Joint { .. } => "joint",
@@ -2670,7 +2720,7 @@ impl ComponentEdit {
         object: &mut ObjectNode,
         movement_explicit: bool,
         speed_explicit: bool,
-        lod_levels_explicit: bool,
+        placements_or_lods_explicit: bool,
     ) -> Result<(), CommandError> {
         let object_id = match &self {
             Self::SetLayer { .. } => unreachable!("layer handled with project settings"),
@@ -2744,7 +2794,7 @@ impl ComponentEdit {
                         *playback_speed = *prior;
                     }
                 }
-                if !lod_levels_explicit {
+                if !placements_or_lods_explicit {
                     if let (
                         Component::MeshRenderer {
                             lod_levels: prior, ..
@@ -2753,6 +2803,11 @@ impl ComponentEdit {
                     ) = (&object.components[index].kind, &mut component.kind)
                     {
                         lod_levels.clone_from(prior);
+                    }
+                    if let (Component::Foliage(prior), Component::Foliage(next)) =
+                        (&object.components[index].kind, &mut component.kind)
+                    {
+                        next.placements.clone_from(&prior.placements);
                     }
                 }
                 object.components[index] = component;

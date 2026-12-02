@@ -28,6 +28,14 @@ frames followed by 120 samples per scene. Use `--objects 5000` or
 `--objects 50000` to run one workload and `--frames N` to sample 1–4096
 frames.
 
+Measure CPU draw preparation for a single Foliage group with 50,000
+Bayberry instances. The workload checks that every instance is visible
+in one draw and excludes GPU submission and presentation.
+
+```sh
+cargo test --release --locked -p rot-render --lib bench_foliage_50k_draw_preparation -- --ignored --nocapture
+```
+
 To open the same scene in the editor, generate a v23 file at a new path.
 
 ```sh

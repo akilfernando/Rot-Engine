@@ -16,7 +16,7 @@ Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B adds terrain foliage, material shaders, 2D physics and Net Sync. Windows hardware checks wait.
+Phase 5B work covers Prefab Mode, material shaders, 2D physics and Net Sync.
 
 ## What a creator can do today
 
@@ -30,7 +30,7 @@ Undo History attributes edits. AI Connection lists apps.
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Nav Agents; terrain sculpted and painted with texture layers. Timelines move objects, switch them on, play sounds and cut cameras.
+Canvas menus and sliders take mouse, keys and gamepad. Sculpt terrain, paint textures and stamp instanced foliage. Timelines move objects, switch them on, play sounds and cut cameras.
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands. `host.net` hosts, joins and sends messages between games. Project Settings and MCP edit translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
@@ -58,7 +58,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Checked on 2026-12-02
 
-- Twelve packages (P5B-57 to 68) merged, each gated on the merged tree. Vulkan passed 23 probes. Helpers' editor checks used injected events on a hidden workspace; none was a human walkthrough.
+- Linux editor and MCP painted foliage with shared Undo. The saved grove ran in Play and a relocated build. A 50,000-shrub stand used one draw. Vulkan passed 23 probes.
 
 ## Checked on 2026-11-29
 

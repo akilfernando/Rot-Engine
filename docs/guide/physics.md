@@ -115,6 +115,40 @@ layers with `terrain_layers` in `scene_material_set` and paints with
 `terrain_sculpt` mode `paint` and `layer` 0 to 3. The terrain sample has a
 dirt path painted between its two patrol goals.
 
+## Paint foliage on terrain
+
+1. Select an object that displays an imported `.terrain` mesh. In its
+   Inspector, choose **Create Foliage**. This creates and selects one child
+   group. Rename the group for the species you want to paint.
+2. Set the group's **Geometry** and **Material**. Use a shrub, tree or rock
+   mesh with its base at the origin. Use an opaque or masked material for
+   foliage that casts shadows.
+3. Choose **Paint Foliage**. Set **Radius** and **Count**, then click the
+   terrain in Scene. Count is the number of plants the brush tries to place.
+   The brush skips samples beyond the edge. Use the same **Seed** to repeat
+   the pattern with the other settings held fixed.
+4. To paint from the keyboard, enter **Local X/Z** in terrain coordinates
+   and activate **Stamp**. Use **Brush Mode → Erase** to clear plants inside
+   the radius. Press **Escape** or choose **Stop Painting** when finished.
+
+Each stamp that changes the group is one Edit → Undo step. Click any
+plant to select its group. **Frame Selected** fits the group's full extent.
+The scene saves the positions, yaw and scale in the group's local space
+as `[x, y, z, yaw, scale]` records. Play and Build use those same records.
+Later terrain sculpting keeps the existing placements. Erase and repaint
+the affected area to follow the new ground.
+
+A connected AI app can create the group through hierarchy and component
+edits. Use `scene_components_edit` with a single `stamp_foliage` edit,
+the Foliage object and component IDs, and a brush with `mode` (`paint`
+or `erase`), `center` in terrain-local X/Z, `radius`, and optional
+`count` and `seed`. Pass the current scene and asset revisions.
+Use `scene_components_inspect` with the component ID to read the
+placement count and first page, and `placements_offset` to continue.
+
+Open [Foxglove Ridge](../../examples/content/foliage/foxglove-ridge.scene.json)
+to try a painted grove using one Bayberry mesh and material.
+
 ## Walk an object to a place
 
 1. Give the ground and every obstacle a **Collider**. Leave them without a

@@ -133,6 +133,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::NavAgent(_) => AddComponent::NavAgent,
         Component::Timeline(_) => AddComponent::Timeline,
         Component::MeshRenderer { .. } => AddComponent::MeshRenderer,
+        Component::Foliage(_) => AddComponent::Foliage,
         Component::Collider { .. } => AddComponent::Collider,
         Component::RigidBody { .. } => AddComponent::RigidBody,
         Component::Joint { .. } => AddComponent::Joint,

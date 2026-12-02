@@ -165,6 +165,16 @@ impl ComponentWorkspace {
                 });
                 editor_theme::text_menu(ui, Text::ComponentObjectMenu.plain(), |ui| {
                     self.create_menu(ui);
+                    if self.can_create_foliage() {
+                        ui.add_enabled_ui(!blocked, |ui| {
+                            self.menu_action(ui, Action::CreateFoliage)
+                        });
+                    }
+                    if self.can_paint_foliage() {
+                        ui.add_enabled_ui(!blocked, |ui| {
+                            self.menu_action(ui, Action::PaintFoliage)
+                        });
+                    }
                     ui.add_enabled_ui(
                         !blocked && !self.authored_edit_pending() && !self.runtime.in_play_mode(),
                         |ui| self.menu_action(ui, Action::GameUi),

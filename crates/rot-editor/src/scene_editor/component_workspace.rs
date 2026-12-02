@@ -476,6 +476,7 @@ pub(super) struct ComponentWorkspace {
     collider_tool: component_collider::ColliderTool,
     #[cfg(target_os = "linux")]
     terrain_tool: component_collider::terrain_sculpt::Tool,
+    foliage_tool: component_collider::foliage::Tool,
     collider_fit: Option<component_collider_fit::Picker>,
     collider_fit_feedback: Option<(u64, String, Text)>,
     rows: Vec<(usize, usize)>,
@@ -707,6 +708,7 @@ impl ComponentWorkspace {
             collider_tool: Default::default(),
             #[cfg(target_os = "linux")]
             terrain_tool: Default::default(),
+            foliage_tool: Default::default(),
             collider_fit: None,
             collider_fit_feedback: None,
             rows,
@@ -2796,12 +2798,22 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
 
+            Action::CreateFoliage => {
+                self.create_foliage();
+                return Handled::Done;
+            }
+            Action::PaintFoliage => {
+                self.toggle_foliage_tool();
+                return Handled::Done;
+            }
             Action::SculptTerrain => {
+                self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.toggle_terrain_tool();
                 return Handled::Done;
             }
             Action::SelectTool => {
+                self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
@@ -2813,6 +2825,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
@@ -2829,6 +2842,7 @@ impl ComponentWorkspace {
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
+                    self.foliage_tool.exit();
                     #[cfg(target_os = "linux")]
                     self.terrain_tool.exit();
                     self.collider_tool.exit();
@@ -3644,6 +3658,8 @@ impl ComponentWorkspace {
         let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
         #[cfg(not(target_os = "linux"))]
         let sculpting = false;
+        let sculpting =
+            sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
         let marker_owner = marker
             .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
             .and_then(|marker| {
@@ -4466,6 +4482,8 @@ impl ComponentWorkspace {
                             | Action::PlaceSelectionOnGround
                             | Action::SnapSelectionToSurface
                             | Action::SculptTerrain
+                            | Action::CreateFoliage
+                            | Action::PaintFoliage
                             | Action::Duplicate
                             | Action::Rename
                             | Action::Delete
@@ -4520,6 +4538,8 @@ impl ComponentWorkspace {
                         && self.prefab_stage_allows(action)
                         && (action != Action::SnapSelectionToSurface || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
+                        && (action != Action::CreateFoliage || self.can_create_foliage())
+                        && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(
