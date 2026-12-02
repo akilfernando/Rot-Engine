@@ -82,20 +82,33 @@ key, with no script.
    into a key you already have.
 4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
    **Smooth** to start and stop gently, or **Step** to hold and jump.
-5. Choose **Preview** under the tracks and drag **Preview Time** to see
-   the objects at any moment in the Scene view. **Previous Key** and
-   **Next Key** jump between keys. The scene is not changed, and physics
-   does not run, so only the timeline's targets and their children move.
-   Choose **Exit Preview** before editing keys.
-6. Press **Play**. A timeline plays from the start unless **Play On
+5. The sheet under the settings shows when things happen: a ruler in
+   seconds, a row for each track and for each list below, a diamond for
+   every key and entry, and a bar for each activation. Click or drag in
+   the ruler, or choose **Preview**, to see the objects at that moment in
+   the Scene view. **Previous Key** and **Next Key** jump between keys.
+   The scene is not changed, and physics does not run, so only the
+   timeline's targets and their children move. **Exit Preview** or
+   Escape ends it.
+6. Drag a mark to change its time; a key stays between its neighbours.
+   Drag an activation bar to move it, or one of its ends to resize it.
+   Escape during a drag puts the mark back, and **Undo** reverses a drag
+   in one step. The preview stays open while you edit the timeline.
+7. Press **Play**. A timeline plays from the start unless **Play On
    Start** is off.
+
+With the keyboard, Tab to the sheet. Left and Right move the playhead
+one frame; Ctrl+Left and Ctrl+Right jump to the previous or next mark
+and select it. Alt+Left and Alt+Right nudge the selected mark one frame,
+and Delete removes it. A track keeps its last key. The lists under the
+sheet hold the exact values.
 
 To make something happen at a moment, such as a sound or a line of
 dialogue, choose **Add Event** under **Events**, set its time and give it
 a name. Scripts on the Timeline's object then get `on_animation_event`
 with that name when playback reaches it.
 
-Three more lists under **Events** cover the rest of a cutscene, with no
+Four more lists under **Events** cover the rest of a cutscene, with no
 script:
 
 - **Activation** switches an object on from **Start** until **End** and
@@ -107,10 +120,17 @@ script:
   **Volume**.
 - **Camera Cuts** makes a **Camera** the active one at its **Time**.
   **Blend** is how many seconds the view takes to move to it; 0 cuts.
+- **Animations** starts an **Animator**'s **State** from its beginning
+  at its **Time**, so a character can wave at 2 s and walk at 4 s. The
+  Animator needs a [state machine](#switch-clips-with-a-state-machine).
+  **Cross-Fade** is how many seconds it blends from the state it was in;
+  0 switches at once. The Animator's own transitions carry on from there.
 
-Sounds and cuts happen when playback passes them, once per loop. A seek
-from a script skips them, as it skips events. A disabled Audio Source or
-Camera is skipped.
+Sounds, cuts and animations happen when playback passes them, once per
+loop. A seek from a script skips them, as it skips events. A disabled
+Audio Source, Camera or Animator is skipped. If you rename or remove a
+state, entries naming it show their **State** in the warning colour and
+are skipped until you pick another.
 
 Deleting an object also removes the tracks that move it and the entries
 that name it or its components. **Undo** brings them all back.
@@ -120,7 +140,8 @@ stands on it. A [script](scripting.md) can play, pause, stop and seek a
 timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 [timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
 for a lift that carries a ball, a door that opens, a script that hears
-two events, a lamp switched on while the lift is up, a chime and a cut
-to a second camera. Keys hold position, rotation and scale only.
+two events, a lamp switched on while the lift is up, a chime, a cut to
+a second camera and a walker the timeline switches from idling to
+walking and back. Keys hold position, rotation and scale only.
 
 Next, [play and build](play-and-build.md).

@@ -14,6 +14,11 @@ use rot_scene::timeline::{
 
 #[path = "component_timeline_lists.rs"]
 mod lists;
+#[path = "component_timeline_sheet.rs"]
+mod sheet;
+pub(in crate::scene_editor) use sheet::drag_active as sheet_drag_active;
+
+use super::component_animation_preview::{self, PreviewControls, PreviewEdit};
 
 fn ease_label(ease: TimelineEase) -> Text {
     match ease {
@@ -62,12 +67,15 @@ fn first_track_target<'a>(
         .or_else(|| free().next())
 }
 
+/// The settings, the sheet with the preview controls, then the lists for
+/// exact values. `preview` is whether a preview may open, and the open one.
 pub(in crate::scene_editor) fn timeline_fields(
     ui: &mut egui::Ui,
     component_id: &str,
     value: &mut Timeline,
     objects: &[ObjectNode],
-) {
+    preview: (bool, Option<PreviewControls<'_>>),
+) -> Option<PreviewEdit> {
     ui_kit::property_row_with_label(ui, Text::TimelineDuration.plain(), |ui, id| {
         component_field::number_with_suffix(
             ui,
@@ -91,6 +99,23 @@ pub(in crate::scene_editor) fn timeline_fields(
     });
     ui.checkbox(&mut value.play_on_start, Text::TimelinePlayOnStart.plain());
     ui.checkbox(&mut value.looping, Text::TimelineLoop.plain());
+    let (enabled, active) = preview;
+    let (scrub, sheet_rect) = sheet::sheet(
+        ui,
+        component_id,
+        value,
+        objects,
+        active.map(|active| active.seconds()),
+        enabled,
+    );
+    let preview_edit = component_animation_preview::timeline_controls(
+        ui,
+        component_id,
+        enabled,
+        active,
+        sheet_rect,
+    )
+    .or(scrub);
 
     let duration = value.duration;
     let mut remove_track = None;
@@ -311,6 +336,7 @@ pub(in crate::scene_editor) fn timeline_fields(
         });
     }
     lists::timeline_lists(ui, component_id, value, objects);
+    preview_edit
 }
 
 /// The settings a creator may change while playing: none of the keys.

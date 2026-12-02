@@ -1987,7 +1987,9 @@ impl ComponentWorkspace {
                                     .as_ref()
                                     .is_none_or(|before| self.draft.as_ref() != Some(before))
                             {
-                                self.commit_inspector(ui, None);
+                                self.keep_timeline_preview_across(|editor| {
+                                    editor.commit_inspector(ui, None);
+                                });
                             }
                             if let Some(target) = edits.script_reveal {
                                 self.reveal_script_reference(target);
