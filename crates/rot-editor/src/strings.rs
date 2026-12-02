@@ -1324,6 +1324,9 @@ editor_text! {
     AiNoConnection => "No AI App Connected",
     AiIndicatorConnected => "{app} Connected",
     AiIndicatorAsking => "{app} Awaiting Approval",
+    AiViewportWorking => "{app} is using the editor",
+    AiViewportRequestFinished => "{app} finished an editor request",
+    AiViewportEditFinished => "{app} finished an edit",
 
     LabelPlayChecks => "Play Checks…",
     LabelPreferences => "Preferences…",
@@ -2216,6 +2219,7 @@ editor_text! {
     WorkspaceAlsoRepairsAnUnreadable => "Also repairs an unreadable preferences file",
     WorkspaceClickThenPressThe => "Click, then press the new keys. Escape cancels.",
     WorkspaceOccasionalRotFlavoredLines => "Occasional Rot-flavored lines in empty states and messages",
+    WorkspaceAnimateRotLogo => "Animate Rot Logo",
     WorkspaceRunsWithoutAShell => "Runs without a shell. Placeholders: {workspace}, {file}, {line}.",
     WorkspaceScrollWhileFlyingWith => "Scroll while flying with the right mouse button to change it",
     WorkspaceTrustedAppsAndDiagnostics => "Trusted apps and diagnostics: Window → AI Connection…",
