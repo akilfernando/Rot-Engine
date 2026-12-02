@@ -18,6 +18,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_localization_edit"
             | "visual_script_source_replace"
     ) || super::music_tools::mutates(name)
+        || name == super::timeline_tools::SHOT_INSPECT
 }
 
 pub(super) fn advertised(name: &str) -> bool {

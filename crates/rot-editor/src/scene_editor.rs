@@ -85,6 +85,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "player_view_inspect",
     "scene_player_view_set",
     "scene_animation_set",
+    "scene_timeline_shot_inspect",
     "viewport_capture_start",
     "viewport_capture_inspect",
     "viewport_capture_pick",

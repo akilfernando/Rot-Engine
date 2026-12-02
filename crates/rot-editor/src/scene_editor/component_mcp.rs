@@ -12,6 +12,9 @@ use rot_scene::{Primitive, SceneError, Transform, TransformRequest};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+#[path = "component_timeline_mcp.rs"]
+mod timeline_mcp;
+
 fn history_edit_label(op: &str) -> Text {
     match op {
         "scene_transform" | "scene_transform_many" | "scene_copy_local_transform" => {
@@ -294,6 +297,9 @@ impl ComponentWorkspace {
         let invalid = || ("invalid_arguments", "Check the tool arguments.".into());
         let map = args.as_object().ok_or_else(invalid)?;
         let revision = self.session.revision();
+        if op == "scene_timeline_shot_inspect" {
+            return timeline_mcp::inspect(self.session.scene(), token, revision, args);
+        }
         if op == "behavior_inspect" {
             if args["kind"].as_str() != Some("actions") {
                 return Err((

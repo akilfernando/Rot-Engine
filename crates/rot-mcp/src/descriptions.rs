@@ -84,4 +84,5 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("player_view_inspect", "Read the game camera mode, effective pose and framing at 4:3 and 16:9."),
     ("scene_player_view_set", "Set the game camera (null clears), update a fixed view/component_id, activate an existing camera, or capture the painted orthographic Scene view."),
     ("scene_animation_set", "Edit clip, speed or trigger, or control component_id animation preview."),
+    ("scene_timeline_shot_inspect", "Evaluate a Timeline's directed Camera at the supplied seconds. Read the source and target Camera IDs, blend weight and pose without changing the scene or Play."),
 ];
