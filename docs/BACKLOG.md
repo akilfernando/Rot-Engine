@@ -36,7 +36,6 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
-- Gray PNG (user took the agent's recommendation, 2026-12-02): import as gray Base Color, as Unity and Unreal do, and keep Import as Roughness reachable for PNG. P5B-18 was withdrawn for losing that flow.
 - Joints (user took the agent's recommendation, 2026-12-02): limits and motor follow the owning object. Convert saved scenes so they behave as before. Found in P5B-20.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
 - Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, reading textures other than Base Color, Legacy SDR, a graph. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
@@ -126,7 +125,11 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-No package is ready. The next one needs a brief.
+Helpers implement these in their own worktrees; the coordinator closes them.
+
+| Package | Outcome | Status |
+| --- | --- | --- |
+| [P5B-58](briefs/P5B-58.md) | Gray PNG imports as gray Base Color | in progress — Sonnet helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
