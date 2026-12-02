@@ -372,6 +372,7 @@ editor_text! {
     MaterialSurfaceShader => "Surface Shader",
     MaterialSurfaceSource => "Surface WGSL Source",
     MaterialSurfaceHelp => "Functions: surface, emission, roughness, metallic, normal. time: f32 animates.",
+    MaterialSurfaceTextureHelp => "base_texture(uv) reads this material's Base Color texture at any UV.",
     MaterialSurfaceHdrOnly => "Shown with the Surface HDR display. Legacy SDR draws the plain material.",
     ComponentDisplayClosePending => "Close Scene Display before closing the window.",
     ComponentDisplayDraftChanged => "Scene Display changed. Cancel and reopen the settings.",
