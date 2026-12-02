@@ -111,6 +111,10 @@ Use tokens from the UI kit, never raw numbers in panel code.
 | Tree indent | 14 px per level | Hierarchy, folder tree |
 | Focus ring | 2 px accent, 1 px offset | Keyboard focus |
 
+Center single-line hints, values and carets on the same baseline. Use 8 px
+horizontal and 4 px vertical padding for standard fields and buttons. Multiline
+text and source editors start at the top of their content area.
+
 Ship one UI font (Inter, SIL OFL) and one monospace font for the Console and
 code. The UI scale preference multiplies everything.
 

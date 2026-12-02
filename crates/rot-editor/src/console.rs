@@ -436,6 +436,7 @@ impl Console {
                     }
                     ui.add(
                         egui::TextEdit::multiline(&mut text)
+                            .align(egui::Align2::LEFT_TOP)
                             .desired_rows(1)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)

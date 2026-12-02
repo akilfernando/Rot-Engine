@@ -1760,6 +1760,7 @@ impl BehaviorUi {
                                 rejected: &mut rejected,
                                 removed: None,
                             })
+                            .align(egui::Align2::LEFT_TOP)
                             .id(field_ids[0])
                             .interactive(ui.is_enabled())
                             .code_editor()
