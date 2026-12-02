@@ -271,7 +271,9 @@ next package.
   in-process (see the `workspace.rs` tests). Screenshots taken after
   key-only input can be stale frames. `click:` matches the first control
   with that exact label (use `LABEL#2`); menu items' labels include their
-  shortcut text. Pointer drags cannot be sent; use in-process egui tests.
+  shortcut text. Pointer drags use `down:`, `move:` and `up:`; the
+  window is never focused, so code that cancels on `!input.focused`
+  cancels every injected drag.
 - **egui focus.** A widget sensed without `FOCUSABLE` drops focus, and
   allocating an extra widget shifts auto ids so the focused one loses
   focus next frame; give helper widgets explicit ids (`ui.interact`). A
