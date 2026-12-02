@@ -1,19 +1,11 @@
 # Backlog
 
-The ordered work for the [parity plan](PARITY-PLAN.md). How to work is in the
-[PLAYBOOK](PLAYBOOK.md). One line per package. Read its brief in `docs/briefs/`.
-
-- **Pick.** Take the first `open` package in your lane, top to bottom. Skip
-  one whose brief names a dependency that is not done. With no lane given:
-  the Repair lane until it is empty, then the UX lane.
-- **Read.** Its brief, and nothing else in `docs/briefs/`.
-- **Status.** `open`, `open — from step N`, `in progress — who, date`,
-  `review — commit`, or `deferred — dependency`. What you did and how you
-  checked it go in the commit message. A finished package leaves the table:
-  delete its brief and add its id under Done.
-- **Size.** S is half a session. M is one session.
-- **A package with no brief** is not ready. Do not start it. See
-  [who writes briefs](PLAYBOOK.md#10-briefs).
+Packages follow the [parity plan](PARITY-PLAN.md) and [playbook](PLAYBOOK.md).
+Take the first open package in your lane with completed dependencies. Default to Repair, then UX.
+Start only with a [ready brief](PLAYBOOK.md#10-briefs). S is half a session; M is one.
+Use `open`, `open — from step N`, `in progress — who, date`, `review — commit` or
+`deferred — dependency`. Record evidence in the commit. On completion, remove
+the row and brief, and add the ID under Done.
 
 ## Needs the user
 
@@ -127,6 +119,7 @@ Claude owns Tilemap and Water.
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus helper, 2026-12-02 |
 | [P5B-VSCRIPT-TAGS](briefs/P5B-VSCRIPT-TAGS.md) | Open a row of tagged shutters with one Visual Script | in progress — Codex, 2026-12-02 |
+| [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | open |
 | [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | in progress — Codex, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
