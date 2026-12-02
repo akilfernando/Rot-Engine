@@ -60,6 +60,29 @@ impl ComponentWorkspace {
             .map_or(&self.session, |stage| &stage.host)
     }
 
+    pub(super) fn note_host_prefab_save_ai(&mut self, previous: u64, app: Option<String>) {
+        if let Some(stage) = &mut self.prefab_stage {
+            stage
+                .ai_activity
+                .note(&mut stage.host, previous, Text::SavePrefabStage, app);
+        } else {
+            self.note_ai_edit(previous, Text::SavePrefabStage, app);
+        }
+    }
+
+    pub(super) fn active_document(&self) -> serde_json::Value {
+        use serde_json::json;
+        if let Some(stage) = &self.prefab_stage {
+            json!({
+                "kind":"prefab", "asset_id":stage.file.id, "source":stage.file.source,
+                "source_hash":stage.file.hash, "root_id":self.session.prefab_root(),
+                "host_scene_id":stage.host.scene().id,
+            })
+        } else {
+            json!({"kind":"scene", "scene_id":self.session.scene().id})
+        }
+    }
+
     pub(super) fn prefab_stage_exit_pending(&self) -> bool {
         self.prefab_stage
             .as_ref()
@@ -565,5 +588,89 @@ mod tests {
         editor.leave_prefab_stage().unwrap();
         assert!(!editor.session.is_dirty());
         assert_eq!(editor.session.history_position(), (0, 1));
+    }
+
+    #[test]
+    fn prefab_stage_mcp_edits_follow_the_active_document_guard() {
+        use crate::scene_editor::SceneEditor;
+        use serde_json::{json, Value};
+
+        let (_folder, workspace) = project();
+        let mut host =
+            SceneEditor::with_component_for_test(workspace.path.clone(), workspace.session.clone());
+        host.component = Some(Box::new(workspace));
+        let call = |host: &mut SceneEditor, op: &str, args: Value| {
+            let current = host.scene_guard_token("approved-app");
+            host.component
+                .as_mut()
+                .unwrap()
+                .ai_command(&current, op, &args)
+        };
+        let scene_id = host.component.as_ref().unwrap().session.scene().id.clone();
+        let host_token = host.scene_guard_token("approved-app");
+        let opened = call(
+            &mut host,
+            "scene_prefab",
+            json!({"action":"open", "asset_id":PREFAB,
+            "expected_session_token":host_token,"expected_revision":"0"}),
+        );
+        assert_eq!(opened["ok"], true, "{opened}");
+        let stage_token = host.scene_guard_token("approved-app");
+        assert_ne!(stage_token, host_token);
+        let observed = call(&mut host, "scene_inspect", json!({}));
+        assert_eq!(observed["result"]["document"]["kind"], "prefab");
+        assert_eq!(observed["result"]["document"]["asset_id"], PREFAB);
+        assert_eq!(observed["result"]["document"]["host_scene_id"], scene_id);
+        assert_eq!(observed["result"]["document"]["root_id"], "cottage");
+        assert_eq!(observed["result"]["revision"], "0");
+        let mut edit = json!({"expected_session_token":host_token,"expected_revision":"0",
+            "object_id":"marker","name":"New Marker","parent_id":"cottage"});
+        assert_eq!(
+            call(&mut host, "scene_create", edit.clone())["error"]["code"],
+            "stale_session"
+        );
+        edit["expected_session_token"] = json!(stage_token);
+        assert_eq!(call(&mut host, "scene_create", edit)["ok"], true);
+        let close =
+            json!({"action":"close","expected_session_token":stage_token,"expected_revision":"1"});
+        assert_eq!(
+            call(&mut host, "scene_prefab", close.clone())["error"]["code"],
+            "prefab_unsaved"
+        );
+        let saved = call(
+            &mut host,
+            "scene_prefab",
+            json!({"action":"save_stage","expected_session_token":stage_token,"expected_revision":"1"}),
+        );
+        assert_eq!(saved["result"]["changed"], true, "{saved}");
+        let closed = call(&mut host, "scene_prefab", close);
+        assert_eq!(closed["result"]["document"]["kind"], "scene");
+        assert_eq!(closed["result"]["revision"], "1");
+        let new_token = host.scene_guard_token("approved-app");
+        assert_ne!(new_token, host_token);
+        assert_ne!(new_token, stage_token);
+        let stale = call(
+            &mut host,
+            "scene_create",
+            json!({"expected_session_token":stage_token,
+            "expected_revision":"1","object_id":"marker","name":"Should Never Exist"}),
+        );
+        assert_eq!(stale["error"]["code"], "stale_session");
+        let workspace = host.component.as_ref().unwrap();
+        assert!(!workspace.session.is_dirty());
+        assert!(!workspace
+            .session
+            .scene()
+            .objects
+            .iter()
+            .any(|object| object.id == "marker"));
+        assert_eq!(
+            workspace.session.history_label(true),
+            Some(Text::SavePrefabStage.plain())
+        );
+        assert_eq!(
+            workspace.session.history_action(0).unwrap().origin,
+            rot_scene::component_scene::HistoryOrigin::Ai
+        );
     }
 }
