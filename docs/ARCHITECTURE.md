@@ -109,7 +109,10 @@ The editor's Play and the shipped player run the same runtime.
   objects other games spawned join the tick's topology edits before the
   population is rebuilt. The host's driver keeps its own table to check
   clients' spawns, greet late joiners and remove a leaving peer's
-  objects.
+  objects. `rot-behavior/src/net_value.rs` is `host.net.set_value` and
+  `value`; values live in `NetState` and the host driver keeps the
+  session's table, who controls each object, and replays the values
+  after the spawns. The driver's `PROTOCOL` (4) changes with any frame.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. The stopped Game pane's

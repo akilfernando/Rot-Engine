@@ -2,8 +2,9 @@
 
 One running game hosts a session and others join it. The host is peer 1
 and numbers each game that joins. Objects with a **Net Sync** component
-show the same movement in every game with no code, scripts send named
-messages, and every game hears who arrives and who leaves.
+show the same movement in every game with no code, carry shared values
+such as a score, scripts send named messages, and every game hears who
+arrives and who leaves.
 
 The sample in `examples/content/net-session` shows two games on one
 machine, each moving its own capsule and seeing the other's.
@@ -113,6 +114,42 @@ a tick. The prefab must be one a Script property in the scene refers to,
 in every game. If a game receives a spawn it can't create, it skips it
 and writes one warning to the Console.
 
+## Share values on synced objects
+
+Health, a score or a team colour belong to an object, like Unity's
+`NetworkVariable` or an Unreal replicated property. The game that
+controls an object with **Net Sync** sets named values on it, and every
+game reads the same values:
+
+```lua
+local score = host.net.value(capsule, "score") or 0
+host.net.set_value(capsule, "score", score + 1)
+
+host.on("net_value", function(event, h)
+    -- event.object, event.key, event.value (nil when removed), event.from
+    h.log(event.key .. " is now " .. tostring(event.value))
+end)
+```
+
+The game that sets a value reads it back at once and hears no event;
+every other game hears `net_value` when it arrives. A game that joins
+later receives every value, after the spawned objects, with one
+`net_value` each. Setting `nil` removes a value, and setting the value
+it already has sends nothing.
+
+Only the game that controls the object may set its values: the host,
+until it hands the object on, or the game that spawned it. Elsewhere
+`set_value` is an error naming the controlling peer. Values stay when
+the host hands the object to another game, and go when a spawned object
+is destroyed. Outside a session values work in that game alone, so one
+script serves single-player and network play; starting or leaving a
+session clears them.
+
+A value is `nil`, a Boolean, a number, a string up to 256 bytes or a
+list of 1 to 4 numbers, such as a colour. Keys are 1 to 32 bytes, an
+object holds up to 16 values, and a game makes up to 256 changes a
+tick. For larger or one-off data, send a message.
+
 ## Try it with two windows
 
 1. Build the sample, or any game that uses `host.net`, from
@@ -124,6 +161,8 @@ and writes one warning to the Console.
    both, kept in step by Net Sync.
 4. Press **B** to roll a ball from your capsule. Both windows show it
    rolling, and after three seconds it disappears from both.
+5. Chase your ball and touch it to catch it. Your capsule's score goes
+   up in both windows, and a third window that joins later shows it too.
 
 Set the sample script's **Start** property to `host` or `join` to begin
 without a key press, for example in a build that only hosts. You can
