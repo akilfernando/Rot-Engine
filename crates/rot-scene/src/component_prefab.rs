@@ -980,7 +980,16 @@ impl PrefabSource {
         Self::from_shared_document(Arc::new(scene))
     }
 
-    fn from_shared_document(scene: Arc<ComponentScene>) -> Result<Self, SceneError> {
+    pub(super) fn from_shared_document(scene: Arc<ComponentScene>) -> Result<Self, SceneError> {
+        let root = Self::validate_document(&scene)?.to_owned();
+        Ok(Self { scene, root })
+    }
+
+    pub(super) fn into_document(self) -> (Arc<ComponentScene>, String) {
+        (self.scene, self.root)
+    }
+
+    pub(super) fn validate_document(scene: &ComponentScene) -> Result<&str, SceneError> {
         if !scene.prefabs.is_empty() || !scene.runtime_prefabs.is_empty() {
             return Err(invalid("Nested prefabs are unavailable."));
         }
@@ -1012,7 +1021,7 @@ impl PrefabSource {
                 SceneError::Invalid("A prefab needs one root at its local origin.".into())
             })?
             .id
-            .clone();
+            .as_str();
         let ids: HashSet<_> = scene
             .objects
             .iter()
@@ -1045,7 +1054,7 @@ impl PrefabSource {
             }
         }
         scene.validate()?;
-        Ok(Self { scene, root })
+        Ok(root)
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, SceneError> {

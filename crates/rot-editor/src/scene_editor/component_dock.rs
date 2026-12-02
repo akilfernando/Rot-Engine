@@ -1080,14 +1080,14 @@ impl ComponentWorkspace {
 
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
         let loading = self.assets_loading();
-        let can_place = !blocked && !self.runtime.in_play_mode();
+        let actions = self.asset_browser_actions(blocked);
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,
             &self.textures,
             loading,
             self.asset_error.is_some(),
-            can_place,
+            actions,
         );
         if let Some(id) = selected.filter(|_| !blocked && self.apply()) {
             self.asset_browser.selected = Some(id);
@@ -1432,7 +1432,9 @@ impl ComponentWorkspace {
                             }
                             if ui
                                 .add_enabled(
-                                    !blocked && !self.runtime.in_play_mode(),
+                                    !blocked
+                                        && !self.runtime.in_play_mode()
+                                        && self.prefab_stage.is_none(),
                                     egui::Button::new(Text::SaveAsPrefab.plain()),
                                 )
                                 .clicked()
@@ -1608,7 +1610,7 @@ impl ComponentWorkspace {
                 .id_salt("asset_inspector")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    let can_place = !blocked && !self.runtime.in_play_mode();
+                    let actions = self.asset_browser_actions(blocked);
                     if let Some((id, kind)) = self.asset_browser.selected_usage_asset() {
                         if ui
                             .add_enabled(
@@ -1621,7 +1623,7 @@ impl ComponentWorkspace {
                         }
                     }
                     self.update_sound_audition();
-                    if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, can_place) {
+                    if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, actions) {
                         self.place_asset(&asset, None);
                     }
                     self.sound_audition_controls(ui, blocked);

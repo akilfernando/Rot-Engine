@@ -181,12 +181,14 @@ impl ComponentWorkspace {
             .max();
         let after = anchor.map(|index| objects[index].id.clone());
         let parent = anchor.and_then(|index| objects[index].parent.clone());
-        match self.session.paste_objects(
-            self.session.revision(),
-            clip,
-            parent.as_deref(),
-            after.as_deref(),
-        ) {
+        let (parent, after) = match (parent.as_deref(), self.session.prefab_root()) {
+            (None, Some(root)) => (Some(root), None),
+            (parent, _) => (parent, after.as_deref()),
+        };
+        match self
+            .session
+            .paste_objects(self.session.revision(), clip, parent, after)
+        {
             Ok(pasted) => {
                 self.asset_browser.selected = None;
                 self.selection = pasted.root_ids.iter().cloned().collect();
@@ -217,6 +219,10 @@ impl ComponentWorkspace {
     /// Exit the editor, or return to the project hub, after asking about
     /// unsaved changes. The window's own close button takes the same path.
     pub(super) fn request_exit(&mut self, to_hub: bool) {
+        if self.prefab_stage.is_some() {
+            self.request_prefab_stage_exit(Some(to_hub));
+            return;
+        }
         self.project_switch = None;
         self.open_path = None;
         self.scene_picker = None;

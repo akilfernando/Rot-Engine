@@ -314,7 +314,10 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn reconcile_materials(&mut self) {
-        if !self.material_refresh_pending || self.authored_edit_pending() {
+        if !self.material_refresh_pending
+            || self.prefab_stage.is_some()
+            || self.authored_edit_pending()
+        {
             return;
         }
         self.material_refresh_pending = false;
