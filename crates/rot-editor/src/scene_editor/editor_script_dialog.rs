@@ -169,7 +169,7 @@ fn buttons(ui: &mut egui::Ui) -> (egui::Response, egui::Response) {
 }
 
 /// Hold a dialog value to the Script property limits, so the run accepts it.
-fn clamp(value: PropertyValue) -> PropertyValue {
+pub(super) fn clamp(value: PropertyValue) -> PropertyValue {
     let text = |mut text: String| {
         let mut end = text.len().min(rot_scene::MAX_PROPERTY_TEXT_BYTES);
         while !text.is_char_boundary(end) {
