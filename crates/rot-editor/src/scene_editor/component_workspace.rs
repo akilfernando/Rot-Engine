@@ -4484,6 +4484,9 @@ impl ComponentWorkspace {
                 draft_dirty,
                 self.assets_loading(),
             );
+            if let Some(error) = self.build.show_notice(&ctx) {
+                self.error = Some(error);
+            }
             self.show_build_save_prompt(&ctx);
         }
         self.component_play_checks_ui(&ctx);
