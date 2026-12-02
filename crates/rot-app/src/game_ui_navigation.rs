@@ -881,6 +881,8 @@ mod tests {
         ]
         .into_iter()
         .map(|(owner, lower, interactable)| UiRow {
+            owner_index: 0,
+            layout_controlled: false,
             scroll: None,
             clip: None,
             parent: None,
@@ -978,6 +980,8 @@ mod tests {
             ..UiLayout::default()
         };
         let mut rows = vec![UiRow {
+            owner_index: 0,
+            layout_controlled: false,
             scroll: None,
             clip: None,
             parent: None,
@@ -995,6 +999,8 @@ mod tests {
             let (rect, next) = layout.place(offset, &own);
             offset = next;
             rows.push(UiRow {
+                owner_index: 0,
+                layout_controlled: false,
                 scroll: None,
                 clip: None,
                 parent: Some(0),
@@ -1145,6 +1151,8 @@ mod tests {
     fn toggle_frame(interactable: bool) -> UiFrame {
         use rot_scene::game_ui::UiToggle;
         let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], toggle: Option<UiToggle>| UiRow {
+            owner_index: 0,
+            layout_controlled: false,
             scroll: None,
             clip: None,
             parent: None,
@@ -1274,6 +1282,8 @@ mod tests {
     /// A slider across the middle of a 200 by 200 screen with a Back button below.
     fn slider_frame(slider: UiSlider) -> UiFrame {
         let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], slider: Option<UiSlider>| UiRow {
+            owner_index: 0,
+            layout_controlled: false,
             scroll: None,
             clip: None,
             parent: None,
@@ -1531,6 +1541,8 @@ mod tests {
     fn input_frame(field: UiInputField, shown: Option<&str>) -> UiFrame {
         let row =
             |owner: &str, lower: [f32; 2], upper: [f32; 2], input: Option<UiInputField>| UiRow {
+                owner_index: 0,
+                layout_controlled: false,
                 scroll: None,
                 clip: None,
                 parent: None,
@@ -1817,6 +1829,8 @@ mod tests {
             })
         };
         let mut rows = vec![UiRow {
+            owner_index: 0,
+            layout_controlled: false,
             parent: None,
             rect: Some(UiRect {
                 offset_min: [-80.0, -50.0],
@@ -1836,6 +1850,8 @@ mod tests {
         for index in 0..6 {
             let top = index as f32 * 40.0;
             rows.push(UiRow {
+                owner_index: 0,
+                layout_controlled: false,
                 parent: Some(0),
                 rect: Some(UiRect::anchored(
                     [0.0, 1.0],
@@ -1850,6 +1866,8 @@ mod tests {
             });
         }
         rows.push(UiRow {
+            owner_index: 0,
+            layout_controlled: false,
             parent: None,
             rect: Some(UiRect {
                 offset_min: [-40.0, -90.0],

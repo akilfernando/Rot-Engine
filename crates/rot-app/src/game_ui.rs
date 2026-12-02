@@ -6,6 +6,49 @@ use rot_scene::game_ui::{UiAlignX, UiAlignY, UiElement, UiFillDirection, UiFrame
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
+/// A stopped Game pane's Rect Transform geometry, in Canvas and row paint order.
+/// The rows use scene indices from the same draw frame.
+#[derive(Default)]
+pub struct CanvasGeometry {
+    pub rows: Vec<CanvasRowGeometry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CanvasRowGeometry {
+    pub owner_index: usize,
+    /// Scene index of the Layout Group placing this row, if any.
+    pub layout_parent: Option<usize>,
+    /// Resolved Rect Transform before clipping, in egui points.
+    pub rect: Rect,
+    /// The final painter clip, including the Game content and scroll viewports.
+    pub clip: Rect,
+    /// Egui points per Canvas reference unit.
+    pub scale: f32,
+    /// The row has an enabled visual or interactive component.
+    pub pickable: bool,
+}
+
+impl CanvasGeometry {
+    pub fn row(&self, owner_index: usize) -> Option<&CanvasRowGeometry> {
+        self.rows.iter().find(|row| row.owner_index == owner_index)
+    }
+
+    pub fn pick(&self, pos: Pos2) -> Option<&CanvasRowGeometry> {
+        self.rows.iter().rev().find(|row| {
+            row.pickable
+                && row.rect.is_positive()
+                && row.clip.is_positive()
+                && row.rect.contains(pos)
+                && row.clip.contains(pos)
+        })
+    }
+}
+
+struct DesignPaint<'a> {
+    draft: Option<(usize, &'a UiRect)>,
+    geometry: &'a mut CanvasGeometry,
+}
+
 #[derive(Default)]
 pub struct GameUiPainter {
     rects: Vec<Rect>,
@@ -36,6 +79,41 @@ impl GameUiPainter {
         textures: &TextureMap,
         navigation: Option<&GameUiNavigation>,
     ) {
+        self.paint_impl::<false>(painter, screen, ui, textures, navigation, None);
+    }
+
+    /// Paint authored Canvas controls and capture their layout without gameplay
+    /// navigation. A draft replaces one freely positioned Rect Transform and
+    /// its children resolve against the new bounds in the same layout pass.
+    pub fn paint_design(
+        &mut self,
+        painter: &Painter,
+        screen: Rect,
+        ui: &UiFrame,
+        textures: &TextureMap,
+        draft: Option<(usize, &UiRect)>,
+        geometry: &mut CanvasGeometry,
+    ) {
+        geometry.rows.clear();
+        self.paint_impl::<true>(
+            painter,
+            screen,
+            ui,
+            textures,
+            None,
+            Some(DesignPaint { draft, geometry }),
+        );
+    }
+
+    fn paint_impl<const DESIGN: bool>(
+        &mut self,
+        painter: &Painter,
+        screen: Rect,
+        ui: &UiFrame,
+        textures: &TextureMap,
+        navigation: Option<&GameUiNavigation>,
+        mut design: Option<DesignPaint<'_>>,
+    ) {
         self.retain_textures(ui, textures);
         let painter = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
         let tint_buttons = ui.plan.has_buttons;
@@ -53,9 +131,18 @@ impl GameUiPainter {
             };
             for row in &layer.rows {
                 let parent = row.parent.map_or(screen, |index| self.rects[index]);
-                let mut rect = row
-                    .rect
-                    .as_ref()
+                let draft = if DESIGN && !row.layout_controlled {
+                    design.as_ref().and_then(|design| {
+                        design
+                            .draft
+                            .filter(|(owner, _)| *owner == row.owner_index)
+                            .map(|(_, rect)| rect)
+                    })
+                } else {
+                    None
+                };
+                let mut rect = draft
+                    .or(row.rect.as_ref())
                     .map_or(parent, |rect| resolve_rect(parent, rect, scale));
                 // A scrolling parent shifts this row; the nearest scrolling
                 // row above clips it.
@@ -80,6 +167,25 @@ impl GameUiPainter {
                     }
                     None => &painter,
                 };
+                if DESIGN {
+                    let layout_parent = row
+                        .parent
+                        .filter(|_| row.layout_controlled)
+                        .map(|index| layer.rows[index].owner_index);
+                    design
+                        .as_mut()
+                        .expect("design paint captures geometry")
+                        .geometry
+                        .rows
+                        .push(CanvasRowGeometry {
+                            owner_index: row.owner_index,
+                            layout_parent,
+                            rect,
+                            clip: painter.clip_rect(),
+                            scale,
+                            pickable: !row.elements.is_empty() || row.button.is_some(),
+                        });
+                }
                 let tint = if tint_buttons {
                     let mut inherited = row.parent.map_or([1.0; 4], |index| self.tints[index]);
                     if let Some(button) = &row.button {
@@ -629,8 +735,227 @@ mod tests {
     }
 
     #[test]
+    fn stopped_canvas_capture_uses_the_painted_rows_and_clips() {
+        use rot_scene::component_scene::{
+            Component, ComponentInstance, ComponentScene, ObjectNode,
+        };
+        use rot_scene::game_ui::{UiCanvas, UiLayout};
+        use rot_scene::{ComponentDrawPlan, Scene, Session};
+
+        let object = |id: &str, parent: Option<&str>, enabled, parts: Vec<Component>| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            parent: parent.map(str::to_owned),
+            enabled,
+            transform: Default::default(),
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            components: parts
+                .into_iter()
+                .enumerate()
+                .map(|(index, kind)| ComponentInstance {
+                    id: format!("{id}-{index}"),
+                    enabled: true,
+                    kind,
+                })
+                .collect(),
+        };
+        let scene = Session::new(Scene::empty("capture")).unwrap();
+        let mut scene = ComponentScene::from_legacy(&scene).unwrap();
+        let at = |min, max| UiRect::anchored([0.0, 1.0], [0.0, 1.0], min, max);
+        let card_rect = at([20.0, -120.0], [220.0, -20.0]);
+        let image = |color| {
+            Component::UiImage(UiImage {
+                color,
+                ..Default::default()
+            })
+        };
+        let canvas = |sort_order| {
+            Component::UiCanvas(UiCanvas {
+                sort_order,
+                reference_height: 200.0,
+            })
+        };
+        scene.objects = vec![
+            object("front", None, true, vec![canvas(5)]),
+            object("back", None, true, vec![canvas(-5)]),
+            object(
+                "backdrop",
+                Some("back"),
+                true,
+                vec![
+                    Component::UiRect(card_rect.clone()),
+                    image([0.0, 0.0, 1.0, 1.0]),
+                ],
+            ),
+            object(
+                "card",
+                Some("front"),
+                true,
+                vec![
+                    Component::UiRect(card_rect.clone()),
+                    image([1.0, 0.0, 0.0, 1.0]),
+                ],
+            ),
+            object(
+                "label",
+                Some("card"),
+                true,
+                vec![
+                    Component::UiRect(at([20.0, -42.0], [100.0, -12.0])),
+                    Component::UiText(UiText {
+                        text: "Status".into(),
+                        ..Default::default()
+                    }),
+                ],
+            ),
+            object(
+                "empty",
+                Some("card"),
+                true,
+                vec![Component::UiRect(at([0.0, -100.0], [180.0, 0.0]))],
+            ),
+            object(
+                "disabled",
+                Some("front"),
+                false,
+                vec![
+                    Component::UiRect(card_rect.clone()),
+                    image([0.0, 1.0, 0.0, 1.0]),
+                ],
+            ),
+            object(
+                "layout",
+                Some("front"),
+                true,
+                vec![
+                    Component::UiRect(at([20.0, -200.0], [220.0, -130.0])),
+                    Component::UiLayout(UiLayout {
+                        scroll: true,
+                        padding: [10.0; 4],
+                        ..Default::default()
+                    }),
+                ],
+            ),
+            object("folder", Some("layout"), true, Vec::new()),
+            object(
+                "child",
+                Some("folder"),
+                true,
+                vec![
+                    Component::UiRect(at([0.0, -100.0], [80.0, 0.0])),
+                    image([0.0, 0.0, 1.0, 1.0]),
+                ],
+            ),
+        ];
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+        let frame = frame.ui().unwrap();
+        let display = rect([0.0, 0.0], [200.0, 120.0]);
+        let content = rect([20.0, 10.0], [180.0, 110.0]);
+        let paint_clip = rect([32.0, 0.0], [175.0, 120.0]);
+        let ctx = egui::Context::default();
+        let mut painter = GameUiPainter::default();
+        let textures = TextureMap::new();
+        let mut draw = |design: Option<(&mut CanvasGeometry, Option<(usize, &UiRect)>)>| {
+            let mut design = design;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(display),
+                    ..Default::default()
+                },
+                |ui| {
+                    let layer = ui
+                        .ctx()
+                        .layer_painter(egui::LayerId::background())
+                        .with_clip_rect(paint_clip);
+                    if let Some((geometry, draft)) = design.as_mut() {
+                        painter.paint_design(&layer, content, frame, &textures, *draft, geometry);
+                    } else {
+                        painter.paint(&layer, content, frame, &textures);
+                    }
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let mut geometry = CanvasGeometry::default();
+        let ordinary = draw(None);
+        let design = draw(Some((&mut geometry, None)));
+        assert_eq!(ordinary.shapes, design.shapes);
+        assert_eq!(
+            geometry
+                .rows
+                .iter()
+                .map(|row| row.owner_index)
+                .collect::<Vec<_>>(),
+            [2, 3, 4, 5, 7, 9]
+        );
+
+        let pick = |geometry: &CanvasGeometry, at| geometry.pick(at).map(|row| row.owner_index);
+        assert_eq!(
+            pick(&geometry, pos2(100.0, 50.0)),
+            Some(3),
+            "front canvas over the back; empty rect does not claim the click"
+        );
+        assert_eq!(
+            pick(&geometry, pos2(50.0, 30.0)),
+            Some(4),
+            "text-only child"
+        );
+        assert_eq!(pick(&geometry, pos2(31.0, 22.0)), None, "pane clipping");
+        assert_eq!(pick(&geometry, pos2(18.0, 30.0)), None, "letterbox");
+        assert!(!geometry.row(5).unwrap().pickable);
+        let driven = *geometry.row(9).unwrap();
+        assert_eq!(
+            driven.layout_parent,
+            Some(7),
+            "placing group through a Rect-less folder"
+        );
+        assert_eq!(driven.rect, rect([35.0, 80.0], [125.0, 130.0]));
+        assert_eq!(driven.clip, rect([35.0, 80.0], [125.0, 105.0]));
+        assert_eq!(pick(&geometry, pos2(50.0, 103.0)), Some(9));
+        assert_eq!(pick(&geometry, pos2(50.0, 108.0)), None);
+
+        let card = *geometry.row(3).unwrap();
+        let label = *geometry.row(4).unwrap();
+        assert_eq!(card.scale, 0.5);
+        let moved = at([40.0, -130.0], [240.0, -30.0]);
+        let output = draw(Some((&mut geometry, Some((3, &moved)))));
+        let delta = vec2(10.0, 5.0);
+        let new_card = geometry.row(3).unwrap().rect;
+        assert_eq!(new_card, card.rect.translate(delta));
+        assert_eq!(geometry.row(4).unwrap().rect, label.rect.translate(delta));
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape, egui::Shape::Rect(shape) if shape.rect == new_card && shape.fill == Color32::RED
+        )));
+
+        draw(Some((&mut geometry, Some((9, &moved)))));
+        assert_eq!(
+            geometry.row(9).unwrap(),
+            &driven,
+            "layout controls the draft row"
+        );
+        assert_eq!(
+            geometry.row(3).unwrap().rect,
+            card.rect,
+            "fresh capture clears the last draft"
+        );
+    }
+
+    #[test]
     #[ignore = "release timing probe"]
     fn bench_500_canvas_layout_and_paint() {
+        bench_500_canvas::<false>();
+    }
+
+    #[test]
+    #[ignore = "release timing probe"]
+    fn bench_500_canvas_design_layout_and_paint() {
+        bench_500_canvas::<true>();
+    }
+
+    fn bench_500_canvas<const DESIGN: bool>() {
         let display = rect([0.0, 0.0], [1920.0, 1080.0]);
         let rows = (0..500)
             .map(|i| {
@@ -657,6 +982,8 @@ mod tests {
                     }
                 };
                 UiRow {
+                    owner_index: i,
+                    layout_controlled: false,
                     scroll: None,
                     clip: None,
                     parent: None,
@@ -700,6 +1027,7 @@ mod tests {
         )]);
         let ctx = egui::Context::default();
         let mut painter = GameUiPainter::default();
+        let mut geometry = CanvasGeometry::default();
         let mut paint_samples = Vec::new();
         let mut all_samples = Vec::new();
         for i in 0..260 {
@@ -712,11 +1040,26 @@ mod tests {
                 |ui| {
                     let painter_layer = ui.ctx().layer_painter(egui::LayerId::background());
                     let start = Instant::now();
-                    painter.paint(&painter_layer, display, black_box(&frame), &textures);
+                    if DESIGN {
+                        painter.paint_design(
+                            &painter_layer,
+                            display,
+                            black_box(&frame),
+                            &textures,
+                            None,
+                            &mut geometry,
+                        );
+                    } else {
+                        painter.paint(&painter_layer, display, black_box(&frame), &textures);
+                    }
                     elapsed = start.elapsed().as_secs_f64();
                 },
             );
             assert_eq!(output.shapes.len(), 500);
+            if DESIGN {
+                assert_eq!(geometry.rows.len(), 500);
+                black_box(&geometry);
+            }
             let start = Instant::now();
             black_box(ctx.tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point));
             let total = elapsed + start.elapsed().as_secs_f64();
@@ -729,11 +1072,12 @@ mod tests {
         paint_samples.sort_by(f64::total_cmp);
         all_samples.sort_by(f64::total_cmp);
         let p95 = paint_samples.len() * 95 / 100;
-        println!("500 elements, layout+paint p50 {:.3} ms p95 {:.3} ms. With tessellation p50 {:.3} ms p95 {:.3} ms.",
+        let mode = if DESIGN { " with design capture" } else { "" };
+        println!("500 elements{mode}, layout+paint p50 {:.3} ms p95 {:.3} ms. With tessellation p50 {:.3} ms p95 {:.3} ms.",
             paint_samples[paint_samples.len()/2], paint_samples[p95], all_samples[all_samples.len()/2], all_samples[p95]);
         assert!(
-            paint_samples[p95] < 0.5,
-            "Canvas layout and paint exceeded 0.5 ms at p95"
+            all_samples[p95] < 0.5,
+            "Canvas layout, paint and tessellation exceeded 0.5 ms at p95"
         );
     }
 
