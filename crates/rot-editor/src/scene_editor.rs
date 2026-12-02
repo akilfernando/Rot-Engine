@@ -14,9 +14,11 @@ mod capture_timing;
 mod combo_focus;
 mod component_ai_controller;
 mod component_animation;
+mod component_animator_layers;
 mod component_animator_motion;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
+mod component_chase_camera;
 mod component_field;
 mod component_history_label;
 mod component_inspector;

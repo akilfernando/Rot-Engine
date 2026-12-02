@@ -678,6 +678,7 @@ pub(crate) fn build_sm_scene(
             start_playback: AnimatorStart::OnPlay {},
             playback_speed: 1.0,
             state_machine: Some(AnimatorStateMachine {
+                layers: Vec::new(),
                 entry_state: "Idle".into(),
                 parameters: BTreeMap::from([
                     ("speed".into(), AnimatorParam::Float { default: 0.0 }),
@@ -1414,3 +1415,6 @@ fn lua_animator_handle_parameters_triggers_play_and_atomic_rollback() {
         x_before_fail
     );
 }
+
+#[path = "animator_layer_tests.rs"]
+mod animator_layer_tests;

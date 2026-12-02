@@ -322,6 +322,169 @@ fn camera_fov_enter_saves_one_edit() {
 }
 
 #[test]
+fn chase_camera_requires_a_target_and_keeps_keyboard_edits_in_shared_undo() {
+    use rot_scene::component_scene::{CameraView, ThirdPersonFollowView};
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("chase-camera-ui-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        scene.objects[1].name = "Road Cart".into();
+        scene.objects[0]
+            .components
+            .push(AddComponent::Camera.instance("chase-test".into()));
+    });
+    let before = rig.editor.session.scene().clone();
+    let target = before.objects[1].id.clone();
+    let focus = |rig: &mut Rig, text: Text| {
+        let id = component_field::test_field(&rig.ctx, text)
+            .unwrap_or_else(|| panic!("Missing {}", text.plain()));
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    };
+    let start = |rig: &mut Rig| {
+        focus(rig, Text::CameraMode);
+        rig.key(egui::Key::Enter);
+        focus(rig, Text::CameraThirdPersonFollow);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        assert_eq!(rig.editor.session.scene(), &before);
+    };
+    let choose = |rig: &mut Rig| {
+        focus(rig, Text::CameraTarget);
+        rig.key(egui::Key::Enter);
+        focus(rig, Text::ScriptSearchReferences);
+        rig.frame(vec![egui::Event::Text("road cart".into())]);
+    };
+    start(&mut rig);
+    choose(&mut rig);
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+
+    start(&mut rig);
+    choose(&mut rig);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let created = rig.editor.session.scene().clone();
+    let kind = |arm_distance| {
+        let mut view = ThirdPersonFollowView::new(target.clone());
+        view.arm_distance = arm_distance;
+        Component::Camera {
+            view: CameraView::ThirdPersonFollow(view),
+            priority: 0,
+            output: None,
+        }
+    };
+    assert_eq!(created.objects[0].components[0].kind, kind(4.5));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraMode.plain())
+    );
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+
+    rig.type_in(Text::CameraArmDistance, "8.5");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &created);
+    rig.type_in(Text::CameraArmDistance, "7.5");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(
+        rig.editor.session.scene().objects[0].components[0].kind,
+        kind(7.5)
+    );
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraArmDistance.plain())
+    );
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &created);
+    rig.editor.command(Action::Redo);
+    assert_eq!(
+        rig.editor.session.scene().objects[0].components[0].kind,
+        kind(7.5)
+    );
+}
+
+#[test]
+fn chase_camera_mcp_replaces_the_view_with_the_same_history_guards() {
+    use serde_json::json;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("chase-camera-mcp-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::Camera.instance("chase-test".into()));
+        scene.gameplay_camera = Some("chase-test".into());
+    });
+    let before = rig.editor.session.scene().clone();
+    let id = &before.objects[0].id;
+    let view = json!({
+        "type":"third_person_follow","target":before.objects[1].id,"pivot_height":1.25,
+        "arm_distance":6.0,"elevation_degrees":12.0,"vertical_fov_degrees":55.0,
+        "probe_radius":0.25,"recovery_speed":3.0
+    });
+    let replace = |revision: &str, view: serde_json::Value| {
+        json!({
+            "expected_session_token":"scene","expected_revision":revision,"edits":[
+                {"operation":"replace","object_id":id,"component":{
+                    "id":"chase-test","enabled":true,"type":"camera","view":view
+                }}
+            ]
+        })
+    };
+    let mut invalid = view.clone();
+    invalid["target"] = json!("removed-target");
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &replace("0", invalid));
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert_eq!(rig.editor.session.scene(), &before);
+    let request = replace("0", view.clone());
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &request);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let stale = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &request);
+    assert_eq!(stale["error"]["code"], "stale_revision");
+    let inspected = rig.editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id":id,"component_id":"chase-test"}),
+    );
+    assert_eq!(inspected["result"]["component"]["view"], view);
+    let camera = rig
+        .editor
+        .ai_command("scene", "player_view_inspect", &json!({}));
+    assert_eq!(camera["result"]["camera_mode"], "third_person_follow");
+    assert!(
+        camera["result"]["authored_camera"]["resolved"]["forward"].is_array(),
+        "{camera}"
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+    rig.editor.command(Action::Redo);
+    let camera = rig
+        .editor
+        .ai_command("scene", "player_view_inspect", &json!({}));
+    assert_eq!(camera["result"]["player_view"], view);
+}
+
+#[test]
 fn camera_priority_enter_saves_one_signed_edit() {
     numeric(
         AddComponent::Camera.instance("camera".into()).kind,
@@ -413,6 +576,7 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
                         speed: 1.0,
                     }],
                     transitions: Vec::new(),
+                    layers: Vec::new(),
                 }),
             },
         });
@@ -447,6 +611,111 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
             ("run", 2.0)
         );
     });
+}
+
+#[test]
+fn animator_layers_share_keyboard_history_and_scene_save() {
+    use rot_scene::{AnimatorLayer, AnimatorParam, AnimatorState, AnimatorStateMachine};
+
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("animator-layers-ui-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        let owner = scene.objects[0].id.clone();
+        let child = scene.objects[1].id.clone();
+        scene.objects[1].parent = Some(owner);
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind: Component::Animator {
+                binding: AnimationBinding {
+                    clip: "run".into(),
+                    looping: true,
+                    targets: [("Root/Shoulder".into(), child)].into(),
+                },
+                start_playback: AnimatorStart::default(),
+                playback_speed: 1.0,
+                state_machine: Some(AnimatorStateMachine {
+                    entry_state: "Run".into(),
+                    parameters: [("gesture".into(), AnimatorParam::Float { default: 1.0 })].into(),
+                    states: vec![AnimatorState {
+                        name: "Run".into(),
+                        clip: "run".into(),
+                        blend: None,
+                        events: Vec::new(),
+                        looping: true,
+                        speed: 1.0,
+                    }],
+                    transitions: Vec::new(),
+                    layers: ["Wave", "Point"]
+                        .into_iter()
+                        .map(|name| AnimatorLayer {
+                            name: name.into(),
+                            clip: "gesture".into(),
+                            mask_root: "Root/Shoulder".into(),
+                            weight: 1.0,
+                            weight_parameter: Some("gesture".into()),
+                        })
+                        .collect(),
+                }),
+            },
+        });
+    });
+    let layers = |scene: &ComponentScene| {
+        let Component::Animator {
+            state_machine: Some(machine),
+            ..
+        } = &scene.objects[0].components[0].kind
+        else {
+            panic!("missing state machine");
+        };
+        machine.layers.clone()
+    };
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::AnimatorLayerWeight, "0.5");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert_eq!(rig.editor.session.revision(), 0);
+
+    rig.type_in(Text::AnimatorLayerWeight, "0.5");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::AnimatorLayerWeight.plain())
+    );
+    let weighted = rig.editor.session.scene().clone();
+    assert_eq!(layers(&weighted)[1].weight, 0.5);
+    let up = component_field::test_field(&rig.ctx, Text::AnimatorLayerMoveUp).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(up));
+    rig.frame(vec![]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let ordered = rig.editor.session.scene().clone();
+    assert_eq!(rig.editor.session.revision(), 2);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::AnimatorLayerMoveUp.plain())
+    );
+    assert_eq!(layers(&ordered)[0].name, "Point");
+    assert_eq!(layers(&ordered)[0].weight, 0.5);
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        &ordered
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &weighted);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+    rig.editor.command(Action::Redo);
+    rig.editor.command(Action::Redo);
+    assert_eq!(rig.editor.session.scene(), &ordered);
 }
 
 #[test]

@@ -4,14 +4,14 @@ mod ai_activity;
 mod history_runs;
 
 use super::{
-    prefab::Materialization, CameraView, Component, ComponentScene, ObjectHierarchy, ObjectNode,
+    prefab::Materialization, Component, ComponentScene, ObjectHierarchy, ObjectNode,
     PrefabInstance, PrefabProperty, PrefabSource,
 };
 use crate::input::{self, ActionDefinition};
 use crate::{
     validate_screen_color_size, BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile,
-    Fog, OpaqueMaterial, PlayerAnchor, PostProcess, PropertyValue, SceneError, SceneLock, Sky,
-    SkyImage, Transform,
+    Fog, OpaqueMaterial, PostProcess, PropertyValue, SceneError, SceneLock, Sky, SkyImage,
+    Transform,
 };
 use ai_activity::affected_objects;
 pub use ai_activity::CommittedAiEdit;
@@ -1307,12 +1307,9 @@ impl ComponentSession {
                 for component in &mut copy.components {
                     component.id = result.component_ids[&component.id].clone();
                     match &mut component.kind {
-                        Component::Camera {
-                            view: CameraView::Orbit(view),
-                            ..
-                        } => {
-                            if let PlayerAnchor::Follow { target_id, .. } = &mut view.anchor {
-                                remap(target_id);
+                        Component::Camera { view, .. } => {
+                            if let Some(target) = view.followed_target_mut() {
+                                remap(target);
                             }
                         }
                         Component::Script { binding, .. } => {
@@ -2639,7 +2636,7 @@ fn digest(mut input: impl Read) -> io::Result<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{hierarchy::close, Scene, Session};
+    use crate::{component_scene::CameraView, hierarchy::close, PlayerAnchor, Scene, Session};
 
     #[test]
     fn history_actions_index_large_stacks_and_drop_only_the_replaced_suffix() {

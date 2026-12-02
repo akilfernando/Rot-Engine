@@ -612,6 +612,9 @@ pub(in crate::scene_editor) fn controls(
         return start(ui, component_id, enabled);
     };
     let source = state_machine.and_then(|machine| {
+        if !machine.layers.is_empty() {
+            ui.weak(Text::AnimatorLayerClipPreview.plain());
+        }
         ui.add_enabled_ui(enabled, |ui| {
             preview_source_picker(ui, active.source, machine, assets)
         })

@@ -49,6 +49,7 @@ fn animator_state_machine_schema() -> Value {
                 object_schema(json!({"type":{"enum":["bool","float","int","trigger"]},
                     "default":{"type":["boolean","number"]}}),vec!["type"])},
             "transitions":{"type":"array","maxItems":MAX_ANIMATOR_TRANSITIONS,"items":{"type":"object"}},
+            "layers":rot_scene::component_catalog::animator_layers_schema(),
         }),
         vec!["entry_state", "states"],
     );
@@ -70,7 +71,10 @@ pub(super) fn list() -> [Value; 2] {
             "shape":{"type":"object"},
             "friction":{"type":"number"},
             "bounciness":{"type":"number"},
-            "view":{"type":"object"},"priority":{"type":"integer"},
+            "view":{"anyOf":[
+                rot_scene::component_catalog::chase_camera_view_schema(),
+                {"type":"object","not":{"required":["type"],"properties":{"type":{"const":"third_person_follow"}}}}
+            ]},"priority":{"type":"integer"},
             "binding":{"type":"object"},"playback_speed":{"type":"number","exclusiveMinimum":0},
             "start_playback":{"oneOf":[
                 object_schema(json!({"type":{"const":"on_play"}}),vec!["type"]),
@@ -514,6 +518,79 @@ mod tests {
     }
 
     #[test]
+    fn animator_layers_are_discoverable_and_typed() {
+        let mut server = super::super::tests::ready();
+        let describe = |server: &mut _, name: &str| {
+            super::super::tool_catalog::handle(
+                server,
+                &json!({"action":"describe","name":name}),
+                &mut |_, _| panic!("describing a tool should not call the editor"),
+            )
+        };
+        let edit = describe(&mut server, "scene_components_edit");
+        let variants = edit["result"]["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let replace = variants
+            .iter()
+            .find(|variant| variant["properties"]["operation"]["enum"] == json!(["add", "replace"]))
+            .unwrap();
+        let layers = &replace["properties"]["component"]["properties"]["state_machine"]
+            ["properties"]["layers"];
+        assert_eq!(layers["maxItems"], rot_scene::MAX_ANIMATOR_LAYERS);
+        let item = &layers["items"];
+        assert_eq!(
+            item["required"],
+            json!(["name", "clip", "mask_root", "weight"])
+        );
+        assert_eq!(item["additionalProperties"], false);
+        assert_eq!(item["properties"]["weight"]["minimum"], 0);
+        assert_eq!(item["properties"]["weight"]["maximum"], 1);
+        assert_eq!(
+            item["properties"]["weight_parameter"]["anyOf"][0]["type"],
+            "string"
+        );
+        let topic = describe(&mut server, "topic:components");
+        assert_eq!(
+            topic["result"]["components"]["animator"]["state_machine"]["layers"],
+            *layers
+        );
+
+        let mut request = json!({
+            "expected_session_token":"session","expected_revision":"1","expected_asset_revision":"2",
+            "edits":[{"operation":"replace","object_id":"rig","component":{
+                "type":"animator","id":"animator","enabled":true,
+                "binding":{"clip":"run","looping":true,"targets":{"Rig/Shoulder":"shoulder"}},
+                "state_machine":{
+                    "entry_state":"Run",
+                    "parameters":{"wave":{"type":"float"}},
+                    "states":[{"name":"Run","clip":"run"}],
+                    "layers":[{"name":"Wave","clip":"wave","mask_root":"Rig/Shoulder",
+                        "weight":0.5,"weight_parameter":"wave"}]
+                }
+            }}]
+        });
+        let check = |request: &Value| valid("scene_components_edit", request);
+        assert!(check(&request));
+        let layer = "/edits/0/component/state_machine/layers/0";
+        let mut shape = request.pointer(layer).unwrap().clone();
+        for (key, value) in [
+            ("weight", json!("0.5")),
+            ("mask_root", json!(42)),
+            ("weight_parameter", json!(true)),
+            ("mask", json!("Rig/Shoulder")),
+        ] {
+            let mut malformed = shape.clone();
+            malformed[key] = value;
+            *request.pointer_mut(layer).unwrap() = malformed;
+            assert!(!check(&request), "{key}");
+        }
+        shape.as_object_mut().unwrap().remove("weight");
+        *request.pointer_mut(layer).unwrap() = shape;
+        assert!(!check(&request));
+    }
+
+    #[test]
     fn script_vec3_wire_requires_three_numbers_or_explicit_null() {
         let mut request = json!({
             "expected_session_token":"s:1", "expected_revision":"7",
@@ -589,6 +666,45 @@ mod tests {
             ]
         });
         assert!(valid("scene_components_edit", &local_shadow));
+    }
+
+    #[test]
+    fn chase_view_is_discoverable_and_a_generic_camera_replace_is_typed() {
+        let mut server = super::super::tests::ready();
+        let description = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":"scene_components_edit"}),
+            &mut |_, _| panic!("a tool description does not contact the editor"),
+        );
+        let schema = &description["result"]["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+            [0]["properties"]["component"]["properties"]["view"]["anyOf"][0];
+        let request = |view: Value| {
+            json!({
+                "expected_session_token":"scene","expected_revision":"3","edits":[
+                    {"operation":"replace","object_id":"rig","component":{
+                        "id":"chase-view","enabled":true,"type":"camera","view":view
+                    }}
+                ]
+            })
+        };
+        let view = schema["examples"][0].clone();
+        assert!(valid("scene_components_edit", &request(view.clone())));
+        let mut missing = view;
+        missing.as_object_mut().unwrap().remove("target");
+        assert!(!valid("scene_components_edit", &request(missing)));
+        assert!(valid(
+            "scene_components_edit",
+            &request(json!({
+                "type":"transform_perspective","vertical_fov_degrees":45
+            }))
+        ));
+        assert!(valid(
+            "scene_components_edit",
+            &request(json!({
+                "anchor":{"type":"fixed","position":[0,0,0]},"yaw":0,"pitch":0,
+                "distance":4,"vertical_fov_degrees":45
+            }))
+        ));
     }
 
     #[test]
