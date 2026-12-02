@@ -18,6 +18,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "rigid_body",
     "script",
     "skin",
+    "sprite_renderer",
     "timeline",
     "ui_button",
     "ui_canvas",

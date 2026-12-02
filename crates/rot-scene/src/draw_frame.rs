@@ -1562,6 +1562,105 @@ mod tests {
     }
 
     #[test]
+    fn a_sprite_draws_as_a_plane_stood_up_with_its_own_unlit_material() {
+        use crate::sprite::SpriteRenderer;
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("sprites")).unwrap()).unwrap();
+        let object = |id: &str, translation: [f32; 3], components| ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: id.into(),
+            name: id.into(),
+            parent: None,
+            transform: Transform {
+                translation,
+                ..Transform::default()
+            },
+            enabled: true,
+            components,
+        };
+        let sprite = |id: &str, value: SpriteRenderer| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind: Component::SpriteRenderer(value),
+        };
+        scene.objects = vec![
+            object(
+                "hero",
+                [1.0, 2.0, 3.0],
+                vec![sprite(
+                    "hero-sprite",
+                    SpriteRenderer {
+                        texture: Some("hero".into()),
+                        color: [1.0, 0.5, 0.25, 0.75],
+                        size: [2.0, 4.0],
+                        flip_x: true,
+                        flip_y: false,
+                    },
+                )],
+            ),
+            object(
+                "crate",
+                [0.0; 3],
+                vec![ComponentInstance {
+                    id: "crate-mesh".into(),
+                    enabled: true,
+                    kind: Component::MeshRenderer {
+                        geometry: Geometry::Cube,
+                        tint: [1.0; 4],
+                        material: None,
+                        lod_levels: Vec::new(),
+                    },
+                }],
+            ),
+            object("off", [0.0; 3], {
+                let mut hidden = sprite("off-sprite", SpriteRenderer::default());
+                hidden.enabled = false;
+                vec![hidden]
+            }),
+        ];
+        let hierarchy = scene.validate().unwrap();
+        let indices = scene
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(index, object)| (object.id.clone(), index))
+            .collect();
+        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1).unwrap();
+        // One draw for the sprite and one for the cube; the disabled sprite has none.
+        let draws = &plan.base_scene.objects;
+        assert_eq!(draws.len(), 2);
+        assert_eq!(plan.draw_component_ids, ["hero-sprite", "crate-mesh"]);
+        assert_eq!(draws[0].primitive, Some(crate::Primitive::Plane));
+        assert_eq!(draws[0].color, [1.0; 4], "the material carries the colour");
+        let material = &plan.base_scene.materials[draws[0].material.as_deref().unwrap()];
+        assert_eq!(draws[0].material.as_deref(), Some("sprite.hero-sprite"));
+        assert_eq!(material.response, crate::MaterialResponse::Unlit);
+        assert_eq!(material.alpha_mode, crate::AlphaMode::Blend);
+        assert_eq!(material.base_color_texture.as_deref(), Some("hero"));
+        assert_eq!((material.tint, material.opacity), ([1.0, 0.5, 0.25], 0.75));
+        assert_eq!(material.uv_tiling, [-1.0, 1.0], "flipped left to right");
+        assert!(draws[1].material.is_none() && plan.draw_locals[1].is_none());
+        // The plane's corners land on the sprite's rectangle around the object.
+        let world = scene.world_matrices_in(&hierarchy).unwrap();
+        let matrix = plan.draw_world(0, world[0]);
+        let top_left = matrix.transform_point3(glam::DVec3::new(-5.0, 0.0, 5.0));
+        let bottom_right = matrix.transform_point3(glam::DVec3::new(5.0, 0.0, -5.0));
+        assert!(
+            (top_left - glam::DVec3::new(0.0, 4.0, 3.0)).length() < 1e-9,
+            "{top_left}"
+        );
+        assert!(
+            (bottom_right - glam::DVec3::new(2.0, 0.0, 3.0)).length() < 1e-9,
+            "{bottom_right}"
+        );
+        component_draw_matrix(matrix, "hero").unwrap();
+        // The scene's own materials are untouched.
+        assert!(scene.materials.is_empty());
+    }
+
+    #[test]
     fn component_draw_plan_evaluates_world_skin_matrices_and_respects_enabled_state() {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("skinned-frame")).unwrap())

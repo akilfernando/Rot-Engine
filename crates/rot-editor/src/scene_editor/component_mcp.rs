@@ -3459,6 +3459,85 @@ mod tests {
     }
 
     #[test]
+    fn a_sprite_is_created_from_the_menu_and_edited_through_mcp_with_undo() {
+        use rot_scene::sprite::SpriteRenderer;
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("level")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let before = editor.session.scene().clone();
+        editor.command(Action::CreateSprite);
+        let created = editor.session.scene().clone();
+        assert_eq!(created.objects.len(), before.objects.len() + 1);
+        let object = created.objects.last().unwrap();
+        assert_eq!(object.name, "Sprite");
+        assert_eq!(
+            object.components[0].kind,
+            Component::SpriteRenderer(SpriteRenderer::default())
+        );
+        let (object_id, component_id) = (object.id.clone(), object.components[0].id.clone());
+        let replace = |editor: &mut ComponentWorkspace, fields: Value| {
+            let mut component =
+                json!({"id":component_id, "enabled":true, "type":"sprite_renderer"});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"replace", "object_id":object_id, "component":component}]
+                }),
+            )
+        };
+        let stored = |editor: &mut ComponentWorkspace| {
+            editor
+                .inspect_components(&json!({"object_id":object_id, "component_id":component_id}))
+                .unwrap()["component"]
+                .clone()
+        };
+        let edited = replace(
+            &mut editor,
+            json!({"size":[2, 3], "color":[1, 0.5, 0.5, 0.8], "flip_x":true}),
+        );
+        assert_eq!(edited["ok"], true, "{edited}");
+        let component = stored(&mut editor);
+        assert_eq!(
+            (&component["type"], &component["size"], &component["flip_x"]),
+            (&json!("sprite_renderer"), &json!([2.0, 3.0]), &json!(true)),
+            "{component}"
+        );
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"size":[0, 1]}),
+            json!({"color":[2, 0, 0, 1]}),
+            json!({"texture":"bad id"}),
+            json!({"order":3}),
+        ] {
+            let refused = replace(&mut editor, invalid.clone());
+            assert_eq!(refused["ok"], false, "{invalid}: {refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &created, "one Undo for the edit");
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "and one for the creation");
+        let catalog = rot_scene::component_catalog::catalog();
+        assert!(catalog["sprite_renderer"]["size"].is_object());
+    }
+
+    #[test]
     fn a_text_localization_key_is_set_through_mcp_with_one_undo() {
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("scene.json");

@@ -1905,6 +1905,25 @@ impl ComponentWorkspace {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
+        if action == Action::CreateSprite {
+            let result = self
+                .fresh_object_ids(None, "sprite")
+                .and_then(|(id, component_id)| {
+                    self.insert_object(ObjectNode {
+                        tags: Vec::new(),
+                        layer: 0,
+                        layer_generation: 0,
+                        id,
+                        name: action.label().into(),
+                        enabled: true,
+                        parent,
+                        transform: Transform::default(),
+                        components: vec![AddComponent::SpriteRenderer.instance(component_id)],
+                    })
+                });
+            self.error = result.err().map(|error| error.to_string());
+            return;
+        }
         let geometry = match action {
             Action::CreateCube => Some(Geometry::Cube),
             Action::CreateSphere => Some(Geometry::Primitive {
@@ -2492,6 +2511,7 @@ impl ComponentWorkspace {
                 self.menu_action(ui, action);
             }
         });
+        self.menu_action(ui, Action::CreateSprite);
         ui.menu_button(Text::ComponentLight.plain(), |ui| {
             self.menu_action(ui, Action::CreateDirectionalLight);
             self.menu_action(ui, Action::CreateLight);
@@ -2852,6 +2872,7 @@ impl ComponentWorkspace {
             | Action::CreateTriangularPrism
             | Action::CreateCylinder
             | Action::CreatePlane
+            | Action::CreateSprite
             | Action::CreateLight
             | Action::CreateDirectionalLight
             | Action::CreateSpotLight => {
@@ -4205,6 +4226,7 @@ impl ComponentWorkspace {
                             | Action::CreateTriangularPrism
                             | Action::CreateCylinder
                             | Action::CreatePlane
+                            | Action::CreateSprite
                             | Action::CreateLight
                             | Action::CreateDirectionalLight
                             | Action::CreateSpotLight
