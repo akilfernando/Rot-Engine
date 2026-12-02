@@ -123,6 +123,9 @@ The user clarified on 2026-12-02 that a localization foundation is sufficient
 for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
 The coordinator selected terrain foliage next, an absent World workflow.
 The current navigation, timeline and terrain refinements remain in the Inbox.
+In the Tools lane, Prefab Mode will let a creator edit a reusable assembly
+in isolation. A later Motion candidate is masked animation layers, so a
+character can gesture with its upper body while its legs keep running.
 
 Windows export and authoring stay behind the physical Windows evidence.
 

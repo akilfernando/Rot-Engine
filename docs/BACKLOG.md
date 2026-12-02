@@ -123,7 +123,7 @@ the reviewer's proposed implementation sequence.
 
 The user deferred physical Windows checks on 2026-11-30.
 
-Claude owns 70–72. Codex owns 74 (foliage). Check origin/main for claims.
+Claude owns 70–72. Codex owns 74 (foliage) and 75 (Prefab Mode). Check origin/main for claims.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
@@ -131,6 +131,7 @@ Claude owns 70–72. Codex owns 74 (foliage). Check origin/main for claims.
 | [P5B-71](briefs/P5B-71.md) | 2D: a physics workflow and a platformer sample | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-72](briefs/P5B-72.md) | Networking: Net Sync replicates an object's transform | in progress — Opus helper, 2026-12-02 |
 | [P5B-74](briefs/P5B-74.md) | Paint instanced foliage on terrain | in progress — Codex / Sol, 2026-12-02 |
+| [P5B-75](briefs/P5B-75.md) | Edit prefab contents in isolation | in progress — Codex / Sol, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
