@@ -70,8 +70,6 @@ pub(super) fn list() -> [Value; 2] {
             "geometry":{"type":"object"},"tint":{"type":"array"},"material":{"type":["string","null"]},
             "role":{"enum":["blocker","sensor"]},"offset":{"type":"array"},
             "shape":{"type":"object"},
-            "start":endpoint,"end":endpoint,"bidirectional":{"type":"boolean"},
-            "arc_height":{"type":"number","minimum":0},
             "friction":{"type":"number"},
             "bounciness":{"type":"number"},
             "view":{"anyOf":[
@@ -96,6 +94,10 @@ pub(super) fn list() -> [Value; 2] {
             "kind":{"type":["object","string"]}
         }
     });
+    component["properties"]["start"] = endpoint.clone();
+    component["properties"]["end"] = endpoint;
+    component["properties"]["bidirectional"] = json!({"type":"boolean"});
+    component["properties"]["arc_height"] = json!({"type":"number","minimum":0});
     component["properties"]["entry"] = json!({
         "type":"string","minLength":1,"maxLength":128,
         "description":"AI Controller entry state ID. Defaults to idle."
