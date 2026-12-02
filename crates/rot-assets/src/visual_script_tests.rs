@@ -1,0 +1,266 @@
+use super::*;
+
+fn with_example_variables(events: &str) -> String {
+    format!(r#"{{ "variables": {EXAMPLE_VARIABLES}, "events": [{events}] }}"#)
+}
+
+fn failure(json: &str) -> String {
+    compile(json).unwrap_err().to_string()
+}
+
+#[test]
+fn spinner_compiles_to_the_documented_lua_shape() {
+    let lua = compile(
+        r#"{ "variables": [{ "name": "speed", "value": 90 }, { "name": "offset", "value": [0, 1, 0] }],
+             "events": [{ "on": "update", "actions": [{ "do": "rotate", "by": [0, { "var": "speed" }, 0] }] }] }"#,
+    )
+    .unwrap();
+    assert!(lua.starts_with("-- Generated from a .vscript file. Edit the .vscript file.\n"));
+    assert!(lua.contains(
+        "    properties = {\n        speed = 90.0,\n        offset = { 0.0, 1.0, 0.0 },\n    },\n"
+    ));
+    assert!(lua.contains("        vars.offset = { properties.offset[1], properties.offset[2], properties.offset[3] }\n"));
+    assert!(lua.contains("    on_update = function(transform, properties, dt, host)\n"));
+    assert!(lua.contains("        -- events[0].actions[0]\n"));
+    assert!(lua.contains("local d = { 0.0, v.speed, 0.0 }"));
+    assert!(lua
+        .contains("t.rotation[2] = wrap(t.rotation[2] + d[2] * 0.017453292519943295 * host.dt())"));
+    assert!(!lua.contains("on_start"));
+}
+
+#[test]
+fn compile_is_deterministic_and_escapes_text() {
+    let json = r#"{ "events": [{ "on": "start", "actions": [{ "do": "log", "message": "a \"quoted\"\nline\\ -- not a comment" }, { "do": "move", "by": [-1, 0, 0], "per_second": false }] }] }"#;
+    let first = compile(json).unwrap();
+    assert_eq!(first, compile(json).unwrap());
+    assert!(first.contains(r#"host.log(text("a \"quoted\"\010line\\ -- not a comment"))"#));
+    assert!(first.contains("local d = { (-1.0), 0.0, 0.0 }"));
+    assert!(first.contains("t.translation[1] = t.translation[1] + d[1]\n"));
+}
+
+#[test]
+fn waits_run_as_a_coroutine_with_object_handles() {
+    let lua = compile(
+        r#"{ "events": [{ "on": "start", "actions": [
+            { "do": "wait", "seconds": 0.5 },
+            { "do": "if", "condition": true, "then": [{ "do": "move", "by": [1, 0, 0] }] }
+        ] }] }"#,
+    )
+    .unwrap();
+    assert!(lua.contains("        host.start_coroutine(function()\n"));
+    assert!(lua.contains("host.wait(0.5)"));
+    assert!(lua.contains("local o = host.self"));
+    assert!(lua.contains("place(o, host, t)"));
+}
+
+#[test]
+fn listeners_register_before_start_actions() {
+    let lua = compile(
+        r#"{ "events": [
+            { "on": "start", "actions": [{ "do": "emit", "event": "open" }] },
+            { "on": "event", "name": "open", "actions": [{ "do": "log", "message": 1 }] },
+            { "on": "animation_event", "name": "step", "actions": [{ "do": "log", "message": 2 }] }
+        ] }"#,
+    )
+    .unwrap();
+    let listen = lua
+        .find("host.on(\"open\", function(payload, host)")
+        .unwrap();
+    let emit = lua.find("host.emit(\"open\")").unwrap();
+    assert!(listen < emit);
+    assert!(lua.contains("if event_name == \"step\" then"));
+}
+
+#[test]
+fn malformed_files_name_the_key() {
+    let cases = [
+        (
+            r#"{ "events": [{ "on": "update", "actions": [{ "do": "move", "byy": [1, 0, 0] }] }] }"#,
+            "events[0].actions[0].byy: unknown key",
+        ),
+        (r#"{ "events": [], "extra": 1 }"#, "file.extra: unknown key"),
+        (
+            r#"{ "events": [{ "on": "tick", "actions": [] }] }"#,
+            "events[0].on: unknown event \"tick\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "fly" }] }] }"#,
+            "events[0].actions[0].do: unknown action \"fly\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "move" }] }] }"#,
+            "events[0].actions[0]: do \"move\" needs \"by\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "add", "var": "missing", "value": 1 }] }] }"#,
+            "events[0].actions[0].var: no variable named \"missing\"",
+        ),
+        (
+            r#"{ "variables": [{ "name": "on", "value": true }], "events": [{ "on": "start", "actions": [{ "do": "add", "var": "on", "value": 1 }] }] }"#,
+            "events[0].actions[0].var: \"on\" is a Boolean",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "destroy", "target": "other" }] }] }"#,
+            "events[0].actions[0].target: \"other\" exists only",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "if", "condition": { "left": 1, "op": "<", "right": "a" }, "then": [] }] }] }"#,
+            "events[0].actions[0].condition: compares a number with text",
+        ),
+        (
+            r#"{ "variables": [{ "name": "end", "value": 1 }], "events": [] }"#,
+            "variables[0].name: \"end\" is not a valid name",
+        ),
+        (
+            r#"{ "variables": [{ "name": "a", "value": "object" }], "events": [] }"#,
+            "variables[0].value: the text \"object\" is reserved",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "wait", "seconds": [1, 2] }] }] }"#,
+            "events[0].actions[0].seconds: a vector is [x, y, z]",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "if", "condition": true, "then": [{ "do": "log" }] }] }] }"#,
+            "events[0].actions[0].then[0]: do \"log\" needs \"message\"",
+        ),
+        ("{ not json", "not valid JSON"),
+        (r#"{ "variables": [] }"#, "file: needs an \"events\" list"),
+    ];
+    for (json, expected) in cases {
+        let message = failure(json);
+        assert!(message.starts_with(expected), "{json}\n{message}");
+    }
+    assert_eq!(
+        script_text("Assets/Door.vscript", br#"{ "events": [], "x": 0 }"#)
+            .unwrap_err()
+            .to_string(),
+        failure(r#"{ "events": [], "x": 0 }"#)
+    );
+    assert!(script_text("Assets/a.vscript", &[0xff]).is_err());
+}
+
+#[test]
+fn script_text_is_the_file_for_lua_and_the_compiled_lua_for_visual_scripts() {
+    assert_eq!(
+        script_text("Assets/a.lua", b"return {}").unwrap(),
+        "return {}"
+    );
+    let json = br#"{ "events": [] }"#;
+    let compiled = script_text("Assets/a.vscript", json).unwrap();
+    assert_eq!(compiled, compile(r#"{ "events": [] }"#).unwrap());
+    // A file with no events still returns a callback, as a Script requires.
+    assert!(compiled.contains("on_start = function"));
+}
+
+#[test]
+fn every_table_entry_compiles_and_is_documented_with_all_its_keys() {
+    let reference = reference_markdown();
+    for spec in EVENTS {
+        let lua = compile(&with_example_variables(spec.example))
+            .unwrap_or_else(|failure| panic!("{}: {failure}", spec.name));
+        assert!(lua.contains("local v = state(properties)"));
+        for field in spec.fields {
+            assert!(
+                spec.example.contains(&format!("\"{}\"", field.key)),
+                "{} {}",
+                spec.name,
+                field.key
+            );
+        }
+        assert!(reference.contains(spec.example));
+    }
+    for spec in ACTIONS {
+        let event = if spec.example.contains("\"other\"") {
+            "trigger_enter"
+        } else {
+            "start"
+        };
+        let events = format!(r#"{{ "on": "{event}", "actions": [{}] }}"#, spec.example);
+        compile(&with_example_variables(&events))
+            .unwrap_or_else(|failure| panic!("{}: {failure}", spec.name));
+        for field in spec.fields {
+            assert!(
+                spec.example.contains(&format!("\"{}\"", field.key)),
+                "{} {}",
+                spec.name,
+                field.key
+            );
+        }
+        assert!(reference.contains(&format!("`do: {}`", spec.name)));
+        assert!(reference.contains(spec.example));
+    }
+}
+
+#[test]
+fn reference_document_matches_the_table() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/VISUAL-SCRIPT.md");
+    let expected = reference_markdown();
+    if std::env::var_os("ROT_BLESS").is_some() {
+        std::fs::write(path, &expected).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        expected,
+        "docs/VISUAL-SCRIPT.md is generated; run with ROT_BLESS=1 to update it"
+    );
+}
+
+#[test]
+fn project_visual_script_is_a_script_whose_text_is_the_compiled_lua() {
+    use crate::{AssetKind, AssetStatus, AssetStore};
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir(root.join("Assets")).unwrap();
+    let door = root.join("Assets/Door.vscript");
+    let json =
+        r#"{ "events": [{ "on": "update", "actions": [{ "do": "rotate", "by": [0, 90, 0] }] }] }"#;
+    std::fs::write(&door, json).unwrap();
+    assert!(crate::watched_project_source("Door.vscript").is_some());
+    let (store, errors) = AssetStore::open_project(root).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    let info = store
+        .infos()
+        .find(|info| info.source == "Assets/Door.vscript")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (info.kind, info.status.clone()),
+        (AssetKind::Script, AssetStatus::Ready)
+    );
+    assert_eq!(store.script(&info.id).unwrap(), compile(json).unwrap());
+    assert_eq!(
+        store.verify_script(&info.id).unwrap().1.as_ref(),
+        compile(json).unwrap()
+    );
+
+    // The cache holds the file bytes; reopening restores the compiled text.
+    drop(store);
+    let mut store = AssetStore::open(root).unwrap();
+    assert_eq!(store.script(&info.id).unwrap(), compile(json).unwrap());
+    assert!(store.verify_script(&info.id).is_ok());
+
+    // An edit that is not yet accepted fails verification, then Refresh accepts it.
+    let edited = json.replace("90", "45");
+    std::fs::write(&door, &edited).unwrap();
+    assert!(store.verify_script(&info.id).is_err());
+    assert!(store
+        .update_project_files(&["Assets/Door.vscript".into()].into(), || true)
+        .is_empty());
+    assert_eq!(store.script(&info.id).unwrap(), compile(&edited).unwrap());
+
+    // A malformed file is one issue naming the key; the asset is Invalid.
+    std::fs::write(
+        &door,
+        r#"{ "events": [{ "on": "update", "actions": [{ "do": "rotate", "byy": [0, 1, 0] }] }] }"#,
+    )
+    .unwrap();
+    let issues = store.update_project_files(&["Assets/Door.vscript".into()].into(), || true);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(
+        issues[0].contains("events[0].actions[0].byy: unknown key"),
+        "{issues:?}"
+    );
+    let info = store.asset_info(&info.id).unwrap();
+    assert_eq!(info.status, AssetStatus::Invalid);
+    assert!(store.ready_script(&info.id).is_none());
+}

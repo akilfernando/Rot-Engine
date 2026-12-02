@@ -623,9 +623,9 @@ impl BuildRequest {
                         )));
                     };
                     cook_dependencies.source("lua", id, path, &bytes);
-                    let text = String::from_utf8(bytes).map_err(|_| {
-                        rot_assets::AssetError(format!("Lua source {path} must be UTF-8."))
-                    })?;
+                    let text = rot_assets::visual_script::script_text(path, &bytes).map_err(
+                        |failure| rot_assets::AssetError(format!("Script {path}: {failure}")),
+                    )?;
                     lua_sources.insert(id.to_owned(), super::script_assets::source(id, path, text));
                     return Ok(());
                 }
@@ -3681,3 +3681,7 @@ mod cook_test;
 #[cfg(test)]
 #[path = "component_build/script_replay_test.rs"]
 mod script_replay_test;
+
+#[cfg(test)]
+#[path = "component_build/visual_script_test.rs"]
+mod visual_script_test;
