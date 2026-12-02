@@ -62,6 +62,8 @@ mod shadow_gpu;
 mod shadow_math;
 pub use shadow_gpu::ShadowStatus;
 #[cfg(test)]
+mod material_graph_bench;
+#[cfg(test)]
 mod material_shader_probe;
 #[cfg(test)]
 mod shadow_acne_probe;

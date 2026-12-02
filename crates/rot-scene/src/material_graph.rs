@@ -271,6 +271,13 @@ impl PublishedMaterialGraph {
     pub fn source(&self) -> &Arc<str> {
         &self.source
     }
+
+    /// Exposed Float names and defaults in the emitted shader's parameter order.
+    pub fn scalar_parameters(&self) -> impl Iterator<Item = (&str, f32)> + '_ {
+        self.defaults
+            .iter()
+            .map(|(name, &value)| (name.as_str(), value))
+    }
 }
 
 impl Deref for PublishedMaterialGraph {
