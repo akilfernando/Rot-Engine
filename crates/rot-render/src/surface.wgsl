@@ -442,6 +442,21 @@ var<private> material_uv_dy: vec2<f32>;
 fn rot_base_texture(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(base_color_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
 }
+// Blend the base texel with layers 1 to 3 by their painted shares,
+// sampling only the layers this fragment uses.
+fn terrain_ground(base: vec3<f32>, w: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    var ground = base * max(1.0 - (w.x + w.y + w.z), 0.0);
+    if w.x > 0.0 {
+        ground += textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy).rgb * w.x;
+    }
+    if w.y > 0.0 {
+        ground += textureSampleGrad(terrain_layer2, base_color_sampler, uv, dx, dy).rgb * w.y;
+    }
+    if w.z > 0.0 {
+        ground += textureSampleGrad(terrain_layer3, base_color_sampler, uv, dx, dy).rgb * w.z;
+    }
+    return ground;
+}
 fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let sampled_rgba = textureSample(base_color_texture, base_color_sampler, v.uv);
     let sampled = sampled_rgba.rgb;
@@ -459,12 +474,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
     var albedo = sampled * v.base_color.rgb;
     if v.terrain_weights.w > 0.5 {
-        let w = clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
-        let ground = sampled * max(1.0 - (w.x + w.y + w.z), 0.0)
-            + textureSampleGrad(terrain_layer1, base_color_sampler, v.uv, uv_dx, uv_dy).rgb * w.x
-            + textureSampleGrad(terrain_layer2, base_color_sampler, v.uv, uv_dx, uv_dy).rgb * w.y
-            + textureSampleGrad(terrain_layer3, base_color_sampler, v.uv, uv_dx, uv_dy).rgb * w.z;
-        albedo = ground * v.base_color.rgb;
+        albedo = terrain_ground(sampled, clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), v.uv, uv_dx, uv_dy) * v.base_color.rgb;
     }
     // Material surface hook
     let highlighted = mix(albedo, vec3<f32>(1.0), v.response.w);
