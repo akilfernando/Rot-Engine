@@ -1,9 +1,8 @@
 //! Motorized hinge and slider joints in a running scene.
 //!
-//! A joint measures its angle or travel as the connected body relative to
-//! the object that owns it. Limits already work that way, and the motor
-//! follows them: anchored to the world, a positive target velocity turns or
-//! moves the owning object the negative way.
+//! A joint measures its angle or travel on the object that owns it, as Unity
+//! does: a positive target velocity turns or moves the owning object the
+//! positive way about or along the axis, and limits are measured the same way.
 use std::collections::BTreeMap;
 
 use rot_scene::component_scene::{
@@ -124,7 +123,7 @@ fn a_motorized_hinge_reaches_and_holds_its_target_velocity() {
     // Over the next second it turns two radians, and the same the second after.
     for _ in 0..2 {
         let second = turned(&mut engine, &mut runtime, 60);
-        assert!((second + 2.0).abs() < 0.1, "{second} rad in a second");
+        assert!((second - 2.0).abs() < 0.1, "{second} rad in a second");
     }
     // The hinge still holds the box in place.
     let at = runtime.object_translation("part").unwrap();
@@ -167,7 +166,7 @@ fn a_motorized_slider_moves_at_its_velocity_and_stops_at_its_limit() {
         engine.step(&mut runtime).unwrap();
     }
     let after_one = runtime.object_translation("part").unwrap();
-    let travelled = -after_one[0];
+    let travelled = after_one[0];
     assert!(
         (0.8..1.1).contains(&travelled),
         "{after_one:?} after a second"
@@ -176,8 +175,8 @@ fn a_motorized_slider_moves_at_its_velocity_and_stops_at_its_limit() {
         engine.step(&mut runtime).unwrap();
     }
     let rest = runtime.object_translation("part").unwrap();
-    // Towards the upper limit of 2, which for the owning object is -2.
-    assert!((rest[0] + 2.0).abs() < 0.05, "{rest:?} at the limit");
+    // Towards the upper limit of 2 along the axis.
+    assert!((rest[0] - 2.0).abs() < 0.05, "{rest:?} at the limit");
     assert!((rest[1] - 5.0).abs() < 0.01 && rest[2].abs() < 0.01);
 }
 
@@ -208,12 +207,12 @@ return {
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
     let forward = turned(&mut engine, &mut runtime, 119);
-    assert!(forward < -3.0, "{forward}");
+    assert!(forward > 3.0, "{forward}");
     assert_eq!(runtime.script_logs().last().unwrap().message, "2.0");
     turned(&mut engine, &mut runtime, 61);
     assert_eq!(runtime.script_logs().last().unwrap().message, "-3.0");
     let back = turned(&mut engine, &mut runtime, 60);
-    assert!((back - 3.0).abs() < 0.15, "{back} rad in a second");
+    assert!((back + 3.0).abs() < 0.15, "{back} rad in a second");
 }
 
 #[test]
@@ -274,4 +273,49 @@ fn bad_motors_and_bad_requests_are_refused() {
         let error = engine.step(&mut runtime).unwrap_err();
         assert!(error.message.contains(reason), "{call}: {}", error.message);
     }
+}
+
+/// Write `scene` the way a file saved before joints followed their owner
+/// looked: the same values, without the marker.
+fn as_old_file(scene: &ComponentScene) -> ComponentScene {
+    let mut bytes = Vec::new();
+    scene.write_json(&mut bytes).unwrap();
+    let mut file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let marker = file.as_object_mut().unwrap().remove("joints_follow_owner");
+    assert_eq!(marker, Some(true.into()));
+    ComponentScene::read_json(file.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn a_file_saved_before_the_change_moves_as_it_did() {
+    // Old hinge: a positive velocity turned a world-anchored part negative.
+    let motor = JointMotor {
+        target_velocity: 2.0,
+        max_force: 100.0,
+    };
+    let scene = as_old_file(&level(joint(JointKind::Hinge, HINGE_Z, None, Some(motor))));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    turned(&mut engine, &mut runtime, 120);
+    let second = turned(&mut engine, &mut runtime, 60);
+    assert!((second + 2.0).abs() < 0.1, "{second} rad in a second");
+
+    // Old slider: limits [0, 2] and velocity 1 took the part to x = -2.
+    let motor = JointMotor {
+        target_velocity: 1.0,
+        max_force: 1_000.0,
+    };
+    let scene = as_old_file(&level(joint(
+        JointKind::Slider,
+        [1.0, 0.0, 0.0],
+        Some([0.0, 2.0]),
+        Some(motor),
+    )));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..300 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let rest = runtime.object_translation("part").unwrap();
+    assert!((rest[0] + 2.0).abs() < 0.05, "{rest:?} at the old limit");
 }

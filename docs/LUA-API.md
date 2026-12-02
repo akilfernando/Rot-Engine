@@ -585,7 +585,7 @@ restores the saved priorities.
 
 ### Joint
 
-A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity, up to its Max Force. A joint measures its angle or travel as the connected body relative to the object that owns the joint, for limits and for the motor alike. On a joint anchored to the world, a positive velocity therefore turns or moves the owning object the negative way.
+A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity, up to its Max Force. A joint measures its angle or travel on the object that owns it, for limits and for the motor alike, as in Unity: a positive velocity turns or moves the owning object the positive way about or along the axis. Scene and prefab files saved before this change are converted when opened, but scripts are not: a `set_motor_velocity` call written for the old direction now runs the other way and needs its sign flipped.
 
 | Signature | Behavior and limits |
 | --- | --- |

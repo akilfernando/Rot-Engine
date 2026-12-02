@@ -205,12 +205,12 @@ pub fn catalog() -> Value {
             "anchor": optional("vec3", [0; 3], coordinates),
             "connected_anchor": optional("vec3", [0; 3], coordinates),
             "axis": optional("vec3", [0, 1, 0], "Finite; squared length greater than 1e-8"),
-            "limits": optional("number[2] or null", Value::Null, "Finite ordered [min,max]"),
+            "limits": optional("number[2] or null", Value::Null, "Finite ordered [min,max] for a hinge (radians) or slider (units), measured on the owning object: positive is the positive way about or along the axis"),
             "rest_length": optional("number", 1, "0..10000"),
             "stiffness": optional("number", 10, "0..1000000"),
             "damping": optional("number", 1, "0..1000000"),
             "collide_connected": optional("boolean", false, "true allows the connected bodies to collide"),
-            "motor": optional("object or null", Value::Null, "{target_velocity, max_force} drives a hinge (radians per second, torque) or slider (units per second, force). Velocity -10000..10000; max force 0..1000000000. Scripts change it with the Joint handle's set_motor_velocity.")
+            "motor": optional("object or null", Value::Null, "{target_velocity, max_force} drives a hinge (radians per second, torque) or slider (units per second, force). A positive velocity turns or moves the owning object the positive way about or along the axis. Velocity -10000..10000; max force 0..1000000000. Scripts change it with the Joint handle's set_motor_velocity.")
         },
         "character_controller": {
             "radius": optional("number", 0.4, "0.05..100; one controller per object, mutually exclusive with rigid_body"),

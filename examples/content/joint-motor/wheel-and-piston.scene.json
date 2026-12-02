@@ -1,6 +1,7 @@
 {
   "format": "rot-scene",
   "format_version": 23,
+  "joints_follow_owner": true,
   "scene": {
     "id": "joint-motor",
     "objects": [
@@ -193,7 +194,7 @@
               1.0
             ],
             "motor": {
-              "target_velocity": -2.0,
+              "target_velocity": 2.0,
               "max_force": 100.0
             }
           }
@@ -354,11 +355,11 @@
               0.0
             ],
             "limits": [
-              0.0,
-              4.0
+              -4.0,
+              0.0
             ],
             "motor": {
-              "target_velocity": 1.5,
+              "target_velocity": -1.5,
               "max_force": 500.0
             }
           },

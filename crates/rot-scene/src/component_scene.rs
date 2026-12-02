@@ -162,6 +162,11 @@ impl ScriptFile {
 struct SceneFile<S> {
     format: String,
     format_version: u32,
+    /// Set once limits and motors are written as the owning object sees them.
+    /// Files without it were saved with Rapier's convention and are converted
+    /// when read.
+    #[serde(default, skip_serializing_if = "is_false")]
+    joints_follow_owner: bool,
     scene: S,
 }
 
@@ -1630,8 +1635,56 @@ impl ComponentScene {
             }
         }
         let file: SceneFile<Self> = serde_json::from_value(value)?;
-        file.scene.validate()?;
-        Ok(file.scene)
+        let mut scene = file.scene;
+        if !file.joints_follow_owner {
+            scene.flip_joint_directions();
+        }
+        scene.validate()?;
+        Ok(scene)
+    }
+
+    /// Whether any Joint has limits or a motor, whose sign the file marker
+    /// describes.
+    fn has_directional_joints(&self) -> bool {
+        self.objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .any(|component| {
+                matches!(
+                    component.kind,
+                    Component::Joint {
+                        limits: Some(_),
+                        ..
+                    } | Component::Joint { motor: Some(_), .. }
+                )
+            })
+            || self
+                .runtime_prefabs
+                .values()
+                .any(|prefab| prefab.scene().has_directional_joints())
+    }
+
+    /// Convert joints saved before they followed the owning object. The
+    /// conversion negates and swaps limits and negates motor velocity, so it
+    /// is its own inverse. It runs only while reading an unmarked file.
+    fn flip_joint_directions(&mut self) {
+        for component in self
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let Component::Joint { limits, motor, .. } = &mut component.kind {
+                if let Some([min, max]) = limits {
+                    *limits = Some([0.0 - *max, 0.0 - *min]);
+                }
+                if let Some(motor) = motor {
+                    motor.target_velocity = 0.0 - motor.target_velocity;
+                }
+            }
+        }
+        for prefab in self.runtime_prefabs.values_mut() {
+            prefab.flip_joint_directions();
+        }
     }
 
     pub fn write_json(&self, mut writer: impl Write) -> Result<(), SceneError> {
@@ -1641,6 +1694,7 @@ impl ComponentScene {
             &SceneFile {
                 format: "rot-scene".into(),
                 format_version: FORMAT_VERSION,
+                joints_follow_owner: self.has_directional_joints(),
                 scene: self,
             },
         )?;
@@ -4367,6 +4421,84 @@ mod tests {
             };
             assert!(bad.validate().is_err());
         }
+    }
+
+    /// A hinge-or-slider file with the given joint fields and no marker.
+    fn joint_file(joint_fields: serde_json::Value, marker: bool) -> Vec<u8> {
+        let mut joint = serde_json::json!({
+            "id": "door-joint", "enabled": true, "type": "joint", "kind": "slider"
+        });
+        joint
+            .as_object_mut()
+            .unwrap()
+            .extend(joint_fields.as_object().unwrap().clone());
+        let mut file = serde_json::json!({
+            "format": "rot-scene", "format_version": 23,
+            "scene": {"id": "joints", "objects": [{
+                "id": "door", "name": "Door", "enabled": true, "parent": null,
+                "transform": {"translation": [0.0, 0.0, 0.0],
+                    "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+                "components": [
+                    {"id": "door-rb", "enabled": true, "type": "rigid_body"},
+                    joint
+                ]
+            }]}
+        });
+        if marker {
+            file["joints_follow_owner"] = true.into();
+        }
+        file.to_string().into_bytes()
+    }
+
+    fn joint_values(scene: &ComponentScene) -> (Option<[f32; 2]>, Option<f32>) {
+        match &scene.objects[0].components[1].kind {
+            Component::Joint { limits, motor, .. } => {
+                (*limits, motor.map(|motor| motor.target_velocity))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn old_joint_files_convert_once_and_new_files_carry_the_marker() {
+        let old = joint_file(
+            serde_json::json!({"limits": [0.0, 4.0], "motor": {"target_velocity": 1.5, "max_force": 10.0}}),
+            false,
+        );
+        let scene = ComponentScene::read_json(old.as_slice()).unwrap();
+        assert_eq!(joint_values(&scene), (Some([-4.0, 0.0]), Some(-1.5)));
+        let mut written = Vec::new();
+        scene.write_json(&mut written).unwrap();
+        assert!(String::from_utf8_lossy(&written).contains("\"joints_follow_owner\": true"));
+        // Reading the converted file converts nothing more, and it is stable.
+        let again = ComponentScene::read_json(written.as_slice()).unwrap();
+        assert_eq!(joint_values(&again), (Some([-4.0, 0.0]), Some(-1.5)));
+        let mut rewritten = Vec::new();
+        again.write_json(&mut rewritten).unwrap();
+        assert_eq!(written, rewritten);
+
+        // A marked file is never converted, even when it carries other values.
+        let marked = joint_file(serde_json::json!({"limits": [0.0, 4.0]}), true);
+        let marked = ComponentScene::read_json(marked.as_slice()).unwrap();
+        assert_eq!(joint_values(&marked), (Some([0.0, 4.0]), None));
+
+        // Zero stays positive zero.
+        let zero = joint_file(
+            serde_json::json!({"limits": [-2.0, 0.0], "motor": {"target_velocity": 0.0, "max_force": 1.0}}),
+            false,
+        );
+        let zero = ComponentScene::read_json(zero.as_slice()).unwrap();
+        let (limits, velocity) = joint_values(&zero);
+        assert_eq!(limits, Some([0.0, 2.0]));
+        assert!(limits.unwrap()[0].is_sign_positive());
+        assert!(velocity.unwrap().is_sign_positive());
+
+        // A scene without limits or motors writes no marker.
+        let plain = joint_file(serde_json::json!({"kind": "ball"}), false);
+        let plain = ComponentScene::read_json(plain.as_slice()).unwrap();
+        let mut bytes = Vec::new();
+        plain.write_json(&mut bytes).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("joints_follow_owner"));
     }
 
     #[test]
