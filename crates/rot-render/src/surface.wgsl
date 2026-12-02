@@ -470,6 +470,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
             n = safe_unit(t * scaled_n.x + b * scaled_n.y + n * scaled_n.z);
         }
     }
+    // Material normal hook
     var emission = v.emission_color.xyz;
     if v.emission_color.w > 0.5 {
         emission *= textureSampleGrad(emissive_texture, base_color_sampler, v.uv, uv_dx, uv_dy).rgb;

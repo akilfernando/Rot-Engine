@@ -19,6 +19,9 @@ const EMISSION_HOOK: &str = "// Material emission hook";
 /// Where it calls the roughness and metallic functions.
 const ROUGHNESS_HOOK: &str = "// Material roughness hook";
 const METALLIC_HOOK: &str = "// Material metallic hook";
+/// Where it calls the normal function. `n`, the unit world-space shading
+/// normal after the normal map, is in scope.
+const NORMAL_HOOK: &str = "// Material normal hook";
 /// How messages refer to a material's source.
 const LABEL: &str = "surface shader";
 /// Distinct sources kept per sample count before the oldest are dropped.
@@ -55,7 +58,7 @@ const SCALAR_ARGUMENTS: &[&[Argument]] = &[
 ];
 
 /// What a material's source may declare: any of these, at least one.
-const CONTRACTS: [Contract; 4] = [
+const CONTRACTS: [Contract; 5] = [
     // The base colour, from the texture colour times the tint.
     Contract {
         name: "surface",
@@ -95,22 +98,46 @@ const CONTRACTS: [Contract; 4] = [
         arguments: SCALAR_ARGUMENTS,
         result: Argument::Scalar,
     },
+    // The direction the surface is lit as facing, from the shading normal
+    // in world space after the normal map.
+    Contract {
+        name: "normal",
+        emitted: "rot_material_normal",
+        label: LABEL,
+        signature:
+            "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+        arguments: ARGUMENTS,
+        result: Argument::Vector(VectorSize::Tri),
+    },
 ];
 
+/// What happens to a function's result before the shader uses it.
+#[derive(Clone, Copy)]
+enum Keep {
+    /// Held within a range.
+    Within(&'static str, &'static str),
+    /// Made unit length. A result too short to have a direction is dropped.
+    Direction,
+}
+
 /// Where each contract's function is called: its hook, the value it
-/// replaces, and the range the result is clamped to.
-const HOOKS: [(&str, &str, &str, &str); 4] = [
-    (HOOK, "albedo", "vec3<f32>(0.0)", "vec3<f32>(1.0)"),
+/// replaces, and what is kept of the result.
+const HOOKS: [(&str, &str, Keep); 5] = [
+    (
+        HOOK,
+        "albedo",
+        Keep::Within("vec3<f32>(0.0)", "vec3<f32>(1.0)"),
+    ),
     // The same safety limit as Emission Intensity.
     (
         EMISSION_HOOK,
         "emission",
-        "vec3<f32>(0.0)",
-        "vec3<f32>(1000.0)",
+        Keep::Within("vec3<f32>(0.0)", "vec3<f32>(1000.0)"),
     ),
     // The ranges the shader already keeps these values in.
-    (ROUGHNESS_HOOK, "response.y", "0.08", "1.0"),
-    (METALLIC_HOOK, "metallic", "0.0", "1.0"),
+    (ROUGHNESS_HOOK, "response.y", Keep::Within("0.08", "1.0")),
+    (METALLIC_HOOK, "metallic", Keep::Within("0.0", "1.0")),
+    (NORMAL_HOOK, "n", Keep::Direction),
 ];
 
 /// Check a surface function without a renderer.
@@ -126,17 +153,25 @@ fn composed(source: &str) -> Result<String, String> {
     // or nothing. The renderer keeps the seconds of Play in the ambient
     // colour's spare lane.
     let mut shader = surface_shader().to_owned();
-    for (index, (hook, value, low, high)) in HOOKS.into_iter().enumerate() {
+    for (index, (hook, value, keep)) in HOOKS.into_iter().enumerate() {
         let call = forms[index].map_or_else(String::new, |form| {
             let time = if form == 1 {
                 ", lighting.ambient.w"
             } else {
                 ""
             };
-            format!(
-                "{value} = clamp({}({value}, v.uv, v.world_position{time}), {low}, {high});",
+            let result = format!(
+                "{}({value}, v.uv, v.world_position{time})",
                 CONTRACTS[index].emitted
-            )
+            );
+            match keep {
+                Keep::Within(low, high) => format!("{value} = clamp({result}, {low}, {high});"),
+                Keep::Direction => format!(
+                    "let authored_{value} = {result}; \
+                     if dot(authored_{value}, authored_{value}) > 1e-12 \
+                     {{ {value} = safe_unit(authored_{value}); }}"
+                ),
+            }
         });
         assert!(shader.contains(hook), "the surface shader has every hook");
         shader = shader.replacen(hook, &call, 1);
@@ -463,7 +498,13 @@ mod tests {
             for call in calls {
                 assert!(shader.contains(call), "{source}: missing {call}");
             }
-            for hook in [HOOK, EMISSION_HOOK, ROUGHNESS_HOOK, METALLIC_HOOK] {
+            for hook in [
+                HOOK,
+                EMISSION_HOOK,
+                ROUGHNESS_HOOK,
+                METALLIC_HOOK,
+                NORMAL_HOOK,
+            ] {
                 assert!(!shader.contains(hook));
             }
             wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
@@ -478,11 +519,77 @@ mod tests {
                 "expected fn metallic(base: f32,",
             ),
             (
-                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn fifth() {{}}"),
-                "must declare only the surface, emission, roughness, metallic functions",
+                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn sixth() {{}}"),
+                "must declare only the surface, emission, roughness, metallic, normal functions",
             ),
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(error.contains(expected), "expected {expected:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_ripples_sample_passes_the_contract() {
+        let source = include_str!("../../../examples/content/material-shader/ripples.wgsl");
+        validate_surface_shader(source).unwrap();
+        let shader = composed(source).unwrap();
+        assert!(
+            shader.contains("rot_material_normal(n, v.uv, v.world_position, lighting.ambient.w)")
+        );
+        wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+    }
+
+    #[test]
+    fn a_source_may_declare_a_normal() {
+        let ripple = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return base + vec3<f32>(sin(world.x * 8.0 + time), 0.0, 0.0) * 0.2; }";
+        let still = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }";
+        // The result is made unit length, and one with no direction is dropped.
+        let call = |arguments: &str| {
+            format!(
+                "let authored_n = rot_material_normal({arguments}); \
+                 if dot(authored_n, authored_n) > 1e-12 {{ n = safe_unit(authored_n); }}"
+            )
+        };
+        let all = format!(
+            "{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\n{still}"
+        );
+        for (source, expected) in [
+            (
+                ripple.to_owned(),
+                call("n, v.uv, v.world_position, lighting.ambient.w"),
+            ),
+            (still.to_owned(), call("n, v.uv, v.world_position")),
+            (all, call("n, v.uv, v.world_position")),
+        ] {
+            validate_surface_shader(&source).unwrap();
+            let shader = composed(&source).unwrap();
+            assert!(shader.contains(&expected), "{source}: missing {expected}");
+            assert!(!shader.contains(NORMAL_HOOK));
+            // The call comes after the normal map has been applied.
+            assert!(
+                shader.find("scaled_n.z);").unwrap() < shader.find("authored_n").unwrap(),
+                "{source}"
+            );
+            wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        }
+        // A source without it leaves the normal alone.
+        let plain = composed(&format!("{SIGNATURE} {{ return base; }}")).unwrap();
+        assert!(!plain.contains("authored_n") && !plain.contains(NORMAL_HOOK));
+        for (source, expected) in [
+            (
+                "fn normal(base: f32, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(base); }",
+                "surface shader at 1:1: expected fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+            ),
+            (
+                "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base.x; }",
+                "expected fn normal(base: vec3<f32>,",
+            ),
+            (
+                "fn normals(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }",
+                "-> f32 or fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+            ),
+        ] {
+            let error = validate_surface_shader(source).expect_err(source);
             assert!(error.contains(expected), "expected {expected:?}: {error}");
         }
     }

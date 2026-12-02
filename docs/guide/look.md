@@ -90,7 +90,14 @@ stripes, checks, gradients or a grid in world space.
    `roughness` and `metallic`. Each takes `base: f32`, the material's own
    value, with `uv` and `world`, and returns a number. They apply to the
    PBR surface; Unlit and Legacy Diffuse materials ignore them.
-6. To make the surface move, add a fourth argument, `time: f32`. It is the
+6. To change which way the surface seems to face, add a function named
+   `normal` with the arguments of `surface`. Its `base` is the shading
+   normal in world space, after the normal map; return the normal to light
+   with, of any length. It makes ripples, grooves and bumps without a
+   texture, and Unlit materials ignore it. The
+   [ripples sample](../../examples/content/material-shader/ripples.wgsl)
+   is ready to paste.
+7. To make the surface move, add a fourth argument, `time: f32`. It is the
    seconds of Play, the same clock scripts read with `host.time()`: it
    pauses with **Pause** and is 0 while you edit. To see the motion without
    pressing **Play**, tick **Animate Materials** in the Scene view's
@@ -99,7 +106,7 @@ stripes, checks, gradients or a grid in world space.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It cannot change transparency, normals or shape, so shadows and cutouts
+It cannot change transparency or shape, so shadows and cutouts
 stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
