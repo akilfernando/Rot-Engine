@@ -106,11 +106,12 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
 | [P5B-VSCRIPT-TAGS](briefs/P5B-VSCRIPT-TAGS.md) | Open a row of tagged shutters with one Visual Script | in progress — Codex, 2026-12-02 |
 | [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | in progress — Codex, 2026-12-02 |
-| [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | in progress — Codex, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- SDR study. Gallery and Night Market measured on the RTX 4060 Laptop GPU, including [blind creator feedback](DISPLAY-TRANSFORMS.md#matched-game-frames-on-the-rtx-4060-laptop-gpu).
 
 - **RENDER-QUALITY, RENDER-DISPLAY-LAB.** Performance AA preserves the authored look. Quantitative SDR reference.
 
