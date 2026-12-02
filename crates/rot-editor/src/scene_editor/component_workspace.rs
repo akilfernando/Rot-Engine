@@ -1097,6 +1097,8 @@ impl ComponentWorkspace {
                 Err(error) => self.asset_error = Some(error),
             }
         }
+        #[cfg(target_os = "linux")]
+        self.terrain_preview_frame();
         self.reconcile_prefabs();
     }
 
@@ -1115,6 +1117,7 @@ impl ComponentWorkspace {
                 }) => {
                     self.asset_import = None;
                     self.finish_native_visual_script_save(&errors);
+                    self.settle_terrain_stroke(&errors);
                     if self.terrain_reply.is_some() {
                         if errors.is_empty() {
                             self.poll_assets(ctx);
@@ -1163,6 +1166,7 @@ impl ComponentWorkspace {
                         "The project asset worker stopped.".into()
                     ]);
                     self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
+                    self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -1701,7 +1705,14 @@ impl ComponentWorkspace {
     }
 
     fn viewport_edit_active(&self) -> bool {
-        self.transform_tool.active() || self.collider_tool.active() || self.tile_tool.stroking()
+        #[cfg(target_os = "linux")]
+        let sculpting = self.terrain_tool.stroking();
+        #[cfg(not(target_os = "linux"))]
+        let sculpting = false;
+        self.transform_tool.active()
+            || self.collider_tool.active()
+            || self.tile_tool.stroking()
+            || sculpting
     }
 
     fn authored_edit_pending(&self) -> bool {

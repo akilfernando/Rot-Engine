@@ -8,6 +8,8 @@ use crate::{compute_mesh_tangents, error, AssetError, Mesh, Texture, TextureForm
 pub const MAX_TERRAIN_SAMPLES: usize = 257;
 /// Largest footprint side and height, and the smallest of each.
 pub const TERRAIN_EXTENT: std::ops::RangeInclusive<f32> = 0.01..=10_000.0;
+/// Most stamps one brush stroke holds.
+pub const MAX_TERRAIN_STROKE: usize = 256;
 
 const FORMAT: &str = "rot-terrain";
 const VERSION: u32 = 1;
@@ -495,6 +497,25 @@ impl Terrain {
             before = t;
         }
         None
+    }
+
+    /// Apply a stroke's stamps in order, 1 to [`MAX_TERRAIN_STROKE`] of them.
+    /// Every stamp is checked before any is applied. Returns whether any
+    /// stored height or weight changed.
+    pub fn sculpt_stroke(&mut self, brushes: &[TerrainBrush]) -> Result<bool, AssetError> {
+        if !(1..=MAX_TERRAIN_STROKE).contains(&brushes.len()) {
+            return Err(error(format!(
+                "a terrain stroke holds 1 to {MAX_TERRAIN_STROKE} stamps"
+            )));
+        }
+        for brush in brushes {
+            brush.validate()?;
+        }
+        let mut changed = false;
+        for brush in brushes {
+            changed |= self.sculpt(brush)?;
+        }
+        Ok(changed)
     }
 
     /// Apply one stamp. Returns whether any stored height or weight changed.

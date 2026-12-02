@@ -42,27 +42,30 @@ pub(super) struct TerrainReply {
     sculpted: Option<(String, std::path::PathBuf)>,
 }
 
-/// The asset and brush of a `terrain_sculpt` request.
+/// The asset and stroke of a `terrain_sculpt` request: one brush at
+/// `center`, or one per point of `stamps`, applied in order.
 #[cfg(target_os = "linux")]
-fn sculpt_request(args: &Value) -> Result<(String, rot_assets::TerrainBrush), (String, String)> {
+fn sculpt_request(
+    args: &Value,
+) -> Result<(String, Vec<rot_assets::TerrainBrush>), (String, String)> {
     let invalid = |message: &str| ("invalid_arguments".to_owned(), message.to_owned());
-    const REQUIRED: [&str; 8] = [
+    const REQUIRED: [&str; 7] = [
         "expected_session_token",
         "expected_revision",
         "expected_asset_revision",
         "asset_id",
         "mode",
-        "center",
         "radius",
         "strength",
     ];
+    const OPTIONAL: [&str; 4] = ["center", "stamps", "height", "layer"];
     let map = args
         .as_object()
         .ok_or_else(|| invalid("Expected object arguments"))?;
     if REQUIRED.iter().any(|key| !map.contains_key(*key))
         || map
             .keys()
-            .any(|key| !REQUIRED.contains(&key.as_str()) && key != "height" && key != "layer")
+            .any(|key| !REQUIRED.contains(&key.as_str()) && !OPTIONAL.contains(&key.as_str()))
     {
         return Err(invalid("Unknown or missing argument"));
     }
@@ -91,11 +94,24 @@ fn sculpt_request(args: &Value) -> Result<(String, rot_assets::TerrainBrush), (S
         (_, Some(_)) => return Err(invalid("layer is only for mode paint")),
         (mode, None) => mode,
     };
-    let center = map["center"]
-        .as_array()
-        .filter(|center| center.len() == 2)
-        .and_then(|center| Some([number(&center[0])?, number(&center[1])?]))
-        .ok_or_else(|| invalid("center must be [x, z] in the terrain's own space"))?;
+    let point = |value: &Value| {
+        value
+            .as_array()
+            .filter(|point| point.len() == 2)
+            .and_then(|point| Some([number(&point[0])?, number(&point[1])?]))
+    };
+    let centers = match (map.get("center"), map.get("stamps")) {
+        (Some(center), None) => vec![point(center)
+            .ok_or_else(|| invalid("center must be [x, z] in the terrain's own space"))?],
+        (None, Some(stamps)) => stamps
+            .as_array()
+            .filter(|stamps| (1..=rot_assets::MAX_TERRAIN_STROKE).contains(&stamps.len()))
+            .and_then(|stamps| stamps.iter().map(point).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| {
+                invalid("stamps must be 1 to 256 [x, z] centres in the terrain's own space")
+            })?,
+        _ => return Err(invalid("give either center or stamps")),
+    };
     let height = match map.get("height") {
         Some(value) => number(value).ok_or_else(|| invalid("height must be a number"))?,
         None if mode == rot_assets::TerrainBrushMode::Flatten => {
@@ -103,17 +119,24 @@ fn sculpt_request(args: &Value) -> Result<(String, rot_assets::TerrainBrush), (S
         }
         None => 0.0,
     };
-    let brush = rot_assets::TerrainBrush {
-        mode,
-        center,
-        radius: number(&map["radius"]).ok_or_else(|| invalid("radius must be a number"))?,
-        strength: number(&map["strength"]).ok_or_else(|| invalid("strength must be a number"))?,
-        height,
-    };
-    brush
-        .validate()
-        .map_err(|error| invalid(&error.to_string()))?;
-    Ok((asset.to_owned(), brush))
+    let radius = number(&map["radius"]).ok_or_else(|| invalid("radius must be a number"))?;
+    let strength = number(&map["strength"]).ok_or_else(|| invalid("strength must be a number"))?;
+    let brushes = centers
+        .into_iter()
+        .map(|center| rot_assets::TerrainBrush {
+            mode,
+            center,
+            radius,
+            strength,
+            height,
+        })
+        .collect::<Vec<_>>();
+    for brush in &brushes {
+        brush
+            .validate()
+            .map_err(|error| invalid(&error.to_string()))?;
+    }
+    Ok((asset.to_owned(), brushes))
 }
 
 /// The image and settings of a `terrain_create` request.
@@ -337,7 +360,7 @@ impl ComponentWorkspace {
                 (Some((image, settings)), _) => {
                     Ok((FileAction::CreateTerrain { image, settings }, None, catalog))
                 }
-                (None, Some((asset, brush))) => {
+                (None, Some((asset, brushes))) => {
                     let source = self.terrain_source(&asset).ok_or_else(|| {
                         failed(
                             "invalid_arguments",
@@ -347,7 +370,7 @@ impl ComponentWorkspace {
                     Ok((
                         FileAction::SculptTerrain {
                             source: source.clone(),
-                            brush,
+                            brushes,
                         },
                         Some((asset, source)),
                         catalog,
@@ -1156,6 +1179,81 @@ mod tests {
         let store = editor.assets.as_ref().unwrap();
         let colors = store.mesh_snapshots()[id].colors.clone().expect("colours");
         assert_eq!(colors[4], [0, u16::MAX, 0, u16::MAX]);
+    }
+
+    #[test]
+    fn terrain_sculpt_stamps_make_one_stroke_and_refuse_center_beside_them() {
+        let base = json!({
+            "expected_session_token":"t", "expected_revision":"0",
+            "expected_asset_revision":"0", "asset_id":"hills", "mode":"raise",
+            "radius":4, "strength":2,
+        });
+        let with = |edit: &dyn Fn(&mut Value)| {
+            let mut args = base.clone();
+            edit(&mut args);
+            sculpt_request(&args)
+        };
+        // One center is a stroke of one stamp, as before.
+        let (asset, one) = with(&|args| args["center"] = json!([1, 2])).unwrap();
+        assert_eq!(asset, "hills");
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].center, [1.0, 2.0]);
+        // stamps share every other brush field and keep their order.
+        let (_, stroke) = with(&|args| {
+            args["mode"] = json!("paint");
+            args["strength"] = json!(0.5);
+            args["layer"] = json!(2);
+            args["stamps"] = json!([[0, 0], [1.5, -2], [3, 0]]);
+        })
+        .unwrap();
+        assert_eq!(
+            stroke.iter().map(|brush| brush.center).collect::<Vec<_>>(),
+            [[0.0, 0.0], [1.5, -2.0], [3.0, 0.0]]
+        );
+        assert!(stroke.iter().all(|brush| brush.mode
+            == rot_assets::TerrainBrushMode::Paint { layer: 2 }
+            && brush.radius == 4.0
+            && brush.strength == 0.5));
+        let full = vec![json!([0, 0]); rot_assets::MAX_TERRAIN_STROKE];
+        assert_eq!(
+            with(&|args| args["stamps"] = json!(full)).unwrap().1.len(),
+            256
+        );
+        for (edit, what) in [
+            (
+                Box::new(|args: &mut Value| {
+                    args["center"] = json!([0, 0]);
+                    args["stamps"] = json!([[0, 0]]);
+                }) as Box<dyn Fn(&mut Value)>,
+                "center and stamps",
+            ),
+            (Box::new(|_: &mut Value| {}), "neither center nor stamps"),
+            (
+                Box::new(|args: &mut Value| args["stamps"] = json!([])),
+                "no stamps",
+            ),
+            (
+                Box::new(|args: &mut Value| {
+                    args["stamps"] = json!(vec![json!([0, 0]); 257]);
+                }),
+                "257 stamps",
+            ),
+            (
+                Box::new(|args: &mut Value| args["stamps"] = json!([[0, 0], [1]])),
+                "a short point",
+            ),
+            (
+                Box::new(|args: &mut Value| args["stamps"] = json!([[0, "1"]])),
+                "a text coordinate",
+            ),
+            (
+                Box::new(|args: &mut Value| args["stamps"] = json!([0, 1])),
+                "a bare point",
+            ),
+        ] {
+            let refused = with(&*edit).expect_err(what);
+            assert_eq!(refused.0, "invalid_arguments", "{what}: {refused:?}");
+        }
     }
 
     #[test]

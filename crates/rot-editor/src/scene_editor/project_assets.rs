@@ -101,12 +101,14 @@ pub(super) enum FileAction {
         image: PathBuf,
         settings: TerrainSettings,
     },
-    /// Apply one brush stamp to a `.terrain` file and import the result.
+    /// Apply a stroke of 1 to 256 brush stamps, in order, to a `.terrain`
+    /// file with one write, and import the result. The stroke is one Undo
+    /// Stamp step.
     SculptTerrain {
         source: PathBuf,
-        brush: rot_assets::TerrainBrush,
+        brushes: Vec<rot_assets::TerrainBrush>,
     },
-    /// Put back what the newest stamp on this file replaced.
+    /// Put back what the newest stroke on this file replaced.
     UndoTerrain(PathBuf),
     /// Replace a `.vscript` with text that compiles, then reimport it.
     WriteVisualScript {
@@ -807,11 +809,14 @@ fn file_action(
 ) -> Result<PathBuf, String> {
     let root = store.root();
     match action {
-        FileAction::SculptTerrain { source, brush } => {
+        FileAction::SculptTerrain { source, brushes } => {
             let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
             let (mut terrain, before) = rot_assets::read_project_terrain(root, relative)
                 .map_err(|error| error.to_string())?;
-            if !terrain.sculpt(&brush).map_err(|error| error.to_string())? {
+            if !terrain
+                .sculpt_stroke(&brushes)
+                .map_err(|error| error.to_string())?
+            {
                 return Err(crate::strings::Text::TerrainSculptNothing.plain().into());
             }
             let after = terrain.to_bytes().map_err(|error| error.to_string())?;
@@ -2609,7 +2614,7 @@ mod tests {
         assert_eq!(top(&snapshot), 0.0);
         let stamp = |center| FileAction::SculptTerrain {
             source: "Assets/Field.terrain".into(),
-            brush: brush(center),
+            brushes: vec![brush(center)],
         };
         let undo = || FileAction::UndoTerrain("Assets/Field.terrain".into());
 
@@ -2649,6 +2654,94 @@ mod tests {
         let empty = run(&snapshot, undo());
         assert_eq!(
             empty.errors,
+            [crate::strings::Text::TerrainSculptNoUndo.plain()]
+        );
+    }
+
+    #[test]
+    fn a_stroke_of_stamps_publishes_once_and_one_undo_stamp_restores_it() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let flat = rot_assets::Terrain {
+            size: [16.0, 16.0],
+            height: 10.0,
+            columns: 9,
+            rows: 9,
+            heights: vec![0; 81],
+            weights: None,
+        };
+        let file = root.join("Assets/Field.terrain");
+        let first = flat.to_bytes().unwrap();
+        fs::write(&file, &first).unwrap();
+        let ctx = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
+        let next = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap();
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut snapshot = next();
+        let run = |snapshot: &Snapshot, action: FileAction| {
+            worker
+                .file_action(action, snapshot.store.state_identity())
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+        };
+        let brush = |x: f32| rot_assets::TerrainBrush {
+            mode: rot_assets::TerrainBrushMode::Raise,
+            center: [x, 0.0],
+            radius: 3.0,
+            strength: 2.0,
+            height: 0.0,
+        };
+        let stroke = |brushes: Vec<rot_assets::TerrainBrush>| FileAction::SculptTerrain {
+            source: "Assets/Field.terrain".into(),
+            brushes,
+        };
+
+        // An empty stroke and one over the cap are refused and write nothing.
+        for brushes in [
+            Vec::new(),
+            vec![brush(0.0); rot_assets::MAX_TERRAIN_STROKE + 1],
+        ] {
+            let refused = run(&snapshot, stroke(brushes));
+            assert_eq!(refused.errors.len(), 1, "{:?}", refused.errors);
+            assert!(
+                refused.errors[0].contains("1 to 256"),
+                "{:?}",
+                refused.errors
+            );
+            assert_eq!(fs::read(&file).unwrap(), first);
+        }
+
+        // Three stamps land in order in one write.
+        let brushes = vec![brush(-4.0), brush(0.0), brush(4.0)];
+        let sculpted = run(&snapshot, stroke(brushes.clone()));
+        assert!(sculpted.errors.is_empty(), "{:?}", sculpted.errors);
+        snapshot = next();
+        let mut expected = flat.clone();
+        for brush in &brushes {
+            expected.sculpt(brush).unwrap();
+        }
+        let written = rot_assets::Terrain::parse(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(written, expected);
+        assert!(written.height_at(2, 4) > 0.0 && written.height_at(6, 4) > 0.0);
+
+        // One Undo Stamp puts the whole stroke back, and nothing is left.
+        let undo = || FileAction::UndoTerrain("Assets/Field.terrain".into());
+        let back = run(&snapshot, undo());
+        assert!(back.errors.is_empty(), "{:?}", back.errors);
+        snapshot = next();
+        assert_eq!(fs::read(&file).unwrap(), first);
+        assert_eq!(
+            run(&snapshot, undo()).errors,
             [crate::strings::Text::TerrainSculptNoUndo.plain()]
         );
     }
