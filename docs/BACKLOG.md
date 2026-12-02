@@ -15,7 +15,7 @@ the row and brief, and add the ID under Done.
 ## Inbox
 
 - P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
-One line each. Anyone may add. The user or a planning pass orders them.
+Anyone may add a line. The user or planner orders them.
 
 - Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
 
@@ -77,15 +77,14 @@ Lanes can run concurrently. Commonly edited files: `rot-editor/src/strings.rs`,
 `scene_editor/component_workspace.rs` and `component_inspector.rs`. Keep
 changes there small and merge often.
 
-Repair and UX are complete. The user finished the UX walkthrough on 2026-11-29.
+Repair and UX are complete. The user finished the 2026-11-29 walkthrough.
 Phase 4 is complete with the [platformer sample](../examples/rot-platformer/README.md).
 
 ## Next
 
 ### Phase 5A — Ship and scale
 
-P4-EXIT is complete. Within a lane, use the first open
-package whose dependencies are done. The reviewer proposed the sequence and lanes.
+P4-EXIT is complete. Use the first open package with completed dependencies in each reviewer-proposed lane.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
@@ -100,6 +99,7 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-ANIMATOR-MASKS](briefs/P5B-ANIMATOR-MASKS.md) | Wave while running with a masked Animator layer | open — Codex Motion |
 | [P5B-CHASE-CAMERA](briefs/P5B-CHASE-CAMERA.md) | Follow a turning target and avoid walls | in progress — Codex, 2026-12-02 |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
