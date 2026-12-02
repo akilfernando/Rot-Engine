@@ -107,6 +107,17 @@ impl ComponentWorkspace {
                     );
                     #[cfg(target_os = "linux")]
                     ui.add_enabled_ui(
+                        !blocked
+                            && self.package_job.is_none()
+                            && self.asset_import.is_none()
+                            && self.ai_asset_write.is_none(),
+                        |ui| {
+                            self.menu_action(ui, Action::ExportPackage);
+                            self.menu_action(ui, Action::ImportPackage);
+                        },
+                    );
+                    #[cfg(target_os = "linux")]
+                    ui.add_enabled_ui(
                         !blocked && self.asset_import.is_none() && self.ai_asset_write.is_none(),
                         |ui| {
                             ui.menu_button(Text::ComponentCreate.plain(), |ui| {

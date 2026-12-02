@@ -91,6 +91,8 @@ pub(super) enum Action {
     ProjectSettings,
     Preferences,
     ImportAsset,
+    ExportPackage,
+    ImportPackage,
     CreateEmpty,
     CreateCanvas,
     CreateUiText,
@@ -158,7 +160,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 106] = [
+    pub const ALL: [Self; 108] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -213,6 +215,8 @@ impl Action {
         Self::ProjectSettings,
         Self::Preferences,
         Self::ImportAsset,
+        Self::ExportPackage,
+        Self::ImportPackage,
         Self::CreateEmpty,
         Self::CreateCanvas,
         Self::CreateUiText,
@@ -323,6 +327,8 @@ impl Action {
             Self::ProjectSettings => Text::LabelProjectSettings.plain(),
             Self::Preferences => Text::LabelPreferences.plain(),
             Self::ImportAsset => Text::LabelImportAsset.plain(),
+            Self::ExportPackage => Text::LabelExportPackage.plain(),
+            Self::ImportPackage => Text::LabelImportPackage.plain(),
             Self::CreateEmpty => Text::LabelCreateEmpty.plain(),
             Self::CreateCanvas => Text::UiCanvas.plain(),
             Self::CreateUiText => Text::UiCaption.plain(),
@@ -433,6 +439,8 @@ impl Action {
             Self::ProjectSettings => "Project settings",
             Self::Preferences => "Preferences",
             Self::ImportAsset => "Import asset",
+            Self::ExportPackage => "Export asset package",
+            Self::ImportPackage => "Import asset package",
             Self::CreateEmpty => "Create empty",
             Self::CreateCanvas => "Create Canvas",
             Self::CreateUiText => "Create UI Text",
@@ -725,6 +733,8 @@ impl Default for Preferences {
                         Action::ClearPlaySaveData,
                         Action::ProjectSettings,
                         Action::ImportAsset,
+                        Action::ExportPackage,
+                        Action::ImportPackage,
                         Action::CreateEmpty,
                         Action::CreateCanvas,
                         Action::CreateUiText,

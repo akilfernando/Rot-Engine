@@ -652,7 +652,11 @@ mod tests {
                 Handled::NeedsContext => assert!(
                     matches!(
                         action,
-                        Action::NextPanel | Action::PreviousPanel | Action::ImportAsset
+                        Action::NextPanel
+                            | Action::PreviousPanel
+                            | Action::ImportAsset
+                            | Action::ExportPackage
+                            | Action::ImportPackage
                     ),
                     "{action:?} is not routed through command_from_ui"
                 ),

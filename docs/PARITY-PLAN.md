@@ -83,7 +83,7 @@ small projects need. **4** parity for the common jobs.
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | None found by the 2026-12-02 check; due a review | 5A |
 | AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
-| Extensibility | 0 | | Editor plugins, custom inspectors, packages | 5B |
+| Extensibility | 0 | Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux) | Editor plugins, custom inspectors, a package registry | 5B |
 | Networking | 0 | | Everything | 6 |
 | 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, with languages registered and chosen from Lua and kept across scenes. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | Visual scripting entirely; sprite sheets and animation, sorting layers, 2D physics and tilemaps; string table files, an editor table, plurals, fonts for other scripts | 5B, 6 |
 
@@ -111,7 +111,7 @@ Refinements of usable areas wait in the Inbox for a later pass.
 3. Timeline: activation, audio and camera tracks. Deferred on 2026-12-02: switching objects on and off at runtime goes through script writes and `rebuild_population` requires Lua modules, so a scriptless activation track needs a runtime change first. A script on a timeline event can do each of these today.
 4. Navigation: an edit-time bake with an overlay, ground under roofs.
 5. Terrain: sculpting and texture layers in the editor.
-6. Extensibility: packages of assets and scripts shared between projects.
+6. Extensibility: packages of assets and scripts shared between projects. Done to the first step in `P5B-54`.
 7. Shaders: textures in material shaders.
 8. Networking: a first replicated session on one machine.
 9. Visual scripting.
