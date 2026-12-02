@@ -1770,6 +1770,12 @@ impl Workspace {
             {
                 return None;
             }
+            // A modified Save chord is available after a button has been activated.
+            let save_from_control = component_hierarchy
+                && !text_focused
+                && binding.action == Action::Save
+                && (binding.ctrl || binding.alt || binding.shift)
+                && !egui::Popup::is_any_open(ctx);
             // A focused Hierarchy row acts on the selection like the Scene does.
             let object_action = clipboard_action
                 || matches!(
@@ -1787,6 +1793,7 @@ impl Workspace {
             if widget_focused
                 && !focus_search
                 && !save_variant
+                && !save_from_control
                 && !palette_from_row
                 && !(object_action && object_clipboard)
                 && !matches!(
@@ -2846,6 +2853,116 @@ mod tests {
             );
             output.textures_delta.clear();
         }
+    }
+
+    #[test]
+    fn modified_save_after_activating_a_component_control_respects_focus_and_remapping() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::detached();
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let frame = |focused, events, show: &mut dyn FnMut(&mut egui::Ui)| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused,
+                    events,
+                    ..Default::default()
+                },
+                show,
+            );
+            output.textures_delta.clear();
+        };
+        frame(true, Vec::new(), &mut |ui| {
+            ui.button("Stamp").request_focus();
+        });
+        frame(
+            true,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            &mut |ui| {
+                assert_eq!(workspace.component_shortcuts(&ctx, false, false), None);
+                let stamp = ui.button("Stamp");
+                assert!(stamp.has_focus());
+                assert!(stamp.clicked());
+            },
+        );
+        frame(
+            true,
+            vec![key(egui::Key::S, egui::Modifiers::CTRL)],
+            &mut |ui| {
+                assert!(ctx.egui_wants_keyboard_input());
+                assert_eq!(
+                    workspace.component_shortcuts(&ctx, false, false),
+                    Some(Action::Save)
+                );
+                assert!(!ui.button("Stamp").clicked());
+            },
+        );
+
+        let bind_save = |workspace: &mut Workspace, key, alt| {
+            let binding = workspace
+                .prefs
+                .bindings
+                .iter_mut()
+                .find(|binding| binding.action == Action::Save)
+                .unwrap();
+            *binding = Binding {
+                action: Action::Save,
+                key: Some(key),
+                alt,
+                shift: false,
+                ctrl: false,
+            };
+        };
+        bind_save(&mut workspace, egui::Key::Y, true);
+        let save = key(egui::Key::Y, egui::Modifiers::ALT);
+        for (focused, blocked, popup, expected) in [
+            (true, false, false, Some(Action::Save)),
+            (true, true, false, None),
+            (false, false, false, None),
+            (true, false, true, None),
+        ] {
+            frame(focused, vec![save.clone()], &mut |ui| {
+                ui.button("Stamp").request_focus();
+                if popup {
+                    egui::Popup::open_id(&ctx, egui::Id::unique("save-focus-test-popup"));
+                }
+                assert_eq!(
+                    workspace.component_shortcuts(&ctx, blocked, false),
+                    expected
+                );
+                if popup {
+                    egui::Popup::close_all(&ctx);
+                }
+            });
+        }
+        let mut draft = "uncommitted".to_owned();
+        frame(true, Vec::new(), &mut |ui| {
+            ui.text_edit_singleline(&mut draft).request_focus();
+        });
+        frame(true, vec![save], &mut |ui| {
+            ui.text_edit_singleline(&mut draft);
+            assert!(ctx.text_edit_focused());
+            assert_eq!(workspace.component_shortcuts(&ctx, false, false), None);
+        });
+        assert_eq!(draft, "uncommitted");
+
+        bind_save(&mut workspace, egui::Key::Enter, false);
+        frame(true, Vec::new(), &mut |ui| {
+            ui.button("Stamp").request_focus();
+        });
+        frame(
+            true,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            &mut |ui| {
+                assert_eq!(workspace.component_shortcuts(&ctx, false, false), None);
+                assert!(ui.button("Stamp").clicked());
+            },
+        );
     }
 
     // Every command is listed by its menu name, a shared shortcut is flagged,
