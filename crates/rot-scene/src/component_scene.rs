@@ -3279,6 +3279,68 @@ mod tests {
     }
 
     #[test]
+    fn a_text_shows_script_text_then_its_language_then_its_own() {
+        use crate::game_ui::{UiDrawPlan, UiFrame, UiOverride, UiText, MAX_UI_KEY_BYTES};
+        use std::sync::Arc;
+        let keyed = UiText {
+            text: "Play".into(),
+            key: "menu.play".into(),
+            ..UiText::default()
+        };
+        let plain = UiText {
+            text: "Version 1".into(),
+            ..UiText::default()
+        };
+        let mut frame = UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: Vec::new(),
+                has_buttons: false,
+            }),
+            overrides: Arc::default(),
+            strings: Arc::default(),
+        };
+        // No language: the authored text.
+        assert_eq!(frame.text("play-text", &keyed), "Play");
+        frame.strings = Arc::new(
+            [("menu.play".to_owned(), "Jouer".to_owned())]
+                .into_iter()
+                .collect(),
+        );
+        assert_eq!(frame.text("play-text", &keyed), "Jouer");
+        assert_eq!(frame.text("version-text", &plain), "Version 1", "no key");
+        let missing = UiText {
+            key: "menu.quit".into(),
+            ..keyed.clone()
+        };
+        assert_eq!(
+            frame.text("quit-text", &missing),
+            "Play",
+            "no string for it"
+        );
+        // A script's own text wins over the language.
+        frame.overrides = Arc::new(
+            [(
+                "play-text".to_owned(),
+                UiOverride {
+                    text: Some("Continue".into()),
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+        );
+        assert_eq!(frame.text("play-text", &keyed), "Continue");
+
+        // The key is stored, optional in older files, and bounded.
+        let wire = serde_json::to_value(&keyed).unwrap();
+        assert_eq!(wire["key"], "menu.play");
+        assert_eq!(serde_json::from_value::<UiText>(wire).unwrap(), keyed);
+        let earlier: UiText = serde_json::from_str(r#"{"text": "Play"}"#).unwrap();
+        assert_eq!(earlier.key, "");
+        assert_eq!(MAX_UI_KEY_BYTES, 128);
+    }
+
+    #[test]
     fn ui_slider_roundtrips_and_validates_its_range_and_its_object() {
         use crate::game_ui::{UiButton, UiCanvas, UiRect, UiSlider};
         let part = |id: &str, kind| ComponentInstance {

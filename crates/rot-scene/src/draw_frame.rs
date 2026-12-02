@@ -156,6 +156,7 @@ impl SceneDrawFrame {
         self.ui = plan.map(|plan| crate::game_ui::UiFrame {
             plan: Arc::clone(plan),
             overrides: Arc::default(),
+            strings: Arc::default(),
         });
         self
     }
@@ -168,6 +169,15 @@ impl SceneDrawFrame {
             ui.overrides = Arc::clone(overrides);
         }
         self
+    }
+
+    /// Give the frame's Canvas the current language's strings.
+    pub fn set_ui_strings(&mut self, strings: &Arc<BTreeMap<String, String>>) {
+        if let Some(ui) = &mut self.ui {
+            if !Arc::ptr_eq(&ui.strings, strings) {
+                ui.strings = Arc::clone(strings);
+            }
+        }
     }
 
     pub fn is_component_frame(&self) -> bool {

@@ -911,6 +911,8 @@ editor_text! {
     UiCanvas => "Canvas",
     UiButton => "Button",
     UiSlider => "Slider",
+    UiLocalizationKey => "Localization Key",
+    UiLocalizationKeyHint => "In Play, shows the current language's string for this key.",
     UiToggle => "Toggle",
     UiIsOn => "Is On",
     UiToggleGroup => "Group",

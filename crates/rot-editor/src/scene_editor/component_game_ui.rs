@@ -513,6 +513,16 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
         .labelled_by(label)
         .on_hover_text(Text::UiCaption.plain());
     });
+    ui_kit::property_row_with_label(ui, Text::UiLocalizationKey.plain(), |ui, label| {
+        let width = ui.available_width();
+        component_field::text(ui, &mut value.key, |field| {
+            field
+                .char_limit(rot_scene::game_ui::MAX_UI_KEY_BYTES)
+                .desired_width(width)
+        })
+        .labelled_by(label)
+        .on_hover_text(Text::UiLocalizationKeyHint.plain());
+    });
     number(
         ui,
         Text::UiFontSize,

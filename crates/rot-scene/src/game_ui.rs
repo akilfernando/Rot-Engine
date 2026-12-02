@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const MAX_UI_TEXT_BYTES: usize = 16 * 1024;
+/// Longest localization key, in bytes.
+pub const MAX_UI_KEY_BYTES: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -243,6 +245,9 @@ pub enum UiAlignY {
 #[serde(default, deny_unknown_fields)]
 pub struct UiText {
     pub text: String,
+    /// Localization key: while a game has a string for it in the current
+    /// language, that string is shown in place of `text`. Empty for none.
+    pub key: String,
     pub font_size: f32,
     pub color: [f32; 4],
     pub align_x: UiAlignX,
@@ -254,6 +259,7 @@ impl Default for UiText {
     fn default() -> Self {
         Self {
             text: "Text".into(),
+            key: String::new(),
             font_size: 24.0,
             color: [1.0; 4],
             align_x: UiAlignX::Center,
@@ -628,6 +634,8 @@ pub(crate) fn validate_ui(
             Component::UiText(value) => (
                 2,
                 valid_text(&value.text)
+                    && value.key.len() <= MAX_UI_KEY_BYTES
+                    && !value.key.contains('\0')
                     && valid_color(value.color)
                     && (1.0..=1024.0).contains(&value.font_size),
             ),
@@ -961,9 +969,29 @@ impl UiDrawPlan {
 pub struct UiFrame {
     pub plan: Arc<UiDrawPlan>,
     pub overrides: Arc<BTreeMap<String, UiOverride>>,
+    /// The current language's strings, by localization key.
+    pub strings: Arc<BTreeMap<String, String>>,
 }
 
 impl UiFrame {
+    /// What a Text shows: a script's own text first, then the current
+    /// language's string for its key, then the authored text.
+    pub fn text<'a>(&'a self, id: &str, value: &'a UiText) -> &'a str {
+        if let Some(text) = self
+            .overrides
+            .get(id)
+            .and_then(|entry| entry.text.as_deref())
+        {
+            return text;
+        }
+        if !value.key.is_empty() {
+            if let Some(text) = self.strings.get(&value.key) {
+                return text;
+            }
+        }
+        &value.text
+    }
+
     pub fn interactable(&self, button: &ButtonEntry) -> bool {
         self.overrides
             .get(&button.id)

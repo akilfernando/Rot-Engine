@@ -875,6 +875,194 @@ fn a_toggle_group_keeps_one_on_and_tells_each_changed_toggle() {
 }
 
 #[test]
+fn a_language_set_from_lua_reaches_keyed_texts_and_scripts() {
+    use rot_scene::game_ui::{UiCanvas, UiRect, UiText};
+
+    let mut scene = empty_component_scene("locale-test");
+    scene.objects.extend([
+        simple_object("canvas", None),
+        simple_object("play", Some("canvas")),
+        simple_object("quit", Some("canvas")),
+        simple_object("title", Some("canvas")),
+        simple_object("director", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    for (index, id, text, key) in [
+        (1, "play", "Play", "menu.play"),
+        (2, "quit", "Quit", "menu.quit"),
+        (3, "title", "Rot Yard", ""),
+    ] {
+        scene.objects[index].components.extend([
+            ComponentInstance {
+                id: format!("{id}-rect"),
+                enabled: true,
+                kind: Component::UiRect(UiRect::default()),
+            },
+            ComponentInstance {
+                id: format!("{id}-text"),
+                enabled: true,
+                kind: Component::UiText(UiText {
+                    text: text.into(),
+                    key: key.into(),
+                    ..UiText::default()
+                }),
+            },
+        ]);
+    }
+    attach_file_script(
+        &mut scene,
+        "director",
+        "languages",
+        "languages-file",
+        "Assets/Languages.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                assert(host.locale.language() == "" and host.locale.text("menu.play") == nil)
+                host.locale.add("fr", { ["menu.play"] = "Jouer" })
+                host.locale.add("de", { ["menu.play"] = "Spielen", ["menu.quit"] = "Beenden" })
+                host.locale.add("fr", { ["hud.score"] = "Points" })
+                host.locale.set("fr")
+                -- The same callback already reads what it staged.
+                assert(host.locale.language() == "fr")
+                assert(host.locale.text("menu.play") == "Jouer")
+                assert(host.locale.text("hud.score") == "Points")
+                assert(host.locale.text("menu.quit") == nil)
+            end,
+            on_update = function(_, _, _, host)
+                local frame = host.frame()
+                if frame == 1 then
+                    host.locale.set("de")
+                elseif frame == 2 then
+                    host.find("play"):component("UiText"):set_text("Weiter")
+                elseif frame == 3 then
+                    host.locale.set("")
+                end
+                host.log(host.locale.language() .. ":" .. tostring(host.locale.text("menu.quit")))
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    // What the three Texts show, as the Canvas paints them.
+    let shown = |runtime: &crate::Runtime| -> [String; 3] {
+        let ui = runtime.draw_frame().ui().unwrap();
+        let text_of = |id: &str| {
+            ui.plan
+                .layers
+                .iter()
+                .flat_map(|layer| &layer.rows)
+                .flat_map(|row| &row.elements)
+                .find_map(|element| match element {
+                    rot_scene::game_ui::UiElement::Text { id: found, value } if found == id => {
+                        Some(ui.text(found, value).to_owned())
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        [
+            text_of("play-text"),
+            text_of("quit-text"),
+            text_of("title-text"),
+        ]
+    };
+    let log = |runtime: &crate::Runtime| runtime.script_logs()[0].message.clone();
+    // French after start: Play is translated, Quit has no French string.
+    assert_eq!(shown(&runtime), ["Jouer", "Quit", "Rot Yard"]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(shown(&runtime), ["Spielen", "Beenden", "Rot Yard"]);
+    assert_eq!(
+        log(&runtime),
+        "de:Beenden",
+        "the callback sees its own change"
+    );
+    // A script's own text wins over the language.
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(shown(&runtime), ["Weiter", "Beenden", "Rot Yard"]);
+    // No language: the authored text, except where a script set it.
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(shown(&runtime), ["Weiter", "Quit", "Rot Yard"]);
+    assert_eq!(log(&runtime), ":nil");
+}
+
+#[test]
+fn bad_locale_requests_fail_and_change_nothing() {
+    use rot_scene::game_ui::{UiCanvas, UiRect, UiText};
+    for (call, reason) in [
+        ("host.locale.set('fr')", "Unknown language"),
+        ("host.locale.add('', { a = 'b' })", "1 to 32 bytes"),
+        ("host.locale.add(string.rep('l', 33), { a = 'b' })", "1 to 32 bytes"),
+        ("host.locale.add('fr', { [''] = 'b' })", "1 to 128 bytes"),
+        ("host.locale.add('fr', { [string.rep('k', 129)] = 'b' })", "1 to 128 bytes"),
+        ("host.locale.add('fr', { a = 3 })", "key = string"),
+        ("host.locale.add('fr', { 'first' })", "key = string"),
+        ("host.locale.add('fr', { a = string.rep('x', 16385) })", "longer than a Text allows"),
+        (
+            "local t = {} for i = 1, 4097 do t['k' .. i] = 'v' end host.locale.add('fr', t)",
+            "at most 4096 strings",
+        ),
+        (
+            "for i = 1, 65 do host.locale.add('l' .. i, { a = 'b' }) end",
+            "at most 64 languages",
+        ),
+        (
+            "host.locale.add('fr', { ['menu.play'] = 'Jouer' }) host.locale.set('fr') error('later')",
+            "later",
+        ),
+    ] {
+        let mut scene = empty_component_scene("locale-errors");
+        scene.objects.extend([
+            simple_object("canvas", None),
+            simple_object("play", Some("canvas")),
+        ]);
+        scene.objects[0].components.push(ComponentInstance {
+            id: "canvas-component".into(),
+            enabled: true,
+            kind: Component::UiCanvas(UiCanvas::default()),
+        });
+        scene.objects[1].components.extend([
+            ComponentInstance {
+                id: "play-rect".into(),
+                enabled: true,
+                kind: Component::UiRect(UiRect::default()),
+            },
+            ComponentInstance {
+                id: "play-text".into(),
+                enabled: true,
+                kind: Component::UiText(UiText {
+                    text: "Play".into(),
+                    key: "menu.play".into(),
+                    ..UiText::default()
+                }),
+            },
+        ]);
+        attach_file_script(
+            &mut scene,
+            "play",
+            "bad",
+            "bad-file",
+            "Assets/Bad.lua",
+            &format!("return {{ on_update = function(_, _, _, host) {call} end }}"),
+            BTreeMap::new(),
+        );
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(error.message.contains(reason), "{call}: {}", error.message);
+        assert!(
+            runtime.draw_frame().ui().unwrap().strings.is_empty(),
+            "{call}: a failed tick changes no language"
+        );
+    }
+}
+
+#[test]
 fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
     use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
 
