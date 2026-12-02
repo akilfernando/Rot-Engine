@@ -463,6 +463,7 @@ editor_text! {
     ComponentGravityScale => "Gravity Scale",
     ComponentFreezePosition => "Freeze Position",
     ComponentFreezeRotation => "Freeze Rotation",
+    ComponentConstrainTo2d => "Constrain to 2D",
     ComponentContinuousCollision => "Continuous Collision",
     ComponentJoint => "Joint",
     ComponentJointType => "Joint Type",
