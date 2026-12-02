@@ -505,6 +505,19 @@ fn light_intensity_enter_saves_one_edit() {
 }
 
 #[test]
+fn reflection_probe_radius_commits_a_matching_blend_distance() {
+    numeric(
+        AddComponent::ReflectionProbe.instance("probe".into()).kind,
+        Text::ReflectionProbeRadius,
+        "0.5",
+        |kind| {
+            matches!(kind, Component::ReflectionProbe(probe)
+            if probe.radius == 0.5 && probe.blend_distance == 0.5)
+        },
+    );
+}
+
+#[test]
 fn animator_playback_speed_enter_saves_one_edit() {
     numeric(
         Component::Animator {

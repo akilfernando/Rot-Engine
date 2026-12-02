@@ -158,10 +158,17 @@ fn geometry_smith_ibl(nv: f32, nl: f32, roughness: f32) -> f32 {
 
 @fragment fn fs_prefilter(v: Output) -> @location(0) vec4<f32> {
     let face = u32(round(bake.params.x));
-    let n = cube_dir(face, v.uv);
+    // The local array has guard texels around each cube face. Global
+    // cubemaps use hardware cube filtering and leave the expansion at zero.
+    let expansion = 1.0 + bake.sun_dir.w;
+    var uv = v.uv;
+    if bake.sun_dir.w > 0.0 {
+        uv = (v.uv - vec2<f32>(0.5)) * expansion + vec2<f32>(0.5);
+    }
+    let n = cube_dir(face, uv);
     let roughness = clamp(bake.params.y, 0.0, 1.0);
     // One texel of the mirror level of the cube.
-    let face_texel = 4.0 * PI / (6.0 * CUBE_SIZE * CUBE_SIZE);
+    let face_texel = expansion * expansion * 4.0 * PI / (6.0 * CUBE_SIZE * CUBE_SIZE);
     if roughness <= 0.001 {
         return vec4<f32>(sky_radiance(n, true, face_texel), 1.0);
     }

@@ -3523,7 +3523,7 @@ impl RuntimeUi {
     pub(super) fn play_options_menu(
         &mut self,
         ui: &mut egui::Ui,
-        blocked: bool,
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] blocked: bool,
         assets: Option<&rot_assets::AssetStore>,
         #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] code_editor: Option<
             &crate::behavior_files::LaunchSpec,

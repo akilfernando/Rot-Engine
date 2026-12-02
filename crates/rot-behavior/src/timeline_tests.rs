@@ -953,3 +953,274 @@ fn a_failed_tick_takes_back_an_animation_and_a_script_play_wins() {
     assert_eq!(seen[4], ("Dash".into(), 20.0), "the script's state");
     assert_eq!(seen[5], ("Dash".into(), 20.0));
 }
+
+#[test]
+fn sequencer_preview_matches_committed_moving_cameras_and_interruptions() {
+    use rot_scene::component_scene::{
+        CameraView, OrthographicClip, TransformCameraPose, TransformLens, TransformOrthographic,
+    };
+    use rot_scene::timeline::{TimelineAudio, TimelineCameraCut, TimelineEvent};
+    use rot_scene::timeline_preview::TimelinePreview;
+
+    let mut scene = cutscene(|timeline| {
+        timeline.tracks.extend([
+            TimelineTrack {
+                target: "main".into(),
+                keys: vec![key(0.0, 0.0), key(1.0, 6.0)],
+            },
+            TimelineTrack {
+                target: "close".into(),
+                keys: vec![key(0.0, 10.0), key(1.0, 22.0)],
+            },
+            TimelineTrack {
+                target: "lamp".into(),
+                keys: vec![key(0.0, 16.0), key(1.0, 20.0)],
+            },
+        ]);
+        timeline.tracks[1].keys[1].rotation[1] = 1.2;
+        timeline.camera_cuts = vec![
+            TimelineCameraCut {
+                time: 0.25,
+                camera: "close-camera".into(),
+                blend: 0.625,
+            },
+            TimelineCameraCut {
+                time: 0.625,
+                camera: "main-camera".into(),
+                blend: 0.25,
+            },
+            TimelineCameraCut {
+                time: 0.875,
+                camera: "close-camera".into(),
+                blend: 0.0,
+            },
+        ];
+        timeline.events.push(TimelineEvent {
+            time: 0.25,
+            name: "opening".into(),
+        });
+        timeline.audio.push(TimelineAudio {
+            time: 0.25,
+            source: "bell-audio".into(),
+            volume: 1.0,
+        });
+    });
+    let close = scene
+        .objects
+        .iter_mut()
+        .find(|object| object.id == "close")
+        .unwrap();
+    let Component::Camera { view, .. } = &mut close.components[0].kind else {
+        unreachable!()
+    };
+    *view = CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
+        8.0,
+        None,
+        OrthographicClip {
+            near: 0.1,
+            far: 100.0,
+        },
+    )));
+    let Component::Timeline(timeline) = &scene.objects.last().unwrap().components[0].kind else {
+        unreachable!()
+    };
+
+    let tick = 0.125;
+    let mut preview = TimelinePreview::new(&scene, timeline, tick).unwrap();
+    let mut engine = Engine::new(Limits {
+        fixed_dt: tick,
+        ..Limits::default()
+    })
+    .unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut first_transition = None;
+    let mut checkpoints = Vec::new();
+    let authored = scene.clone();
+    let assert_pose = |actual: TransformCameraPose, expected: TransformCameraPose| {
+        assert!(
+            glam::Vec3::from(actual.eye).distance(glam::Vec3::from(expected.eye)) < 0.001,
+            "{actual:?} vs {expected:?}"
+        );
+        for (direction, baseline) in [(actual.forward, expected.forward), (actual.up, expected.up)]
+        {
+            assert!(
+                glam::Vec3::from(direction)
+                    .normalize()
+                    .dot(glam::Vec3::from(baseline).normalize())
+                    > 0.1_f32.to_radians().cos()
+            );
+        }
+        assert_eq!(actual.projection, expected.projection);
+    };
+
+    for index in 0..=8 {
+        let time = f64::from(index) * tick;
+        let evaluated = preview.sample(time).unwrap();
+        engine.step(&mut runtime).unwrap();
+        let frame = runtime.draw_frame();
+        assert_eq!(
+            evaluated.shot.active_camera_id.as_deref(),
+            frame
+                .active_camera()
+                .map(|camera| camera.component_id.as_str()),
+            "active at {time}"
+        );
+        assert_eq!(evaluated.frame.camera_pose(), evaluated.shot.pose);
+        let lamp_x = |frame: &rot_scene::SceneDrawFrame| {
+            let row = frame
+                .scene()
+                .objects
+                .iter()
+                .position(|object| object.id == "lamp")?;
+            Some(frame.hierarchy()?.matrices()[row].w_axis.x)
+        };
+        assert_eq!(
+            lamp_x(&evaluated.frame),
+            lamp_x(frame),
+            "activation pose at {time}"
+        );
+        let expected = match index {
+            2..=4 => {
+                let blend = frame.camera_blend().unwrap();
+                assert_eq!(
+                    evaluated.shot.source_camera_id.as_deref(),
+                    Some("main-camera")
+                );
+                first_transition = Some(blend.clone());
+                blend.sample_elapsed(time - 0.25)
+            }
+            5..=6 => {
+                let previous = first_transition.as_ref().unwrap();
+                let mut interrupted = frame.camera_blend().unwrap().clone();
+                assert!(interrupted.source_id.is_none());
+                assert!(evaluated.shot.source_camera_id.is_none());
+                if index == 5 {
+                    assert_eq!(interrupted.from, previous.sample(interrupted.started));
+                }
+                // Playback commits at a real Instant. Compare its committed
+                // endpoints at the same elapsed presentation time as scrubbing.
+                interrupted.from = previous.sample_elapsed(0.625 - 0.25);
+                interrupted.sample_elapsed(time - 0.625)
+            }
+            _ => {
+                assert!(evaluated.shot.source_camera_id.is_none());
+                assert_eq!(evaluated.shot.blend_weight, 1.0);
+                frame.camera_pose().unwrap()
+            }
+        };
+        assert_pose(evaluated.shot.pose.unwrap(), expected);
+        checkpoints.push(evaluated.shot);
+    }
+    for index in [8, 4, 1, 6, 2, 5, 0, 3, 7] {
+        assert_eq!(
+            preview.sample(index as f64 * tick).unwrap().shot,
+            checkpoints[index]
+        );
+    }
+    assert_eq!(scene, authored);
+}
+
+#[test]
+#[ignore = "release CPU measurement"]
+fn bench_sequencer_200_keys_20_cuts() {
+    use rot_scene::timeline::TimelineCameraCut;
+    use rot_scene::timeline_preview::TimelinePreview;
+    use std::hint::black_box;
+
+    let scene = cutscene(|timeline| {
+        timeline.duration = 12.0;
+        timeline.tracks = ["main", "close", "lamp", "bell"]
+            .into_iter()
+            .enumerate()
+            .map(|(track, target)| TimelineTrack {
+                target: target.into(),
+                keys: (0..50)
+                    .map(|i| {
+                        let time = i as f32 * 12.0 / 49.0;
+                        let x = track as f32 * 4.0 + (time * 0.5).sin();
+                        key(time, x)
+                    })
+                    .collect(),
+            })
+            .collect();
+        timeline.camera_cuts = (0..20)
+            .map(|index| TimelineCameraCut {
+                time: 0.375 + index as f32 * 0.5,
+                camera: if index % 2 == 0 {
+                    "close-camera"
+                } else {
+                    "main-camera"
+                }
+                .into(),
+                blend: [0.0, 0.25, 0.75, 1.0][index % 4],
+            })
+            .collect();
+    });
+    let Component::Timeline(timeline) = &scene.objects.last().unwrap().components[0].kind else {
+        unreachable!()
+    };
+    let tick = crate::DEFAULT_FIXED_TICK.as_secs_f64();
+    let make_preview =
+        || TimelinePreview::new(black_box(&scene), black_box(timeline), tick).unwrap();
+    let mut preview = make_preview();
+    let times: Vec<_> = (0..2400)
+        .map(|index| f64::from((index * 383) % 2401) * 12.0 / 2400.0)
+        .collect();
+    for &seconds in &times[..240] {
+        black_box(preview.sample(seconds).unwrap());
+    }
+    let mut prepare = Vec::with_capacity(64);
+    for _ in 0..64 {
+        let start = Instant::now();
+        let mut live = make_preview();
+        let first = live.sample(black_box(0.0)).unwrap();
+        prepare.push(start.elapsed().as_secs_f64() * 1e6);
+        black_box(first);
+    }
+    let mut seek = Vec::with_capacity(times.len());
+    let mut sought = 0;
+    for seconds in times {
+        let start = Instant::now();
+        let sample = preview.sample(black_box(seconds)).unwrap();
+        seek.push(start.elapsed().as_secs_f64() * 1e6);
+        sought += usize::from(sample.shot.active_camera_id.as_deref() == Some("close-camera"));
+        black_box(sample.frame);
+    }
+    assert!(sought > 800 && sought < 1600, "{sought} close shots");
+    prepare.sort_by(f64::total_cmp);
+    seek.sort_by(f64::total_cmp);
+    let percentile =
+        |values: &[f64], percentage: usize| values[(values.len() * percentage).div_ceil(100) - 1];
+    eprintln!(
+        "sequencer 200 keys / 20 cuts: prepare + first frame p50={:.3} us p95={:.3} us ({} runs), seek p50={:.3} us p95={:.3} us ({} non-monotone seeks, {sought} close shots)",
+        percentile(&prepare, 50), percentile(&prepare, 95), prepare.len(),
+        percentile(&seek, 50), percentile(&seek, 95), seek.len(),
+    );
+}
+
+#[test]
+fn sequencer_preview_shows_the_first_reached_frame_at_an_authored_cue() {
+    use rot_scene::timeline::TimelineCameraCut;
+    use rot_scene::timeline_preview::TimelinePreview;
+    let scene = cutscene(|timeline| {
+        timeline.camera_cuts.push(TimelineCameraCut {
+            time: 0.5,
+            camera: "close-camera".into(),
+            blend: 0.0,
+        });
+    });
+    let Component::Timeline(timeline) = &scene.objects.last().unwrap().components[0].kind else {
+        unreachable!()
+    };
+    let tick = crate::DEFAULT_FIXED_TICK.as_secs_f64();
+    let mut preview = TimelinePreview::new(&scene, timeline, tick).unwrap();
+    let before = preview.sample(0.5 - 1.0e-7).unwrap().shot;
+    assert_eq!(before.active_camera_id.as_deref(), Some("main-camera"));
+
+    let exact = preview.sample(0.5).unwrap().shot;
+    let matched = preview.sample(30.0 * tick).unwrap().shot;
+    assert_eq!(exact, matched);
+    assert_eq!(exact.active_camera_id.as_deref(), Some("close-camera"));
+    assert!(exact.seconds > 0.5);
+    assert_eq!(preview.sample(0.5 - 1.0e-7).unwrap().shot, before);
+}

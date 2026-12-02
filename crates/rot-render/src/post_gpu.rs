@@ -934,6 +934,7 @@ mod tests {
                 skin_matrices: Vec::new(),
                 sky: None,
                 sky_image: None,
+                reflection_probes: Default::default(),
                 fog: None,
                 post_process: post,
                 shading_mode: crate::ShadingMode::Lit,

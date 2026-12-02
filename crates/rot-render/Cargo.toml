@@ -17,9 +17,9 @@ naga = { version = "30.0", features = ["wgsl-out"] }
 glam = "0.30"
 log = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
+half = "2"
 
 [dev-dependencies]
-half = "2"
 tempfile = "3"
 
 [lints]

@@ -276,12 +276,16 @@ pub fn validate_surface_shader(source: &str) -> Result<(), String> {
 
 /// The surface shader with the checked functions appended and called.
 fn composed(source: &str) -> Result<String, String> {
+    composed_with_surface(source, surface_shader())
+}
+
+fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> {
     let checked = checked(source)?;
     let parameters = parameters_of(&checked);
     // Each hook becomes a call to the function the source declares for it,
     // or nothing. The renderer keeps the seconds of Play in the ambient
     // colour's spare lane, and the parameters in the material's uniform.
-    let mut shader = surface_shader().to_owned();
+    let mut shader = surface.to_owned();
     for (index, (hook, value, keep)) in HOOKS.into_iter().enumerate() {
         let call = checked.forms[index].map_or_else(String::new, |form| {
             let time = if form == 1 {
@@ -417,17 +421,23 @@ enum Slot {
 /// first uses it is not held up; until it is ready the material draws as
 /// built in.
 #[derive(Default)]
-pub(crate) struct SurfaceBanks(BTreeMap<u32, BTreeMap<String, Slot>>);
+pub(crate) struct SurfaceBanks(BTreeMap<(u32, bool), BTreeMap<String, Slot>>);
 
 /// Validate, compose and compile a source, with the pipelines it needs first.
 fn compile(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
-    samples: u32,
+    target: (u32, bool),
     source: &str,
     warm: &[WarmKey],
 ) -> Option<ScenePipelines> {
-    match composed(source) {
+    let (samples, local_reflections) = target;
+    let surface = if local_reflections {
+        crate::surface_shader_with_reflections()
+    } else {
+        surface_shader()
+    };
+    match composed_with_surface(source, surface) {
         Ok(shader) => {
             let bank = scene_pipeline_lazy(device, layout, &shader, samples, HDR_COLOR);
             for &key in warm {
@@ -450,12 +460,12 @@ impl SurfaceBanks {
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        samples: u32,
+        target: (u32, bool),
         source: &str,
         warm: Vec<WarmKey>,
         repaint: &eframe::egui::Context,
     ) {
-        let banks = self.0.entry(samples).or_default();
+        let banks = self.0.entry(target).or_default();
         if let Some(slot) = banks.get_mut(source) {
             if let Slot::Pending(cell) = slot {
                 if let Some(bank) = cell.get() {
@@ -478,7 +488,7 @@ impl SurfaceBanks {
             std::thread::Builder::new()
                 .name("rot-surface-shader".into())
                 .spawn(move || {
-                    let bank = compile(&device, &layout, samples, &source, &warm);
+                    let bank = compile(&device, &layout, target, &source, &warm);
                     // The store may have dropped this source meanwhile.
                     let _ = cell.set(bank);
                     drop(cell);
@@ -488,14 +498,18 @@ impl SurfaceBanks {
         let slot = match worker {
             Ok(_) => Slot::Pending(cell),
             // No thread to spare: compile here, as before.
-            Err(_) => Slot::Ready(compile(device, layout, samples, source, &warm)),
+            Err(_) => Slot::Ready(compile(device, layout, target, source, &warm)),
         };
         banks.insert(source.to_owned(), slot);
     }
 
     /// The bank for a source, once it has compiled.
     pub(crate) fn get(&self, samples: u32, source: &str) -> Option<&ScenePipelines> {
-        match self.0.get(&samples)?.get(source)? {
+        self.get_for((samples, false), source)
+    }
+
+    pub(crate) fn get_for(&self, target: (u32, bool), source: &str) -> Option<&ScenePipelines> {
+        match self.0.get(&target)?.get(source)? {
             Slot::Ready(bank) => bank.as_ref(),
             Slot::Pending(_) => None,
         }

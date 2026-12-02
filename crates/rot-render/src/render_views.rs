@@ -118,6 +118,7 @@ pub(super) struct ViewResources {
     pub(super) camera: wgpu::Buffer,
     pub(super) camera_bind: wgpu::BindGroup,
     pub(super) target: Option<Target>,
+    pub(super) scene_readback: bool,
     pub(super) retiring_target: Option<RetiringTarget>,
     #[cfg(test)]
     pub(super) hold_target_acknowledgement: bool,
@@ -210,6 +211,7 @@ impl ViewResources {
             camera,
             camera_bind,
             target: None,
+            scene_readback: false,
             retiring_target: None,
             #[cfg(test)]
             hold_target_acknowledgement: false,
@@ -374,15 +376,16 @@ impl ViewResources {
                 })
                 .create_view(&Default::default())
         };
-        let color_usage =
+        let mut color_usage =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        // Offscreen display studies sample and read back the same resolved HDR image.
+        if format == HDR_COLOR && self.scene_readback {
+            color_usage |= wgpu::TextureUsages::COPY_SRC;
+        }
+        // Offscreen display studies also upload into the resolved HDR image.
         #[cfg(test)]
-        let color_usage = color_usage
-            | match format {
-                HDR_COLOR => wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
-                _ => wgpu::TextureUsages::empty(),
-            };
+        if format == HDR_COLOR {
+            color_usage |= wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+        }
         let color = texture(format, color_usage, 1);
         let multisample =
             (samples > 1).then(|| texture(format, wgpu::TextureUsages::RENDER_ATTACHMENT, samples));
@@ -773,6 +776,7 @@ impl SharedResources {
         queue: &wgpu::Queue,
         ctx: &egui::Context,
     ) {
+        self.ibl_shared.local.clear();
         if self.meshes.is_empty() && self.materials.bytes() == self.materials.fallback_bytes() {
             return;
         }
@@ -788,7 +792,7 @@ impl SharedResources {
         }
     }
 
-    fn prepare_assets<'a>(
+    pub(super) fn prepare_assets<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,

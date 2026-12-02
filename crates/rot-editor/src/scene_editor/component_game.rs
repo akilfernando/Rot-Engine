@@ -138,7 +138,8 @@ impl ComponentWorkspace {
                 .unwrap_or(DEFAULT_WINDOW_SIZE)
         });
 
-        let design_allowed = frame.is_none() && !self.runtime.in_play_mode();
+        let directing = self.sequencer.frame().is_some() && !self.runtime.in_play_mode();
+        let design_allowed = frame.is_none() && !self.runtime.in_play_mode() && !directing;
         if !design_allowed {
             self.game_view.canvas_design.exit();
         }
@@ -156,6 +157,7 @@ impl ComponentWorkspace {
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
         let revision = self.session.revision();
         if frame.is_none()
+            && !directing
             && self
                 .game_view
                 .preview
@@ -170,6 +172,13 @@ impl ComponentWorkspace {
         let draw = frame
             .as_ref()
             .and_then(|frame| frame.draw_frame.as_ref())
+            .or_else(|| {
+                if directing {
+                    self.sequencer.frame()
+                } else {
+                    None
+                }
+            })
             .or_else(|| {
                 self.game_view
                     .preview

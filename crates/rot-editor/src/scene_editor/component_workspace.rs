@@ -48,6 +48,8 @@ pub(super) mod component_game_ui;
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_sequencer.rs"]
+pub(super) mod component_sequencer;
 #[path = "component_tilemap.rs"]
 pub(super) mod component_tilemap;
 #[path = "component_timeline.rs"]
@@ -184,6 +186,10 @@ pub(super) mod asset_writes;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_visual_script_source.rs"]
 pub(super) mod visual_script_source;
+
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_probe_bake.rs"]
+mod probe_bake;
 
 #[path = "component_model_placement.rs"]
 mod model_placement;
@@ -447,6 +453,10 @@ pub(super) struct ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     ai_music: Option<music_mcp::Pending>,
     #[cfg(any(target_os = "linux", windows))]
+    probe_bake: Option<probe_bake::ProbeBake>,
+    #[cfg(any(target_os = "linux", windows))]
+    probe_worker: Option<probe_bake::ProbeWorker>,
+    #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
@@ -490,6 +500,7 @@ pub(super) struct ComponentWorkspace {
     component_markers: component_markers::Guides,
     particle_preview: component_particles::ScenePreview,
     local_transform_copy: Option<Transform>,
+    sequencer: component_sequencer::Sequencer,
     animation_preview: Option<component_animation_preview::AnimationPreview>,
     transform_tool: TransformTool,
     inspector_scrub: Option<viewport_transform::InspectorScrub>,
@@ -724,6 +735,7 @@ impl ComponentWorkspace {
             component_markers,
             particle_preview: Default::default(),
             local_transform_copy: None,
+            sequencer: Default::default(),
             animation_preview: None,
             transform_tool: TransformTool::default(),
             inspector_scrub: None,
@@ -817,6 +829,10 @@ impl ComponentWorkspace {
             ai_asset_write: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_music: None,
+            #[cfg(any(target_os = "linux", windows))]
+            probe_bake: None,
+            #[cfg(any(target_os = "linux", windows))]
+            probe_worker: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
@@ -960,6 +976,15 @@ impl ComponentWorkspace {
         &mut self,
         renderer: Option<eframe::egui_wgpu::RenderState>,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        if self
+            .screen_color_renderer
+            .as_ref()
+            .map(|state| &state.device)
+            != renderer.as_ref().map(|state| &state.device)
+        {
+            self.retire_probe_worker();
+        }
         self.screen_color_renderer = renderer;
     }
 
@@ -1960,6 +1985,20 @@ impl ComponentWorkspace {
                 Ok(())
             };
             check_animation()?;
+            for panorama in super::component_reflection_probe::changed_panoramas(prior, &draft) {
+                if self
+                    .assets
+                    .as_ref()
+                    .and_then(|assets| {
+                        super::component_reflection_probe::ready_panorama(assets, panorama)
+                    })
+                    .is_none()
+                {
+                    return Err(SceneError::Invalid(
+                        Text::ReflectionProbeMissingPanorama.plain().into(),
+                    ));
+                }
+            }
             self.validate_material_bindings(prior, &draft)?;
             Ok(vec![draft])
         } else if let Some(draft) = &self.multi_draft {
@@ -2989,6 +3028,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::UndoHistory);
                 return Handled::Done;
             }
+            Action::ToggleTimeline => {
+                self.toggle_pane(Pane::Timeline);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -3667,12 +3710,25 @@ impl ComponentWorkspace {
             )
         };
         if frame.is_none() {
-            if let Some(object) = self
-                .selected_index
-                .and_then(|index| self.session.scene().objects.get(index))
-            {
+            if let Some((index, object)) = self.selected_index.and_then(|index| {
+                self.session
+                    .scene()
+                    .objects
+                    .get(index)
+                    .map(|object| (index, object))
+            }) {
                 if let Some(preview) = preview {
                     for component in &object.components {
+                        if let Component::ReflectionProbe(probe) = &component.kind {
+                            if let Some(world) = self.preview_world.get(index) {
+                                super::component_reflection_probe::guide(
+                                    ui,
+                                    &interaction,
+                                    world.w_axis.truncate().to_array(),
+                                    probe,
+                                );
+                            }
+                        }
                         if matches!(
                             component.kind,
                             Component::Light {
@@ -4350,6 +4406,15 @@ impl ComponentWorkspace {
         self.show_workspace_with_ai(ui, draw_viewport, None)
     }
 
+    fn focused_panel_history(&self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
+        if !blocked && (self.game_view.canvas_has_focus(ctx) || self.sequencer.sheet_has_focus(ctx))
+        {
+            self.workspace.history_shortcut(ctx)
+        } else {
+            None
+        }
+    }
+
     fn show_workspace_with_ai(
         &mut self,
         ui: &mut egui::Ui,
@@ -4423,6 +4488,7 @@ impl ComponentWorkspace {
             self.request_exit(false);
         }
         self.poll_runtime(&ctx);
+        self.update_sequencer(&ctx);
         self.validate_animation_preview();
         if self.current_animation_preview().is_some()
             && !self.play_checks.open
@@ -4508,12 +4574,8 @@ impl ComponentWorkspace {
             || self.runtime.input_owned()
             || self.palette.is_some();
         let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
-        let canvas_history = if !shortcuts_blocked && self.game_view.canvas_has_focus(&ctx) {
-            self.workspace.history_shortcut(&ctx)
-        } else {
-            None
-        };
-        if let Some(action) = canvas_history.or_else(|| {
+        let panel_history = self.focused_panel_history(&ctx, shortcuts_blocked);
+        if let Some(action) = panel_history.or_else(|| {
             self.workspace
                 .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
         }) {
@@ -4593,6 +4655,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAssets
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
+                            | Action::ToggleTimeline
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences

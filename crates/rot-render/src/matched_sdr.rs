@@ -249,7 +249,11 @@ fn read_buffer(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
     bytes
 }
 
-fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+pub(super) fn read_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+) -> Vec<u8> {
     let dimensions = texture.size();
     let row_size = dimensions.width * texture.format().block_copy_size(None).unwrap();
     let stride = row_size.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);

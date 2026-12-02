@@ -15,7 +15,9 @@ mod music_tools;
 mod persistence_tools;
 mod play_check_tools;
 mod player_view_tools;
+mod reflection_tools;
 mod runtime_tools;
+mod timeline_tools;
 mod tool_catalog;
 mod view_tools;
 mod visual_script_tools;
@@ -410,8 +412,14 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
     }
+    if name == reflection_tools::BAKE {
+        return reflection_tools::valid(arguments);
+    }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
+    }
+    if name == timeline_tools::SHOT_INSPECT {
+        return timeline_tools::valid(arguments);
     }
     if hud_tools::supported(name) {
         return hud_tools::valid(name, arguments);
@@ -1192,7 +1200,9 @@ fn tools() -> Value {
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
     tools.extend(animation_tools::list());
+    tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
+    tools.push(reflection_tools::definition());
     tools.extend(visual_script_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
@@ -1289,10 +1299,15 @@ fn listed() -> Value {
             component["states"] = json!({"type":"array"});
             for field in [
                 "start_playback",
+                "camera_cuts",
                 "start",
                 "end",
                 "bidirectional",
                 "arc_height",
+                "panorama",
+                "radius",
+                "blend_distance",
+                "yaw_degrees",
             ] {
                 component.as_object_mut().unwrap().remove(field);
             }
@@ -2839,12 +2854,14 @@ mod tests {
                 "project_localization_inspect",
                 "project_localization_edit",
                 "scene_animation_set",
+                "scene_timeline_shot_inspect",
                 "project_music_list",
                 "project_music_inspect",
                 "project_music_create",
                 "project_music_edit",
                 "project_music_render_sound",
                 "project_music_export_midi",
+                "scene_reflection_probe_bake",
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
                 "viewport_screenshot",

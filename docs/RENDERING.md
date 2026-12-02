@@ -30,12 +30,14 @@ In a saved scene with Reinhard, bloom, AO and a custom grade, native Undo and Re
 
 The first Vulkan fixture covers 18 neutral and coloured swatches at −1, 0 and +1 EV. On the RTX 4060 Laptop GPU, the maximum error against the reference was one code out of 255 for each 8-bit output route. Removing the exposure multiplier made the test fail. This measures the current SDR composite on one adapter. [Probe and reproduction command](../crates/rot-render/README.md)
 
+In Beacon Workshop, a six-face scene-linear capture preserved the furnace and the turquoise service lamp above display white. In the stock room, closing the shutter reduced the furnace direction’s mean red from 7.75 to 0.083 and left the opposite samples unchanged. On the chrome globe the shutter changed at least one channel by more than eight SDR codes on 8.7% of its editor pixels and 9.9% of its relocated player pixels. The editor comparison kept the shutter geometry fixed and switched its bound panorama. The synthetic Vulkan fixture separately checks that fog and display exposure leave baked pixels unchanged.
+
 ### Reference environments
 
 | Laboratory | Reuse first | Next evidence |
 | --- | --- | --- |
 | Materials | Khronos glTF probe, textured/unlit samples and the material shader scene | Neutral and saturated swatches, dielectric/metallic roughness sweeps and a skin reference with documented rights. Compare fixed illumination, white balance and texture roles from import through export. [Khronos probe](../crates/rot-render/src/khronos_probe.rs) |
-| Lighting | Rot Yard Gallery, procedural daylight and the HDRI sample | Lock camera and exposure on a path from a dark room to bright outdoors. Measure shadow stability, contact readability and emissive bloom. [Gallery](../examples/rot-yard/README.md) |
+| Lighting | Rot Yard Gallery, procedural daylight, the HDRI sample and [Beacon Workshop](../examples/content/beacon-workshop/README.md) | Lock camera and exposure on a path from a dark room to bright outdoors. Measure shadow stability, contact readability and emissive bloom. [Gallery](../examples/rot-yard/README.md) |
 | Stylized | Material hooks, unlit materials and Canopy Crossing | Compare authored palette and legibility at multiple quality levels in motion. Include a graphic or retro scene and a saturated emissive night scene. [Canopy Crossing](../examples/rot-platformer/README.md) |
 | Performance | The Gallery and existing instancing and frame-pacing workloads | Keep adapter, driver, resolution, AA, warmup, asset residency and scene fixed. Publish median, p95/p99, stutters and unsupported measurements. Separate GPU execution, CPU work and presentation. [Project budgets](PARITY-PLAN.md#5-performance-budgets) |
 | Display transform | Shipping WGSL and the post-processing GPU probes | Paired neutral and coloured ramps, exposure brackets, neon gradients, skin tones, extreme values, boundary transitions, target metadata and camera motion. Compare SDR first, then matched HDR renders on a qualified display. [Post probes](../crates/rot-render/src/post_gpu.rs) |

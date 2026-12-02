@@ -1,0 +1,644 @@
+//! Edit-time Timeline transport and the shot shown in Game.
+use super::{
+    component_animation_preview::{PreviewEdit, PreviewKey},
+    component_dock::Pane,
+    component_timeline::{
+        adjacent_timeline_time, docked_timeline_has_focus, docked_timeline_sheet,
+        TimelineSheetAccess, TimelineSheetViewport,
+    },
+    ComponentWorkspace,
+};
+use crate::strings::Text;
+use eframe::egui;
+use rot_scene::{
+    component_scene::{Component, ComponentScene},
+    timeline::Timeline,
+    timeline_preview::{TimelinePreview, TimelinePreviewSample},
+    SceneDrawFrame,
+};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub(super) struct Sequencer {
+    target: Option<Target>,
+    pending_pane: Option<Pane>,
+    viewport: TimelineSheetViewport,
+    seconds: f64,
+    last_advance: Option<Instant>,
+    prepared_revision: Option<u64>,
+    prepared: Option<Prepared>,
+    error: Option<String>,
+}
+
+struct Target {
+    epoch: u64,
+    owner: String,
+    component: String,
+}
+
+struct Prepared {
+    owner_index: usize,
+    component_index: usize,
+    timeline: Timeline,
+    evaluator: TimelinePreview,
+    sample: TimelinePreviewSample,
+}
+
+impl Sequencer {
+    pub(super) fn frame(&self) -> Option<&SceneDrawFrame> {
+        Some(&self.prepared.as_ref()?.sample.frame)
+    }
+
+    pub(super) fn sheet_has_focus(&self, ctx: &egui::Context) -> bool {
+        self.target
+            .as_ref()
+            .is_some_and(|target| docked_timeline_has_focus(ctx, &target.component))
+    }
+
+    pub(super) fn close(&mut self) {
+        *self = Self::default();
+    }
+
+    fn pin(&mut self, epoch: u64, owner: &str, component: &str) {
+        if self.target.as_ref().is_some_and(|t| {
+            (t.epoch, t.owner.as_str(), t.component.as_str()) == (epoch, owner, component)
+        }) {
+            return;
+        }
+        self.close();
+        self.target = Some(Target {
+            epoch,
+            owner: owner.into(),
+            component: component.into(),
+        });
+    }
+
+    fn prepare(&mut self, scene: &ComponentScene, revision: u64) {
+        if self.prepared_revision == Some(revision) {
+            return;
+        }
+        self.prepared_revision = Some(revision);
+        self.prepared = None;
+        self.error = None;
+        let Some(target) = &self.target else { return };
+        let Some((owner_index, owner)) = scene
+            .objects
+            .iter()
+            .enumerate()
+            .find(|(_, o)| o.id == target.owner)
+        else {
+            self.close();
+            return;
+        };
+        let Some((component_index, part)) = owner
+            .components
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.id == target.component)
+        else {
+            self.close();
+            return;
+        };
+        let Component::Timeline(timeline) = &part.kind else {
+            self.close();
+            return;
+        };
+        self.seconds = self.seconds.clamp(0., f64::from(timeline.duration));
+        let tick = rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64();
+        match TimelinePreview::new(scene, timeline, tick).and_then(|mut evaluator| {
+            let sample = evaluator.sample(self.seconds)?;
+            Ok(Prepared {
+                owner_index,
+                component_index,
+                timeline: timeline.clone(),
+                evaluator,
+                sample,
+            })
+        }) {
+            Ok(prepared) => self.prepared = Some(prepared),
+            Err(error) => {
+                self.last_advance = None;
+                self.error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn seek(&mut self, seconds: f64) {
+        let Some(prepared) = self.prepared.as_mut() else {
+            return;
+        };
+        let seconds = seconds.clamp(0., f64::from(prepared.timeline.duration));
+        if self.seconds == seconds {
+            return;
+        }
+        match prepared.evaluator.sample(seconds) {
+            Ok(sample) => {
+                self.seconds = seconds;
+                prepared.sample = sample;
+                self.error = None;
+            }
+            Err(error) => {
+                self.last_advance = None;
+                self.error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn toggle_playback(&mut self, now: Instant) {
+        if self.last_advance.take().is_some() {
+            return;
+        }
+        let Some(prepared) = &self.prepared else {
+            return;
+        };
+        if prepared.timeline.speed <= 0. {
+            return;
+        }
+        if self.seconds >= f64::from(prepared.timeline.duration) {
+            self.seek(0.);
+        }
+        self.last_advance = Some(now);
+    }
+
+    fn advance(&mut self, now: Instant) {
+        let (Some(last), Some(prepared)) = (self.last_advance, &self.prepared) else {
+            return;
+        };
+        let duration = f64::from(prepared.timeline.duration);
+        let next = self.seconds
+            + now.saturating_duration_since(last).as_secs_f64()
+                * f64::from(prepared.timeline.speed);
+        let looping = prepared.timeline.looping;
+        self.last_advance =
+            (prepared.timeline.speed > 0. && (looping || next < duration)).then_some(now);
+        self.seek(if looping {
+            next.rem_euclid(duration)
+        } else {
+            next.min(duration)
+        });
+    }
+}
+
+impl ComponentWorkspace {
+    pub(super) fn open_sequencer(&mut self, owner: &str, component: &str) {
+        self.clear_animation_preview();
+        self.sequencer.pin(self.document_epoch, owner, component);
+        self.sequencer.pending_pane = Some(Pane::Timeline);
+    }
+
+    pub(super) fn update_sequencer(&mut self, ctx: &egui::Context) {
+        if let Some(pane) = self.sequencer.pending_pane.take() {
+            self.show_pane(pane, true);
+        }
+        let Some(target) = &self.sequencer.target else {
+            return;
+        };
+        if target.epoch != self.document_epoch
+            || self.prefab_stage.is_some()
+            || self.runtime.in_play_mode()
+            || !self.pane_visible(Pane::Timeline)
+        {
+            self.sequencer.close();
+            return;
+        }
+        self.sequencer
+            .prepare(self.session.scene(), self.session.revision());
+        if self.sequencer.last_advance.is_some() {
+            self.sequencer.advance(Instant::now());
+            if self.sequencer.last_advance.is_some() {
+                ctx.request_repaint_after(Duration::from_secs_f64(1. / 60.));
+            }
+        }
+    }
+
+    pub(super) fn sequencer_pane(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let enabled = !blocked
+            && !self.runtime.in_play_mode()
+            && self.prefab_stage.is_none()
+            && !self.authored_edit_pending()
+            && !self.ai_transition_pending();
+        let scene = self.session.scene();
+        let mut choice = None;
+        let selected = self
+            .sequencer
+            .prepared
+            .as_ref()
+            .filter(|_| self.sequencer.prepared_revision == Some(self.session.revision()))
+            .and_then(|prepared| scene.objects.get(prepared.owner_index));
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("sequencer-source")
+                .selected_text(selected.map_or(Text::SequencerChoose.plain(), |o| o.name.as_str()))
+                .show_ui(ui, |ui| {
+                    for owner in &scene.objects {
+                        for part in &owner.components {
+                            if matches!(part.kind, Component::Timeline(_)) {
+                                let active = self
+                                    .sequencer
+                                    .target
+                                    .as_ref()
+                                    .is_some_and(|t| t.component == part.id);
+                                if ui
+                                    .selectable_label(
+                                        active,
+                                        format!("{} · {}", owner.name, part.id),
+                                    )
+                                    .clicked()
+                                {
+                                    choice = Some((owner.id.clone(), part.id.clone()));
+                                }
+                            }
+                        }
+                    }
+                });
+            if ui.button(Text::SequencerShowGame.plain()).clicked() {
+                self.sequencer.pending_pane = Some(Pane::Game);
+            }
+        });
+        if let Some((owner, part)) = choice {
+            self.sequencer.pin(self.document_epoch, &owner, &part);
+        }
+        if !enabled {
+            self.sequencer.last_advance = None;
+        }
+        if self.sequencer.target.is_none() {
+            let selected_target = self
+                .selection_anchor
+                .as_ref()
+                .and_then(|id| scene.objects.iter().find(|o| o.id == *id))
+                .and_then(|o| {
+                    o.components
+                        .iter()
+                        .find(|p| matches!(p.kind, Component::Timeline(_)))
+                        .map(|p| (&o.id, &p.id))
+                });
+            if let Some((owner, part)) = selected_target {
+                self.sequencer.pin(self.document_epoch, owner, part);
+            } else {
+                ui.weak(
+                    if scene.objects.iter().any(|o| {
+                        o.components
+                            .iter()
+                            .any(|p| matches!(p.kind, Component::Timeline(_)))
+                    }) {
+                        Text::SequencerNoTarget.plain()
+                    } else {
+                        Text::SequencerEmpty.plain()
+                    },
+                );
+                return;
+            }
+        }
+        if self.runtime.in_play_mode() || self.prefab_stage.is_some() {
+            return;
+        }
+        self.sequencer.prepare(scene, self.session.revision());
+        if let Some(error) = &self.sequencer.error {
+            ui.weak(error);
+        }
+        let Some(prepared) = self.sequencer.prepared.as_mut() else {
+            return;
+        };
+        let owner = &scene.objects[prepared.owner_index];
+        let part = &owner.components[prepared.component_index];
+        let can_edit = enabled
+            && self
+                .view_flags
+                .get(prepared.owner_index)
+                .is_none_or(|flags| !flags.locked);
+        let playhead = self.sequencer.seconds;
+        let mut seek = None;
+        let mut toggle = false;
+        ui.horizontal_wrapped(|ui| {
+            toggle = ui
+                .add_enabled(
+                    enabled && prepared.timeline.speed > 0.,
+                    egui::Button::new(if self.sequencer.last_advance.is_some() {
+                        Text::SequencerPause.plain()
+                    } else {
+                        Text::SequencerPlay.plain()
+                    }),
+                )
+                .clicked();
+            for (forward, label) in [
+                (false, Text::SequencerPrevious),
+                (true, Text::SequencerNext),
+            ] {
+                let next = adjacent_timeline_time(&prepared.timeline, playhead as f32, forward);
+                if ui
+                    .add_enabled(enabled && next.is_some(), egui::Button::new(label.plain()))
+                    .clicked()
+                {
+                    seek = next.map(f64::from);
+                }
+            }
+            ui.label(Text::SequencerElapsed.plain());
+            let mut time = playhead;
+            if ui
+                .add_enabled(
+                    enabled,
+                    egui::DragValue::new(&mut time)
+                        .speed(1. / 60.)
+                        .suffix(" s")
+                        .range(0.0..=f64::from(prepared.timeline.duration)),
+                )
+                .changed()
+            {
+                seek = Some(time);
+            }
+            if ui.button(Text::SequencerFit.plain()).clicked() {
+                self.sequencer.viewport.fit();
+            }
+        });
+        let (edit, _, sheet_focus) = docked_timeline_sheet(
+            ui,
+            &part.id,
+            &mut prepared.timeline,
+            &scene.objects,
+            Some(playhead as f32),
+            TimelineSheetAccess {
+                seek: enabled,
+                edit: can_edit,
+            },
+            &mut self.sequencer.viewport,
+        );
+        toggle |= sheet_focus
+            && enabled
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+        match edit {
+            Some(PreviewEdit::Seek(_, seconds)) => seek = Some(seconds),
+            Some(PreviewEdit::Step(_, key)) => {
+                seek = adjacent_timeline_time(
+                    &prepared.timeline,
+                    playhead as f32,
+                    matches!(key, PreviewKey::Next),
+                )
+                .map(f64::from)
+            }
+            _ => {}
+        }
+        let replacement = if matches!(&part.kind,Component::Timeline(t) if t!=&prepared.timeline) {
+            let mut edited = owner.clone();
+            edited.components[prepared.component_index].kind =
+                Component::Timeline(prepared.timeline.clone());
+            Some(edited)
+        } else {
+            None
+        };
+        if let Some(edited) = replacement {
+            let result = self.session.put_object(self.session.revision(), edited);
+            self.sequencer.prepared_revision = None;
+            match result {
+                Ok(_) => self.refresh(),
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+        if let Some(seconds) = seek {
+            self.sequencer.last_advance = None;
+            self.sequencer.seek(seconds);
+        }
+        if toggle {
+            self.sequencer.toggle_playback(Instant::now());
+        }
+        if toggle || seek.is_some() {
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::component_scene::ComponentSession;
+
+    fn fixture() -> (tempfile::TempDir, ComponentWorkspace, String) {
+        let scene = ComponentScene::read_json(
+            include_bytes!("../../../../examples/content/timeline/lift-and-door.scene.json")
+                .as_slice(),
+        )
+        .unwrap();
+        let part = scene
+            .objects
+            .iter()
+            .find(|o| o.id == "director")
+            .unwrap()
+            .components
+            .iter()
+            .find(|part| matches!(part.kind, Component::Timeline(_)))
+            .unwrap()
+            .id
+            .clone();
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        scene.save_new(&path).unwrap();
+        let editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        (project, editor, part)
+    }
+
+    #[test]
+    fn sequencer_stays_on_its_owner_and_releases_preview_on_close() {
+        let (_project, mut editor, part) = fixture();
+        let ctx = egui::Context::default();
+        let revision = editor.session.revision();
+        editor.open_sequencer("director", &part);
+        editor.update_sequencer(&ctx);
+        assert!(editor.sequencer.frame().is_some());
+        editor.sequencer.seek(1.25);
+        editor.select(Some("camera".into()));
+        editor.update_sequencer(&ctx);
+        assert_eq!(editor.sequencer.target.as_ref().unwrap().component, part);
+        assert_eq!(editor.sequencer.seconds, 1.25);
+        assert_eq!(editor.session.revision(), revision);
+        assert!(!editor.session.is_dirty());
+        editor.hide_pane(Pane::Timeline);
+        assert!(editor.sequencer.frame().is_none());
+        assert!(editor.sequencer.last_advance.is_none());
+    }
+
+    #[test]
+    fn sequencer_ruler_works_with_sparse_or_locked_view_flags() {
+        let (_project, mut editor, part) = fixture();
+        use super::super::component_dock::PaneEnv;
+
+        let ctx = egui::Context::default();
+        editor.open_sequencer("director", &part);
+        editor.update_sequencer(&ctx);
+        let revision = editor.session.revision();
+        editor.select(Some("camera".into()));
+        let id = egui::Id::unique(("docked-timeline-sheet", part.as_str()));
+        let mut time = 0.0;
+        let mut frame = |editor: &mut ComponentWorkspace, events| {
+            time += 0.02;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 600.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    if let Some(action) = editor.focused_panel_history(ui.ctx(), false) {
+                        editor.command_from_ui(ui.ctx(), action);
+                    }
+                    ui.columns(2, |columns| {
+                        let escape_pressed =
+                            columns[0].input(|input| input.key_pressed(egui::Key::Escape));
+                        editor.inspector_panel(
+                            &mut columns[0],
+                            PaneEnv {
+                                blocked: false,
+                                transform_active: false,
+                                popup_was_open: false,
+                                build_open: false,
+                                asset_dialog: false,
+                                escape_pressed,
+                            },
+                        );
+                        editor.sequencer_pane(&mut columns[1], false);
+                    });
+                },
+            );
+            output.textures_delta.clear();
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let geometry = || {
+            ctx.data(|data| {
+                data.get_temp::<(egui::Rect, egui::Rect, egui::Rangef)>(id.with("test-geometry"))
+            })
+            .unwrap()
+        };
+        frame(&mut editor, vec![]);
+        assert!(editor.view_flags.is_empty());
+        let (ruler, _, span) = geometry();
+        let at = egui::pos2(span.center(), ruler.center().y);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        frame(&mut editor, vec![button(at, false)]);
+        assert!((editor.sequencer.seconds - 3.0).abs() < 0.001);
+
+        // The Inspector paints first. Escape still belongs to the Timeline
+        // while it holds a mark, and releasing the pointer must not commit.
+        let (_, lanes, span) = geometry();
+        let key = egui::pos2(
+            span.min,
+            lanes.top() + crate::ui_kit::tokens::ROW_HEIGHT * 0.5,
+        );
+        let moved = key + egui::vec2(70.0, 0.0);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(key), button(key, true)],
+        );
+        frame(&mut editor, vec![egui::Event::PointerMoved(moved)]);
+        assert!(super::super::component_timeline::sheet_drag_active(&ctx));
+        frame(
+            &mut editor,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        frame(&mut editor, vec![button(moved, false)]);
+        assert_eq!(
+            editor.session.revision(),
+            revision,
+            "Escape discards the drag"
+        );
+
+        // A completed drag still focuses the sheet. Its shared Undo and
+        // Redo chords must work without giving focus to another panel.
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(key), button(key, true)],
+        );
+        frame(&mut editor, vec![egui::Event::PointerMoved(moved)]);
+        frame(&mut editor, vec![button(moved, false)]);
+        assert!(editor.session.is_dirty());
+        assert!(editor.sequencer.sheet_has_focus(&ctx));
+        let history_key = |redo| {
+            let modifiers = egui::Modifiers::CTRL
+                | egui::Modifiers::COMMAND
+                | if redo {
+                    egui::Modifiers::SHIFT
+                } else {
+                    egui::Modifiers::NONE
+                };
+            [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: egui::Key::Z,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+                .to_vec()
+        };
+        frame(&mut editor, history_key(false));
+        assert!(!editor.session.is_dirty());
+        frame(&mut editor, history_key(true));
+        assert!(editor.session.is_dirty());
+        frame(&mut editor, history_key(false));
+        assert!(!editor.session.is_dirty());
+
+        let revision = editor.session.revision();
+        editor.scene_view.locked.insert("director".into());
+        editor.refresh_view();
+        frame(&mut editor, vec![]);
+        let (ruler, lanes, span) = geometry();
+        let at = egui::pos2(egui::lerp(span.min..=span.max, 0.75), ruler.center().y);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        frame(&mut editor, vec![button(at, false)]);
+        assert!((editor.sequencer.seconds - 4.5).abs() < 0.001);
+
+        let key = egui::pos2(
+            span.min,
+            lanes.top() + crate::ui_kit::tokens::ROW_HEIGHT * 0.5,
+        );
+        let moved = key + egui::vec2(70.0, 0.0);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(key), button(key, true)],
+        );
+        frame(&mut editor, vec![egui::Event::PointerMoved(moved)]);
+        frame(&mut editor, vec![button(moved, false)]);
+        assert_eq!(editor.session.revision(), revision);
+        assert!(!editor.session.is_dirty());
+    }
+
+    #[test]
+    fn sequencer_advances_from_wall_time_and_pauses_at_the_last_frame() {
+        let (_project, mut editor, part) = fixture();
+        editor.open_sequencer("director", &part);
+        editor.update_sequencer(&egui::Context::default());
+        let transport = &mut editor.sequencer;
+        let start = Instant::now();
+        transport.toggle_playback(start);
+        transport.advance(start + Duration::from_millis(6250));
+        assert_eq!(transport.seconds, 0.25);
+        transport.toggle_playback(start + Duration::from_millis(6250));
+        transport.advance(start + Duration::from_secs(10));
+        assert_eq!(transport.seconds, 0.25);
+        transport.prepared.as_mut().unwrap().timeline.looping = false;
+        transport.toggle_playback(start + Duration::from_secs(11));
+        transport.advance(start + Duration::from_secs(22));
+        assert_eq!(transport.seconds, 6.);
+        assert!(transport.last_advance.is_none());
+        transport.toggle_playback(start + Duration::from_secs(23));
+        assert_eq!(transport.seconds, 0.);
+    }
+}

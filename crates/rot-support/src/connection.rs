@@ -31,7 +31,9 @@ pub const DEADLINE: Duration = Duration::from_secs(2);
 /// Response and admission limit after a complete command frame.
 pub fn operation_timeout(operation: &str) -> Duration {
     match operation {
-        "project_music_render_sound" | "project_music_export_midi" => Duration::from_secs(30),
+        "project_music_render_sound"
+        | "project_music_export_midi"
+        | "scene_reflection_probe_bake" => Duration::from_secs(30),
         _ => DEADLINE,
     }
 }
@@ -538,8 +540,12 @@ mod timeout_tests {
     use super::*;
 
     #[test]
-    fn music_exports_get_a_long_response_window_but_regular_calls_keep_two_seconds() {
-        for operation in ["project_music_render_sound", "project_music_export_midi"] {
+    fn long_workers_get_a_larger_window_but_regular_calls_keep_two_seconds() {
+        for operation in [
+            "project_music_render_sound",
+            "project_music_export_midi",
+            "scene_reflection_probe_bake",
+        ] {
             assert_eq!(operation_timeout(operation), Duration::from_secs(30));
         }
         for operation in [

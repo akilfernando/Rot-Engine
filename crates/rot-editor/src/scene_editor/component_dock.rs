@@ -19,10 +19,11 @@ pub(super) enum Pane {
     Profiler,
     FrameDebugger,
     UndoHistory,
+    Timeline,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -33,6 +34,7 @@ impl Pane {
         Self::Profiler,
         Self::FrameDebugger,
         Self::UndoHistory,
+        Self::Timeline,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -46,6 +48,7 @@ impl Pane {
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::Profiler => Action::ToggleProfiler.label(),
             Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
+            Self::Timeline => Text::SequencerTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
         }
     }
@@ -98,6 +101,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Profiler);
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
+    insert_hidden_pane(&mut tree, Pane::Timeline);
     tree
 }
 
@@ -155,6 +159,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Profiler);
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
+    insert_hidden_pane(&mut tree, Pane::Timeline);
     tree
 }
 
@@ -220,6 +225,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
                         Pane::Profiler,
                         Pane::FrameDebugger,
                         Pane::UndoHistory,
+                        Pane::Timeline,
                     ] {
                         if tile_of(&tree, pane).is_none() {
                             insert_hidden_pane(&mut tree, pane);
@@ -430,6 +436,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::ScriptDebugger => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.debugger_ui(ui, env.blocked);
+                });
+            }
+            Pane::Timeline => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.sequencer_pane(ui, env.blocked || env.transform_active);
                 });
             }
             Pane::UndoHistory => {
@@ -889,6 +900,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn hide_pane(&mut self, pane: Pane) {
+        if pane == Pane::Timeline {
+            self.sequencer.close();
+        }
         if pane == Pane::FrameDebugger {
             self.frame_debugger.release();
         }
@@ -1044,6 +1058,7 @@ impl ComponentWorkspace {
             (Action::ToggleProfiler, Pane::Profiler),
             (Action::ToggleFrameDebugger, Pane::FrameDebugger),
             (Action::ToggleUndoHistory, Pane::UndoHistory),
+            (Action::ToggleTimeline, Pane::Timeline),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;
@@ -1920,6 +1935,11 @@ impl ComponentWorkspace {
                                 prefabs: &self.prefab_files,
                                 materials: &self.material_files,
                             };
+                            #[cfg(any(target_os = "linux", windows))]
+                            let probe =
+                                self.probe_bake_controls(allow_inspector_actions && !blocked);
+                            #[cfg(not(any(target_os = "linux", windows)))]
+                            let probe = Default::default();
                             let link_bindings = self.physics_debug.current_link_bindings(
                                 self.session.revision(),
                                 self.material_asset_revision(),
@@ -1960,6 +1980,7 @@ impl ComponentWorkspace {
                                         .map(|(_, id, hint)| (id.as_str(), *hint)),
                                     animation_preview,
                                     allow_animation_preview: allow_inspector_actions && !blocked,
+                                    probe,
 
                                     reveal: self
                                         .asset_use_reveal
@@ -2027,6 +2048,10 @@ impl ComponentWorkspace {
                             if let Some(id) = edits.light_aim {
                                 self.begin_light_aim(id);
                             }
+                            #[cfg(any(target_os = "linux", windows))]
+                            if let Some((component, action)) = edits.reflection_probe {
+                                self.edit_reflection_probe(ui.ctx(), component, action);
+                            }
                             self.camera_controls(ui);
                             if let Some(request) = edits.sensor_binding {
                                 self.begin_sensor_binding(request);
@@ -2075,6 +2100,7 @@ impl ComponentWorkspace {
             && self.collider_tool.mode().is_none()
             && !popup_was_open
             && !egui::Popup::is_any_open(&ctx)
+            && !component_timeline::sheet_drag_active(&ctx)
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.rebuild_draft();
