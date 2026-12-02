@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B needs a brief. Windows checks wait.
+Next: particle drag. Windows checks wait.
 
 ## What a creator can do today
 
