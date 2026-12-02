@@ -77,25 +77,8 @@ Lanes can run concurrently. Commonly edited files: `rot-editor/src/strings.rs`,
 `scene_editor/component_workspace.rs` and `component_inspector.rs`. Keep
 changes there small and merge often.
 
-### Repair lane
-
-Work reported done that the 2026-11-27 review found broken, unverified or
-undocumented.
-
-Repair is complete.
-
-### UX lane
-
-The editor shell that Phase 1 built and the Phase 2 cutover removed, plus
-the gaps the user named in their own walkthrough.
-
-UX is complete. The user finished its walkthrough on 2026-11-29.
-
-### Play lane (Phase 4)
-
-The Phase 4 sample is in [examples/rot-platformer](../examples/rot-platformer/README.md).
-
-Phase 4 is complete.
+Repair and UX are complete. The user finished the UX walkthrough on 2026-11-29.
+Phase 4 is complete with the [platformer sample](../examples/rot-platformer/README.md).
 
 ## Next
 
@@ -113,10 +96,11 @@ package whose dependencies are done. The reviewer proposed the sequence and lane
 
 Physical Windows checks are deferred.
 
-Claude owns Tilemap and Water.
+Claude owns Tilemap, editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-CHASE-CAMERA](briefs/P5B-CHASE-CAMERA.md) | Follow a turning target and avoid walls | in progress — Codex, 2026-12-02 |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
