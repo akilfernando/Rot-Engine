@@ -21,6 +21,8 @@ no mandatory AI account, creators own their game logic, and lighting, shaders
 and textures as core scope with LOD and ray tracing later
 ([direction](DIRECTION.md)).
 
+The user's December 2 [rendering direction](RENDERING.md) gives the renderer its product criteria. Unity and Unreal are workflow and capability references. A Rot game keeps its creator's visual identity. Near-term work protects authored looks across quality settings and establishes an SDR display reference. Comparative display-transform research and HDR qualification proceed alongside the breadth-first queue.
+
 ## 1. What parity means
 
 Parity is not a feature count. It is this test, applied area by area:

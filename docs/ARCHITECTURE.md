@@ -21,6 +21,8 @@ code wins: correct this file in the same commit.
 `third_party/` holds patched copies of `mlua`, `wgpu-hal`, `egui-winit`, `egui_tiles` and
 `transform-gizmo`. Read the crate's `ROT-PATCH.md` before touching one.
 
+The [rendering direction](RENDERING.md) traces the current colour pipeline from texture import to the framebuffer, the boundaries for artistic extensions, and how future SDR and HDR paths will be qualified.
+
 ## 2. How a game runs
 
 The editor's Play and the shipped player run the same runtime.
