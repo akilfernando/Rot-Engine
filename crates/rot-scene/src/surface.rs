@@ -658,7 +658,9 @@ fn serialize_roughness<S: Serializer>(value: &f32, serializer: S) -> Result<S::O
     }
 }
 
-fn deserialize_empty_variant<'de, D: Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+pub(crate) fn deserialize_empty_variant<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(), D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Empty {}
