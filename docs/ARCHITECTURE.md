@@ -12,7 +12,7 @@ code wins: correct this file in the same commit.
 | `rot-assets` | Importers, the project `Assets/` folder, sidecar `.rotmeta` files, the rebuildable cache | `lib.rs` (OBJ, limits), `glb.rs`, `glb_catalog.rs`, `texture.rs`, `audio.rs`, `project_files.rs`, `project_materials.rs` |
 | `rot-render` | The wgpu renderer on Vulkan and every shader | `lib.rs` (pipelines, viewport), `surface.wgsl` (lit shading), `cluster_gpu.rs`, `shadow_gpu.rs`, `ibl_gpu.rs`, `post_gpu.rs`, `component_preview.rs` (scene to draw data), `profiler.rs` (per-frame viewport receipts), `frame_debugger.rs` (armed frame captures) |
 | `rot-behavior` | The game runtime: tick loop, Lua, physics, animation, audio cue requests | `component_runtime.rs` (tick), `lua_component.rs` (Lua API), `lua_modules.rs` (project module loading and reload dependencies), `component_lifecycle.rs` (activation and teardown), `physics.rs` (Rapier), `animator.rs`, `audio.rs` |
-| `rot-app` | The window host shared by editor Play and the player: input events, gamepad polling, HUD drawing, audio output, package loading | `host.rs`, `gamepad.rs`, `hud.rs`, `audio.rs`, `creation.rs` |
+| `rot-app` | The window host shared by editor Play and the player: input events, gamepad polling, HUD drawing, audio output, the network driver, package loading | `host.rs`, `gamepad.rs`, `hud.rs`, `audio.rs`, `net.rs`, `creation.rs` |
 | `rot-player` | The shipped game binary | `player.rs` |
 | `rot-editor` | The editor | `scene_editor/component_chrome.rs` (menus, toolbar, status bar), `scene_editor/component_workspace.rs` (`command()`), `scene_editor/component_dock.rs` (the docked panels, layouts, `layout.json`, and the Hierarchy and Inspector bodies), `scene_editor/profiler.rs` (frame timing and script attribution), `scene_editor/frame_debugger.rs` (render event inspection), `workspace.rs` (`Action` registry, shortcuts, Preferences), `strings.rs`, `ui_kit/` |
 | `rot-mcp` | The STDIO adapter that AI apps launch | `main.rs`, `tool_catalog.rs`, `component_tools.rs` |
@@ -60,6 +60,12 @@ The editor's Play and the shipped player run the same runtime.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
+- **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
+  inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
+  events before `on_update`. The engine opens no socket.
+  `rot-app/src/net.rs` (`NetDriver`, `std::net` TCP, polled once per
+  tick) is owned by the player and by editor Play: `set_net_inbox(poll())`
+  before a step, `apply(take_net_outbox())` beside the save flush.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. `rot-app/src/game_ui_navigation.rs`
@@ -187,7 +193,9 @@ nothing, and the probe then reads black.
 Sockets, processes, file dialogs, file watching, OS directories and audio
 devices go behind `rot-support/src/platform/` or `rot-editor/src/platform/`.
 Do not add `#[cfg(target_os = "linux")]` inside feature code. A feature that
-exists only on Linux must say so in its brief.
+exists only on Linux must say so in its brief. Game networking is the
+exception: its TCP code uses only portable `std::net`, so it stays in
+`rot-app/src/net.rs`.
 
 ## 5. Legacy code
 
