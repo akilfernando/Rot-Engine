@@ -142,6 +142,20 @@ impl GameUiPainter {
                         }
                     }
                 }
+                // A toggle that is on draws its check mark over its own box Image.
+                if let Some((button, toggle)) = row
+                    .button
+                    .as_ref()
+                    .and_then(|button| Some((button, button.toggle.as_ref()?)))
+                {
+                    let color = rgba(multiply_color(toggle.check_color, tint));
+                    if ui.toggle_on(button) == Some(true) && color != Color32::TRANSPARENT {
+                        let [start, corner, end] = check_mark(rect);
+                        let stroke = egui::Stroke::new(check_width(rect), color);
+                        painter.line_segment([start, corner], stroke);
+                        painter.line_segment([corner, end], stroke);
+                    }
+                }
                 // A slider draws its fill and handle over its own track Image.
                 if let Some((button, slider)) = row
                     .button
@@ -441,6 +455,18 @@ fn filled_rect(rect: Rect, fill: f32, direction: UiFillDirection) -> (Rect, Rect
     };
     let project = |p: Pos2| rect.min + p.to_vec2() * rect.size();
     (Rect::from_min_max(project(uv.min), project(uv.max)), uv)
+}
+
+/// The three points of a toggle's check mark inside its box: the short
+/// stroke runs down to the corner, the long one up from it.
+pub(crate) fn check_mark(rect: Rect) -> [Pos2; 3] {
+    let at = |x: f32, y: f32| rect.min + egui::vec2(rect.width() * x, rect.height() * y);
+    [at(0.22, 0.52), at(0.42, 0.72), at(0.78, 0.28)]
+}
+
+/// How thick the check mark is drawn: a seventh of the box's shorter side.
+pub(crate) fn check_width(rect: Rect) -> f32 {
+    (rect.width().min(rect.height()) / 7.0).max(1.0)
 }
 
 /// The handle: 12 reference pixels along the slider, centered on the value

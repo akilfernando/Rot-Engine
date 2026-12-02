@@ -6,7 +6,7 @@ use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
 use rot_scene::game_ui::{
     UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiInputField, UiRect,
-    UiSlider, UiText,
+    UiSlider, UiText, UiToggle,
 };
 use std::ops::RangeInclusive;
 
@@ -749,6 +749,26 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
     for (label, tint) in [
         (Text::UiTextColor, &mut value.text_color),
         (Text::UiPlaceholderColor, &mut value.placeholder_color),
+        (Text::UiNormalTint, &mut value.normal),
+        (Text::UiHighlightedTint, &mut value.highlighted),
+        (Text::UiPressedTint, &mut value.pressed),
+        (Text::UiDisabledTint, &mut value.disabled),
+    ] {
+        color(ui, label, tint);
+    }
+}
+
+pub(in crate::scene_editor) fn toggle_fields(ui: &mut egui::Ui, value: &mut UiToggle) {
+    for (label, field) in [
+        (Text::UiInteractable, &mut value.interactable),
+        (Text::UiIsOn, &mut value.is_on),
+    ] {
+        if ui.checkbox(field, label.plain()).changed() {
+            component_field::note(ui, label);
+        }
+    }
+    for (label, tint) in [
+        (Text::UiCheckColor, &mut value.check_color),
         (Text::UiNormalTint, &mut value.normal),
         (Text::UiHighlightedTint, &mut value.highlighted),
         (Text::UiPressedTint, &mut value.pressed),

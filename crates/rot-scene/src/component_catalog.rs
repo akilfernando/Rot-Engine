@@ -27,6 +27,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_rect",
     "ui_slider",
     "ui_text",
+    "ui_toggle",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
@@ -44,6 +45,7 @@ pub fn catalog() -> Value {
     let flags = "X, Y, Z";
     let button = crate::game_ui::UiButton::default();
     let slider = crate::game_ui::UiSlider::default();
+    let toggle = crate::game_ui::UiToggle::default();
     let field = crate::game_ui::UiInputField::default();
     let mut catalog = json!({
         "audio_listener": {},
@@ -102,6 +104,15 @@ pub fn catalog() -> Value {
             "highlighted": optional("RGBA", field.highlighted, "Tint when hovered or focused. Channels 0..1."),
             "pressed": optional("RGBA", field.pressed, "Tint while held. Channels 0..1."),
             "disabled": optional("RGBA", field.disabled, "Tint when Interactable is off. Channels 0..1.")
+        },
+        "ui_toggle": {
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the box."),
+            "is_on": optional("boolean", false, "Whether it starts on. Scripts read and set it; on_value_changed runs when a player changes it."),
+            "check_color": optional("RGBA", toggle.check_color, "Color of the check mark shown while on. Channels 0..1."),
+            "normal": optional("RGBA", toggle.normal, "Multiplies the toggle and its descendants. Channels 0..1."),
+            "highlighted": optional("RGBA", toggle.highlighted, "Tint when hovered or focused. Channels 0..1."),
+            "pressed": optional("RGBA", toggle.pressed, "Tint while held. Channels 0..1."),
+            "disabled": optional("RGBA", toggle.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
         "ui_slider": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
@@ -284,6 +295,7 @@ mod tests {
             Component::UiButton(_) => "ui_button",
             Component::UiSlider(_) => "ui_slider",
             Component::UiInputField(_) => "ui_input_field",
+            Component::UiToggle(_) => "ui_toggle",
             Component::NavAgent(_) => "nav_agent",
             Component::Timeline(_) => "timeline",
             Component::UiLayout(_) => "ui_layout",
@@ -315,6 +327,7 @@ mod tests {
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
             Component::UiInputField(Default::default()),
+            Component::UiToggle(Default::default()),
             Component::NavAgent(Default::default()),
             Component::Timeline(Default::default()),
             Component::UiLayout(Default::default()),

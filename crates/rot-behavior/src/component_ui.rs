@@ -16,10 +16,13 @@ impl Engine {
                     .ui()
                     .is_some_and(|ui| ui.button(owner).is_some()),
                 // A slider accepts a value that differs from the one it shows.
+                // A toggle accepts the state it does not show.
                 UiInput::ValueChanged(owner, value) => runtime.draw_frame.ui().is_some_and(|ui| {
                     ui.slider(owner).is_some_and(|(entry, slider)| {
                         ui.slider_value(entry) != Some(slider.clamp(*value))
-                    })
+                    }) || ui
+                        .toggle(owner)
+                        .is_some_and(|(entry, _)| ui.toggle_on(entry) != Some(*value >= 0.5))
                 }),
                 // An input field accepts text it may hold that differs from what it shows.
                 UiInput::TextChanged(owner, text) => runtime.draw_frame.ui().is_some_and(|ui| {

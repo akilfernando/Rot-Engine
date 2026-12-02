@@ -2416,6 +2416,7 @@ impl ObjectLookup {
                     | Component::UiImage(_)
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
+                    | Component::UiToggle(_)
                     | Component::UiInputField(_) => {
                         ui_components.insert(component.id.clone());
                     }
@@ -2979,24 +2980,27 @@ impl CurrentCallback {
         emit_event_lua(&self.0, (self.0.create_string(name)?, payload))
     }
 
-    /// Stage a player's change to a Slider on `owner` before its callbacks
-    /// run. False when the object has no Slider.
+    /// Stage a player's change to a Slider or Toggle on `owner` before its
+    /// callbacks run. False when the object has neither.
     pub(super) fn stage_slider_value(&self, owner: &str, value: f32) -> bool {
         let snapshot = self.snapshot();
         let Some(&index) = snapshot.lookup.ids.get(owner) else {
             return false;
         };
-        let Some((id, slider)) = snapshot.lookup.scene.objects[index]
+        // A slider keeps the value in its range; a toggle keeps on or off.
+        let Some((id, value)) = snapshot.lookup.scene.objects[index]
             .components
             .iter()
             .find_map(|component| match &component.kind {
-                Component::UiSlider(slider) => Some((component.id.clone(), slider)),
+                Component::UiSlider(slider) => Some((component.id.clone(), slider.clamp(value))),
+                Component::UiToggle(_) => {
+                    Some((component.id.clone(), f32::from(u8::from(value >= 0.5))))
+                }
                 _ => None,
             })
         else {
             return false;
         };
-        let value = slider.clamp(value);
         snapshot.writes.borrow_mut().ui.entry(id).or_default().value = Some(value);
         snapshot.writes_dirty.set(true);
         true
@@ -3605,7 +3609,8 @@ impl UserData for ObjectHandle {
                             .transpose()
                     }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
-                    b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiInputField" => {
+                    b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
+                    | b"UiInputField" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),
