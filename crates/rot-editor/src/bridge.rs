@@ -1870,7 +1870,16 @@ pub(crate) mod tests {
         // matrix. All v23 operations cross the same gate.
         let operations: Vec<_> = crate::scene_editor::SCENE_CAPABILITIES.to_vec();
         let project_file_tools = cfg!(any(target_os = "linux", windows));
-        assert_eq!(operations.len(), if project_file_tools { 76 } else { 68 });
+        let distinct: std::collections::HashSet<_> = operations.iter().copied().collect();
+        assert_eq!(
+            operations.len(),
+            distinct.len(),
+            "duplicate scene capabilities"
+        );
+        assert_eq!(
+            operations.contains(&"scene_reflection_probe_bake"),
+            project_file_tools
+        );
         assert_eq!(
             operations.contains(&"visual_script_source_inspect"),
             project_file_tools

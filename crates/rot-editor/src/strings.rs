@@ -1987,7 +1987,7 @@ editor_text! {
     ReflectionProbePanorama => "Custom HDR Panorama",
     ReflectionProbeMissingPanorama => "Panorama missing. Import an HDR or bake again.",
     ReflectionProbeBake => "Bake from Scene",
-    ReflectionProbeBakeTip => "Capture the authored scene from this probe’s position.",
+    ReflectionProbeBakeTip => "Capture the scene from this probe’s position.",
     ReflectionProbeBakeUnavailable => "Open a scene in Edit mode with this probe enabled.",
     ReflectionProbeCancel => "Cancel Bake",
     ReflectionProbeBaking => "Capturing faces {faces}/6",
