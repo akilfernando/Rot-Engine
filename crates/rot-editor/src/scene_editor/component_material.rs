@@ -2174,6 +2174,7 @@ mod tests {
         .unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::new(initial).unwrap());
+        editor.assets = Some(AssetStore::open(directory.path()).unwrap());
         let base =
             json!({"tint":[1,1,1],"base_color_texture":null,"filter":"linear","address":"repeat"});
         let request = |editor: &ComponentWorkspace, material: serde_json::Value| {

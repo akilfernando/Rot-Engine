@@ -85,13 +85,16 @@ impl Draft {
         if width >= 660.0 {
             ui.horizontal_top(|ui| {
                 self.canvas(ui, egui::vec2(width - 255.0, height));
-                ui.allocate_ui(egui::vec2(240.0, height), |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(height)
-                        .show(ui, |ui| {
-                            self.inspector(ui);
-                        });
-                });
+                ui.allocate_ui_with_layout(
+                    egui::vec2(240.0, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(240.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(height)
+                            .show(ui, |ui| self.inspector(ui));
+                    },
+                );
             });
         } else {
             self.canvas(ui, egui::vec2(width, height * 0.56));
