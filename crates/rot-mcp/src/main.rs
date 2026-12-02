@@ -1269,12 +1269,13 @@ fn listed() -> Value {
                         .map(|(name, value)| (name.clone(), value.clone())),
                 );
             }
-            // The exact Animator, LOD and Foliage shapes are in rot_tools describe.
+            // rot_tools describe supplies the exact nested component schemas.
             let component =
                 &mut properties.get_mut("component").expect("component schema")["properties"];
             component["state_machine"] = json!({"type":["object","null"]});
             component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
             component["placements"] = json!({"type":"array"});
+            component["states"] = json!({"type":"array"});
             component.as_object_mut().unwrap().remove("start_playback");
             // The list of component types grows with the engine; the tool
             // list names where to read it instead of repeating it.
