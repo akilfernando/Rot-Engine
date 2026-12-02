@@ -1209,6 +1209,11 @@ impl Runtime {
             } else {
                 snapshot.sweeps.clear();
             }
+            let (walkable, cut) = world
+                .nav
+                .outline(super::physics_debug::Snapshot::WALKABLE_LIMIT);
+            snapshot.walkable = walkable;
+            snapshot.truncated |= cut;
         }
         self.physics_debug = Some(Arc::new(snapshot));
     }

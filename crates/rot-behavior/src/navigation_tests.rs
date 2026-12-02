@@ -163,6 +163,50 @@ fn an_agent_walks_around_a_wall_to_its_destination() {
 }
 
 #[test]
+fn diagnostics_show_the_walkable_ground_once_an_agent_has_asked_for_a_path() {
+    let mut scene = level();
+    let walker = agent(
+        &mut scene,
+        "walker",
+        [0.0, 0.5, -5.0],
+        r#"return { on_update = function(_, _, _, host)
+            if host.frame() == 4 then
+                host.self:component("NavAgent"):set_destination({4, 0, -5})
+            end
+        end }"#,
+    );
+    scene.objects.push(walker);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.physics_debug().is_none(), "diagnostics are off");
+    runtime.configure_physics_debug(1);
+    engine.step(&mut runtime).unwrap();
+    let before = runtime.physics_debug().unwrap().clone();
+    assert!(before.walkable.is_empty(), "nothing is baked yet");
+    // The destination is asked for on this tick and the ground baked for it.
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let after = runtime.physics_debug().unwrap();
+    assert!(after.walkable.len() > 100, "{}", after.walkable.len());
+    assert!(!after.truncated);
+    // The floor's top is at 0: its outline is just above it and inside it.
+    let floor: Vec<_> = after
+        .walkable
+        .iter()
+        .filter(|[from, _]| from[1] < 1.0)
+        .collect();
+    assert!(!floor.is_empty());
+    for [from, to] in floor {
+        assert!((from[1] - 0.03).abs() < 1e-3, "{from:?}");
+        for end in [from, to] {
+            assert!(end[0].abs() <= 10.0 && end[2].abs() <= 10.0, "{end:?}");
+        }
+    }
+}
+
+#[test]
 fn unreachable_goals_stop_and_speed_are_reported_to_scripts() {
     let mut scene = level();
     let script = r#"local ticks = 0

@@ -184,6 +184,50 @@ impl NavGrid {
         ]
     }
 
+    /// The edges of the ground an agent can stand on: each side a walkable
+    /// cell shares with one that is not, or with the end of the grid, as a
+    /// world-space segment at the cell's ground height. Stops at `limit`
+    /// segments in `edges` and says whether any were left out.
+    pub(crate) fn outline(&self, edges: &mut Vec<[[f64; 3]; 2]>, limit: usize) -> bool {
+        /// Lifts the lines clear of the surface they follow.
+        const LIFT: f64 = 0.03;
+        let walkable = |x: i64, z: i64| {
+            x >= 0
+                && z >= 0
+                && (x as usize) < self.width
+                && (z as usize) < self.depth
+                && self.height_at((x as usize, z as usize)).is_some()
+        };
+        for z in 0..self.depth {
+            for x in 0..self.width {
+                let Some(height) = self.height_at((x, z)) else {
+                    continue;
+                };
+                let (west, south) = (
+                    self.min[0] + x as f64 * self.cell,
+                    self.min[1] + z as f64 * self.cell,
+                );
+                let (east, north, y) = (west + self.cell, south + self.cell, height + LIFT);
+                let (cx, cz) = (x as i64, z as i64);
+                for (open, from, to) in [
+                    (walkable(cx - 1, cz), [west, y, south], [west, y, north]),
+                    (walkable(cx + 1, cz), [east, y, south], [east, y, north]),
+                    (walkable(cx, cz - 1), [west, y, south], [east, y, south]),
+                    (walkable(cx, cz + 1), [west, y, north], [east, y, north]),
+                ] {
+                    if open {
+                        continue;
+                    }
+                    if edges.len() >= limit {
+                        return true;
+                    }
+                    edges.push([from, to]);
+                }
+            }
+        }
+        false
+    }
+
     /// Ground height under a point, when an agent can stand there.
     pub(crate) fn ground(&self, x: f64, z: f64) -> Option<f64> {
         self.height_at(self.cell_of(x, z)?)
@@ -597,6 +641,17 @@ impl NavTick<'_> {
 }
 
 impl NavRuntime {
+    /// The outline of every baked grid, up to `limit` segments, and whether
+    /// any were left out. Empty until an agent has asked for a path.
+    pub(crate) fn outline(&self, limit: usize) -> (Vec<[[f64; 3]; 2]>, bool) {
+        let mut edges = Vec::new();
+        let mut truncated = false;
+        for grid in &self.grids {
+            truncated |= grid.outline(&mut edges, limit);
+        }
+        (edges, truncated)
+    }
+
     fn grid(&self, key: GridKey) -> Option<&Arc<NavGrid>> {
         self.grids.iter().find(|grid| grid.key == key)
     }
@@ -905,6 +960,57 @@ mod tests {
             at = *point;
         }
         total
+    }
+
+    #[test]
+    fn the_outline_follows_the_edge_of_where_an_agent_can_stand() {
+        let grid = grid();
+        let mut edges = Vec::new();
+        assert!(!grid.outline(&mut edges, usize::MAX));
+        assert!(edges.len() > 100, "{}", edges.len());
+        let mut ends = std::collections::HashMap::<[i64; 3], usize>::new();
+        for [from, to] in &edges {
+            // One cell long, level, along X or Z.
+            let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+            assert!(dy.abs() < 1e-9, "{from:?} {to:?}");
+            assert!(
+                ((dx - grid.cell).abs() < 1e-9 && dz.abs() < 1e-9)
+                    || ((dz - grid.cell).abs() < 1e-9 && dx.abs() < 1e-9),
+                "{from:?} {to:?}"
+            );
+            // On the floor or on top of the wall and the room's walls.
+            assert!(
+                (from[1] - 0.03).abs() < 1e-6 || (from[1] - 3.03).abs() < 1e-6,
+                "{from:?}"
+            );
+            // One side of it can be stood on and the other cannot.
+            let middle = [(from[0] + to[0]) * 0.5, (from[2] + to[2]) * 0.5];
+            let step = grid.cell * 0.5;
+            let sides = if dz.abs() < 1e-9 {
+                [[middle[0], middle[1] - step], [middle[0], middle[1] + step]]
+            } else {
+                [[middle[0] - step, middle[1]], [middle[0] + step, middle[1]]]
+            };
+            let standing = sides.map(|[x, z]| grid.ground(x, z).is_some());
+            assert_ne!(standing[0], standing[1], "{from:?} {to:?}");
+            for end in [from, to] {
+                let key = end.map(|value| (value * 1000.0).round() as i64);
+                *ends.entry(key).or_default() += 1;
+            }
+        }
+        // Every loop closes: each corner joins an even number of segments.
+        assert!(ends.values().all(|count| count % 2 == 0));
+        // The floor's outline keeps the agent's radius inside the floor's edge.
+        let reach = edges
+            .iter()
+            .filter(|[from, _]| from[1] < 1.0)
+            .flat_map(|[from, to]| [from[0].abs(), from[2].abs(), to[0].abs(), to[2].abs()])
+            .fold(0.0, f64::max);
+        assert!((9.3..9.8).contains(&reach), "{reach}");
+        // A small limit cuts it short and says so.
+        let mut few = Vec::new();
+        assert!(grid.outline(&mut few, 10));
+        assert_eq!(few.len(), 10);
     }
 
     #[test]

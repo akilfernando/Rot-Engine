@@ -42,6 +42,9 @@ pub struct Snapshot {
     pub sweeps: Vec<Contact>,
     pub sensors: Vec<Sensor>,
     pub joints: Vec<Joint>,
+    /// The edges of the ground a Nav Agent can stand on, as world-space
+    /// segments. Empty until an agent has asked for a path.
+    pub walkable: Vec<[[f64; 3]; 2]>,
     pub truncated: bool,
 }
 
@@ -51,4 +54,5 @@ impl Snapshot {
     pub(super) const SCAN_LIMIT: usize = 4096;
     // Two object/component IDs per record, at most 640 records.
     pub(super) const ID_LIMIT: usize = 256;
+    pub(super) const WALKABLE_LIMIT: usize = 4096;
 }

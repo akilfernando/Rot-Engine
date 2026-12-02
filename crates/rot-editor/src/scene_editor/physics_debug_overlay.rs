@@ -12,6 +12,7 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
     normals: bool,
     sensors: bool,
     joints: bool,
+    walkable: bool,
     selected_only: bool,
     layer: Option<LayerAssignment>,
     generation: u64,
@@ -19,11 +20,16 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
 
 impl Overlay {
     pub(in crate::scene_editor::component_workspace) fn epoch(&self) -> u64 {
-        if self.contacts || self.normals || self.sensors || self.joints {
+        if self.any() {
             self.generation
         } else {
             0
         }
+    }
+
+    /// Whether anything is ticked, so Play should sample diagnostics.
+    fn any(&self) -> bool {
+        self.contacts || self.normals || self.sensors || self.joints || self.walkable
     }
 
     pub(in crate::scene_editor::component_workspace) fn menu(
@@ -43,7 +49,9 @@ impl Overlay {
                 .on_hover_text("Diamonds show the center of an overlapping sensor.");
             ui.checkbox(&mut self.joints, Text::PhysicsDebugJoints.plain())
                 .on_hover_text("Squares mark the world anchors. A line through the anchor shows the hinge or slider axis.");
-            if was_off && (self.contacts || self.normals || self.sensors || self.joints) {
+            ui.checkbox(&mut self.walkable, Text::PhysicsDebugWalkable.plain())
+                .on_hover_text(Text::PhysicsDebugWalkableHint.plain());
+            if was_off && self.any() {
                 self.generation = self.generation.wrapping_add(1).max(1);
             }
             ui.separator();
@@ -138,6 +146,17 @@ impl Overlay {
                 painter.line_segment(points, egui::Stroke::new(1.5, color));
             }
         };
+        // Under everything else: the ground a Nav Agent can stand on.
+        if self.walkable {
+            let stroke = egui::Stroke::new(1.5, palette.axis[2]);
+            for [from, to] in &sample.walkable {
+                if let Some(points) =
+                    projected_segment(projector, DVec3::from_array(*from), DVec3::from_array(*to))
+                {
+                    painter.line_segment(points, stroke);
+                }
+            }
+        }
         if self.contacts || self.normals {
             for (sweep, contact) in sample
                 .contacts
