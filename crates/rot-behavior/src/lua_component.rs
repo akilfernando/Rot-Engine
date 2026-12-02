@@ -884,6 +884,57 @@ fn build_host_table(
         })?,
     )?;
     host.raw_set("audio", read_only_table(lua, &audio)?)?;
+    let locale = lua.create_table()?;
+    locale.raw_set(
+        "add",
+        lua.create_function(|lua, (language, strings): (LuaString, Table)| {
+            let mut entries = std::collections::BTreeMap::new();
+            for pair in strings.pairs::<Value, Value>() {
+                let (Value::String(key), Value::String(text)) = pair? else {
+                    return Err(mlua::Error::runtime(
+                        "host.locale.add takes a table of key = string",
+                    ));
+                };
+                let (key, text) = (key.to_str()?, text.to_str()?);
+                if key.is_empty() || key.len() > rot_scene::game_ui::MAX_UI_KEY_BYTES {
+                    return Err(mlua::Error::runtime(
+                        "A localization key must be 1 to 128 bytes",
+                    ));
+                }
+                if text.len() > rot_scene::game_ui::MAX_UI_TEXT_BYTES || text.contains('\0') {
+                    return Err(mlua::Error::runtime(format!(
+                        "The string for {:?} is longer than a Text allows",
+                        &*key
+                    )));
+                }
+                entries.insert(key.to_owned(), text.to_owned());
+            }
+            current_callback(lua)?
+                .scene
+                .locale_add(language.to_str()?.as_ref(), entries)
+        })?,
+    )?;
+    locale.raw_set(
+        "set",
+        lua.create_function(|lua, language: LuaString| {
+            current_callback(lua)?
+                .scene
+                .locale_set(language.to_str()?.as_ref())
+        })?,
+    )?;
+    locale.raw_set(
+        "language",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.locale_language()))?,
+    )?;
+    locale.raw_set(
+        "text",
+        lua.create_function(|lua, key: LuaString| {
+            Ok(current_callback(lua)?
+                .scene
+                .locale_text(key.to_str()?.as_ref()))
+        })?,
+    )?;
+    host.raw_set("locale", read_only_table(lua, &locale)?)?;
     host.raw_set(
         "load_scene",
         lua.create_function(|lua, name: LuaString| {

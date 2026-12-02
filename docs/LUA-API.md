@@ -201,6 +201,7 @@ fresh session.
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
 | `host.audio` | Read-only access to the Play session mixer. |
+| `host.locale` | Read-only namespace for the game's languages and strings. See [Localization](#localization). |
 | `host.save` | Read-only namespace for persistent game save slots. |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
@@ -375,6 +376,26 @@ survive scene loads and restarts. A new Play session clears the script pause.
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.
+
+### Localization
+
+Register each language's strings once, usually from a script on an object
+in the first scene, then choose the language. Every Canvas Text whose
+**Localization Key** has a string in the current language shows that
+string; a Text set with `set_text` keeps the script's text, and a key the
+language lacks keeps the authored text. The languages and the choice last
+for the Play session across scene loads. They are not saved: store the
+chosen language with the save data API and set it again at start.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.locale.add(language, strings)` | Stage a table of `key = string` for a language, merged over what it already has. A language name is 1 to 32 bytes, a key 1 to 128 bytes, and a string as long as a Text allows. At most 64 languages of 4,096 strings each. |
+| `host.locale.set(language)` | Stage the language to show. It must have strings added. An empty string shows the authored text again. |
+| `host.locale.language()` | The current language, including one set earlier in the same callback. Empty before any is set. |
+| `host.locale.text(key)` | The current language's string for a key, or `nil`. It sees strings and a language staged earlier in the same callback. |
+
+Changes commit only when the callback pass succeeds, and the Canvas shows
+them from the next drawn frame.
 
 ### Audio Source
 

@@ -2032,6 +2032,9 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
+        runtime
+            .draw_frame
+            .set_ui_strings(runtime.scene_flow.ui_strings());
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -2521,6 +2524,9 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
+        runtime
+            .draw_frame
+            .set_ui_strings(runtime.scene_flow.ui_strings());
         if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
                 runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -2540,6 +2546,10 @@ impl Engine {
                 });
         }
         runtime.scene_flow.commit(scene_writes);
+        // A language set in this pass shows in the frame it produced.
+        runtime
+            .draw_frame
+            .set_ui_strings(runtime.scene_flow.ui_strings());
         globals.commit(staged_globals);
         Ok(true)
     }
@@ -3391,6 +3401,9 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
+            runtime
+                .draw_frame
+                .set_ui_strings(runtime.scene_flow.ui_strings());
         }
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -3481,6 +3494,9 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
+            runtime
+                .draw_frame
+                .set_ui_strings(runtime.scene_flow.ui_strings());
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -3559,6 +3575,9 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
+            runtime
+                .draw_frame
+                .set_ui_strings(runtime.scene_flow.ui_strings());
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
@@ -4792,6 +4811,9 @@ impl Engine {
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
+        runtime
+            .draw_frame
+            .set_ui_strings(runtime.scene_flow.ui_strings());
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -4813,6 +4835,10 @@ impl Engine {
             runtime.last_step_commit_revision = Some(commit_revision);
         }
         runtime.scene_flow.commit(scene_writes);
+        // A language set in this pass shows in the frame it produced.
+        runtime
+            .draw_frame
+            .set_ui_strings(runtime.scene_flow.ui_strings());
         if let Some(globals) = globals {
             globals.commit(staged_globals);
         }

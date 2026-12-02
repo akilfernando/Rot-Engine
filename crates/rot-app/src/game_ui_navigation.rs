@@ -914,6 +914,7 @@ mod tests {
                 has_buttons: true,
             }),
             overrides: Arc::default(),
+            strings: Arc::default(),
         }
     }
 
@@ -1020,6 +1021,7 @@ mod tests {
                 has_buttons: true,
             }),
             overrides: Arc::default(),
+            strings: Arc::default(),
         };
         let ctx = egui::Context::default();
         let mut nav = GameUiNavigation::default();
@@ -1183,6 +1185,7 @@ mod tests {
                 has_buttons: true,
             }),
             overrides: Arc::default(),
+            strings: Arc::default(),
         }
     }
 
@@ -1303,6 +1306,7 @@ mod tests {
                 has_buttons: true,
             }),
             overrides: Arc::default(),
+            strings: Arc::default(),
         }
     }
 
@@ -1561,6 +1565,7 @@ mod tests {
                 }],
                 has_buttons: true,
             }),
+            strings: Arc::default(),
             overrides: Arc::new(
                 shown
                     .map(|text| {
@@ -1867,6 +1872,7 @@ mod tests {
                 has_buttons: true,
             }),
             overrides: Arc::default(),
+            strings: Arc::default(),
         }
     }
 

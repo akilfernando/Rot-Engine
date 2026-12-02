@@ -107,9 +107,7 @@ impl GameUiPainter {
                     match element {
                         UiElement::Text { id, value } => {
                             let changed = ui.overrides.get(id);
-                            let text = changed
-                                .and_then(|entry| entry.text.as_deref())
-                                .unwrap_or(&value.text);
+                            let text = ui.text(id, value);
                             let color =
                                 changed.and_then(|entry| entry.color).unwrap_or(value.color);
                             paint_text(
@@ -684,6 +682,7 @@ mod tests {
                 }],
             }),
             overrides: Arc::default(),
+            strings: Arc::default(),
         };
         let textures = TextureMap::from([(
             "pixel".into(),

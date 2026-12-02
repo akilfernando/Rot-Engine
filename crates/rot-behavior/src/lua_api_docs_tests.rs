@@ -49,8 +49,10 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         for (separator, key) in captured {
             let end = if separator == ':'
                 || prefix == "host"
-                    && !matches!(key.as_str(), "self" | "ui" | "globals" | "audio" | "save")
-            {
+                    && !matches!(
+                        key.as_str(),
+                        "self" | "ui" | "globals" | "audio" | "save" | "locale"
+                    ) {
                 '('
             } else {
                 '`'
@@ -77,7 +79,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         .is_err());
     members.borrow_mut().insert(('.', "globals".into()));
     check("host");
-    for namespace in ["ui", "audio", "save"] {
+    for namespace in ["ui", "audio", "save", "locale"] {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;
         for entry in backing.pairs::<String, Value>() {

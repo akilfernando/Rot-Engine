@@ -8,7 +8,29 @@ use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
 use rot_scene::physics_settings::PhysicsSettings;
 use rot_support::save_data::{SaveMap, SaveStore};
-use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    rc::Rc,
+    sync::Arc,
+};
+
+/// The languages a game has registered and the one it shows, kept across
+/// scene loads.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Locale {
+    language: String,
+    tables: BTreeMap<String, Arc<BTreeMap<String, String>>>,
+    /// The current language's table; empty when it has none.
+    current: Arc<BTreeMap<String, String>>,
+}
+
+impl Locale {
+    pub(super) const MAX_LANGUAGES: usize = 64;
+    pub(super) const MAX_KEYS: usize = 4096;
+    pub(super) const MAX_LANGUAGE_BYTES: usize = 32;
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SceneRequest {
@@ -28,6 +50,7 @@ pub struct SceneSession {
     time: f64,
     mixer: Arc<AudioMixerState>,
     physics: Arc<PhysicsSettings>,
+    locale: Arc<Locale>,
 }
 
 impl SceneSession {
@@ -43,6 +66,7 @@ impl SceneSession {
             time: 0.0,
             mixer: Arc::default(),
             physics: Arc::default(),
+            locale: Arc::default(),
         }
     }
 
@@ -116,6 +140,7 @@ impl SceneFlow {
             time: self.session.time,
             mixer: self.session.mixer.clone(),
             physics: self.session.physics.clone(),
+            locale: self.session.locale.clone(),
         }
     }
 
@@ -129,6 +154,11 @@ impl SceneFlow {
 
     pub(super) fn mixer(&self) -> &Arc<AudioMixerState> {
         &self.session.mixer
+    }
+
+    /// The current language's strings, for the Canvas to show.
+    pub(super) fn ui_strings(&self) -> &Arc<BTreeMap<String, String>> {
+        &self.session.locale.current
     }
 
     pub(super) fn scale(&self) -> f64 {
@@ -154,6 +184,7 @@ impl SceneFlow {
             time,
             mixer: self.session.mixer.clone(),
             physics: self.session.physics.clone(),
+            locale: self.session.locale.clone(),
             writes: RefCell::default(),
         }
     }
@@ -284,6 +315,20 @@ impl SceneFlow {
                 }
             }
         }
+        if !writes.locale_tables.is_empty() || writes.locale_language.is_some() {
+            let locale = Arc::make_mut(&mut self.session.locale);
+            for (language, strings) in writes.locale_tables {
+                Arc::make_mut(locale.tables.entry(language).or_default()).extend(strings);
+            }
+            if let Some(language) = writes.locale_language {
+                locale.language = language;
+            }
+            locale.current = locale
+                .tables
+                .get(&locale.language)
+                .cloned()
+                .unwrap_or_default();
+        }
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -304,6 +349,9 @@ pub(super) struct SceneWrites {
     bus_reverb: HashMap<String, f32>,
     bus_echo: HashMap<String, f32>,
     mixer_paused: Option<bool>,
+    /// Strings added to a language, in the order they were added.
+    locale_tables: Vec<(String, BTreeMap<String, String>)>,
+    locale_language: Option<String>,
     saves: SaveUpdates,
 }
 
@@ -317,6 +365,7 @@ pub(super) struct SceneCallback {
     pub(super) time: f64,
     mixer: Arc<AudioMixerState>,
     physics: Arc<PhysicsSettings>,
+    locale: Arc<Locale>,
     writes: RefCell<SceneWrites>,
 }
 
@@ -388,6 +437,101 @@ impl SceneCallback {
             .iter()
             .find(|bus| bus.name == name)
             .ok_or_else(|| mlua::Error::runtime(format!("Unknown audio bus {name:?}")))
+    }
+
+    /// The language now: one set earlier in this callback, else the committed one.
+    pub(super) fn locale_language(&self) -> String {
+        self.writes
+            .borrow()
+            .locale_language
+            .clone()
+            .unwrap_or_else(|| self.locale.language.clone())
+    }
+
+    /// How many keys a language has, counting what this callback has staged.
+    fn locale_keys(&self, language: &str, adding: &BTreeMap<String, String>) -> usize {
+        let writes = self.writes.borrow();
+        let committed = self.locale.tables.get(language);
+        let staged = writes
+            .locale_tables
+            .iter()
+            .filter(|(staged, _)| staged == language)
+            .flat_map(|(_, strings)| strings.keys())
+            .chain(adding.keys())
+            .filter(|key| committed.is_none_or(|table| !table.contains_key(*key)))
+            .collect::<std::collections::BTreeSet<_>>();
+        committed.map_or(0, |table| table.len()) + staged.len()
+    }
+
+    fn locale_known(&self, language: &str) -> bool {
+        self.locale.tables.contains_key(language)
+            || self
+                .writes
+                .borrow()
+                .locale_tables
+                .iter()
+                .any(|(staged, _)| staged == language)
+    }
+
+    /// Stage strings for a language, merged over what it has.
+    pub(super) fn locale_add(
+        &self,
+        language: &str,
+        strings: BTreeMap<String, String>,
+    ) -> mlua::Result<()> {
+        if language.is_empty() || language.len() > Locale::MAX_LANGUAGE_BYTES {
+            return Err(mlua::Error::runtime(
+                "A language name must be 1 to 32 bytes",
+            ));
+        }
+        if !self.locale_known(language) {
+            let staged: std::collections::BTreeSet<_> = self
+                .writes
+                .borrow()
+                .locale_tables
+                .iter()
+                .map(|(staged, _)| staged.clone())
+                .filter(|staged| !self.locale.tables.contains_key(staged))
+                .collect();
+            if self.locale.tables.len() + staged.len() >= Locale::MAX_LANGUAGES {
+                return Err(mlua::Error::runtime("A game can have at most 64 languages"));
+            }
+        }
+        if self.locale_keys(language, &strings) > Locale::MAX_KEYS {
+            return Err(mlua::Error::runtime(
+                "A language can have at most 4096 strings",
+            ));
+        }
+        self.writes
+            .borrow_mut()
+            .locale_tables
+            .push((language.to_owned(), strings));
+        Ok(())
+    }
+
+    /// Stage the language to show. An empty name shows the authored text.
+    pub(super) fn locale_set(&self, language: &str) -> mlua::Result<()> {
+        if !language.is_empty() && !self.locale_known(language) {
+            return Err(mlua::Error::runtime(format!(
+                "Unknown language {language:?}; add its strings with host.locale.add first"
+            )));
+        }
+        self.writes.borrow_mut().locale_language = Some(language.to_owned());
+        Ok(())
+    }
+
+    /// A string of the language now, counting what this callback has staged.
+    pub(super) fn locale_text(&self, key: &str) -> Option<String> {
+        let language = self.locale_language();
+        let writes = self.writes.borrow();
+        writes
+            .locale_tables
+            .iter()
+            .rev()
+            .filter(|(staged, _)| *staged == language)
+            .find_map(|(_, strings)| strings.get(key))
+            .or_else(|| self.locale.tables.get(&language)?.get(key))
+            .cloned()
     }
 
     pub(super) fn bus_volume(&self, name: &str) -> mlua::Result<f32> {
