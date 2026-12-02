@@ -73,7 +73,10 @@ The editor's Play and the shipped player run the same runtime.
   events before `on_update`. The engine opens no socket.
   `rot-app/src/net.rs` (`NetDriver`, `std::net` TCP, polled once per
   tick) is owned by the player and by editor Play: `set_net_inbox(poll())`
-  before a step, `apply(take_net_outbox())` beside the save flush.
+  before a step, `apply(take_net_outbox())` beside the save flush. The
+  session state commits on every advancing tick, with or without scripts.
+  `rot-behavior/src/net_sync.rs` (Net Sync) poses objects owned elsewhere
+  after Nav Agents and stages the owner's `Sync` after the commit.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. `rot-app/src/game_ui_navigation.rs`
