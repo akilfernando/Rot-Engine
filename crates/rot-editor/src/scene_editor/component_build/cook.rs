@@ -46,7 +46,7 @@ impl SceneDependencies {
             dependencies.update(digest);
         }
         let mut settings = Sha256::new();
-        settings.update(b"rot-scene-build-settings-v1");
+        settings.update(b"rot-scene-build-settings-v2");
         let setting_bytes = serde_json::to_vec(&(
             manifest.version,
             manifest.tick_nanos,

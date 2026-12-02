@@ -1620,7 +1620,7 @@ impl PhysicsState {
             if let Some(joint) = self.world.impulse_joints.get_mut(handle, true) {
                 joint
                     .data
-                    .set_motor_velocity(axis, f64::from(*velocity), MOTOR_GAIN);
+                    .set_motor_velocity(axis, -f64::from(*velocity), MOTOR_GAIN);
             }
         }
     }
@@ -2087,7 +2087,9 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
                 .local_anchor1(a1)
                 .local_anchor2(a2);
             if let Some([min, max]) = j.limits {
-                b = b.limits([f64::from(min), f64::from(max)]);
+                // Rapier measures the connected body against the owner; the file
+                // measures the owner, so the range flips.
+                b = b.limits([-f64::from(max), -f64::from(min)]);
             }
             b.into()
         }
@@ -2096,7 +2098,9 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
                 .local_anchor1(a1)
                 .local_anchor2(a2);
             if let Some([min, max]) = j.limits {
-                b = b.limits([f64::from(min), f64::from(max)]);
+                // Rapier measures the connected body against the owner; the file
+                // measures the owner, so the range flips.
+                b = b.limits([-f64::from(max), -f64::from(min)]);
             }
             b.into()
         }
@@ -2115,7 +2119,7 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     };
     joint.set_contacts_enabled(j.collide_connected);
     if let (Some(motor), Some(axis)) = (j.motor, motor_axis(j.kind)) {
-        joint.set_motor_velocity(axis, f64::from(motor.target_velocity), MOTOR_GAIN);
+        joint.set_motor_velocity(axis, -f64::from(motor.target_velocity), MOTOR_GAIN);
         joint.set_motor_max_force(axis, f64::from(motor.max_force));
     }
     joint

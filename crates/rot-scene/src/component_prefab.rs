@@ -439,6 +439,10 @@ impl RuntimePrefab {
         &self.0
     }
 
+    pub(super) fn flip_joint_directions(&mut self) {
+        Arc::make_mut(&mut self.0).flip_joint_directions();
+    }
+
     pub(super) fn validate(&self) -> Result<(), SceneError> {
         PrefabSource::from_shared_document(Arc::clone(&self.0)).map(|_| ())
     }

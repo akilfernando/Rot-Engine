@@ -34,10 +34,13 @@ radians per second for a hinge and units per second for a slider. **Max
 Force** is how hard it may push to hold that speed; a low value lets the
 part stall under load, and `0` turns the motor off. Limits still stop it.
 
-A joint measures motion as the connected body relative to the object that
-owns the joint. Anchored to the world, a positive velocity turns the
-owning object the negative way, so use a negative value to turn it the
-positive way. A [script](scripting.md) changes the speed with the
+A joint measures motion on the object that owns it, as Unity does: a
+positive velocity turns or moves that object the positive way about or along
+the axis, and limits are measured the same way. Scenes and prefabs saved
+before this change are converted when opened, so they play as before;
+scripts are not, so a `set_motor_velocity` call written for the old
+direction now runs the other way and needs its sign flipped. A
+[script](scripting.md) changes the speed with the
 [Joint API](../LUA-API.md#joint). Open the
 [joint motor sample](../../examples/content/joint-motor/wheel-and-piston.scene.json)
 for a spinning wheel and a piston that reverses at each end.
