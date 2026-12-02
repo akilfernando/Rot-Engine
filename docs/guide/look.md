@@ -72,6 +72,41 @@ as a project to see a cool and warm split across an empty backdrop. Use
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
 
+## Make a moving stripe with a material graph
+
+Open **Edit Material…**, expand **Surface Shader**, and choose **Edit Graph…**.
+A new graph connects **Base Color** to **Output**. Use **Add Node…** to search
+for nodes. Drag a wire from a node’s output to a matching input. To connect
+with the keyboard, Tab to the **Node** picker, select the receiving node and
+choose a source in its input picker. Use **Disconnect** in that picker to
+remove a wire. Drag a card or edit **Canvas X** and **Canvas Y** to move it.
+Middle-drag pans, scrolling zooms, and **Fit Graph** frames the nodes.
+
+To build moving stripes, use **Multiply** to scale **UV U** by 4 and **Time**
+by a **Float** with value 1 and **Parameter Name** set to `speed`. Add those
+results and pass the sum through **Fract**. Connect that value to **Step**
+with an edge of 0.5. Connect Step to the **Weight** of **Mix**, and connect
+charcoal and amber **Color** nodes to Mix’s **A** and **B**. Connect Mix
+to **Output**. **Apply Graph** updates the material in one Undo step.
+Escape cancels the graph draft. If Apply finds a missing or circular wire,
+check the node and input named in the message.
+
+Open [Belt Crossing](../../examples/content/belt-crossing/README.md) and run
+the courier from Dispatch across the conveyors to the green receiving pad.
+Under **Shader Parameters**, change the material’s `speed` from 1 to −1
+to reverse the stripes. Materials can share the same graph with different
+parameter values. Graphs render in Surface HDR.
+
+**Clear Graph** removes the shader effect. To switch to hand-written source,
+use **Replace with WGSL** and **Compile and Apply**. Applying a graph to a
+material with WGSL replaces that source. Scene Undo restores the previous
+mode.
+
+For MCP, discover `scene_material_set` with `rot_tools` **describe** and
+read authored graphs with `material_inspect`. Large graphs use
+`graph_material_id` with `offset` and `limit` to page nodes. Compare the
+scene session and revision across pages before making a guarded edit.
+
 ## Give a material its own shader
 
 A material can carry a small WGSL function that computes its base color:

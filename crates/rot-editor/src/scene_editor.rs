@@ -22,6 +22,7 @@ mod component_history_label;
 mod component_inspector;
 mod component_live;
 mod component_lod;
+mod component_material_graph;
 mod component_menu;
 mod component_multi;
 mod component_view;
