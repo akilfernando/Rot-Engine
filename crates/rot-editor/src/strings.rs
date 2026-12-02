@@ -1415,7 +1415,7 @@ editor_text! {
     TerrainSculptHeight => "Height",
     TerrainSculptUndo => "Undo Stamp",
     TerrainSculptUndoTip => "Put back the last stroke on this terrain, up to 32 of them.",
-    TerrainSculptHint => "Drag over the terrain to sculpt or paint. Hold Shift to swap Raise and Lower; Escape drops a stroke.",
+    TerrainSculptHint => "Drag over the terrain to sculpt. Shift swaps Raise and Lower. Escape cancels.",
     TerrainSculptNeedsTerrain => "Select an object that shows a terrain mesh first.",
     SurfaceSnapArmed => "Drag to a surface · Esc to cancel",
     SceneIcons => "Scene Icons",
