@@ -762,6 +762,10 @@ impl UiScroll {
 
 #[derive(Clone, Debug)]
 pub struct UiRow {
+    /// Index into the scene that supplied this draw plan.
+    pub owner_index: usize,
+    /// The parent row's Layout Group placed this row.
+    pub layout_controlled: bool,
     pub parent: Option<usize>,
     pub rect: Option<UiRect>,
     pub elements: Vec<UiElement>,
@@ -821,8 +825,6 @@ impl UiDrawPlan {
             let mut rows = Vec::new();
             // Per row: its Layout Group and how far its next child starts.
             let mut layouts: Vec<Option<(UiLayout, f32)>> = Vec::new();
-            // Per row: its object's index, to name a scrolling group.
-            let mut owners: Vec<usize> = Vec::new();
             let mut pending: Vec<_> = children[index]
                 .iter()
                 .rev()
@@ -898,16 +900,19 @@ impl UiDrawPlan {
                 }
                 let next_parent = if let Some(mut rect) = rect {
                     // A Layout Group on the parent row decides where this goes.
+                    let mut layout_controlled = false;
                     if let Some((group, offset)) =
                         parent.and_then(|row: usize| layouts[row].as_mut())
                     {
                         (rect, *offset) = group.place(*offset, &rect);
+                        layout_controlled = true;
                     }
                     layouts.push(layout.map(|group| (group, 0.0)));
-                    owners.push(child);
                     has_buttons |= button.is_some();
                     let row = rows.len();
                     rows.push(UiRow {
+                        owner_index: child,
+                        layout_controlled,
                         parent,
                         rect: Some(rect),
                         elements,
@@ -933,7 +938,7 @@ impl UiDrawPlan {
                     layouts[row].as_ref().filter(|(group, _)| group.scroll)
                 {
                     rows[row].scroll = Some(UiScroll {
-                        id: scene.objects[owners[row]].id.clone(),
+                        id: scene.objects[rows[row].owner_index].id.clone(),
                         horizontal: group.horizontal(),
                         padding: group.padding,
                         content: group.content_length(*offset),

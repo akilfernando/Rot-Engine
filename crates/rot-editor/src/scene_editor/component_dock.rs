@@ -721,11 +721,15 @@ impl ComponentWorkspace {
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
+        self.game_view.finish_canvas_frame(frame_id);
         std::mem::take(&mut self.painted_viewports)
     }
 
     fn update_play_view(&mut self) {
         let in_play = self.runtime.in_play_mode();
+        if in_play {
+            self.game_view.exit_canvas_design();
+        }
         let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
         let tree = self.dock.as_mut().unwrap();
         if in_play && !was_in_play && self.workspace.prefs.switch_to_game_on_play {
@@ -1873,6 +1877,10 @@ impl ComponentWorkspace {
                         if self.draft.is_some() {
                             let allow_new = self.material_controls();
                             let collider_edit = self.collider_inspector_state();
+                            let driven_by_layout = self
+                                .selected_index
+                                .and_then(|owner| self.canvas_layout_parent(owner))
+                                .is_some();
                             let allow_mesh_reveal = !self.authored_edit_pending();
                             let allow_inspector_actions =
                                 allow_mesh_reveal && !self.runtime.in_play_mode();
@@ -1901,6 +1909,7 @@ impl ComponentWorkspace {
                                     references: &references,
                                     actions: &self.session.scene().actions,
                                     scene_objects: &self.session.scene().objects,
+                                    driven_by_layout,
                                     asset_browser: &self.asset_browser,
                                     allow_new_material: allow_new,
                                     allow_light_aim: allow_inspector_actions,

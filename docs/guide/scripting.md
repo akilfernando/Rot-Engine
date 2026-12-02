@@ -105,8 +105,25 @@ for a solid rectangle. Use **Fill** and **Fill Direction** for bars and
 meters. Canvas objects draw in Hierarchy order. Later siblings appear
 above earlier siblings, and the legacy Game HUD appears above the canvases.
 
-Open **Game** and select an aspect to preview the HUD. A Lua script can call
-`counter:set_text("Coins: 3 / 10")` on a `UiText` handle and
+Open **Game** and select an aspect to preview the HUD. While stopped, turn on
+**Edit Canvas** and click an element to select it in the Hierarchy and
+Inspector. Drag inside its outline to move it, or drag an edge or corner
+handle to resize it. The anchor settings stay in place, so a stretched
+element still follows its parent as you switch aspects. With the canvas
+focused, use the arrow keys to move by one reference unit, or hold Shift
+to move by ten. A completed drag is one Undo step. Press Escape during a
+drag to cancel, or press it again to leave **Edit Canvas**. Play also
+leaves the tool and restores the game's normal controls.
+
+Children placed by a **Layout Group** show a read-only outline. Select
+the group to change their placement. Locked objects and linked prefab
+parts can be inspected from the canvas. Use **Rect Transform** in the
+Inspector for exact values, or the existing **UiRect** component edit
+through MCP. Try the fixed card, stretched action bar and layout-managed
+inventory label in the
+[Arrange HUD sample](../../examples/content/canvas-design/README.md).
+
+A Lua script can call `counter:set_text("Coins: 3 / 10")` on a `UiText` handle and
 `health:set_fill(2 / 3)` on a `UiImage` handle. See the
 [Lua API](../LUA-API.md#ui-text-and-image). Save the scene before Build.
 
@@ -186,10 +203,11 @@ To line items up, select their parent, give it a Rect Transform and choose
 from the left when **Direction** is Horizontal, with **Spacing** between
 them and **Padding** around them. Each child keeps its own height in a
 column, or width in a row; **Child Alignment** stretches it across the
-group or keeps its size at the start, centre or end. A child's own
-position is ignored while its parent has a Layout Group, and a disabled
-child leaves no gap. Set **Direction** to Grid for an inventory or a
-keypad: children fill equal cells of **Cell Width** by **Cell Height**,
+group or keeps its size at the start, centre or end. The group places
+child Rect Transforms through any intervening objects without Rect
+Transforms. A disabled child leaves no gap. Set **Direction** to Grid for
+an inventory or a keypad. Children fill equal cells of **Cell Width** by
+**Cell Height**,
 **Columns** across and then down, and each takes the cell's size. Tick
 **Scroll** when the children do not fit: the group keeps its size, clips
 them to its padded box and scrolls with the mouse wheel, or as focus moves
