@@ -763,6 +763,7 @@ mod tests {
     fn reflection_probe_bake_adopts_hash_and_undoes_without_rewriting_hdr() {
         let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         std::fs::create_dir_all(&scratch).unwrap();
+        let scratch = std::fs::canonicalize(scratch).unwrap();
         let project = tempfile::Builder::new()
             .prefix("reflection-")
             .tempdir_in(scratch)
