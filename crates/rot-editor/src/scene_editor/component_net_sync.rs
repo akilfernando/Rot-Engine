@@ -39,6 +39,20 @@ pub(in crate::scene_editor) fn owner_row(ui: &mut egui::Ui, owner: Option<(u32, 
     });
 }
 
+/// One Net Sync per object, and not beside a Dynamic Rigid Body.
+pub(in crate::scene_editor) fn can_add(owner: &ObjectNode) -> bool {
+    !owner.components.iter().any(|component| {
+        matches!(
+            component.kind,
+            Component::NetSync(_)
+                | Component::RigidBody {
+                    body_type: RigidBodyType::Dynamic,
+                    ..
+                }
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::ComponentWorkspace;
@@ -168,18 +182,4 @@ mod tests {
             editor.session.scene()
         );
     }
-}
-
-/// One Net Sync per object, and not beside a Dynamic Rigid Body.
-pub(in crate::scene_editor) fn can_add(owner: &ObjectNode) -> bool {
-    !owner.components.iter().any(|component| {
-        matches!(
-            component.kind,
-            Component::NetSync(_)
-                | Component::RigidBody {
-                    body_type: RigidBodyType::Dynamic,
-                    ..
-                }
-        )
-    })
 }

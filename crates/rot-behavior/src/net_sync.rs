@@ -329,6 +329,7 @@ impl NetSyncRuntime {
 
     /// After a tick commits: the `Sync` of this game's objects that are due,
     /// and when a peer joined, the host's owner table.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn sends(
         &mut self,
         state: &NetState,
