@@ -341,11 +341,10 @@ impl MaterialGraph {
                 {
                     return Err(error("Color channels must be finite."));
                 }
-                MaterialNodeKind::Output { .. } => {
-                    if output.replace(index).is_some() {
-                        return Err(error("Keep just one Base Color Output."));
-                    }
+                MaterialNodeKind::Output { .. } if output.is_some() => {
+                    return Err(error("Keep just one Base Color Output."));
                 }
+                MaterialNodeKind::Output { .. } => output = Some(index),
                 _ => {}
             }
         }
