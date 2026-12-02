@@ -301,6 +301,7 @@ fn draw_fields(
             for (label, field) in [
                 (Text::ParticleBounce, &mut collision.bounce),
                 (Text::ParticleLifetimeLoss, &mut collision.lifetime_loss),
+                (Text::ParticleRadiusScale, &mut collision.radius_scale),
             ] {
                 record(
                     Collision,

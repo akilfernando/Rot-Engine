@@ -4041,12 +4041,13 @@ mod tests {
         assert_eq!(edited["ok"], true, "{edited}");
         assert_eq!(
             stored(&mut editor),
-            json!({"bounce":0.8f32, "lifetime_loss":0.0})
+            json!({"bounce":0.8f32, "lifetime_loss":0.0, "radius_scale":1.0})
         );
         let revision = editor.session.revision();
         for invalid in [
             json!({"bounce":1.5}),
             json!({"lifetime_loss":-0.1}),
+            json!({"radius_scale":2.0}),
             json!({"radius":1.0}),
         ] {
             let refused = replace(&mut editor, invalid.clone());
