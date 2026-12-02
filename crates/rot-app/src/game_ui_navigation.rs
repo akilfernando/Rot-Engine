@@ -1139,6 +1139,135 @@ mod tests {
         );
     }
 
+    /// A toggle in the middle of a 200 by 200 screen with a Back button below.
+    fn toggle_frame(interactable: bool) -> UiFrame {
+        use rot_scene::game_ui::UiToggle;
+        let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], toggle: Option<UiToggle>| UiRow {
+            scroll: None,
+            clip: None,
+            parent: None,
+            rect: Some(UiRect {
+                offset_min: lower,
+                offset_max: upper,
+                ..UiRect::default()
+            }),
+            elements: Vec::new(),
+            button: Some(ButtonEntry {
+                id: format!("{owner}-control"),
+                owner: owner.into(),
+                style: UiButton {
+                    interactable: toggle.is_none() || interactable,
+                    ..UiButton::default()
+                },
+                slider: None,
+                input: None,
+                toggle,
+            }),
+        };
+        UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "settings".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows: vec![
+                        row(
+                            "mute",
+                            [-12.0, -12.0],
+                            [12.0, 12.0],
+                            Some(UiToggle::default()),
+                        ),
+                        row("back", [-40.0, -60.0], [40.0, -30.0], None),
+                    ],
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn activating_a_toggle_flips_it_and_reports_its_new_state() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let mut frame = toggle_frame(true);
+        let answer = |frame: &mut UiFrame, on: bool| {
+            Arc::make_mut(&mut frame.overrides).insert(
+                "mute-control".into(),
+                rot_scene::game_ui::UiOverride {
+                    value: Some(f32::from(u8::from(on))),
+                    ..Default::default()
+                },
+            );
+        };
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        nav.focus = Some("mute".into());
+        // Enter turns it on; it reports a value, not a click.
+        let (on, _) = pass(&ctx, &mut nav, &frame, vec![key(egui::Key::Enter)], None);
+        assert_eq!(on.events, [changed("mute", 1.0)]);
+        // Once the runtime shows it on, Space turns it off.
+        answer(&mut frame, true);
+        let (off, _) = pass(&ctx, &mut nav, &frame, vec![key(egui::Key::Space)], None);
+        assert_eq!(off.events, [changed("mute", 0.0)]);
+        // The gamepad's South button does the same.
+        answer(&mut frame, false);
+        let mut pad = GamepadFrame {
+            connected: true,
+            events: vec![GamepadEvent::Button(GamepadButton::South, true)],
+            ..Default::default()
+        };
+        let (south, _) = pass(&ctx, &mut nav, &frame, Vec::new(), Some(&mut pad));
+        assert_eq!(south.events, [changed("mute", 1.0)]);
+        // A press and release on it flips it; a release elsewhere does not.
+        let mouse = |pressed, y| egui::Event::PointerButton {
+            pos: egui::pos2(100.0, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut nav, &frame, vec![mouse(true, 100.0)], None);
+        let (click, _) = pass(&ctx, &mut nav, &frame, vec![mouse(false, 100.0)], None);
+        assert_eq!(click.events, [changed("mute", 1.0)]);
+        pass(&ctx, &mut nav, &frame, vec![mouse(true, 100.0)], None);
+        let (away, _) = pass(&ctx, &mut nav, &frame, vec![mouse(false, 20.0)], None);
+        assert!(away.events.is_empty());
+        // Arrows move focus past it; they do not change it.
+        nav.focus = Some("mute".into());
+        let (down, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowDown)],
+            None,
+        );
+        assert!(down.events.is_empty());
+        assert_eq!(nav.focus.as_deref(), Some("back"));
+    }
+
+    #[test]
+    fn a_toggle_that_is_not_interactable_takes_no_focus_or_click() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = toggle_frame(false);
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![key(egui::Key::ArrowDown)],
+            None,
+        );
+        assert_eq!(nav.focus.as_deref(), Some("back"));
+        let mouse = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(100.0, 100.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(&ctx, &mut nav, &frame, vec![mouse(true)], None);
+        let (up, _) = pass(&ctx, &mut nav, &frame, vec![mouse(false)], None);
+        assert!(up.events.is_empty());
+    }
+
     /// A slider across the middle of a 200 by 200 screen with a Back button below.
     fn slider_frame(slider: UiSlider) -> UiFrame {
         let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], slider: Option<UiSlider>| UiRow {

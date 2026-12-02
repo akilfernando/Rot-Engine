@@ -3189,6 +3189,72 @@ mod tests {
     }
 
     #[test]
+    fn ui_toggle_roundtrips_and_validates_its_colours_and_its_object() {
+        use crate::game_ui::{UiButton, UiCanvas, UiRect, UiSlider, UiToggle};
+        let part = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let scene_with = |components: Vec<ComponentInstance>| {
+            let session = crate::Session::new(crate::Scene::empty("ui")).unwrap();
+            let mut scene = ComponentScene::from_legacy(&session).unwrap();
+            let mut canvas = object("canvas".into(), None, true);
+            canvas.components = vec![part("canvas", Component::UiCanvas(UiCanvas::default()))];
+            let mut toggle = object("mute".into(), Some("canvas".into()), true);
+            toggle.components = components;
+            scene.objects.extend([canvas, toggle]);
+            scene
+        };
+        let rect = || part("rect", Component::UiRect(UiRect::default()));
+        let toggle = |value: UiToggle| part("toggle", Component::UiToggle(value));
+        let scene = scene_with(vec![
+            rect(),
+            toggle(UiToggle {
+                is_on: true,
+                check_color: [0.1, 0.8, 0.2, 1.0],
+                ..UiToggle::default()
+            }),
+        ]);
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("\"type\": \"ui_toggle\""));
+        assert_eq!(ComponentScene::read_json(bytes.as_slice()).unwrap(), scene);
+
+        let invalid = |components: Vec<ComponentInstance>| {
+            scene_with(components)
+                .write_json(Vec::new())
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(invalid(vec![
+            rect(),
+            toggle(UiToggle {
+                check_color: [0.0, 0.0, 0.0, 1.5],
+                ..UiToggle::default()
+            })
+        ])
+        .contains("Invalid UI fields"));
+        assert!(invalid(vec![toggle(UiToggle::default())])
+            .contains("A Toggle requires a Rect Transform"));
+        for other in [
+            Component::UiButton(UiButton::default()),
+            Component::UiSlider(UiSlider::default()),
+        ] {
+            assert!(invalid(vec![
+                rect(),
+                toggle(UiToggle::default()),
+                part("other", other)
+            ])
+            .contains("one of a Button, a Slider, an Input Field and a Toggle"));
+        }
+        // An omitted field takes its default.
+        let read: UiToggle = serde_json::from_str("{}").unwrap();
+        assert_eq!(read, UiToggle::default());
+        assert!(!read.is_on && read.interactable);
+    }
+
+    #[test]
     fn ui_slider_roundtrips_and_validates_its_range_and_its_object() {
         use crate::game_ui::{UiButton, UiCanvas, UiRect, UiSlider};
         let part = |id: &str, kind| ComponentInstance {
@@ -3377,7 +3443,7 @@ mod tests {
             .unwrap_err()
             .to_string();
             assert!(
-                error.contains("one of a Button, a Slider and an Input Field"),
+                error.contains("one of a Button, a Slider, an Input Field and a Toggle"),
                 "{error}"
             );
         }

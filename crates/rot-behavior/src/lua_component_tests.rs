@@ -603,6 +603,137 @@ fn slider_change_stores_the_value_runs_owner_and_emits_without_stepping() {
 }
 
 #[test]
+fn toggle_change_stores_the_state_runs_owner_and_resets_to_authored() {
+    use rot_scene::game_ui::{UiCanvas, UiInput, UiRect, UiToggle};
+
+    let mut scene = empty_component_scene("toggle-test");
+    scene.objects.extend([
+        simple_object("canvas", None),
+        simple_object("mute", Some("canvas")),
+        simple_object("observer", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    scene.objects[1].components.extend([
+        ComponentInstance {
+            id: "mute-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "mute-toggle".into(),
+            enabled: true,
+            kind: Component::UiToggle(UiToggle {
+                is_on: true,
+                ..UiToggle::default()
+            }),
+        },
+    ]);
+    attach_file_script(
+        &mut scene,
+        "mute",
+        "changed",
+        "changed-file",
+        "Assets/Mute.lua",
+        r#"return { on_value_changed = function(_, _, host)
+            local toggle = assert(host.self:component("UiToggle"))
+            assert(toggle.interactable)
+            host.log("owner saw " .. tostring(toggle.is_on))
+        end }"#,
+        BTreeMap::new(),
+    );
+    attach_file_script(
+        &mut scene,
+        "observer",
+        "observed",
+        "observed-file",
+        "Assets/Observer.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                host.on("ui_value_changed", function(object, listener)
+                    listener.log("event saw " .. tostring(object:component("UiToggle").is_on))
+                end)
+            end,
+            on_update = function(_, _, _, host)
+                local toggle = host.find("mute"):component("UiToggle")
+                if host.frame() == 1 then
+                    -- A script's own change shows and calls nobody back.
+                    toggle:set_on(true)
+                    assert(toggle.is_on)
+                elseif host.frame() == 2 then
+                    toggle:set_interactable(false)
+                end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let devices = rot_scene::input::InputDevices::default();
+    let shown = |runtime: &crate::Runtime| {
+        let ui = runtime.draw_frame().ui().unwrap();
+        let (entry, _) = ui.toggle("mute").unwrap();
+        ui.toggle_on(entry).unwrap()
+    };
+    let logs = |runtime: &crate::Runtime| -> Vec<String> {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect()
+    };
+    fn send(
+        engine: &mut Engine,
+        runtime: &mut crate::Runtime,
+        devices: &rot_scene::input::InputDevices,
+        value: f32,
+    ) -> bool {
+        engine
+            .dispatch_game_ui(
+                runtime,
+                &UiInput::ValueChanged("mute".into(), value),
+                devices,
+            )
+            .unwrap()
+    }
+    assert!(shown(&runtime), "it starts as authored");
+    // The state it already shows is not a change.
+    assert!(!send(&mut engine, &mut runtime, &devices, 1.0));
+    assert!(send(&mut engine, &mut runtime, &devices, 0.0));
+    assert!(!shown(&runtime));
+    assert_eq!(
+        runtime.tick(),
+        0,
+        "a change does not advance the simulation"
+    );
+    assert_eq!(logs(&runtime), ["owner saw false", "event saw false"]);
+    // A Toggle takes no click.
+    assert!(!engine
+        .dispatch_game_ui(&mut runtime, &UiInput::Click("mute".into()), &devices)
+        .unwrap());
+
+    // The script turns it back on: shown, and no callback ran for it.
+    engine.step(&mut runtime).unwrap();
+    assert!(shown(&runtime));
+    assert!(logs(&runtime).is_empty(), "{:?}", logs(&runtime));
+    // Not interactable: it leaves the interactive rows and refuses input.
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.draw_frame().ui().unwrap().toggle("mute").is_none());
+    assert!(!send(&mut engine, &mut runtime, &devices, 0.0));
+
+    // A new Play starts from the authored state.
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert!(send(&mut engine, &mut runtime, &devices, 0.0));
+    assert!(!shown(&runtime));
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    assert!(shown(&runtime));
+}
+
+#[test]
 fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
     use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
 
