@@ -15,6 +15,8 @@ pub(super) struct BindingKey<Id = String> {
     pub normal: Option<Id>,
     pub emissive: Option<Id>,
     pub occlusion: Option<Id>,
+    /// Terrain layers 1 to 3, Base Color textures blended by vertex colour.
+    pub layers: [Option<Id>; 3],
     pub missing_roughness: bool,
     pub missing_metallic: bool,
     pub missing_normal: bool,
@@ -41,6 +43,7 @@ impl BindingKey<&str> {
             normal: self.normal.map(str::to_owned),
             emissive: self.emissive.map(str::to_owned),
             occlusion: self.occlusion.map(str::to_owned),
+            layers: self.layers.map(|id| id.map(str::to_owned)),
             missing_roughness: self.missing_roughness,
             missing_metallic: self.missing_metallic,
             missing_normal: self.missing_normal,
@@ -66,6 +69,7 @@ impl BindingKey {
             normal: self.normal.as_deref(),
             emissive: self.emissive.as_deref(),
             occlusion: self.occlusion.as_deref(),
+            layers: self.layers.each_ref().map(Option::as_deref),
             missing_roughness: self.missing_roughness,
             missing_metallic: self.missing_metallic,
             missing_normal: self.missing_normal,
@@ -86,6 +90,7 @@ pub(super) struct MaterialTextureInputs<'a> {
     pub normal: Option<&'a Arc<rot_assets::Texture>>,
     pub emissive: Option<&'a Arc<rot_assets::Texture>>,
     pub occlusion: Option<&'a Arc<rot_assets::Texture>>,
+    pub layers: [Option<&'a Arc<rot_assets::Texture>>; 3],
 }
 
 #[cfg(test)]
@@ -342,6 +347,9 @@ impl MaterialGpu {
                 tex_entry(4),
                 tex_entry(5),
                 tex_entry(6),
+                tex_entry(7),
+                tex_entry(8),
+                tex_entry(9),
             ],
         });
         let samplers = (0..4)
@@ -411,6 +419,9 @@ impl MaterialGpu {
                 &normal_flat.view,
                 &emissive_white.view,
                 &occlusion_white.view,
+                &white.view,
+                &white.view,
+                &white.view,
             ],
             &samplers[0],
         );
@@ -437,42 +448,24 @@ impl MaterialGpu {
     fn binding(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        views: [&wgpu::TextureView; 6],
+        views: [&wgpu::TextureView; 9],
         sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
+        // Binding 1 is the sampler; the views fill 0 and 2 to 9 in order.
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        }];
+        entries.extend([0, 2, 3, 4, 5, 6, 7, 8, 9].into_iter().zip(views).map(
+            |(binding, view)| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+        ));
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("retained material binding"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(views[2]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(views[3]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(views[4]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(views[5]),
-                },
-            ],
+            entries: &entries,
         })
     }
 
@@ -536,7 +529,14 @@ impl MaterialGpu {
                     key.missing_occlusion,
                     TextureRole::Occlusion,
                 ),
-            ] {
+            ]
+            .into_iter()
+            .chain(
+                key.layers
+                    .iter()
+                    .zip(inputs.layers)
+                    .map(|(id, source)| (id, source, key.missing, TextureRole::BaseColor)),
+            ) {
                 if !missing {
                     if let (Some(id), Some(source)) = (id, source) {
                         if source.role == role {
@@ -633,6 +633,7 @@ impl MaterialGpu {
                     && key.normal.as_deref() != Some(id)
                     && key.emissive.as_deref() != Some(id)
                     && key.occlusion.as_deref() != Some(id)
+                    && key.layers.iter().all(|layer| layer.as_deref() != Some(id))
             });
             let gpu = GpuTexture::new(device, queue, source);
             uploads.count += 1;
@@ -718,10 +719,30 @@ impl MaterialGpu {
             &self.textures,
             &self.occlusion_white,
         );
+        let layer = |index: usize| {
+            resolve_secondary_view(
+                &key.layers[index],
+                inputs.layers[index],
+                key.missing,
+                TextureRole::BaseColor,
+                &self.textures,
+                &self.white,
+            )
+        };
         Self::binding(
             device,
             &self.layout,
-            [color, roughness, metallic, normal, emissive, occlusion],
+            [
+                color,
+                roughness,
+                metallic,
+                normal,
+                emissive,
+                occlusion,
+                layer(0),
+                layer(1),
+                layer(2),
+            ],
             sampler,
         )
     }

@@ -536,16 +536,20 @@ pub fn texture_roles<'a>(
             (&material.normal_texture, TextureRole::Normal),
             (&material.emissive_texture, TextureRole::Emissive),
             (&material.occlusion_texture, TextureRole::Occlusion),
-        ] {
-            if let Some(id) = id {
-                if roles
-                    .insert(id.clone(), role)
-                    .is_some_and(|old| old != role)
-                {
-                    return Err(
-                        "One texture identity cannot serve conflicting material roles.".into(),
-                    );
-                }
+        ]
+        .into_iter()
+        .filter_map(|(id, role)| id.as_ref().map(|id| (id, role)))
+        .chain(
+            material
+                .terrain_layers
+                .iter()
+                .map(|id| (id, TextureRole::BaseColor)),
+        ) {
+            if roles
+                .insert(id.clone(), role)
+                .is_some_and(|old| old != role)
+            {
+                return Err("One texture identity cannot serve conflicting material roles.".into());
             }
         }
     }
@@ -1588,6 +1592,27 @@ mod tests {
                 .unwrap(),
             BTreeSet::from(["idle".into(), "model_clip".into(), "run".into()])
         );
+    }
+
+    #[test]
+    fn terrain_layers_are_base_color_dependencies() {
+        let layered = OpaqueMaterial {
+            terrain_layers: vec!["grass".into(), "rock".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            texture_roles([&layered].into_iter()).unwrap(),
+            [
+                ("grass".into(), TextureRole::BaseColor),
+                ("rock".into(), TextureRole::BaseColor)
+            ]
+            .into()
+        );
+        let conflict = OpaqueMaterial {
+            normal_texture: Some("rock".into()),
+            ..Default::default()
+        };
+        assert!(texture_roles([&layered, &conflict].into_iter()).is_err());
     }
 
     #[test]

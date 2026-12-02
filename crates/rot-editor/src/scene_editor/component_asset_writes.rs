@@ -62,7 +62,7 @@ fn sculpt_request(args: &Value) -> Result<(String, rot_assets::TerrainBrush), (S
     if REQUIRED.iter().any(|key| !map.contains_key(*key))
         || map
             .keys()
-            .any(|key| !REQUIRED.contains(&key.as_str()) && key != "height")
+            .any(|key| !REQUIRED.contains(&key.as_str()) && key != "height" && key != "layer")
     {
         return Err(invalid("Unknown or missing argument"));
     }
@@ -74,7 +74,23 @@ fn sculpt_request(args: &Value) -> Result<(String, rot_assets::TerrainBrush), (S
     let mode = map["mode"]
         .as_str()
         .and_then(rot_assets::TerrainBrushMode::from_name)
-        .ok_or_else(|| invalid("mode must be raise, lower, smooth or flatten"))?;
+        .ok_or_else(|| invalid("mode must be raise, lower, smooth, flatten or paint"))?;
+    let mode = match (mode, map.get("layer")) {
+        (rot_assets::TerrainBrushMode::Paint { .. }, layer) => {
+            rot_assets::TerrainBrushMode::Paint {
+                layer: match layer {
+                    None => 0,
+                    Some(value) => value
+                        .as_u64()
+                        .filter(|layer| *layer < u64::from(rot_assets::TerrainBrushMode::LAYERS))
+                        .ok_or_else(|| invalid("layer must be 0 (the base) to 3"))?
+                        as u8,
+                },
+            }
+        }
+        (_, Some(_)) => return Err(invalid("layer is only for mode paint")),
+        (mode, None) => mode,
+    };
     let center = map["center"]
         .as_array()
         .filter(|center| center.len() == 2)

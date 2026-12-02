@@ -216,6 +216,10 @@ pub struct OpaqueMaterial {
     pub emissive_texture: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occlusion_texture: Option<String>,
+    /// Up to three ground textures a terrain paints over its Base Color
+    /// map, which is layer 0. They share the material's tiling.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terrain_layers: Vec<String>,
     #[serde(
         default = "identity_uv_tiling",
         skip_serializing_if = "is_identity_uv_tiling"
@@ -234,6 +238,8 @@ pub struct OpaqueMaterial {
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
+/// Ground textures a terrain paints besides its Base Color map.
+pub const MAX_TERRAIN_LAYERS: usize = 3;
 
 impl Default for OpaqueMaterial {
     fn default() -> Self {
@@ -256,6 +262,7 @@ impl Default for OpaqueMaterial {
             normal_texture: None,
             emissive_texture: None,
             occlusion_texture: None,
+            terrain_layers: Vec::new(),
             uv_tiling: identity_uv_tiling(),
             uv_offset: [0.0; 2],
             filter: TextureFilter::Linear,
@@ -379,8 +386,14 @@ impl OpaqueMaterial {
         ]
         .into_iter()
         .flatten()
+        .chain(&self.terrain_layers)
         {
             validate_id(id)?;
+        }
+        if self.terrain_layers.len() > MAX_TERRAIN_LAYERS {
+            return Err(SceneError::Invalid(format!(
+                "a material has at most {MAX_TERRAIN_LAYERS} terrain layers"
+            )));
         }
         self.response.validate()?;
         Ok(())
@@ -393,6 +406,7 @@ impl OpaqueMaterial {
             || self.normal_texture.is_some()
             || self.emissive_texture.is_some()
             || self.occlusion_texture.is_some()
+            || !self.terrain_layers.is_empty()
     }
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.name.as_deref().unwrap_or(id)

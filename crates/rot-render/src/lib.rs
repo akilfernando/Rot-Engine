@@ -36,6 +36,7 @@ mod phase3b_exit_probe;
 #[cfg(test)]
 mod selection_probe;
 mod surface_pick;
+mod terrain_layers;
 use surface_pick::pick;
 #[cfg(test)]
 use surface_pick::ray_triangle;
@@ -3134,6 +3135,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
         let mut normal_rows = normal.to_cols_array_2d().map(|c| [c[0], c[1], c[2], 0.0]);
         normal_rows[0][3] = f32::from_bits(skin_range.0);
         normal_rows[1][3] = f32::from_bits(skin_range.1);
+        normal_rows[2][3] = terrain_layers::flag(material);
         Instance {
             model: matrix.to_cols_array_2d(),
             normal: normal_rows,
@@ -3261,6 +3263,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
                     .flatten()
             })
             .cloned(),
+        layers: terrain_layers::sources(&binding, textures),
         binding: binding.into_owned(),
         mesh: mesh.cloned(),
         lod_bounds: None,
@@ -3619,6 +3622,7 @@ fn draw_material_binding<'a>(
         normal: material.normal_texture.as_deref(),
         emissive: material.emissive_texture.as_deref(),
         occlusion: material.occlusion_texture.as_deref(),
+        layers: terrain_layers::ids(material, has_uvs),
         surface: material.surface_shader.as_deref(),
         missing_roughness: material.roughness_texture.is_some() && !has_uvs,
         missing_metallic: material.metallic_texture.is_some() && !has_uvs,
@@ -4751,6 +4755,7 @@ struct DrawGroup {
     normal: Option<Arc<rot_assets::Texture>>,
     emissive: Option<Arc<rot_assets::Texture>>,
     occlusion: Option<Arc<rot_assets::Texture>>,
+    layers: [Option<Arc<rot_assets::Texture>>; 3],
     mesh: Option<Arc<rot_assets::Mesh>>,
     lod_bounds: Option<[Vec3; 2]>,
     occluder_hint: occlusion::Hint,
@@ -4768,6 +4773,9 @@ impl DrawGroup {
         qualify_asset_id(&mut binding.normal, self.normal.as_ref());
         qualify_asset_id(&mut binding.emissive, self.emissive.as_ref());
         qualify_asset_id(&mut binding.occlusion, self.occlusion.as_ref());
+        for (id, source) in binding.layers.iter_mut().zip(&self.layers) {
+            qualify_asset_id(id, source.as_ref());
+        }
     }
 
     fn material_inputs(&self) -> (&BindingKey, MaterialTextureInputs<'_>) {
@@ -4780,6 +4788,7 @@ impl DrawGroup {
                 normal: self.normal.as_ref(),
                 emissive: self.emissive.as_ref(),
                 occlusion: self.occlusion.as_ref(),
+                layers: self.layers.each_ref().map(Option::as_ref),
             },
         )
     }

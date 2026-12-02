@@ -63,6 +63,7 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
         normal_texture: source.normal_texture.clone(),
         emissive_texture: source.emissive_texture.clone(),
         occlusion_texture: source.occlusion_texture.clone(),
+        terrain_layers: Vec::new(),
         filter,
         address,
         response: MaterialResponse::Dielectric {

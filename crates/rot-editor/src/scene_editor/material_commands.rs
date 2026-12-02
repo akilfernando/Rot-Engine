@@ -107,6 +107,7 @@ pub(super) fn material(
                     "normal_texture",
                     "emissive_texture",
                     "occlusion_texture",
+                    "terrain_layers",
                     "emission_color",
                     "emission_intensity",
                     "metallic",
@@ -266,6 +267,21 @@ pub(super) fn material(
         normal_texture: optional_slot("normal_texture")?,
         emissive_texture: optional_slot("emissive_texture")?,
         occlusion_texture: optional_slot("occlusion_texture")?,
+        // Omitted keeps the present layers; null or [] clears them.
+        terrain_layers: match map.get("terrain_layers") {
+            None => prior.map_or_else(Vec::new, |prior| prior.terrain_layers.clone()),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(layers)) if layers.len() <= rot_scene::MAX_TERRAIN_LAYERS => layers
+                .iter()
+                .map(|layer| id(layer).map(str::to_owned))
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "terrain_layers must be up to three texture IDs or null",
+                ))
+            }
+        },
         filter: serde_json::from_value(map["filter"].clone())
             .map_err(|_| error("invalid_arguments", "Filter must be nearest or linear"))?,
         address: serde_json::from_value(map["address"].clone())

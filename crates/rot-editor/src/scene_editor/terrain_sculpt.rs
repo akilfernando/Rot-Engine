@@ -18,10 +18,12 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     radius: f32,
     /// Units of height for Raise and Lower.
     strength: f32,
-    /// 0 to 1 for Smooth and Flatten.
+    /// 0 to 1 for Smooth, Flatten and Paint.
     blend: f32,
     /// The height Flatten moves toward.
     height: f32,
+    /// The ground layer Paint brushes on: 0 is the base.
+    layer: u8,
 }
 
 struct Target {
@@ -43,6 +45,7 @@ impl Default for Tool {
             strength: 0.0,
             blend: 0.5,
             height: 0.0,
+            layer: 0,
         }
     }
 }
@@ -59,22 +62,29 @@ fn mode_label(mode: TerrainBrushMode) -> &'static str {
         TerrainBrushMode::Lower => Text::TerrainSculptLower,
         TerrainBrushMode::Smooth => Text::TerrainSculptSmooth,
         TerrainBrushMode::Flatten => Text::TerrainSculptFlatten,
+        TerrainBrushMode::Paint { .. } => Text::TerrainSculptPaint,
     }
     .plain()
 }
 
-/// The mesh asset an object shows.
-fn shown_mesh(object: &ObjectNode) -> Option<&str> {
+/// The mesh asset an object shows, and the material it shows it with.
+fn shown_renderer(object: &ObjectNode) -> Option<(&str, Option<&str>)> {
     object
         .components
         .iter()
         .find_map(|component| match &component.kind {
             Component::MeshRenderer {
                 geometry: Geometry::Imported { asset },
+                material,
                 ..
-            } if component.enabled => Some(asset.as_str()),
+            } if component.enabled => Some((asset.as_str(), material.as_deref())),
             _ => None,
         })
+}
+
+/// The mesh asset an object shows.
+fn shown_mesh(object: &ObjectNode) -> Option<&str> {
+    shown_renderer(object).map(|(asset, _)| asset)
 }
 
 impl Tool {
@@ -91,6 +101,7 @@ impl Tool {
         let mode = match (self.mode, invert) {
             (TerrainBrushMode::Raise, true) => TerrainBrushMode::Lower,
             (TerrainBrushMode::Lower, true) => TerrainBrushMode::Raise,
+            (TerrainBrushMode::Paint { .. }, _) => TerrainBrushMode::Paint { layer: self.layer },
             (mode, _) => mode,
         };
         TerrainBrush {
@@ -99,7 +110,9 @@ impl Tool {
             radius: self.radius,
             strength: match mode {
                 TerrainBrushMode::Raise | TerrainBrushMode::Lower => self.strength,
-                TerrainBrushMode::Smooth | TerrainBrushMode::Flatten => self.blend,
+                TerrainBrushMode::Smooth
+                | TerrainBrushMode::Flatten
+                | TerrainBrushMode::Paint { .. } => self.blend,
             },
             height: self.height,
         }
@@ -142,7 +155,8 @@ impl Tool {
         }
     }
 
-    /// The controls above the view. Returns what was asked for and whether
+    /// The controls above the view. `layers` names the ground layers Paint
+    /// can choose, the base first. Returns what was asked for and whether
     /// the pointer is over them.
     fn bar(
         &mut self,
@@ -150,6 +164,7 @@ impl Tool {
         viewport: &ViewportInteraction,
         busy: bool,
         problem: Option<&str>,
+        layers: &[String],
     ) -> (Option<Request>, bool) {
         let mut request = None;
         let top = self
@@ -186,12 +201,17 @@ impl Tool {
                                     .speed(0.05)
                                     .range(0.01..=top),
                             ),
-                            TerrainBrushMode::Smooth | TerrainBrushMode::Flatten => ui.add(
+                            TerrainBrushMode::Smooth
+                            | TerrainBrushMode::Flatten
+                            | TerrainBrushMode::Paint { .. } => ui.add(
                                 egui::DragValue::new(&mut self.blend)
                                     .speed(0.01)
                                     .range(0.01..=1.0),
                             ),
                         };
+                        if self.mode.paints() {
+                            self.layer_choice(ui, layers);
+                        }
                         if self.mode == TerrainBrushMode::Flatten {
                             ui.label(Text::TerrainSculptHeight.plain());
                             ui.add(
@@ -223,6 +243,27 @@ impl Tool {
                 });
             });
         (request, area.response.contains_pointer())
+    }
+
+    /// Paint's Layer choice, named after each layer's texture file.
+    fn layer_choice(&mut self, ui: &mut egui::Ui, layers: &[String]) {
+        self.layer = self.layer.min(layers.len().saturating_sub(1) as u8);
+        ui.label(Text::TerrainSculptLayer.plain());
+        let response = egui::ComboBox::from_id_salt("terrain-sculpt-layer")
+            .selected_text(
+                layers
+                    .get(usize::from(self.layer))
+                    .map_or("", String::as_str),
+            )
+            .show_ui(ui, |ui| {
+                for (index, name) in layers.iter().enumerate() {
+                    ui.selectable_value(&mut self.layer, index as u8, name);
+                }
+            })
+            .response;
+        if layers.len() < 2 {
+            response.on_hover_text(Text::TerrainSculptNoLayers.plain());
+        }
     }
 
     /// Where the pointer's ray meets the terrain, in the terrain's own space.
@@ -287,6 +328,37 @@ impl ComponentWorkspace {
         Some((object.id.clone(), asset.to_owned(), source))
     }
 
+    /// The ground layers of the selected terrain's material, the base first,
+    /// each named after its texture file.
+    fn paint_layer_names(&self) -> Vec<String> {
+        let scene = self.session.scene();
+        let material = self
+            .selected_index
+            .and_then(|index| scene.objects.get(index))
+            .and_then(shown_renderer)
+            .and_then(|(_, material)| scene.materials.get(material?));
+        let name = |id: &str| {
+            self.assets
+                .as_ref()
+                .and_then(|store| store.asset_info(id))
+                .map_or(id, |info| {
+                    info.source.rsplit('/').next().unwrap_or(&info.source)
+                })
+                .to_owned()
+        };
+        let base = material
+            .and_then(|material| material.base_color_texture.as_deref())
+            .map_or_else(|| Text::TerrainSculptBaseLayer.plain().to_owned(), name);
+        std::iter::once(base)
+            .chain(
+                material
+                    .into_iter()
+                    .flat_map(|material| &material.terrain_layers)
+                    .map(|id| name(id)),
+            )
+            .collect()
+    }
+
     pub(in crate::scene_editor::component_workspace) fn can_sculpt_terrain(&self) -> bool {
         !self.runtime.in_play_mode()
             && self.scene_view_active()
@@ -345,9 +417,10 @@ impl ComponentWorkspace {
         }
         let busy = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
         let problem = self.asset_import_error.clone();
-        let (mut request, over_bar) = self
-            .terrain_tool
-            .bar(ui, viewport, busy, problem.as_deref());
+        let layers = self.paint_layer_names();
+        let (mut request, over_bar) =
+            self.terrain_tool
+                .bar(ui, viewport, busy, problem.as_deref(), &layers);
         let (cursor, escape, shift) = ui.input(|input| {
             (
                 input.pointer.hover_pos(),

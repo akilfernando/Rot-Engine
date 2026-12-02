@@ -25,6 +25,10 @@ struct Instance {
 @group(1) @binding(4) var normal_texture: texture_2d<f32>;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(1) @binding(6) var occlusion_texture: texture_2d<f32>;
+// Painted terrain layers 1 to 3; the Base Color texture is layer 0.
+@group(1) @binding(7) var terrain_layer1: texture_2d<f32>;
+@group(1) @binding(8) var terrain_layer2: texture_2d<f32>;
+@group(1) @binding(9) var terrain_layer3: texture_2d<f32>;
 struct PointLight {
     position_inverse_range_squared: vec4<f32>,
     color_intensity: vec4<f32>,
@@ -273,6 +277,8 @@ struct VertexWhite {
 struct Output {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
+    // Terrain layer shares in xyz; w is 1 when the draw blends layers.
+    @location(1) terrain_weights: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) base_color: vec4<f32>,
     @location(4) world_position: vec3<f32>,
@@ -283,12 +289,12 @@ struct Output {
     @location(9) @interpolate(flat) pbr_maps: vec4<f32>,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
-    return emit_vertex(v, instance_index);
+    return emit_vertex(v, instance_index, true);
 }
 @vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {
-    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index);
+    return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);
 }
-fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
+fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     var o: Output;
     let inst = instances[instance_index];
     let skin_count = bitcast<u32>(inst.normal1.w);
@@ -324,7 +330,11 @@ fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     o.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
     // Instance tint and opacity are constant across the primitive. Fold
     // them into the interpolated color and keep selection separate.
-    o.base_color = vec4<f32>(inst.base_color.rgb, inst.pbr_params.w) * v.vertex_color;
+    // A material with terrain layers reads vertex colour as layer shares;
+    // a mesh without colours is all base.
+    let layered = inst.normal2.w > 0.5;
+    o.base_color = vec4<f32>(inst.base_color.rgb, inst.pbr_params.w) * select(v.vertex_color, vec4<f32>(1.0), layered);
+    o.terrain_weights = vec4<f32>(select(vec3<f32>(0.0), v.vertex_color.rgb, painted), select(0.0, 1.0, layered));
     o.response = vec4<f32>(inst.response.xyz, select(inst.base_color.a, 0.0, inst.response.w > 0.5));
     o.emission_color = inst.emission_color;
     o.world_position = world_pos;
@@ -448,6 +458,14 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     }
     let out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
     var albedo = sampled * v.base_color.rgb;
+    if v.terrain_weights.w > 0.5 {
+        let w = clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
+        let ground = sampled * max(1.0 - (w.x + w.y + w.z), 0.0)
+            + textureSampleGrad(terrain_layer1, base_color_sampler, v.uv, uv_dx, uv_dy).rgb * w.x
+            + textureSampleGrad(terrain_layer2, base_color_sampler, v.uv, uv_dx, uv_dy).rgb * w.y
+            + textureSampleGrad(terrain_layer3, base_color_sampler, v.uv, uv_dx, uv_dy).rgb * w.z;
+        albedo = ground * v.base_color.rgb;
+    }
     // Material surface hook
     let highlighted = mix(albedo, vec3<f32>(1.0), v.response.w);
     let view_pos_all = (cluster_params.view * vec4<f32>(v.world_position, 1.0)).xyz;

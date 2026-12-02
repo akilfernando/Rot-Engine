@@ -122,6 +122,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "normal_texture":id_schema(true),
                 "emissive_texture":id_schema(true),
                 "occlusion_texture":id_schema(true),
+                "terrain_layers":{"type":["array","null"],"maxItems":3,"items":id_schema(false),"description":"Up to three Base Color texture IDs a terrain paints over this material's Base Color map (layer 0) with terrain_sculpt mode paint; they share uv_tiling. Omitted keeps them, null or [] clears."},
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
@@ -191,6 +192,7 @@ fn valid_material(value: &Value) -> bool {
             "normal_texture",
             "emissive_texture",
             "occlusion_texture",
+            "terrain_layers",
             "emission_color",
             "emission_intensity",
             "metallic",
@@ -233,6 +235,11 @@ fn valid_material(value: &Value) -> bool {
             material
                 .get(key)
                 .is_none_or(|value| value.is_null() || valid_id(value))
+        })
+        && material.get("terrain_layers").is_none_or(|v| {
+            v.is_null()
+                || v.as_array()
+                    .is_some_and(|layers| layers.len() <= 3 && layers.iter().all(valid_id))
         })
         && material.get("emission_intensity").is_none_or(|v| {
             v.as_f64()
@@ -354,6 +361,22 @@ mod tests {
         assert!(valid_material(&material(Value::Null)));
         assert!(!valid_material(&material(json!(7))));
         assert!(!valid_material(&material(json!("x".repeat(8193)))));
+    }
+
+    #[test]
+    fn material_shape_accepts_up_to_three_terrain_layers() {
+        let material = |layers: Value| {
+            json!({"tint":[1.0, 1.0, 1.0], "base_color_texture":"dirt", "filter":"linear",
+                "address":"repeat", "terrain_layers":layers})
+        };
+        assert!(valid_material(&material(json!(["grass", "rock"]))));
+        assert!(valid_material(&material(json!([]))));
+        assert!(valid_material(&material(Value::Null)));
+        assert!(!valid_material(&material(json!(["a", "b", "c", "d"]))));
+        assert!(!valid_material(&material(json!(["bad id"]))));
+        assert!(!valid_material(&material(json!("grass"))));
+        let schema = shape("scene_material_set", "material");
+        assert_eq!(schema["properties"]["terrain_layers"]["maxItems"], json!(3));
     }
 
     // Unique wire risk: the full material shape, nullable assignment, independent
