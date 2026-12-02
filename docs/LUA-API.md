@@ -258,7 +258,8 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
 | `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
 | `host.net.peers()` | Returns the other peers' IDs as a sorted array. |
-| `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync** to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
+| `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
+| `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
 | `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
 
@@ -293,6 +294,17 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+An object from `host.net.spawn` appears in the other games when its tick
+commits; a tick that fails spawns and sends nothing. A game that joins
+later receives every one still alive. `host.destroy` on it removes it
+from every game, but only in the game that controls it or on the host;
+anywhere else it is an error naming the controlling peer. When a game
+leaves, the objects it controls are removed, and leaving or losing the
+session removes every spawned object in that game. A spawn whose prefab
+this scene does not reference, or that breaks the ID or pose rules, is
+skipped with one Console warning; the host drops a game that sends one.
+Destroying more than 64 network objects in a tick is an error.
 
 ### Physics queries and Kinematic Sphere movement
 

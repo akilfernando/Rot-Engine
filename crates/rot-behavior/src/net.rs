@@ -6,6 +6,7 @@
 //! [`crate::Runtime::take_net_outbox`] back to the driver. Without a driver
 //! the inbox stays empty, the status stays `offline` and runs stay
 //! deterministic.
+use rot_scene::Transform;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -41,6 +42,17 @@ pub const MAX_SYNC_TRANSLATION: f32 = 10_000.0;
 /// Events other than `Sync` kept for later ticks while ticks fail. Past
 /// this the oldest are folded into the session state and dropped.
 const MAX_RETAINED_EVENTS: usize = 4 * MAX_EVENTS_PER_TICK;
+/// Objects `host.net.spawn` keeps alive in one session.
+pub const MAX_SPAWNED: usize = 1024;
+/// `host.net.spawn` calls, and network objects destroyed, in one tick.
+pub const MAX_SPAWNS_PER_TICK: usize = 64;
+/// `Spawn` and `Despawn` events a tick handles, apart from the other limits.
+pub const MAX_SPAWN_EVENTS_PER_TICK: usize = 2 * MAX_SPAWNS_PER_TICK;
+/// Spawned objects a game tracks: [`MAX_SPAWNED`] with room for spawns that
+/// crossed on the wire. Past this a received spawn is ignored.
+pub const MAX_TRACKED_SPAWNED: usize = 2 * MAX_SPAWNED;
+/// Distinct network warnings one session writes to the Console.
+const MAX_WARNINGS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NetStatus {
@@ -91,6 +103,19 @@ pub enum NetCommand {
         object: String,
         peer: u32,
     },
+    /// This game spawned a prefab with `host.net.spawn`.
+    Spawn {
+        object: String,
+        asset: String,
+        pose: Transform,
+    },
+    /// This game destroyed a spawned object.
+    Despawn {
+        object: String,
+    },
+    /// The prefab assets this scene can spawn. The engine stages it before a
+    /// `Host`, so the host can check what clients spawn.
+    Prefabs(Arc<BTreeSet<String>>),
 }
 
 /// One Net Sync object's local position and rotation (a unit quaternion,
@@ -129,6 +154,18 @@ pub enum NetEvent {
         object: String,
         peer: u32,
     },
+    /// `from` spawned a prefab as `object`. Never delivered to scripts.
+    Spawn {
+        from: u32,
+        object: String,
+        asset: String,
+        pose: Transform,
+    },
+    /// `from` destroyed a spawned object. Never delivered to scripts.
+    Despawn {
+        from: u32,
+        object: String,
+    },
 }
 
 impl NetEvent {
@@ -136,6 +173,31 @@ impl NetEvent {
     pub fn is_replication(&self) -> bool {
         matches!(self, Self::Sync { .. } | Self::Owner { .. })
     }
+
+    /// Whether the event creates or removes a spawned object.
+    pub fn is_spawning(&self) -> bool {
+        matches!(self, Self::Spawn { .. } | Self::Despawn { .. })
+    }
+}
+
+/// A spawned object a session tracks.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spawned {
+    pub(crate) asset: String,
+    /// The peer that moves and may destroy it: the spawner until the host
+    /// hands it on.
+    pub(crate) controller: u32,
+}
+
+/// What a tick's events do to this game's objects.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SpawnAction {
+    Spawn {
+        object: String,
+        asset: String,
+        pose: Transform,
+    },
+    Destroy(String),
 }
 
 /// The committed session: what `host.net.status()`, `id()` and `peers()` read.
@@ -150,6 +212,13 @@ pub(crate) struct NetState {
     pub(crate) owners: BTreeMap<String, u32>,
     /// The scene's Net Sync object IDs.
     pub(crate) synced: Arc<BTreeSet<String>>,
+    /// Objects spawned in this session, by any peer.
+    pub(crate) spawned: Arc<BTreeMap<String, Spawned>>,
+    /// The prefab assets this scene can spawn.
+    pub(crate) spawnable: Arc<BTreeSet<String>>,
+    /// The number in this game's last network object ID. Never reset, so an
+    /// ID is never reused in one run.
+    pub(crate) next_spawn: u64,
 }
 
 impl NetState {
@@ -160,7 +229,14 @@ impl NetState {
 
     /// The peer that sends `object`'s pose, while in a session.
     pub(crate) fn owner(&self, object: &str) -> Option<u32> {
-        (self.live() && self.synced.contains(object))
+        if !self.live() {
+            return None;
+        }
+        if let Some(spawned) = self.spawned.get(object) {
+            return Some(spawned.controller);
+        }
+        self.synced
+            .contains(object)
             .then(|| self.owners.get(object).copied().unwrap_or(HOST_PEER))
     }
 
@@ -172,6 +248,12 @@ impl NetState {
     }
 
     pub(crate) fn set_owner(&mut self, object: &str, peer: u32) {
+        if self.spawned.contains_key(object) {
+            if let Some(spawned) = Arc::make_mut(&mut self.spawned).get_mut(object) {
+                spawned.controller = peer;
+            }
+            return;
+        }
         if !self.synced.contains(object) {
             return;
         }
@@ -182,13 +264,25 @@ impl NetState {
         }
     }
 
-    fn apply(&mut self, event: &NetEvent) {
+    /// Applies one event. What it does to objects goes to `actions`, and
+    /// anything ignored from a peer to `warnings`.
+    fn apply(
+        &mut self,
+        event: &NetEvent,
+        actions: &mut Vec<SpawnAction>,
+        warnings: &mut Vec<String>,
+    ) {
         match event {
             NetEvent::Status { status, id, .. } => {
                 self.status = *status;
                 self.id = *id;
-                // Every status starts or ends a session.
+                // Every status starts or ends a session, and with it the
+                // objects spawned in it.
                 self.owners.clear();
+                if !self.spawned.is_empty() {
+                    actions.extend(self.spawned.keys().cloned().map(SpawnAction::Destroy));
+                    self.spawned = Arc::default();
+                }
                 if matches!(status, NetStatus::Offline | NetStatus::Joining) {
                     self.peers.clear();
                 }
@@ -208,8 +302,79 @@ impl NetState {
                 self.owners.retain(|_, owner| owner != peer);
             }
             NetEvent::Owner { object, peer } => self.set_owner(object, *peer),
+            NetEvent::Spawn {
+                from,
+                object,
+                asset,
+                pose,
+            } => {
+                if let Err(warning) = self.check_received_spawn(*from, object, asset, pose) {
+                    warnings.push(warning);
+                    return;
+                }
+                Arc::make_mut(&mut self.spawned).insert(
+                    object.clone(),
+                    Spawned {
+                        asset: asset.clone(),
+                        controller: *from,
+                    },
+                );
+                actions.push(SpawnAction::Spawn {
+                    object: object.clone(),
+                    asset: asset.clone(),
+                    pose: pose.clone(),
+                });
+            }
+            NetEvent::Despawn { from, object } => {
+                // Two games can remove an object at once; the second is moot.
+                let Some(spawned) = self.spawned.get(object) else {
+                    return;
+                };
+                if *from != HOST_PEER && *from != spawned.controller {
+                    warnings.push(format!(
+                        "Ignored peer {from} removing an object peer {} controls",
+                        spawned.controller
+                    ));
+                    return;
+                }
+                Arc::make_mut(&mut self.spawned).remove(object);
+                actions.push(SpawnAction::Destroy(object.clone()));
+            }
             NetEvent::Message { .. } | NetEvent::Sync { .. } => {}
         }
+    }
+
+    /// Why a peer's spawn is ignored, if it is.
+    fn check_received_spawn(
+        &self,
+        from: u32,
+        object: &str,
+        asset: &str,
+        pose: &Transform,
+    ) -> Result<(), String> {
+        if !self.live() || Some(from) == self.id {
+            return Err(format!(
+                "Ignored a network spawn claiming to come from peer {from}"
+            ));
+        }
+        check_spawn(from, object, asset, pose)
+            .map_err(|error| format!("Ignored a network spawn from peer {from}: {error}"))?;
+        if !self.spawnable.contains(asset) {
+            return Err(format!(
+                "Skipped a network spawn of prefab {asset:?}: no Script property in this scene references it"
+            ));
+        }
+        if self.spawned.contains_key(object) {
+            return Err(format!(
+                "Ignored a network spawn from peer {from} of an object that already exists"
+            ));
+        }
+        if self.spawned.len() >= MAX_TRACKED_SPAWNED {
+            return Err(format!(
+                "Ignored network spawns past {MAX_TRACKED_SPAWNED} objects"
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -218,8 +383,14 @@ impl NetState {
 pub(crate) struct NetView {
     pub(crate) state: Arc<NetState>,
     pub(crate) events: Arc<[NetEvent]>,
+    /// Objects this tick creates and removes for other games, in order.
+    pub(crate) spawns: Arc<[SpawnAction]>,
+    /// Peer data this tick ignored, for the Console.
+    pub(crate) warnings: Arc<[String]>,
     /// How many inbox events this view covers.
     consumed: usize,
+    /// Whether `spawns` starts with the backlog of folded events.
+    backlog: bool,
 }
 
 /// Staged by one callback pass; committed with the rest of the tick.
@@ -234,6 +405,12 @@ pub(crate) struct NetSession {
     /// Events no committed tick has handled yet, oldest first.
     inbox: Arc<[NetEvent]>,
     outbox: Vec<NetCommand>,
+    /// Object changes of events folded while ticks failed, for the next
+    /// tick that commits. A destroy cancels a spawn still waiting here, so
+    /// the backlog stays within the tracked objects.
+    backlog: Vec<SpawnAction>,
+    /// Warnings already written this run.
+    warned: BTreeSet<String>,
 }
 
 impl NetSession {
@@ -242,10 +419,21 @@ impl NetSession {
         Arc::make_mut(&mut self.state).synced = Arc::new(synced);
     }
 
+    /// The prefab assets the scene can spawn, which peers may spawn too.
+    pub(crate) fn set_spawnable(&mut self, assets: BTreeSet<String>) {
+        Arc::make_mut(&mut self.state).spawnable = Arc::new(assets);
+    }
+
+    /// Whether objects can be spawned in this scene's sessions.
+    pub(crate) fn spawns(&self) -> bool {
+        !self.state.spawnable.is_empty()
+    }
+
     /// Adds a driver poll after the events failed ticks left behind. A
-    /// scene without Net Sync objects drops replication events here.
+    /// scene without Net Sync objects or prefabs drops replication events
+    /// here.
     pub(crate) fn set_inbox(&mut self, mut events: Vec<NetEvent>) {
-        if self.state.synced.is_empty() {
+        if self.state.synced.is_empty() && self.state.spawnable.is_empty() {
             events.retain(|event| !event.is_replication());
         }
         if self.inbox.is_empty() {
@@ -281,7 +469,11 @@ impl NetSession {
                 }
             } else if fold > 0 {
                 fold -= 1;
-                Arc::make_mut(&mut self.state).apply(event);
+                let mut actions = Vec::new();
+                Arc::make_mut(&mut self.state).apply(event, &mut actions, &mut Vec::new());
+                for action in actions {
+                    push_backlog(&mut self.backlog, action);
+                }
                 continue;
             }
             kept.push(event.clone());
@@ -296,36 +488,41 @@ impl NetSession {
     /// No events wait and no other game is connected, so Net Sync has
     /// nothing to send or receive.
     pub(crate) fn is_idle(&self) -> bool {
-        self.inbox.is_empty() && self.state.peers.is_empty()
+        self.inbox.is_empty() && self.backlog.is_empty() && self.state.peers.is_empty()
     }
 
-    /// The next tick's events, at most a tick's worth for scripts and for
-    /// Net Sync each, and the state after them.
+    /// The next tick's events, at most a tick's worth for scripts, for
+    /// Net Sync and for spawns each, and the state after them.
     pub(crate) fn view(&self) -> NetView {
-        if self.inbox.is_empty() {
+        if self.inbox.is_empty() && self.backlog.is_empty() {
             return NetView {
                 state: Arc::clone(&self.state),
-                events: Arc::default(),
-                consumed: 0,
+                ..NetView::default()
             };
         }
-        let (mut scripts, mut replication) = (0, 0);
+        let (mut scripts, mut replication, mut spawning) = (0, 0, 0);
         let consumed = self
             .inbox
             .iter()
             .position(|event| {
                 let count = if event.is_replication() {
                     &mut replication
+                } else if event.is_spawning() {
+                    &mut spawning
                 } else {
                     &mut scripts
                 };
                 *count += 1;
-                scripts > MAX_EVENTS_PER_TICK || replication > MAX_SYNC_EVENTS_PER_TICK
+                scripts > MAX_EVENTS_PER_TICK
+                    || replication > MAX_SYNC_EVENTS_PER_TICK
+                    || spawning > MAX_SPAWN_EVENTS_PER_TICK
             })
             .unwrap_or(self.inbox.len());
         let mut state = NetState::clone(&self.state);
+        let mut actions = self.backlog.clone();
+        let mut warnings = Vec::new();
         for event in &self.inbox[..consumed] {
-            state.apply(event);
+            state.apply(event, &mut actions, &mut warnings);
         }
         NetView {
             state: Arc::new(state),
@@ -334,13 +531,19 @@ impl NetSession {
             } else {
                 self.inbox[..consumed].into()
             },
+            spawns: actions.into(),
+            warnings: warnings.into(),
             consumed,
+            backlog: !self.backlog.is_empty(),
         }
     }
 
     /// A committed tick handled `view`'s events: its state becomes the
     /// session's and the events leave the inbox.
     pub(crate) fn consume(&mut self, view: NetView) {
+        if view.backlog {
+            self.backlog.clear();
+        }
         if view.consumed == 0 {
             return;
         }
@@ -364,12 +567,61 @@ impl NetSession {
     }
 
     pub(crate) fn commit(&mut self, writes: NetWrites) {
+        let mut hosts = false;
         for command in &writes.commands {
-            if let NetCommand::Owner { object, peer } = command {
-                Arc::make_mut(&mut self.state).set_owner(object, *peer);
+            match command {
+                NetCommand::Owner { object, peer } => {
+                    Arc::make_mut(&mut self.state).set_owner(object, *peer);
+                }
+                NetCommand::Spawn { object, asset, .. } => {
+                    let state = Arc::make_mut(&mut self.state);
+                    if let Some(id) = state.id {
+                        Arc::make_mut(&mut state.spawned).insert(
+                            object.clone(),
+                            Spawned {
+                                asset: asset.clone(),
+                                controller: id,
+                            },
+                        );
+                    }
+                    if let Some((_, number)) = parse_net_object_id(object) {
+                        state.next_spawn = state.next_spawn.max(number);
+                    }
+                }
+                NetCommand::Despawn { object } => {
+                    if self.state.spawned.contains_key(object) {
+                        let state = Arc::make_mut(&mut self.state);
+                        Arc::make_mut(&mut state.spawned).remove(object);
+                    }
+                }
+                NetCommand::Host { .. } => hosts = true,
+                _ => {}
             }
         }
-        self.push(writes.commands);
+        if !hosts || self.state.spawnable.is_empty() {
+            self.push(writes.commands);
+            return;
+        }
+        // The host's driver checks clients' spawns against these.
+        let mut commands = Vec::with_capacity(writes.commands.len() + 1);
+        for command in writes.commands {
+            if matches!(command, NetCommand::Host { .. }) {
+                commands.push(NetCommand::Prefabs(Arc::clone(&self.state.spawnable)));
+            }
+            commands.push(command);
+        }
+        self.push(commands);
+    }
+
+    /// Each warning once a run, and at most [`MAX_WARNINGS`] of them.
+    pub(crate) fn new_warnings(&mut self, warnings: &[String]) -> Vec<String> {
+        warnings
+            .iter()
+            .filter(|warning| {
+                self.warned.len() < MAX_WARNINGS && self.warned.insert((*warning).clone())
+            })
+            .cloned()
+            .collect()
     }
 
     /// Commands staged once a tick has committed, such as Net Sync poses.
@@ -386,6 +638,48 @@ impl NetSession {
 /// Checks a Net Sync object ID from a peer as scene IDs are checked.
 pub fn check_object_id(id: &str) -> Result<(), String> {
     rot_scene::validate_id(id).map_err(|error| error.to_string())
+}
+
+/// Queues a folded event's object change; a destroy cancels the spawn of
+/// the same object if it still waits.
+fn push_backlog(backlog: &mut Vec<SpawnAction>, action: SpawnAction) {
+    if let SpawnAction::Destroy(object) = &action {
+        let waiting = backlog.iter().position(
+            |queued| matches!(queued, SpawnAction::Spawn { object: spawned, .. } if spawned == object),
+        );
+        if let Some(index) = waiting {
+            backlog.remove(index);
+            return;
+        }
+    }
+    backlog.push(action);
+}
+
+/// The ID of `peer`'s `number`th spawned object, the same in every game.
+pub fn net_object_id(peer: u32, number: u64) -> String {
+    format!("rot-net-{peer}-{number}")
+}
+
+/// The peer and number of a network object ID in its one canonical form.
+pub fn parse_net_object_id(id: &str) -> Option<(u32, u64)> {
+    if id.len() > 64 {
+        return None;
+    }
+    let (peer, number) = id.strip_prefix("rot-net-")?.split_once('-')?;
+    let peer: u32 = peer.parse().ok()?;
+    let number: u64 = number.parse().ok()?;
+    (peer > 0 && number > 0 && net_object_id(peer, number) == id).then_some((peer, number))
+}
+
+/// Checks a spawn from `from`: the ID is one of its own, the asset ID is
+/// well formed and the pose is a valid transform.
+pub fn check_spawn(from: u32, object: &str, asset: &str, pose: &Transform) -> Result<(), String> {
+    match parse_net_object_id(object) {
+        Some((peer, _)) if peer == from => {}
+        _ => return Err("the object ID is not one of that peer's".into()),
+    }
+    rot_scene::validate_id(asset).map_err(|_| "the prefab asset ID is malformed".to_owned())?;
+    pose.validate().map_err(|error| error.to_string())
 }
 
 /// Checks a `Sync` from a peer and makes each rotation a unit quaternion.

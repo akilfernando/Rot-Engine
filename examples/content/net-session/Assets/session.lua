@@ -5,10 +5,18 @@
 -- with no code here. The host owns them all and hands one to each game that
 -- joins. Set Start to "host" or "join" to begin without a key press, for
 -- example in a dedicated host build.
+--
+-- Press B to roll a ball from your capsule. host.net.spawn creates it in
+-- every game with the same ID; this game controls it, so it rolls it and
+-- its Net Sync sends where it is. After a few seconds this game destroys
+-- it, and it goes from every game.
 local CAPSULES = 4
+local BALL_SPEED = 3.0
+local BALL_SECONDS = 3.0
 local capsules = {} -- capsule number -> object
 local shown = {} -- capsule number -> whether its mesh is on
 local given = {} -- capsule number -> the peer the host gave it to
+local balls = {} -- {object, age} for each ball this game rolled
 local started = false
 
 local function status_line(host, port)
@@ -45,11 +53,36 @@ local function mine(host)
     end
 end
 
+-- Rolls this game's balls away from the camera and destroys each one when
+-- its time is up. A ball the session took away has no pose left.
+local function roll(host, dt)
+    local kept = {}
+    for _, ball in ipairs(balls) do
+        local pose = ball.object.transform
+        if pose then
+            ball.age = ball.age + dt
+            if ball.age >= BALL_SECONDS then
+                host.destroy(ball.object)
+            else
+                pose.translation[3] = pose.translation[3] - BALL_SPEED * dt
+                ball.object:set_transform(pose)
+                kept[#kept + 1] = ball
+            end
+        elseif ball.age == 0 then
+            -- Spawned this tick: it has a pose from the next one.
+            ball.age = dt
+            kept[#kept + 1] = ball
+        end
+    end
+    balls = kept
+end
+
 return {
     properties = {
         port = 7777,
         speed = 4.0,
         start = "",
+        ball = "prefab",
     },
 
     on_start = function(_, _, host)
@@ -106,7 +139,14 @@ return {
             p[1] = math.max(-5, math.min(5, p[1] + host.axis("move_x") * props.speed * dt))
             p[3] = math.max(-3.5, math.min(3.5, p[3] + host.axis("move_z") * props.speed * dt))
             capsule:set_transform(pose)
+            if host.button("ball").pressed and props.ball then
+                local start = capsule.transform
+                start.translation[3] = start.translation[3] - 1
+                start.scale = {0.5, 0.5, 0.5}
+                balls[#balls + 1] = {object = host.net.spawn(props.ball, start), age = 0}
+            end
         end
+        roll(host, dt)
 
         for number = 1, CAPSULES do
             local show = in_play(host, number)

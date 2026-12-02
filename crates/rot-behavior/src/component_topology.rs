@@ -12,7 +12,7 @@ use rot_scene::{PropertyValue, Transform};
 /// Separate limits for queued and committed runtime objects plus components.
 /// Authored population is outside this budget. Static templates stay bounded
 /// even when Lua can issue many native calls under its instruction limit.
-const MAX_RUNTIME_ROWS: usize = 100_000;
+pub(super) const MAX_RUNTIME_ROWS: usize = 100_000;
 
 #[derive(Debug)]
 pub(super) struct ObjectSession {
@@ -106,6 +106,41 @@ impl ObjectSession {
         parent: Option<&str>,
         remaining: usize,
     ) -> Result<RuntimePrefabInstance, String> {
+        loop {
+            let nonce = self.next_id.get();
+            self.next_id
+                .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
+            let root = format!("rot-prefab-{nonce}");
+            if let Some(instance) =
+                self.instantiate(asset, &root, pose.clone(), parent, remaining)?
+            {
+                return Ok(instance);
+            }
+        }
+    }
+
+    /// A prefab instance whose root has the ID `root`, the same in every
+    /// game, as `host.net.spawn` needs.
+    pub(super) fn spawn_prefab_as(
+        &self,
+        asset: &str,
+        root: &str,
+        pose: Transform,
+        remaining: usize,
+    ) -> Result<RuntimePrefabInstance, String> {
+        self.instantiate(asset, root, pose, None, remaining)?
+            .ok_or_else(|| format!("the object ID {root:?} is already used in this scene"))
+    }
+
+    /// `None` when an ID in the instance is one the scene reserves.
+    fn instantiate(
+        &self,
+        asset: &str,
+        root: &str,
+        pose: Transform,
+        parent: Option<&str>,
+        remaining: usize,
+    ) -> Result<Option<RuntimePrefabInstance>, String> {
         let authored = self.authored.borrow();
         let prefab = authored
             .runtime_prefabs
@@ -120,25 +155,18 @@ impl ObjectSession {
         if size > remaining {
             return Err(format!("runtime spawn queue permits at most {MAX_RUNTIME_ROWS} objects and components combined per tick"));
         }
-        loop {
-            let nonce = self.next_id.get();
-            self.next_id
-                .set(nonce.checked_add(1).ok_or("runtime object IDs exhausted")?);
-            let root = format!("rot-prefab-{nonce}");
-            let instance = prefab
-                .instantiate(asset, &root, pose.clone(), parent.map(str::to_owned))
-                .map_err(|error| error.to_string())?;
-            let reserved = self.reserve_ids();
-            if !instance.objects.iter().any(|object| {
-                reserved.contains(&object.id)
-                    || object
-                        .components
-                        .iter()
-                        .any(|component| reserved.contains(&component.id))
-            }) {
-                return Ok(instance);
-            }
-        }
+        let instance = prefab
+            .instantiate(asset, root, pose, parent.map(str::to_owned))
+            .map_err(|error| error.to_string())?;
+        let reserved = self.reserve_ids();
+        let collides = instance.objects.iter().any(|object| {
+            reserved.contains(&object.id)
+                || object
+                    .components
+                    .iter()
+                    .any(|component| reserved.contains(&component.id))
+        });
+        Ok((!collides).then_some(instance))
     }
 
     pub(super) fn spawn(
@@ -320,6 +348,10 @@ impl TopologyEdits {
 
     pub(super) fn has_destroyed(&self) -> bool {
         !self.destroyed.is_empty()
+    }
+
+    pub(super) fn is_destroyed(&self, id: &str) -> bool {
+        self.destroyed.contains(id)
     }
 
     pub(super) fn destroy(&mut self, id: &str) {

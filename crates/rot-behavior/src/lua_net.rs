@@ -21,7 +21,8 @@ const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
 };
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 10)?;
+    let table = lua.create_table_with_capacity(0, 11)?;
+    table.raw_set("spawn", lua.create_function(crate::net_spawn::spawn)?)?;
     table.raw_set(
         "host",
         lua.create_function(|lua, (port, address): (Value, Value)| {
@@ -113,9 +114,9 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                     "only the host can call host.net.set_owner",
                 ));
             }
-            if !state.synced.contains(&object) {
+            if !state.synced.contains(&object) && !state.spawned.contains_key(&object) {
                 return Err(mlua::Error::runtime(
-                    "host.net.set_owner requires a scene object with Net Sync",
+                    "host.net.set_owner requires a scene object with Net Sync or one from host.net.spawn",
                 ));
             }
             if peer != HOST_PEER && state.peers.binary_search(&peer).is_err() {
@@ -210,8 +211,11 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                 table.raw_set("data", to_lua(lua, payload, None)?)?;
                 format!("net:{name}")
             }
-            // Net Sync handles these after scripts; they never reach Lua.
-            NetEvent::Sync { .. } | NetEvent::Owner { .. } => continue,
+            // Net Sync and spawning handle these; they never reach Lua.
+            NetEvent::Sync { .. }
+            | NetEvent::Owner { .. }
+            | NetEvent::Spawn { .. }
+            | NetEvent::Despawn { .. } => continue,
         };
         attempt(&name);
         emit_event_lua(lua, (lua.create_string(&name)?, Value::Table(table)))?;
