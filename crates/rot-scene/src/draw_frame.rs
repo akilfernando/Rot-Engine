@@ -61,6 +61,7 @@ pub struct SceneDrawFrame {
     ui: Option<crate::game_ui::UiFrame>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
+    sprites: Option<Arc<crate::sprite::SpriteFrame>>,
     /// Seconds of Play for material shaders; 0 outside Play.
     shader_time: f32,
 }
@@ -83,6 +84,7 @@ impl SceneDrawFrame {
             ui: None,
             audio: None,
             particles: None,
+            sprites: None,
             shader_time: 0.0,
         }
     }
@@ -105,6 +107,7 @@ impl SceneDrawFrame {
             ui: None,
             audio: None,
             particles: None,
+            sprites: None,
             shader_time: 0.0,
         }
     }
@@ -115,6 +118,20 @@ impl SceneDrawFrame {
 
     pub fn set_particles(&mut self, particles: Option<Arc<crate::particles::ParticleFrame>>) {
         self.particles = particles;
+    }
+
+    /// Sprite cells and Sorting Orders that differ from their materials.
+    pub fn sprites(&self) -> Option<&Arc<crate::sprite::SpriteFrame>> {
+        self.sprites.as_ref()
+    }
+
+    pub fn set_sprites(&mut self, sprites: Option<Arc<crate::sprite::SpriteFrame>>) {
+        self.sprites = sprites;
+    }
+
+    fn with_sprites(mut self, sprites: Option<Arc<crate::sprite::SpriteFrame>>) -> Self {
+        self.sprites = sprites;
+        self
     }
 
     pub fn shader_time(&self) -> f32 {
@@ -663,6 +680,8 @@ pub struct ComponentDrawPlan {
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
+    /// Authored Sorting Orders; none when every sprite's is 0.
+    sprites: Option<Arc<crate::sprite::SpriteFrame>>,
 }
 
 impl ComponentScene {
@@ -759,6 +778,7 @@ impl ComponentDrawPlan {
         let mut directional_lights = 0;
         let mut light_budget_exceeded = false;
         let mut authored_lighting = scene.ambient.is_some();
+        let mut ordered_sprites = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
             for component in &object.components {
                 if let Component::Camera { view, output, .. } = &component.kind {
@@ -864,6 +884,7 @@ impl ComponentDrawPlan {
                         draw_locals.push(Some(sprite.plane_matrix()));
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(None);
+                        ordered_sprites.push((component.id.as_str(), sprite));
                     }
                     Component::Light {
                         color,
@@ -992,11 +1013,17 @@ impl ComponentDrawPlan {
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
+            sprites: crate::sprite::SpriteFrame::sorting_orders(ordered_sprites),
         })
     }
 
     pub fn light_budget_exceeded(&self) -> bool {
         self.light_budget_exceeded
+    }
+
+    /// Authored Sorting Orders, which runtime sprite frames start from.
+    pub fn sprites(&self) -> Option<&Arc<crate::sprite::SpriteFrame>> {
+        self.sprites.as_ref()
     }
 
     pub fn has_transform_camera(&self) -> bool {
@@ -1315,7 +1342,8 @@ impl ComponentDrawPlan {
                     .map(|plan| plan.frame(world, rotations, Some(effective))),
             )
             .with_ui(self.ui.as_ref())
-            .with_ui_overrides(&overrides.ui),
+            .with_ui_overrides(&overrides.ui)
+            .with_sprites(self.sprites.clone()),
             world,
             rotations,
             Some(effective),
@@ -1398,7 +1426,8 @@ impl ComponentDrawPlan {
                     .as_ref()
                     .map(|plan| plan.frame(world, rotations, None)),
             )
-            .with_ui(self.ui.as_ref()),
+            .with_ui(self.ui.as_ref())
+            .with_sprites(self.sprites.clone()),
             world,
             rotations,
             None,
@@ -1597,6 +1626,8 @@ mod tests {
                         size: [2.0, 4.0],
                         flip_x: true,
                         flip_y: false,
+                        sorting_order: 2,
+                        ..SpriteRenderer::default()
                     },
                 )],
             ),
@@ -1680,6 +1711,10 @@ mod tests {
         for (name, frame) in [("plain", &plain), ("hidden", &hidden), ("tinted", &tinted)] {
             let matrices = frame.hierarchy().unwrap().matrices();
             assert_eq!(matrices[0], expected, "{name}");
+            // Its Sorting Order reaches the renderer through every builder.
+            let sprites = frame.sprites().expect(name);
+            assert_eq!(sprites.0.len(), 1, "{name}");
+            assert_eq!(sprites.get("sprite.hero-sprite").unwrap().sorting_order, 2);
         }
         assert_eq!(
             hidden.hierarchy().unwrap().matrices().len(),
@@ -1688,12 +1723,27 @@ mod tests {
         );
         // The scene's own materials are untouched.
         assert!(scene.materials.is_empty());
+        // With every order at 0 a frame carries no sprite table at all.
+        if let Component::SpriteRenderer(sprite) = &mut scene.objects[0].components[0].kind {
+            sprite.sorting_order = 0;
+        }
+        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 2).unwrap();
+        assert!(plan.sprites().is_none());
+        let frame = plan.build_frame(&scene, &world, &rotations).unwrap();
+        assert!(frame.sprites().is_none());
     }
 
     #[test]
     fn the_sprites_sample_draws_two_blended_sprites_with_the_disc_in_front() {
         let source = include_str!("../../../examples/content/sprites/overlap.scene.json");
         let scene = ComponentScene::read_json(source.as_bytes()).unwrap();
+        // A scene saved before sheets and Sorting Order re-saves unchanged.
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        assert_eq!(
+            String::from_utf8(saved).unwrap().trim_end(),
+            source.trim_end()
+        );
         let hierarchy = scene.validate().unwrap();
         let indices = scene
             .objects

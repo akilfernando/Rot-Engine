@@ -51,6 +51,12 @@ The editor's Play and the shipped player run the same runtime.
   shared draw frame, and the selected Scene-view preview uses the same
   simulator. `rot-render/src/particles.rs` submits each system in the
   transparent pass with depth testing and scene fog.
+- **Sprites:** a sheet cell is the sprite material's texture transform
+  (`rot-scene/src/sprite.rs`). `rot-behavior/src/sprite_animation.rs`
+  advances Animation and script changes beside particles and publishes a
+  `SpriteFrame` side table only while a cell or flip differs; the draw
+  plan's own table holds non-zero Sorting Orders. The renderer sorts
+  blended draws by Sorting Order, then depth.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player.

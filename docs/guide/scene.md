@@ -117,13 +117,34 @@ sample its own image, directly or through another camera.
    Color) and set **Width** and **Height** in scene units. **Color**
    tints it, and its alpha fades the whole sprite. **Flip X** and **Flip
    Y** mirror it.
-3. Layer sprites with their Z position: a sprite nearer the camera draws
-   over one farther away.
+3. Layer sprites with **Sorting Order**, as Unity's Order in Layer: a
+   higher order draws over a lower one wherever they are. Sprites with
+   the same order fall back to their Z position, nearer over farther,
+   and then to their order in the Hierarchy. Particles count as order 0.
 4. For a flat view, select the camera and set its view to orthographic;
    its vertical size is the height of the scene it shows.
 
-The [sprites sample](../../examples/content/sprites/overlap.scene.json)
-has two overlapping sprites under an orthographic camera.
+### Sprite sheets and animation
+
+A sheet is one texture holding a grid of equal cells. Set **Columns** and
+**Rows** to its grid, and **Frame** to the cell to show. Cells count from
+0, left to right, then top to bottom.
+
+To play the cells without a script, tick **Animation**. It plays from
+**First Frame** to **Last Frame** at **Frames per Second** when Play
+starts (**Play on Start**), and starts over at the end when **Loop** is
+on; otherwise it stops on Last Frame. Animation runs in Play and in the
+built game; in edit mode the sprite shows Frame.
+
+A script can drive the same sprite through
+`host.self:component("SpriteRenderer")`: read `frame` and `is_playing`,
+and call `set_frame`, `play`, `stop` and `set_flip`. See the
+[Lua reference](../LUA-API.md#sprite-renderer).
+
+The [sprites samples](../../examples/content/sprites/) show both:
+`overlap.scene.json` has two overlapping sprites under an orthographic
+camera, and `sheet.scene.json` has an animated sheet and a farther sprite
+drawn on top by its Sorting Order.
 
 ## Add a particle effect
 

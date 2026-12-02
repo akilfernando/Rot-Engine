@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -16,7 +16,7 @@ Updated 2026-12-01. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B needs a brief. Windows checks wait.
+Phase 5B runs breadth first: helpers implement briefed packages and a coordinator merges them. Windows checks wait.
 
 ## What a creator can do today
 
@@ -30,7 +30,8 @@ Undo History attributes edits. AI Connection lists apps.
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Nav Agents, terrain, timelines. Scenes in Build sets startup
+Canvas menus and sliders take mouse, keys and gamepad. Nav Agents, sculpted terrain, timelines.
+Visual Script files give behaviour without Lua. `host.net` hosts, joins and sends messages between games. `strings.csv` holds translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
@@ -68,10 +69,6 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
   Wayland confirmed cursor lock and release in Play and both player window modes.
-- Ten focused 5,000-object release loads peaked at 10.70 ms CPU and 26.71 ms
-  between presents at 60 Hz.
-- Canopy Crossing in release Play on the RTX 4060, 1007×623 editor window:
-  five Stats readings gave 1.8–2.4 ms CPU per frame and 0.15–0.24 ms GPU.
 - Release benchmarks, five runs on the same performance core with shipping
   limits: 10,000 logic scripts 1.581 ms p50 and transform writes 1.793 ms
   p50. The full 1,000-rigid-body step took 0.65 ms p50.
@@ -85,7 +82,7 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - Codex built a three-cottage village. Shared Undo worked. Save and Build kept 19 render objects and three roofs.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
-  opened the published nine-page guide in a private Firefox profile.
+  opened the published guide in a private Firefox profile.
 - The native UI audit covered 46 states at three widths, including 960×1080.
   All eight declared Script types and four reference pickers were exercised.
   AI Connection keeps Inspector and Assets controls accessible at 960 px.

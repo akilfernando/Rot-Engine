@@ -27,6 +27,8 @@ mod hud_controls;
 #[cfg(test)]
 mod net_session_tests;
 #[cfg(test)]
+mod sprite_sample_tests;
+#[cfg(test)]
 mod timeline_sample_tests;
 #[cfg(test)]
 mod visual_script_test;

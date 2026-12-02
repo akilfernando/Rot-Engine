@@ -39,6 +39,7 @@ use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::spatial::{world_collider_transform, ComponentColliderSlot};
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
+use super::sprite_animation::{self, SpriteRuntime};
 use super::timeline::{TimelineRuntime, TimelineWrites};
 use super::{
     audio, lifecycle, same_transform, BindingOutput, Diagnostic, DiagnosticCode, Engine, HostInput,
@@ -119,6 +120,7 @@ pub(crate) struct ComponentWorld {
     pub(crate) layer_overrides: Option<Arc<LayerOverrides>>,
     pub(crate) draw_plan: Arc<ComponentDrawPlan>,
     pub(super) particles: ParticleRuntime,
+    pub(super) sprites: SpriteRuntime,
     pub(crate) nav: NavRuntime,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
@@ -310,7 +312,13 @@ impl ComponentWorld {
         frame: &mut rot_scene::SceneDrawFrame,
         dt: f64,
         commands: &[particles::Command],
+        sprite_commands: &[sprite_animation::Command],
     ) {
+        // Sprite cells advance beside particles on every path.
+        let sprites = self
+            .sprites
+            .advance(&self.scene, &self.hierarchy, dt, sprite_commands);
+        frame.set_sprites(sprites.or_else(|| self.draw_plan.sprites().cloned()));
         // Colliding systems cast each particle's step against solid colliders.
         let physics = self.physics.as_ref().map(|physics| physics.borrow());
         let collide = |from: glam::Vec3, to: glam::Vec3| {
@@ -2045,7 +2053,7 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
-        world_mut.publish_particles(&mut runtime.draw_frame, 0.0, &[]);
+        world_mut.publish_particles(&mut runtime.draw_frame, 0.0, &[], &[]);
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
@@ -2267,6 +2275,7 @@ impl Engine {
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
+                sprite_states: world.sprites.states(),
                 nav: Arc::clone(&world.nav.states),
                 timelines: Arc::clone(&world.timeline.states),
                 audio: audio_cues
@@ -2537,7 +2546,14 @@ impl Engine {
             .component_world
             .as_mut()
             .expect("component reload")
-            .publish_particles(&mut runtime.draw_frame, 0.0, particle_commands);
+            .publish_particles(
+                &mut runtime.draw_frame,
+                0.0,
+                particle_commands,
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.sprites.as_slice()),
+            );
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
@@ -2855,6 +2871,7 @@ impl Engine {
             |prepared| Arc::clone(&prepared.scene),
         );
         let particles = ParticleRuntime::new(&scene_arc, &hierarchy);
+        let sprites = SpriteRuntime::new(&scene_arc, &hierarchy);
         let mut topology = TopologyEdits::default();
         let mut events_bus = None;
         let mut coroutines_sched = None;
@@ -3022,6 +3039,7 @@ impl Engine {
                             .expect("component callbacks can run queries"),
                         audio_sources: Arc::default(),
                         playing_particles: particles.playing(),
+                        sprite_states: sprites.states(),
                         nav: Arc::default(),
                         timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
@@ -3314,6 +3332,7 @@ impl Engine {
                 layer_overrides: stage_layer_overrides(scene, None, reset_writes.as_ref()),
                 draw_plan,
                 particles,
+                sprites,
                 nav: NavRuntime {
                     pending: reset_writes
                         .as_ref()
@@ -3418,6 +3437,9 @@ impl Engine {
                 reset_writes
                     .as_ref()
                     .map_or(&[], |writes| writes.particles.as_slice()),
+                reset_writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.sprites.as_slice()),
             );
             runtime
                 .draw_frame
@@ -3511,7 +3533,7 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("component world checked above")
-                .publish_particles(&mut runtime.draw_frame, dt, &[]);
+                .publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
@@ -3592,7 +3614,7 @@ impl Engine {
                     world_mut.spare_rotations.put(vec);
                 }
             }
-            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[]);
+            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
@@ -3808,6 +3830,7 @@ impl Engine {
                         .expect("component callbacks can run queries"),
                     audio_sources: Arc::clone(&runtime.source_audio.states),
                     playing_particles: world.particles.playing(),
+                    sprite_states: world.sprites.states(),
                     nav: Arc::clone(&world.nav.states),
                     timelines: Arc::clone(&world.timeline.states),
                     audio: audio_cues
@@ -4839,6 +4862,9 @@ impl Engine {
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.particles.as_slice()),
+            writes
+                .as_ref()
+                .map_or(&[], |writes| writes.sprites.as_slice()),
         );
         runtime
             .draw_frame
