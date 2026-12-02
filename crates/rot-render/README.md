@@ -37,6 +37,58 @@ omitting a one-stop exposure change exceeds the same 8-bit tolerance.
 The probe prints the adapter and maximum errors. It measures offscreen
 SDR readback.
 
+## Matched SDR game views
+
+The research probe compares the shipping PBR Neutral composite with the
+pinned Tony McMapface LUT on a real resolved scene attachment. It also exports
+the input and randomized pairs for viewing on an SDR display.
+
+```sh
+out="$PWD/target/tmp/matched-sdr"
+ROT_MATCHED_SDR_OUT="$out" cargo test --locked --release -p rot-render --lib sdr_matched_scene_gpu_probe -- --ignored --nocapture
+python3 scripts/sdr_comparison_artifacts.py "$out"
+# On a quiet hardware Vulkan adapter, measure the same composite passes.
+ROT_MATCHED_SDR_OUT="$out" cargo test --locked --release -p rot-render --lib bench_sdr_matched_scene_gpu -- --ignored --nocapture
+```
+
+The image/report command uses Python with Pillow (13.0 verified). Share files in `review`
+for a blind comparison and consult `review-key.json` after collecting
+preferences. The PNG pairs display at the same scale with an sRGB tag.
+The animated night pair contains five 0 EV camera positions, `−0.24` to
+`+0.24` scene units on x. On each still pair, record A, B, tie or
+inconclusive and what you saw in the shadows, coloured signs and warm
+diffuse subject. Keep preferences separate from code-value differences.
+
+Inputs are the authored Gallery gameplay camera and the
+[Night Market scene](fixtures/sdr/night-market.scene.json).
+The probe freezes the simulation and shader clock at zero and uses authored
+lights and camera lenses. It resolves 4× MSAA into 1920×1080 linear
+Rec.709 RGBA16F. The output directory contains the still inputs as
+top-to-bottom tightly packed little-endian half floats and the same
+attachment feeds both operators. Exposure is −2, 0 and +2 EV. White
+balance and grading are neutral. Bloom, SSAO, FXAA, selection, Screen Color
+and HUD are disabled. The common composite applies the sRGB transfer once
+in WGSL and writes RGBA8Unorm. The vendor files, axis convention, digest and
+MIT license are recorded with the [Tony fixture](fixtures/sdr/tony/README.md).
+
+The swatches retain the first lab's known points and add dense neutral toe,
+neutral highlight, cyan and rose ramps. The signed row checks the shipping
+zero clamp separately, including the upstream shaper's otherwise singular
+−1 input. The CPU check tests every swatch and every 67th scene pixel against
+each operator's own reference with the existing one-code tolerance. The
+artifacts script records distinct ramp steps, ramp reversals, output
+saturation/near-black counts and median/maximum chromatic hue drift using a
+linear-RGB opponent angle. A pixel with a channel at 255 is an output-code
+measurement. Compare it with ramp plateaus to judge loss of detail.
+
+The benchmark runs five alternating pairs of batches per view at 0 EV.
+Each batch discards 16 warm-up passes and times 120 draws with render-pass
+Vulkan timestamps. It prints adapter, driver, LUT payload, minima, medians,
+p95 and maxima and writes all samples as CSV. The interval covers the
+full-screen composite and output store. It excludes scene rendering, window
+presentation, texture upload and readback. CPU Vulkan adapters can run the
+correctness probe separately.
+
 ## Large-scene benchmark
 
 ```sh

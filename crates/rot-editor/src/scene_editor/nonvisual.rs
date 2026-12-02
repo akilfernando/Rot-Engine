@@ -119,7 +119,10 @@ impl Host {
             return;
         };
         #[cfg(any(target_os = "linux", windows))]
-        component.poll_asset_write(ctx, self.editor.ai_status.paused);
+        {
+            component.poll_asset_write(ctx, self.editor.ai_status.paused);
+            component.poll_visual_script_write(ctx);
+        }
         #[cfg(unix)]
         {
             let grant = component
@@ -206,6 +209,20 @@ impl Host {
                         lease.respond(component.inspect_persistence(&token, &args, grant));
                     }
                     return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
+                match op {
+                    "visual_script_source_inspect" => {
+                        if !lease.is_expired() {
+                            lease.respond(component.inspect_visual_script_source(&token, &args));
+                        }
+                        return;
+                    }
+                    "visual_script_source_replace" => {
+                        component.dispatch_visual_script_replace(&token, &args, lease);
+                        return;
+                    }
+                    _ => {}
                 }
                 #[cfg(target_os = "linux")]
                 if super::component_workspace::asset_writes::supported(op) {

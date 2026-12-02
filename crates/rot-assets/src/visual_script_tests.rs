@@ -54,6 +54,31 @@ fn waits_run_as_a_coroutine_with_object_handles() {
 }
 
 #[test]
+fn tagged_actions_are_scoped_and_discover_waits_in_nested_bodies() {
+    let source = r#"{ "events": [{ "on": "start", "actions": [
+        { "do": "for_each_tagged", "tag": "gate", "actions": [
+            { "do": "if", "condition": true, "then": [
+                { "do": "wait", "seconds": 0.25 },
+                { "do": "destroy", "target": "$current" }
+            ] }
+        ] }
+    ] }] }"#;
+    let lua = compile(source).unwrap();
+    assert_eq!(lua.matches("host.find_all_with_tag").count(), 1);
+    assert!(lua.contains("host.start_coroutine"));
+    assert!(lua.contains("(current.id and current)"));
+    let wrong_type = source.replace(r#""tag": "gate""#, r#""tag": 123"#);
+    assert!(failure(&wrong_type).starts_with("events[0].actions[0].tag:"));
+    let out_of_scope = r#"{ "events": [{ "on": "start", "actions": [
+        { "do": "for_each_tagged", "tag": "gate", "actions": [] },
+        { "do": "destroy", "target": "$current" }
+    ] }] }"#;
+    assert!(failure(out_of_scope).starts_with("events[0].actions[1].target:"));
+    let reserved = r#"{ "variables": [{ "name": "$current", "type": "object" }], "events": [] }"#;
+    assert!(failure(reserved).starts_with("variables[0].name:"));
+}
+
+#[test]
 fn listeners_register_before_start_actions() {
     let lua = compile(
         r#"{ "events": [
@@ -231,6 +256,9 @@ fn every_table_example_and_sample_round_trips_through_the_model() {
         let json = std::fs::read_to_string(format!("{samples}/{name}")).unwrap();
         assert_round_trip(&json);
     }
+    assert_round_trip(include_str!(
+        "../../../examples/content/shutter-puzzle/Assets/Shutters.vscript"
+    ));
     // Values of every shape, nesting, and numbers that are not whole.
     assert_round_trip(
         r#"{ "variables": [{ "name": "on", "value": true }, { "name": "label", "value": "a \"b\"\n" },
@@ -340,6 +368,25 @@ fn new_nodes_fill_required_keys_and_name_what_is_missing() {
         r#"{ "events": [{ "on": "update", "actions": [{ "do": "move", "by": [1, 0, 0], "per_second": 1 }] }] }"#
     )
     .starts_with("events[0].actions[0].per_second: expected a Boolean, found a number"));
+}
+
+#[test]
+fn guarded_source_save_preserves_another_editors_bytes() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir(root.join("Assets")).unwrap();
+    let source = "Assets/Door.vscript";
+    let first = "{\r\n  \"events\": []\r\n}\r\n";
+    let second = r#"{"events":[]}"#;
+    std::fs::write(root.join(source), first).unwrap();
+    let first_digest = source_digest(first);
+    replace_project_visual_script(root, source, &first_digest, second).unwrap();
+    // Formatting alone is a real edit. A draft based on the first bytes must survive a conflict.
+    let stale = replace_project_visual_script(root, source, &first_digest, first).unwrap_err();
+    assert_eq!(stale.to_string(), SOURCE_CHANGED);
+    assert_eq!(read_project_visual_script(root, source).unwrap(), second);
+    assert!(replace_project_visual_script(root, source, &source_digest(second), "{").is_err());
+    assert_eq!(read_project_visual_script(root, source).unwrap(), second);
 }
 
 #[test]

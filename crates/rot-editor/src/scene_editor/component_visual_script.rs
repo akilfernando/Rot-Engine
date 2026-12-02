@@ -6,18 +6,82 @@
 use super::ComponentWorkspace;
 use crate::scene_editor::component_field;
 use crate::ui_kit::tokens::{SPACE_S, SPACE_XS, TEXT_DIALOG_TITLE, TEXT_TITLE};
+use crate::workspace::{Action, Workspace};
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::visual_script::{
     Arg, Condition, Expr, FieldKind, Get, Node, Op, Spec, Variable, VariableType, VariableValue,
-    VisualScript, ACTIONS, EVENTS,
+    VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
 };
+use std::collections::VecDeque;
+
+const MAX_DRAFT_UNDO: usize = 128;
+// Use the canonical JSON sizes already available when a draft changes.
+const MAX_DRAFT_UNDO_BYTES: usize = 2 * 1024 * 1024;
+
+struct DraftSnapshot {
+    draft: VisualScript,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct DraftHistory {
+    current: Option<DraftSnapshot>,
+    undo: VecDeque<DraftSnapshot>,
+    redo: VecDeque<DraftSnapshot>,
+}
+
+impl DraftHistory {
+    fn observe(&mut self, draft: &VisualScript, bytes: usize) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.draft == *draft)
+        {
+            return;
+        }
+        if let Some(previous) = self.current.replace(DraftSnapshot {
+            draft: draft.clone(),
+            bytes,
+        }) {
+            let mut stored = previous.bytes
+                + self
+                    .undo
+                    .iter()
+                    .map(|snapshot| snapshot.bytes)
+                    .sum::<usize>();
+            self.undo.push_back(previous);
+            // Even a very large draft keeps its most recent Undo.
+            while self.undo.len() > 1
+                && (self.undo.len() > MAX_DRAFT_UNDO || stored > MAX_DRAFT_UNDO_BYTES)
+            {
+                stored -= self.undo.pop_front().expect("nonempty history").bytes;
+            }
+        }
+        self.redo.clear();
+    }
+
+    fn step(&mut self, redo: bool) -> Option<VisualScript> {
+        let (from, to) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        let next = from.pop_back()?;
+        let draft = next.draft.clone();
+        if let Some(previous) = self.current.replace(next) {
+            to.push_back(previous);
+        }
+        Some(draft)
+    }
+}
 
 /// What the creator chose this frame.
 #[derive(Debug, PartialEq)]
 pub(super) enum Outcome {
     /// Write this text to the file.
     Save(String),
+    Reload,
     Close,
     OpenInCodeEditor,
 }
@@ -30,8 +94,11 @@ pub(super) struct Editor {
     draft: Result<VisualScript, String>,
     /// The file as it was opened, written back by `to_json`.
     saved: String,
+    opened_digest: String,
+    saving: bool,
     /// The last checked text and the compiler's message for it.
     checked: Option<(String, Option<String>)>,
+    history: DraftHistory,
     /// Asking whether to save changes before closing.
     confirm: bool,
     opened: bool,
@@ -41,6 +108,10 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn open(id: String, source: String, text: Result<String, String>) -> Self {
         let file = source.rsplit('/').next().unwrap_or(&source).to_owned();
+        let opened_digest = text
+            .as_deref()
+            .map(rot_assets::visual_script::source_digest)
+            .unwrap_or_default();
         let draft =
             text.and_then(|text| VisualScript::parse(&text).map_err(|error| error.to_string()));
         let saved = draft
@@ -53,7 +124,10 @@ impl Editor {
             file,
             draft,
             saved,
+            opened_digest,
+            saving: false,
             checked: None,
+            history: Default::default(),
             confirm: false,
             opened: false,
             save_error: None,
@@ -68,6 +142,9 @@ impl Editor {
 
     /// Close at once, or ask first when there are unsaved changes.
     pub(super) fn request_close(&mut self) -> Option<Outcome> {
+        if self.saving {
+            return None;
+        }
         if self.dirty() {
             self.confirm = true;
             None
@@ -80,6 +157,21 @@ impl Editor {
         self.save_error = Some(error);
     }
 
+    pub(super) fn apply_history_shortcut(&mut self, workspace: &Workspace, ctx: &egui::Context) {
+        if self.confirm || component_field::owns_input(ctx) || self.draft.is_err() {
+            return;
+        }
+        let Some(action) = workspace.history_shortcut(ctx) else {
+            return;
+        };
+        // The previous frame may have made an edit immediately before the shortcut.
+        self.check();
+        if let Some(draft) = self.history.step(action == Action::Redo) {
+            self.draft = Ok(draft);
+            ctx.request_repaint();
+        }
+    }
+
     /// The text to save and the compiler's message when it does not compile.
     fn check(&mut self) -> Option<(String, Option<String>)> {
         let draft = self.draft.as_ref().ok()?;
@@ -89,6 +181,7 @@ impl Editor {
             .as_ref()
             .is_none_or(|(checked, _)| *checked != json)
         {
+            self.history.observe(draft, json.len());
             let error = draft
                 .compile()
                 .err()
@@ -105,6 +198,7 @@ impl Editor {
             Cancel,
             Discard,
             OpenInCodeEditor,
+            Reload,
         }
         let checked = self.check();
         let can_save = checked.as_ref().is_some_and(|(_, error)| error.is_none());
@@ -120,6 +214,9 @@ impl Editor {
         let response = egui::Modal::new(egui::Id::unique("visual_script_editor"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
+                if self.saving {
+                    ui.disable();
+                }
                 let screen = ctx.content_rect();
                 ui.set_width((screen.width() - 80.0).clamp(300.0, 720.0));
                 ui.label(egui::RichText::new(&self.file).font(ui_kit::semibold(TEXT_DIALOG_TITLE)));
@@ -164,6 +261,14 @@ impl Editor {
                     {
                         chosen = Some(Choice::OpenInCodeEditor);
                     }
+                    if self.save_error.is_some() && !confirm {
+                        let reload = ui_kit::button(ui, Text::VisualScriptReload.plain());
+                        #[cfg(test)]
+                        remember(ui, "reload", reload.id);
+                        if reload.clicked() {
+                            chosen = Some(Choice::Reload);
+                        }
+                    }
                     let cancel = ui_kit::button(ui, Text::ComponentCancel.plain());
                     #[cfg(test)]
                     remember(ui, "cancel", cancel.id);
@@ -200,6 +305,9 @@ impl Editor {
                     }
                 });
             });
+        if self.saving {
+            return None;
+        }
         let escape = response.is_top_modal
             && !response.any_popup_open
             && !egui::Popup::is_any_open(ctx)
@@ -217,6 +325,7 @@ impl Editor {
             }
             Choice::Cancel => return self.request_close(),
             Choice::Discard => Outcome::Close,
+            Choice::Reload => Outcome::Reload,
             Choice::OpenInCodeEditor => Outcome::OpenInCodeEditor,
             Choice::Save => {
                 let (json, error) = checked?;
@@ -272,13 +381,47 @@ impl ComponentWorkspace {
         let Some(mut editor) = self.visual_script.take() else {
             return;
         };
+        if !editor.saving {
+            editor.apply_history_shortcut(&self.workspace, ctx);
+        }
         match editor.show(ctx) {
             None => self.visual_script = Some(editor),
             Some(Outcome::Close) => {}
+            Some(Outcome::Reload) => {
+                let latest = self
+                    .assets
+                    .as_ref()
+                    .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())
+                    .and_then(|store| {
+                        rot_assets::visual_script::read_project_visual_script(
+                            store.root(),
+                            &editor.source,
+                        )
+                        .map_err(|error| error.to_string())
+                    });
+                match latest {
+                    Ok(text) => {
+                        self.visual_script = Some(Editor::open(editor.id, editor.source, Ok(text)))
+                    }
+                    Err(error) => {
+                        editor.save_failed(error);
+                        self.visual_script = Some(editor);
+                    }
+                }
+            }
             Some(Outcome::Save(text)) => {
-                if let Err(error) = self.save_visual_script(&editor.source, text) {
-                    editor.save_failed(error);
-                    self.visual_script = Some(editor);
+                match self.save_visual_script(&editor.source, &editor.opened_digest, text) {
+                    Err(error) => {
+                        editor.save_failed(error);
+                        self.visual_script = Some(editor);
+                    }
+                    Ok(()) => {
+                        #[cfg(target_os = "linux")]
+                        {
+                            editor.saving = true;
+                            self.visual_script = Some(editor);
+                        }
+                    }
                 }
             }
             Some(Outcome::OpenInCodeEditor) => {
@@ -298,10 +441,32 @@ impl ComponentWorkspace {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn finish_native_visual_script_save(&mut self, errors: &[String]) {
+        if let Some(editor) = &mut self.visual_script {
+            if editor.saving {
+                if let Some(error) = errors.first() {
+                    editor.saving = false;
+                    editor.save_failed(error.clone());
+                } else {
+                    self.visual_script = None;
+                }
+            }
+        }
+    }
+
     /// Write the file through the asset worker, which then reimports it, so
     /// a running Play session reloads the script.
     #[cfg(target_os = "linux")]
-    fn save_visual_script(&mut self, source: &str, text: String) -> Result<(), String> {
+    fn save_visual_script(
+        &mut self,
+        source: &str,
+        expected_digest: &str,
+        text: String,
+    ) -> Result<(), String> {
+        if self.asset_import.is_some() || self.ai_asset_write.is_some() {
+            return Err(Text::AssetOperationBusy.plain().into());
+        }
         let catalog = self
             .asset_browser
             .catalog
@@ -311,6 +476,7 @@ impl ComponentWorkspace {
             catalog,
             super::super::project_assets::FileAction::WriteVisualScript {
                 source: source.into(),
+                expected_digest: expected_digest.to_owned(),
                 text,
             },
         );
@@ -325,18 +491,28 @@ impl ComponentWorkspace {
 
     /// Elsewhere the asset watcher reimports the written file.
     #[cfg(not(target_os = "linux"))]
-    fn save_visual_script(&mut self, source: &str, text: String) -> Result<(), String> {
+    fn save_visual_script(
+        &mut self,
+        source: &str,
+        expected_digest: &str,
+        text: String,
+    ) -> Result<(), String> {
         let store = self
             .assets
             .as_ref()
             .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())?;
-        rot_assets::visual_script::write_project_visual_script(store.root(), source, &text).map_err(
-            |error| {
-                Text::VisualScriptSaveFailed
-                    .plain()
-                    .replace("{error}", &error.to_string())
-            },
+        rot_assets::visual_script::replace_catalog_visual_script(
+            store,
+            source,
+            expected_digest,
+            &text,
+            || true,
         )
+        .map_err(|error| {
+            Text::VisualScriptSaveFailed
+                .plain()
+                .replace("{error}", &error.to_string())
+        })
     }
 }
 
@@ -589,6 +765,12 @@ fn number_field(ui: &mut egui::Ui, value: &mut f64, label: egui::Id) -> egui::Re
     component_field::number(ui, value, Text::Value, 0.1, -f64::MAX..=f64::MAX).labelled_by(label)
 }
 
+#[derive(Clone, Copy, Default)]
+struct ActionScope {
+    other: bool,
+    current: bool,
+}
+
 fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) {
     let count = events.len();
     let mut change = None;
@@ -617,7 +799,16 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) 
                 event.spec.name,
                 "trigger_enter" | "trigger_exit" | "collision_enter"
             );
-            fields_ui(ui, &path, event, variables, other);
+            fields_ui(
+                ui,
+                &path,
+                event,
+                variables,
+                ActionScope {
+                    other,
+                    ..Default::default()
+                },
+            );
         });
         // The open/close arrow is named by its event.
         toggle.widget_info(|| {
@@ -646,7 +837,13 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) 
 }
 
 /// One control per key, then the key's action lists.
-fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, variables: &[Variable], other: bool) {
+fn fields_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    node: &mut Node,
+    variables: &[Variable],
+    scope: ActionScope,
+) {
     let spec = node.spec;
     let before = variable_type(node, variables);
     for (index, field) in spec.fields.iter().enumerate() {
@@ -666,7 +863,7 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, variables: &[Variab
                     field.required,
                     value_type,
                     variables,
-                    other,
+                    scope,
                     label,
                 )
             });
@@ -684,6 +881,10 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, variables: &[Variab
         }
     }
     let event = rot_assets::visual_script::event_spec(spec.name) == Some(spec);
+    let inner = ActionScope {
+        current: scope.current || spec.name == "for_each_tagged",
+        ..scope
+    };
     for (index, field) in spec.fields.iter().enumerate() {
         if field.kind != FieldKind::Actions {
             continue;
@@ -696,11 +897,11 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, variables: &[Variab
             _ => Vec::new(),
         };
         if event {
-            actions_ui(ui, &path, &mut list, variables, other);
+            actions_ui(ui, &path, &mut list, variables, inner);
         } else {
             ui.label(egui::RichText::new(field.label).color(ui_kit::colors(ui).secondary));
             ui.indent(&path, |ui| {
-                actions_ui(ui, &path, &mut list, variables, other)
+                actions_ui(ui, &path, &mut list, variables, inner)
             });
         }
         // An optional list stays absent until it has an action.
@@ -730,7 +931,7 @@ fn actions_ui(
     path: &str,
     list: &mut Vec<Node>,
     variables: &[Variable],
-    other: bool,
+    scope: ActionScope,
 ) {
     let count = list.len();
     let mut change = None;
@@ -762,7 +963,7 @@ fn actions_ui(
                             }
                         });
                     });
-                    fields_ui(ui, &path, action, variables, other);
+                    fields_ui(ui, &path, action, variables, scope);
                 });
             });
         ui.add_space(SPACE_XS);
@@ -816,7 +1017,7 @@ fn arg_ui(
     required: bool,
     value_type: Option<VariableType>,
     variables: &[Variable],
-    other: bool,
+    scope: ActionScope,
     label: egui::Id,
 ) {
     match kind {
@@ -860,16 +1061,27 @@ fn arg_ui(
             let shown = |name: &str| match name {
                 "self" => Text::VisualScriptSelf.plain().to_owned(),
                 "other" => Text::VisualScriptOther.plain().to_owned(),
+                CURRENT_OBJECT_TARGET => Text::VisualScriptCurrentObject.plain().to_owned(),
                 name => name.to_owned(),
             };
             let mut chosen = current.clone();
-            egui::ComboBox::from_id_salt("target")
+            let response = egui::ComboBox::from_id_salt("target")
                 .width(ui.available_width())
                 .selected_text(shown(&current))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut chosen, "self".into(), shown("self"));
-                    if other || current == "other" {
+                    if scope.other || current == "other" {
                         ui.selectable_value(&mut chosen, "other".into(), shown("other"));
+                    }
+                    if scope.current {
+                        let item = ui.selectable_value(
+                            &mut chosen,
+                            CURRENT_OBJECT_TARGET.into(),
+                            Text::VisualScriptCurrentObject.plain(),
+                        );
+                        #[cfg(test)]
+                        remember(ui, &format!("{path}={CURRENT_OBJECT_TARGET}"), item.id);
+                        let _ = item;
                     }
                     for variable in variables
                         .iter()
@@ -880,6 +1092,9 @@ fn arg_ui(
                 })
                 .response
                 .labelled_by(label);
+            #[cfg(test)]
+            remember(ui, path, response.id);
+            let _ = response;
             if chosen != current {
                 *arg = Some(Arg::Name(chosen));
             }

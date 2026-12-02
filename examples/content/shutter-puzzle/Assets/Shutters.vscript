@@ -1,0 +1,28 @@
+{
+  "variables": [
+    { "name": "gate_tag", "value": "gate" },
+    { "name": "opened", "value": false }
+  ],
+  "events": [
+    {
+      "on": "trigger_enter",
+      "actions": [
+        {
+          "do": "if",
+          "condition": { "left": { "var": "opened" }, "op": "==", "right": false },
+          "then": [
+            { "do": "set", "var": "opened", "value": true },
+            {
+              "do": "for_each_tagged",
+              "tag": { "var": "gate_tag" },
+              "actions": [
+                { "do": "wait", "seconds": 0.25 },
+                { "do": "move", "target": "$current", "by": [0, 2.5, 0], "per_second": false }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
