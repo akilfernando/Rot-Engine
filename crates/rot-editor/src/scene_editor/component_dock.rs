@@ -19,10 +19,11 @@ pub(super) enum Pane {
     Profiler,
     FrameDebugger,
     UndoHistory,
+    Timeline,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -33,6 +34,7 @@ impl Pane {
         Self::Profiler,
         Self::FrameDebugger,
         Self::UndoHistory,
+        Self::Timeline,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -46,6 +48,7 @@ impl Pane {
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::Profiler => Action::ToggleProfiler.label(),
             Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
+            Self::Timeline => Text::SequencerTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
         }
     }
@@ -98,6 +101,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Profiler);
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
+    insert_hidden_pane(&mut tree, Pane::Timeline);
     tree
 }
 
@@ -155,6 +159,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Profiler);
     insert_hidden_pane(&mut tree, Pane::FrameDebugger);
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
+    insert_hidden_pane(&mut tree, Pane::Timeline);
     tree
 }
 
@@ -220,6 +225,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
                         Pane::Profiler,
                         Pane::FrameDebugger,
                         Pane::UndoHistory,
+                        Pane::Timeline,
                     ] {
                         if tile_of(&tree, pane).is_none() {
                             insert_hidden_pane(&mut tree, pane);
@@ -430,6 +436,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::ScriptDebugger => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.debugger_ui(ui, env.blocked);
+                });
+            }
+            Pane::Timeline => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.sequencer_pane(ui, env.blocked || env.transform_active);
                 });
             }
             Pane::UndoHistory => {
@@ -889,6 +900,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn hide_pane(&mut self, pane: Pane) {
+        if pane == Pane::Timeline {
+            self.sequencer.close();
+        }
         if pane == Pane::FrameDebugger {
             self.frame_debugger.release();
         }
@@ -1044,6 +1058,7 @@ impl ComponentWorkspace {
             (Action::ToggleProfiler, Pane::Profiler),
             (Action::ToggleFrameDebugger, Pane::FrameDebugger),
             (Action::ToggleUndoHistory, Pane::UndoHistory),
+            (Action::ToggleTimeline, Pane::Timeline),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;

@@ -48,6 +48,8 @@ pub(super) mod component_game_ui;
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_sequencer.rs"]
+pub(super) mod component_sequencer;
 #[path = "component_tilemap.rs"]
 pub(super) mod component_tilemap;
 #[path = "component_timeline.rs"]
@@ -490,6 +492,7 @@ pub(super) struct ComponentWorkspace {
     component_markers: component_markers::Guides,
     particle_preview: component_particles::ScenePreview,
     local_transform_copy: Option<Transform>,
+    sequencer: component_sequencer::Sequencer,
     animation_preview: Option<component_animation_preview::AnimationPreview>,
     transform_tool: TransformTool,
     inspector_scrub: Option<viewport_transform::InspectorScrub>,
@@ -724,6 +727,7 @@ impl ComponentWorkspace {
             component_markers,
             particle_preview: Default::default(),
             local_transform_copy: None,
+            sequencer: Default::default(),
             animation_preview: None,
             transform_tool: TransformTool::default(),
             inspector_scrub: None,
@@ -2988,6 +2992,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::UndoHistory);
                 return Handled::Done;
             }
+            Action::ToggleTimeline => {
+                self.toggle_pane(Pane::Timeline);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -4421,6 +4429,7 @@ impl ComponentWorkspace {
             self.request_exit(false);
         }
         self.poll_runtime(&ctx);
+        self.update_sequencer(&ctx);
         self.validate_animation_preview();
         if self.current_animation_preview().is_some()
             && !self.play_checks.open
@@ -4591,6 +4600,7 @@ impl ComponentWorkspace {
                             | Action::ToggleAssets
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
+                            | Action::ToggleTimeline
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences

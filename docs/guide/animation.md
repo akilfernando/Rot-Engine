@@ -170,4 +170,30 @@ two events, a lamp switched on while the lift is up, a chime, a cut to
 a second camera and a walker the timeline switches from idling to
 walking and back. Keys hold position, rotation and scale only.
 
+## Direct a camera sequence
+
+Open [Signal Run](../../examples/content/signal-run/README.md), select the
+director and choose **Open in Timeline** in its Inspector. The **Window →
+Timeline** pane also has a sequence picker. Selecting the cart or a camera in
+Hierarchy keeps the director in the pane.
+
+Choose **Show Game** to see the directed shot. Use **Play Preview** to rehearse the
+cuts in Edit mode. Click the ruler or type a time under **Playhead** to seek.
+Click **Pause Preview** to hold the shot. With the sheet focused, Space toggles
+playback and the Left and Right arrows jump between marks. Scroll over the sheet
+to zoom around the pointer, middle-drag to pan, or choose **Fit Sequence**.
+
+Drag a camera cut along its track and use **Edit → Undo** to restore it. An
+instant cut changes cameras at its cue. A blended cut moves between the
+outgoing and incoming poses. Signal Run switches to the cart at 1.25 s and
+starts the return to the wide view at 3.25 s. **Play** on the main toolbar
+runs the full game, including scripts and audio. Closing the Timeline ends the
+private Game preview.
+
+An AI app can describe `scene_timeline_shot_inspect` through `rot_tools`.
+Pass the current scene guards, the Timeline object and component IDs, and
+the desired seconds to read the camera IDs, blend weight and pose. Edit
+`camera_cuts` through the shared `scene_components_edit` command. Both
+editing workflows share Undo and the ordinary scene build.
+
 Next, [play and build](play-and-build.md).
