@@ -1,8 +1,7 @@
 # Backlog
 
 The ordered work for the [parity plan](PARITY-PLAN.md). How to work is in the
-[PLAYBOOK](PLAYBOOK.md). This file is an index: one line per package. The
-instructions for a package are in its brief under `docs/briefs/`.
+[PLAYBOOK](PLAYBOOK.md). One line per package. Read its brief in `docs/briefs/`.
 
 - **Pick.** Take the first `open` package in your lane, top to bottom. Skip
   one whose brief names a dependency that is not done. With no lane given:
@@ -122,10 +121,9 @@ the reviewer's proposed implementation sequence.
 
 ### Phase 5B — Production tools
 
-The user deferred the remaining Windows check on 2026-11-30 so independent
-production tools can proceed.
+The user deferred physical Windows checks on 2026-11-30.
 
-Claude coordinates P5B-70 through P5B-72. Codex coordinates P5B-73. Check origin/main for claims before starting a package.
+Claude owns 70–72. Codex owns 73 (localization) and 74 (foliage). Check origin/main for claims.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
@@ -133,6 +131,7 @@ Claude coordinates P5B-70 through P5B-72. Codex coordinates P5B-73. Check origin
 | [P5B-71](briefs/P5B-71.md) | 2D: a physics workflow and a platformer sample | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-72](briefs/P5B-72.md) | Networking: Net Sync replicates an object's transform | in progress — Opus helper, 2026-12-02 |
 | [P5B-73](briefs/P5B-73.md) | Author localization strings in Project Settings and through MCP | in progress — Codex / Sol, 2026-12-02 |
+| [P5B-74](briefs/P5B-74.md) | Paint instanced foliage on terrain | in progress — Codex / Sol, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
