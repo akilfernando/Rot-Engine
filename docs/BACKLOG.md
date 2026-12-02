@@ -77,6 +77,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
   Canvas stores its text on individual objects.
 
 - Build card next (P5B-59 left out): it shares the AI toast's corner and the two can overlap; Open Build Folder was not clicked natively; no tabwalk, Light or Plain check.
+- AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
+- Visual Script next: the editor (P5B-62), loops, math, a canvas, breakpoints on actions. The Create menu item and kind label were tested in-process only.
 - The Game Stats panel covers Canopy’s top-left hearts and coin counter. Keep diagnostics clear of authored HUD content in P5A-15.
 
 ## Now
@@ -128,7 +130,6 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-60](briefs/P5B-60.md) | Visual Script files run as scripts | in progress — Opus helper, 2026-12-02 |
 | [P5B-63](briefs/P5B-63.md) | Networking: host, join and messages from Lua | in progress — Opus helper, 2026-12-02 |
 | [P5B-64](briefs/P5B-64.md) | Localization: a string table file loads without Lua | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-65](briefs/P5B-65.md) | 2D: sprite sheets, frame animation and sorting order | in progress — Opus helper, 2026-12-02 |
@@ -137,7 +138,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Joint direction follows the owner: 61. Terrain sculpting: 57.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Terrain sculpting: 57.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
