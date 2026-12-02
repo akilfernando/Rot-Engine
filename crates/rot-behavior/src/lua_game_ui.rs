@@ -244,6 +244,10 @@ impl UiToggleHandle {
 
 impl UserData for UiToggleHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("group", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.toggle(&snapshot)?.group.clone())
+        });
         fields.add_field_method_get("is_on", |lua, handle| {
             let snapshot = current_callback(lua)?;
             let toggle = handle.toggle(&snapshot)?;

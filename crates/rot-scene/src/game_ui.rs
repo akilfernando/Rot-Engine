@@ -425,6 +425,9 @@ impl UiSlider {
 pub struct UiToggle {
     pub interactable: bool,
     pub is_on: bool,
+    /// Toggles with the same group name are one choice: a player turning
+    /// one on turns the others off. Empty for none.
+    pub group: String,
     pub check_color: [f32; 4],
     pub normal: [f32; 4],
     pub highlighted: [f32; 4],
@@ -438,6 +441,7 @@ impl Default for UiToggle {
         Self {
             interactable: true,
             is_on: false,
+            group: String::new(),
             check_color: [0.12, 0.12, 0.14, 1.0],
             normal: tints.normal,
             highlighted: tints.highlighted,
@@ -448,16 +452,21 @@ impl Default for UiToggle {
 }
 
 impl UiToggle {
+    /// Longest group name, in bytes.
+    pub const MAX_GROUP_BYTES: usize = 64;
+
     pub fn is_valid(&self) -> bool {
-        [
-            self.check_color,
-            self.normal,
-            self.highlighted,
-            self.pressed,
-            self.disabled,
-        ]
-        .into_iter()
-        .all(valid_color)
+        self.group.len() <= Self::MAX_GROUP_BYTES
+            && self.group.trim() == self.group
+            && [
+                self.check_color,
+                self.normal,
+                self.highlighted,
+                self.pressed,
+                self.disabled,
+            ]
+            .into_iter()
+            .all(valid_color)
     }
 
     fn tints(&self) -> UiButton {

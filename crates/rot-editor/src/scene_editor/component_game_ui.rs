@@ -806,6 +806,16 @@ pub(in crate::scene_editor) fn toggle_fields(ui: &mut egui::Ui, value: &mut UiTo
             component_field::note(ui, label);
         }
     }
+    ui_kit::property_row_with_label(ui, Text::UiToggleGroup.plain(), |ui, row| {
+        let width = ui.available_width();
+        component_field::text(ui, &mut value.group, |edit| {
+            edit.char_limit(UiToggle::MAX_GROUP_BYTES)
+                .desired_width(width)
+        })
+        .labelled_by(row)
+        .on_hover_text(Text::UiToggleGroupHint.plain());
+    });
+    value.group = value.group.trim().to_owned();
     for (label, tint) in [
         (Text::UiCheckColor, &mut value.check_color),
         (Text::UiNormalTint, &mut value.normal),

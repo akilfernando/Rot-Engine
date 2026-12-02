@@ -734,6 +734,147 @@ fn toggle_change_stores_the_state_runs_owner_and_resets_to_authored() {
 }
 
 #[test]
+fn a_toggle_group_keeps_one_on_and_tells_each_changed_toggle() {
+    use rot_scene::game_ui::{UiCanvas, UiInput, UiRect, UiToggle};
+
+    let mut scene = empty_component_scene("group-test");
+    scene.objects.push(simple_object("canvas", None));
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    // Easy, Normal and Hard are one choice; Hints is on its own and Red is
+    // in another group.
+    for (id, group, on) in [
+        ("easy", "difficulty", false),
+        ("normal", "difficulty", true),
+        ("hard", "difficulty", false),
+        ("hints", "", true),
+        ("red", "team", true),
+    ] {
+        let mut object = simple_object(id, Some("canvas"));
+        object.components.extend([
+            ComponentInstance {
+                id: format!("{id}-rect"),
+                enabled: true,
+                kind: Component::UiRect(UiRect::default()),
+            },
+            ComponentInstance {
+                id: format!("{id}-toggle"),
+                enabled: true,
+                kind: Component::UiToggle(UiToggle {
+                    is_on: on,
+                    group: group.into(),
+                    ..UiToggle::default()
+                }),
+            },
+        ]);
+        scene.objects.push(object);
+        attach_file_script(
+            &mut scene,
+            id,
+            &format!("{id}-script"),
+            &format!("{id}-file"),
+            &format!("Assets/{id}.lua"),
+            r#"return { on_value_changed = function(_, _, host)
+                local toggle = host.self:component("UiToggle")
+                local others = ""
+                for _, id in ipairs({"easy", "normal", "hard"}) do
+                    if host.find(id):component("UiToggle").is_on then others = others .. id .. " " end
+                end
+                host.log(host.self.id .. " " .. tostring(toggle.is_on) .. " [" .. toggle.group .. "] on: " .. others)
+            end }"#,
+            BTreeMap::new(),
+        );
+    }
+    scene.objects.push(simple_object("observer", None));
+    attach_file_script(
+        &mut scene,
+        "observer",
+        "observed",
+        "observed-file",
+        "Assets/Observer.lua",
+        r#"return { on_start = function(_, _, host)
+            host.on("ui_value_changed", function(object, listener)
+                listener.log("event " .. object.id)
+            end)
+        end }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let devices = rot_scene::input::InputDevices::default();
+    let on = |runtime: &crate::Runtime| -> Vec<&'static str> {
+        let ui = runtime.draw_frame().ui().unwrap();
+        ["easy", "normal", "hard", "hints", "red"]
+            .into_iter()
+            .filter(|id| {
+                let (entry, _) = ui.toggle(id).unwrap();
+                ui.toggle_on(entry).unwrap()
+            })
+            .collect()
+    };
+    let logs = |runtime: &crate::Runtime| -> Vec<String> {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect()
+    };
+    fn send(
+        engine: &mut Engine,
+        runtime: &mut crate::Runtime,
+        devices: &rot_scene::input::InputDevices,
+        owner: &str,
+        value: f32,
+    ) -> bool {
+        engine
+            .dispatch_game_ui(
+                runtime,
+                &UiInput::ValueChanged(owner.into(), value),
+                devices,
+            )
+            .unwrap()
+    }
+    assert_eq!(on(&runtime), ["normal", "hints", "red"]);
+    // Hard on: Normal goes off. The clicked toggle hears first, then the one
+    // switched off, and both already see the whole group as it now is.
+    assert!(send(&mut engine, &mut runtime, &devices, "hard", 1.0));
+    assert_eq!(on(&runtime), ["hard", "hints", "red"]);
+    assert_eq!(
+        logs(&runtime),
+        [
+            "hard true [difficulty] on: hard ",
+            "event hard",
+            "normal false [difficulty] on: hard ",
+            "event normal",
+        ]
+    );
+    // The one that is on stays on; nothing runs.
+    assert!(!send(&mut engine, &mut runtime, &devices, "hard", 0.0));
+    assert_eq!(on(&runtime), ["hard", "hints", "red"]);
+    // Easy on: only Hard was on, so only Hard is told.
+    assert!(send(&mut engine, &mut runtime, &devices, "easy", 1.0));
+    assert_eq!(on(&runtime), ["easy", "hints", "red"]);
+    assert_eq!(
+        logs(&runtime),
+        [
+            "easy true [difficulty] on: easy ",
+            "event easy",
+            "hard false [difficulty] on: easy ",
+            "event hard",
+        ]
+    );
+    // A toggle without a group turns off freely and touches no group.
+    assert!(send(&mut engine, &mut runtime, &devices, "hints", 0.0));
+    assert_eq!(on(&runtime), ["easy", "red"]);
+    assert_eq!(logs(&runtime), ["hints false [] on: easy ", "event hints"]);
+    assert_eq!(runtime.tick(), 0);
+}
+
+#[test]
 fn canvas_script_updates_commit_and_reveal_nested_ui_atomically() {
     use rot_scene::game_ui::{UiCanvas, UiElement, UiImage, UiRect, UiText};
 

@@ -909,6 +909,8 @@ editor_text! {
     UiSlider => "Slider",
     UiToggle => "Toggle",
     UiIsOn => "Is On",
+    UiToggleGroup => "Group",
+    UiToggleGroupHint => "Toggles with the same group name are one choice.",
     UiCheckColor => "Check Color",
     UiInputField => "Input Field",
     UiFieldValue => "Text",

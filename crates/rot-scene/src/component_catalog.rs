@@ -108,6 +108,7 @@ pub fn catalog() -> Value {
         "ui_toggle": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the box."),
             "is_on": optional("boolean", false, "Whether it starts on. Scripts read and set it; on_value_changed runs when a player changes it."),
+            "group": optional("string", "", "Toggles in the scene with the same group name are one choice, like radio buttons: a player turning one on turns the others off, and the one that is on cannot be turned off. Empty for none; at most 64 bytes, no spaces at the ends. Start exactly one of a group on."),
             "check_color": optional("RGBA", toggle.check_color, "Color of the check mark shown while on. Channels 0..1."),
             "normal": optional("RGBA", toggle.normal, "Multiplies the toggle and its descendants. Channels 0..1."),
             "highlighted": optional("RGBA", toggle.highlighted, "Tint when hovered or focused. Channels 0..1."),

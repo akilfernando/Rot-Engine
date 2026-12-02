@@ -2981,29 +2981,61 @@ impl CurrentCallback {
     }
 
     /// Stage a player's change to a Slider or Toggle on `owner` before its
-    /// callbacks run. False when the object has neither.
-    pub(super) fn stage_slider_value(&self, owner: &str, value: f32) -> bool {
+    /// callbacks run. `None` when the object has neither. Turning on a
+    /// toggle in a group also stages off the others of that group that
+    /// show on; their owner objects are returned, in scene order.
+    pub(super) fn stage_slider_value(&self, owner: &str, value: f32) -> Option<Vec<String>> {
         let snapshot = self.snapshot();
-        let Some(&index) = snapshot.lookup.ids.get(owner) else {
-            return false;
-        };
+        let &index = snapshot.lookup.ids.get(owner)?;
         // A slider keeps the value in its range; a toggle keeps on or off.
-        let Some((id, value)) = snapshot.lookup.scene.objects[index]
+        let (id, value, group) = snapshot.lookup.scene.objects[index]
             .components
             .iter()
             .find_map(|component| match &component.kind {
-                Component::UiSlider(slider) => Some((component.id.clone(), slider.clamp(value))),
-                Component::UiToggle(_) => {
-                    Some((component.id.clone(), f32::from(u8::from(value >= 0.5))))
+                Component::UiSlider(slider) => {
+                    Some((component.id.clone(), slider.clamp(value), None))
+                }
+                Component::UiToggle(toggle) => {
+                    let on = value >= 0.5;
+                    let group = (on && !toggle.group.is_empty()).then_some(&toggle.group);
+                    Some((component.id.clone(), f32::from(u8::from(on)), group))
                 }
                 _ => None,
-            })
-        else {
-            return false;
-        };
-        snapshot.writes.borrow_mut().ui.entry(id).or_default().value = Some(value);
+            })?;
+        let mut writes = snapshot.writes.borrow_mut();
+        let mut switched_off = Vec::new();
+        if let Some(group) = group {
+            for object in &snapshot.lookup.scene.objects {
+                for component in &object.components {
+                    let Component::UiToggle(other) = &component.kind else {
+                        continue;
+                    };
+                    if component.id == id || other.group != *group {
+                        continue;
+                    }
+                    // What it shows: staged, else the Play value, else authored.
+                    let shown = writes
+                        .ui
+                        .get(&component.id)
+                        .and_then(|entry| entry.value)
+                        .or_else(|| {
+                            snapshot
+                                .visual_overrides
+                                .ui
+                                .get(&component.id)
+                                .and_then(|entry| entry.value)
+                        })
+                        .map_or(other.is_on, |value| value >= 0.5);
+                    if shown {
+                        writes.ui.entry(component.id.clone()).or_default().value = Some(0.0);
+                        switched_off.push(object.id.clone());
+                    }
+                }
+            }
+        }
+        writes.ui.entry(id).or_default().value = Some(value);
         snapshot.writes_dirty.set(true);
-        true
+        Some(switched_off)
     }
 
     /// Stage a player's typing into an Input Field on `owner` before its

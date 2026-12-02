@@ -492,8 +492,9 @@ simulation tick.
 | Signature | Behavior |
 | --- | --- |
 | `UiToggle.is_on` | Whether it is on, including a state set earlier in the same callback. |
+| `UiToggle.group` | The authored group name, or an empty string. Toggles with the same group are one choice: when a player turns one on, the others that were on turn off, each running its own `on_value_changed` and `ui_value_changed` after the clicked one's, and the one that is on cannot be turned off by the player. |
 | `UiToggle.interactable` | Whether the Toggle can be focused or changed. |
-| `UiToggle:set_on(on)` | Stages the Boolean state. It does not run `on_value_changed`. |
+| `UiToggle:set_on(on)` | Stages the Boolean state of this Toggle only. It does not run `on_value_changed` and does not change the others of its group. |
 | `UiToggle:set_interactable(enabled)` | Stages whether the Toggle can be focused or changed. Disabling it applies its Disabled Tint. |
 
 `host.ui.focus(object)` also accepts an Object with a Slider. When Play

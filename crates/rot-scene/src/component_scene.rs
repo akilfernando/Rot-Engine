@@ -3255,6 +3255,30 @@ mod tests {
     }
 
     #[test]
+    fn ui_toggle_group_roundtrips_is_optional_and_bounded() {
+        use crate::game_ui::UiToggle;
+        let plain = serde_json::to_value(UiToggle::default()).unwrap();
+        assert_eq!(plain["group"], "", "no group by default: {plain}");
+        let earlier: UiToggle = serde_json::from_str(r#"{"is_on": true}"#).unwrap();
+        assert_eq!(earlier.group, "");
+        let grouped = UiToggle {
+            group: "difficulty".into(),
+            ..UiToggle::default()
+        };
+        let wire = serde_json::to_value(&grouped).unwrap();
+        assert_eq!(wire["group"], "difficulty");
+        assert_eq!(serde_json::from_value::<UiToggle>(wire).unwrap(), grouped);
+        let named = |group: String| UiToggle {
+            group,
+            ..UiToggle::default()
+        };
+        assert!(named("g".repeat(64)).is_valid());
+        assert!(!named("g".repeat(65)).is_valid());
+        assert!(!named(" padded".into()).is_valid());
+        assert!(!named("padded ".into()).is_valid());
+    }
+
+    #[test]
     fn ui_slider_roundtrips_and_validates_its_range_and_its_object() {
         use crate::game_ui::{UiButton, UiCanvas, UiRect, UiSlider};
         let part = |id: &str, kind| ComponentInstance {
